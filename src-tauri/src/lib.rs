@@ -104,27 +104,32 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
 }
 
 /// Loads the first installed embedding model off the main thread, then starts search and
-/// indexing. Until it is managed, or if it fails, `search` returns `model_missing` and nothing is
-/// indexed. Called at startup and after a model install; only the first successful call loads.
+/// indexing. While it loads, `search` waits for it; with no model, or if loading fails, `search`
+/// returns `model_missing` and nothing is indexed. Called at startup and after a model install;
+/// only the first successful call loads.
 pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
+    // Claimed here, before the thread starts, so no search in between mistakes the load for no model.
+    match app.try_state::<rag::models::ModelManager>() {
+        Some(models) if models.claim_embedder_load() => {}
+        _ => return,
+    }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (Some(models), Some(db)) = (
-            app.try_state::<rag::models::ModelManager>(),
-            app.try_state::<Arc<storage::db::Db>>(),
-        ) else {
+        let Some(models) = app.try_state::<rag::models::ModelManager>() else {
+            return;
+        };
+        let Some(db) = app.try_state::<Arc<storage::db::Db>>() else {
+            models.release_embedder_load();
             return;
         };
         let installed = rag::embedder::MODELS
             .iter()
             .find(|s| models.is_installed(s.id));
         let Some(spec) = installed else {
+            models.release_embedder_load();
             tracing::info!("no embedding model installed; search is off");
             return;
         };
-        if !models.claim_embedder_load() {
-            return;
-        }
         match rag::embedder::BertEmbedder::load(models.dir(), spec.id) {
             Ok(e) => {
                 let e = Arc::new(e);

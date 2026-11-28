@@ -214,6 +214,11 @@ impl ModelManager {
         self.embedder_claimed.store(false, Ordering::SeqCst);
     }
 
+    /// Claimed and not released: a load is running, or one succeeded.
+    pub fn embedder_load_claimed(&self) -> bool {
+        self.embedder_claimed.load(Ordering::SeqCst)
+    }
+
     /// Cancels a running download. Its `.part` files stay, so the next download resumes.
     pub fn cancel(&self, id: &str) -> bool {
         lock(&self.downloads).get(id).map(|t| t.cancel()).is_some()
