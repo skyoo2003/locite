@@ -1,0 +1,86 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* One search hit (SearchResultCard), in quick search and in the library. */
+.hit {
+	display: grid;
+	grid-template-columns: 14px minmax(0, 1fr);
+	grid-template-rows: 16px 28px;
+	column-gap: var(--space-8);
+	height: var(--hit-height);
+	padding: var(--space-4) var(--space-8);
+	border-radius: var(--radius-control);
+	color: var(--fg-primary);
+}
+
+.hit-icon {
+	align-self: center;
+	color: var(--fg-secondary);
+}
+
+.hit-line {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-8);
+	min-width: 0;
+	white-space: nowrap;
+}
+
+.hit-name,
+.hit-where {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.hit-name b {
+	font-weight: var(--text-headline-weight);
+}
+
+/* The location gives way first, so the file name keeps its room. */
+.hit-where {
+	flex: 0 100 auto;
+	color: var(--fg-secondary);
+	font-size: var(--text-callout-size);
+}
+
+.hit-date {
+	flex: none;
+	margin-left: auto;
+	color: var(--fg-tertiary);
+	font-size: var(--text-callout-size);
+	font-variant-numeric: tabular-nums;
+}
+
+.hit-snippet {
+	grid-column: 2;
+	display: -webkit-box;
+	margin: 0;
+	overflow: hidden;
+	color: var(--fg-secondary);
+	font-size: var(--text-callout-size);
+	line-height: var(--text-subheadline-line);
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.hit mark {
+	background: var(--highlight-mark);
+	color: var(--fg-primary);
+}
+
+.hit[aria-selected="true"] {
+	background: var(--bg-selected);
+	color: var(--fg-on-accent);
+}
+
+.hit[aria-selected="true"] :is(.hit-icon, .hit-where, .hit-date, .hit-snippet) {
+	color: inherit;
+}
+
+[data-window="inactive"] .hit[aria-selected="true"] {
+	background: var(--bg-selected-inactive);
+	color: var(--fg-primary);
+}
+
+[data-window="inactive"] .hit[aria-selected="true"] :is(.hit-where, .hit-snippet) {
+	color: var(--fg-secondary);
+}

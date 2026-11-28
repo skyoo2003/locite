@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::types::ToSql;
+use rusqlite::OptionalExtension;
 
 use super::error::RagError;
 use crate::ingest::chunker::Chunk;
@@ -349,6 +350,73 @@ impl Db {
         let n = blobs.len() as f32;
         Ok(Some(sum.into_iter().map(|s| s / n).collect()))
     }
+
+    /// The chunk's text with the text around it in the same document, for a preview. Chunks
+    /// overlap, so the neighbors keep only what the chunk itself does not hold. None if gone.
+    pub fn chunk_context(&self, id: ChunkId) -> Result<Option<ChunkContext>, RagError> {
+        type Row = (
+            String,
+            i64,
+            i64,
+            Option<(String, i64)>,
+            Option<(String, i64)>,
+        );
+        let row: Option<Row> = self.read(|c| {
+            c.prepare_cached(
+                "SELECT c.text, c.start_offset, c.end_offset, p.text, p.start_offset,
+                        n.text, n.start_offset
+                 FROM chunks c
+                 LEFT JOIN chunks p ON p.doc_id = c.doc_id AND p.chunk_index = c.chunk_index - 1
+                 LEFT JOIN chunks n ON n.doc_id = c.doc_id AND n.chunk_index = c.chunk_index + 1
+                 WHERE c.id = ?1",
+            )?
+            .query_row([id.0], |r| {
+                let prev: Option<String> = r.get(3)?;
+                let next: Option<String> = r.get(5)?;
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    prev.map(|t| (t, r.get(4).unwrap_or(0))),
+                    next.map(|t| (t, r.get(6).unwrap_or(0))),
+                ))
+            })
+            .optional()
+        })?;
+        Ok(row.map(|(text, start, end, prev, next)| {
+            // Offsets count chars, and a chunk's text is the document's chars start..end.
+            let chars = |t: &str| t.chars().count() as i64;
+            let before = prev.and_then(|(t, ps)| {
+                let keep = (start - ps).clamp(0, chars(&t)) as usize;
+                non_empty(t.chars().take(keep).collect())
+            });
+            let after = next.and_then(|(t, ns)| {
+                let skip = (end - ns).clamp(0, chars(&t)) as usize;
+                non_empty(t.chars().skip(skip).collect())
+            });
+            ChunkContext {
+                before,
+                text,
+                after,
+            }
+        }))
+    }
+}
+
+fn non_empty(s: String) -> Option<String> {
+    (!s.trim().is_empty()).then_some(s)
+}
+
+/// A hit's chunk with its neighbors' text, for the quick-search preview.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ChunkContext {
+    /// The part of the previous chunk before this one starts.
+    pub before: Option<String>,
+    pub text: String,
+    /// The part of the next chunk after this one ends.
+    pub after: Option<String>,
 }
 
 #[cfg(test)]
@@ -448,6 +516,46 @@ mod tests {
 
     fn query(text: &str) -> Vec<f32> {
         FakeEmbedder.embed_query(text).unwrap()
+    }
+
+    #[test]
+    fn chunk_context_drops_the_overlap_with_its_neighbors() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/f");
+        let d = doc(&db, f, "a.txt", "txt", 1);
+        // Document "aaaa bbbb cccc dddd": chunks overlap by one word.
+        let spans = [
+            (0, 9, "aaaa bbbb"),
+            (5, 14, "bbbb cccc"),
+            (10, 19, "cccc dddd"),
+        ];
+        let mut cs = chunks(d, &["x", "y", "z"]);
+        for (c, (a, b, t)) in cs.iter_mut().zip(spans) {
+            (c.start_offset, c.end_offset, c.text) = (a, b, t.to_string());
+        }
+        let texts: Vec<&str> = spans.iter().map(|s| s.2).collect();
+        db.upsert_document_chunks(d, &cs, &embed(&texts)).unwrap();
+        let id = |i: i64| {
+            ChunkId(
+                db.read(|c| {
+                    c.query_row("SELECT id FROM chunks WHERE chunk_index = ?1", [i], |r| {
+                        r.get(0)
+                    })
+                })
+                .unwrap(),
+            )
+        };
+
+        let mid = db.chunk_context(id(1)).unwrap().unwrap();
+        assert_eq!(mid.before.as_deref(), Some("aaaa "));
+        assert_eq!(mid.text, "bbbb cccc");
+        assert_eq!(mid.after.as_deref(), Some(" dddd"));
+        let first = db.chunk_context(id(0)).unwrap().unwrap();
+        assert_eq!(
+            (first.before, first.after.as_deref()),
+            (None, Some(" cccc"))
+        );
+        assert_eq!(db.chunk_context(ChunkId(9999)).unwrap(), None);
     }
 
     #[test]

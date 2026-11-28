@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "search",
     "open_source",
     "copy_citation",
+    "expand_context",
+    "get_air_gap",
     "hide_window",
     "list_folders",
     "add_watched_folder",

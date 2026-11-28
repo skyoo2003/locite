@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-air-gap"
+description = "Enables the get_air_gap command without any pre-configured scope."
+commands.allow = ["get_air_gap"]
+
+[[permission]]
+identifier = "deny-get-air-gap"
+description = "Denies the get_air_gap command without any pre-configured scope."
+commands.deny = ["get_air_gap"]

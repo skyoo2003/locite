@@ -26,6 +26,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::search,
         commands::open_source,
         commands::copy_citation,
+        commands::expand_context,
+        commands::get_air_gap,
         commands::hide_window,
         commands::list_folders,
         commands::add_watched_folder,
@@ -383,9 +385,9 @@ mod tests {
         ] {
             assert_acl_denied(invoke(&settings, cmd));
         }
-        for cmd in ["open_settings", "set_menu_context"] {
-            assert_acl_denied(invoke(&quick, cmd));
-        }
+        assert_acl_denied(invoke(&quick, "set_menu_context"));
+        assert_acl_denied(invoke(&main, "get_air_gap"));
+        assert_acl_denied(invoke(&settings, "expand_context"));
         for cmd in [
             "set_air_gap",
             "set_shortcut",
@@ -459,6 +461,11 @@ mod tests {
         let guard =
             security::airgap::AirGapGuard::load(&app.state::<Arc<storage::db::Db>>()).unwrap();
         app.manage(net::Client::new(Arc::new(guard)).unwrap());
+        let air_gap = invoke(&quick, "get_air_gap").unwrap();
+        assert!(air_gap.deserialize::<bool>().unwrap());
+        let chunk = || tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": 1 }));
+        let err = invoke_with(&quick, "expand_context", chunk()).expect_err("no chunk 1");
+        assert_eq!(err["code"], "source_not_found", "got {err}");
         let list = invoke(&settings, "list_models").unwrap();
         let list = list.deserialize::<serde_json::Value>().unwrap();
         assert_eq!(list[0]["id"], rag::embedder::MODELS[0].id);

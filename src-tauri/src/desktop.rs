@@ -53,8 +53,9 @@ pub enum SettingsPane {
     Sponsor,
     About,
 }
-/// Must match the quick-search window size in tauri.conf.json.
-const QUICK_SEARCH_SIZE: LogicalSize<f64> = LogicalSize::new(680.0, 460.0);
+/// Must match the quick-search window size in tauri.conf.json: its width and its tallest
+/// height. The page shrinks it to its content (QuickSearchPanel.tsx).
+const QUICK_SEARCH_SIZE: LogicalSize<f64> = LogicalSize::new(680.0, 520.0);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShortcutError {
@@ -520,9 +521,9 @@ mod tests {
 
     #[test]
     fn origin_keeps_the_window_on_a_short_screen() {
-        let screens = [screen(0.0, 0.0, 800.0, 500.0)];
+        let screens = [screen(0.0, 0.0, 800.0, 600.0)];
         let p = quick_search_origin(LogicalPosition::new(1.0, 1.0), &screens).unwrap();
-        assert_eq!(p, LogicalPosition::new(60.0, 40.0));
+        assert_eq!(p, LogicalPosition::new(60.0, 80.0));
         let tiny = [screen(0.0, 0.0, 600.0, 400.0)];
         let p = quick_search_origin(LogicalPosition::new(1.0, 1.0), &tiny).unwrap();
         assert_eq!(p.y, 0.0);

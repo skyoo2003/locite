@@ -57,8 +57,17 @@
         "title": "Locite",
         "url": "index.html",
         "width": 680,
-        "height": 460,
+        "height": 520,
         "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "windowEffects": {
+          "effects": [
+            "hudWindow"
+          ],
+          "state": "active",
+          "radius": 12
+        },
         "visible": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,

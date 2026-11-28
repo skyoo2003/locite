@@ -26,6 +26,7 @@ use crate::rag::error::ModelError;
 use crate::rag::hybrid::{self, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
+use crate::rag::vector_store::ChunkContext;
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
 use crate::security::pii_guard;
@@ -167,6 +168,30 @@ pub async fn copy_citation<R: Runtime>(app: AppHandle<R>, chunk_id: i64) -> Resu
     })
     .await
     .map_err(|_| AppError::internal("copy citation task failed"))?
+}
+
+/// A hit's chunk with the text around it, for the quick-search preview.
+#[tauri::command]
+pub async fn expand_context<R: Runtime>(
+    app: AppHandle<R>,
+    chunk_id: i64,
+) -> Result<ChunkContext, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        db.chunk_context(ChunkId(chunk_id))
+            .map_err(|_| AppError::internal("source could not be read"))?
+            .ok_or_else(source_not_found)
+    })
+    .await
+    .map_err(|_| AppError::internal("expand context task failed"))?
+}
+
+/// Air-Gap on or off, for windows that may not read the other settings.
+#[tauri::command]
+pub fn get_air_gap(net: State<'_, net::Client>) -> bool {
+    net.guard().is_enabled()
 }
 
 fn pbcopy(text: &str) -> std::io::Result<()> {

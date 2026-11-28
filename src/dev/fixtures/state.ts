@@ -4,7 +4,7 @@
 import { APP_NAME, SPONSOR_URLS } from "../../brand";
 import type { ModelInfo } from "../../ipc/ModelInfo";
 import type { Fixture } from "../mockIpc";
-import { DOCUMENTS, searchFixtures } from "./documents";
+import { DOCUMENTS, contextFixture, searchFixtures } from "./documents";
 
 const count = (label: string) =>
 	DOCUMENTS.filter((d) => d.folderLabel === label).length;
@@ -169,6 +169,7 @@ export function baseFixture(): Fixture {
 		legal:
 			"GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\n(License text placeholder for the UI harness.)\n",
 		search: searchFixtures,
+		context: contextFixture,
 		sponsorQr: { kind: "qr", url: SPONSOR_URLS[0], svg: QR_SVG },
 		update: { version: "0.2.0" },
 		addResult: null,

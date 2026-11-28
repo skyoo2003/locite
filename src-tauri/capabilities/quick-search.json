@@ -1,15 +1,19 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "quick-search",
-  "description": "Quick-search popup: search, open or reveal, and cite sources, index status, theme and accent, hide itself.",
+  "description": "Quick-search popup: search, preview context, open or reveal, and cite sources, index status, Air-Gap and theme read-only, open Settings, size and hide itself.",
   "windows": ["quick-search"],
   "permissions": [
     "allow-search",
+    "allow-expand-context",
     "allow-open-source",
     "allow-copy-citation",
     "allow-hide-window",
     "allow-get-index-status",
+    "allow-get-air-gap",
     "allow-get-appearance",
+    "allow-open-settings",
+    "core:window:allow-set-size",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

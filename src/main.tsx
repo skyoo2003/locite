@@ -14,8 +14,9 @@ document.title = APP_NAME;
 // On failure the window keeps the CSS defaults: system theme, the app's own accent.
 startAppearance().catch(() => {});
 trackWindowFocus();
-// The main window has native sidebar vibrancy (tauri.conf.json); the harness has none.
-if (getCurrentWindow().label === "main" && !import.meta.env.VITE_MOCK_IPC) {
+// Main (sidebar) and quick search (HUD) have native vibrancy (tauri.conf.json); the harness has none.
+const label = getCurrentWindow().label;
+if ((label === "main" || label === "quick-search") && !import.meta.env.VITE_MOCK_IPC) {
   document.documentElement.dataset.vibrancy = "";
 }
 

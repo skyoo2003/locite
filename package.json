@@ -13,6 +13,8 @@
     "tauri": "tauri",
     "ui:snap": "node scripts/ui-snap.mjs",
     "ui:axe": "node scripts/ui-axe.mjs",
+    "ui:perf": "node scripts/ui-perf.mjs",
+    "ui:demo": "node scripts/ui-demo.mjs",
     "contrast": "node scripts/check-contrast.ts"
   },
   "dependencies": {

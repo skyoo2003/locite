@@ -62,7 +62,12 @@ export function createSearcher<R>(
 
 export type KeyCommand = "up" | "down" | "open" | "reveal" | "copy" | "close";
 
-type Key = { key: string; metaKey: boolean; isComposing?: boolean };
+type Key = {
+  key: string;
+  metaKey: boolean;
+  shiftKey?: boolean;
+  isComposing?: boolean;
+};
 
 /** `textSelected`: the input has selected text, so Cmd+C copies that text instead. */
 export function keyCommand(e: Key, textSelected: boolean): KeyCommand | null {
@@ -79,7 +84,8 @@ export function keyCommand(e: Key, textSelected: boolean): KeyCommand | null {
       return "close";
     case "c":
     case "C":
-      return e.metaKey && !textSelected ? "copy" : null;
+      // Shift+Cmd+C is Copy Masked (roadmap week 9); it never falls back to the unmasked copy.
+      return e.metaKey && !e.shiftKey && !textSelected ? "copy" : null;
     default:
       return null;
   }

@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What the quick-search panel shows, as pure functions of its state (QuickSearchModal.tsx).
+import type { MessageKey } from "./i18n";
+import type { AppError } from "./ipc/AppError";
+import type { SearchHit } from "./ipc/SearchHit";
+import type { SearchResults } from "./ipc/SearchResults";
+import type { SearchUpdate } from "./search";
+import type { ShortcutKeys } from "./ui/KeyboardShortcut";
+
+export type Mode = "search" | "ask";
+
+/** Results with the query that produced them, so the panel can tell they are out of date. */
+export type Shown = { query: string; results: SearchResults };
+
+export type Body =
+	| { kind: "tips" }
+	| { kind: "ask" }
+	| { kind: "loading" }
+	/** `stale`: the query changed and its results have not arrived; the old ones stay, dimmed. */
+	| { kind: "hits"; shown: Shown; stale: boolean }
+	| { kind: "noResults"; shown: Shown; stale: boolean }
+	| { kind: "modelMissing" }
+	| { kind: "error"; error: unknown };
+
+export function panelBody(
+	mode: Mode,
+	query: string,
+	update: SearchUpdate<Shown>,
+): Body {
+	if (mode === "ask") return { kind: "ask" };
+	if (!query.trim()) return { kind: "tips" };
+	if (update.kind === "error")
+		return (update.error as Partial<AppError>)?.code === "model_missing"
+			? { kind: "modelMissing" }
+			: { kind: "error", error: update.error };
+	if (update.kind === "idle") return { kind: "loading" };
+	const shown = update.result;
+	const stale = shown.query !== query;
+	return shown.results.hits.length > 0
+		? { kind: "hits", shown, stale }
+		: { kind: "noResults", shown, stale };
+}
+
+export const TOP_HITS = 3;
+
+export type Group = {
+	label: "quick.top" | "quick.more" | null;
+	/** Index of the group's first hit in the whole list. */
+	start: number;
+	hits: SearchHit[];
+};
+
+/** Headers only help when there is a rest to set apart from the best few. Order stays the rank. */
+export function groupHits(hits: SearchHit[]): Group[] {
+	if (hits.length <= TOP_HITS + 1) return [{ label: null, start: 0, hits }];
+	return [
+		{ label: "quick.top", start: 0, hits: hits.slice(0, TOP_HITS) },
+		{ label: "quick.more", start: TOP_HITS, hits: hits.slice(TOP_HITS) },
+	];
+}
+
+export type Hint = { keys: ShortcutKeys; label: MessageKey };
+
+export function footerHints(body: Body, preview: boolean): Hint[] {
+	const tab: Hint = {
+		keys: { key: "Tab" },
+		label: body.kind === "ask" ? "quick.keys.search" : "quick.keys.ask",
+	};
+	if (body.kind === "modelMissing")
+		return [{ keys: { key: "Enter" }, label: "quick.keys.settings" }];
+	if (body.kind !== "hits") return [tab];
+	return [
+		{ keys: { key: "Enter" }, label: "search.keys.open" },
+		{ keys: { meta: true, key: "Enter" }, label: "search.keys.reveal" },
+		{ keys: { meta: true, key: "c" }, label: "search.keys.copy" },
+		preview
+			? { keys: { key: "ArrowLeft" }, label: "quick.keys.hidePreview" }
+			: { keys: { key: "ArrowRight" }, label: "quick.keys.preview" },
+		tab,
+	];
+}
+
+/** The words the backend highlighted in a hit's snippet, each once. */
+export function matchedTerms(hit: SearchHit): string[] {
+	const terms = hit.highlights.map(([a, b]) => hit.snippet.slice(a, b));
+	return [...new Set(terms.map((w) => w.toLocaleLowerCase()))];
+}
+
+/** `[start, end)` UTF-16 spans of `terms` in `text`, ignoring case: for text the backend did not
+ * highlight (file names, the preview's wider context). */
+export function termSpans(text: string, terms: string[]): Array<[number, number]> {
+	const words = terms.filter((w) => w.trim());
+	if (words.length === 0) return [];
+	const escaped = words
+		.sort((a, b) => b.length - a.length)
+		.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+	const re = new RegExp(escaped.join("|"), "giu");
+	return [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
+}

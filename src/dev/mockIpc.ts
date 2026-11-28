@@ -9,6 +9,7 @@ import type { Accent } from "../ipc/Accent";
 import type { AddedFolder } from "../ipc/AddedFolder";
 import type { AppError } from "../ipc/AppError";
 import type { Appearance } from "../ipc/Appearance";
+import type { ChunkContext } from "../ipc/ChunkContext";
 import type { AvailableUpdate } from "../ipc/AvailableUpdate";
 import type { Current } from "../ipc/Current";
 import type { DownloadProgress } from "../ipc/DownloadProgress";
@@ -38,7 +39,11 @@ export type Commands = {
 	search: (a: { query: string; utcOffsetMinutes: number }) => SearchResults;
 	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
 	copy_citation: (a: { chunkId: number }) => null;
+	expand_context: (a: { chunkId: number }) => ChunkContext;
+	get_air_gap: () => boolean;
 	hide_window: () => null;
+	/** `getCurrentWindow().setSize`; the harness frame takes the new height. */
+	"plugin:window|set_size": (a: unknown) => null;
 	list_folders: () => FolderInfo[];
 	add_watched_folder: () => AddedFolder | null;
 	remove_watched_folder: (a: { id: number }) => null;
@@ -102,6 +107,8 @@ export type Fixture = {
 	about: About;
 	legal: string;
 	search: (query: string) => SearchResults;
+	/** `expand_context` for a chunk; null is a chunk that no longer exists. */
+	context: (chunkId: number) => ChunkContext | null;
 	sponsorQr: SponsorLink;
 	update: AvailableUpdate | null;
 	/** What the folder picker "picks"; null is a cancelled picker. */
@@ -133,7 +140,18 @@ function handlers(f: Fixture): Commands {
 		search: ({ query }) => f.search(query),
 		open_source: () => null,
 		copy_citation: () => null,
+		expand_context: ({ chunkId }) => {
+			const ctx = f.context(chunkId);
+			if (!ctx) throw { code: "source_not_found", message: "mock" } satisfies AppError;
+			return ctx;
+		},
+		get_air_gap: () => f.settings.airGap,
 		hide_window: () => null,
+		"plugin:window|set_size": (a) => {
+			const height = /"height":([\d.]+)/.exec(JSON.stringify(a))?.[1];
+			if (height) window.frameElement?.setAttribute("height", height);
+			return null;
+		},
 		list_folders: () => f.folders.map((x) => ({ ...x })),
 		add_watched_folder: () => {
 			if (f.addResult) f.folders.push(f.addResult.folder);

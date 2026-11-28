@@ -14,7 +14,3 @@
 	white-space: pre-wrap;
 }
 
-/* src/ui List and Select draw their own selection. */
-[role="option"][aria-selected="true"]:not(.list-option, .select-item) {
-	outline: 2px solid var(--accent);
-}

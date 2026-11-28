@@ -20,7 +20,7 @@ export const WINDOWS = {
 	"quick-search": {
 		label: "quick-search",
 		width: 680,
-		height: 460,
+		height: 520,
 		langs: LANGS,
 	},
 	main: { label: "main", width: 1080, height: 720, langs: LANGS },
@@ -180,21 +180,21 @@ const overlay = (
 const keyOpen = (id: string): Step[] => [{ focus: id }, { key: "Enter" }];
 
 export const SCENARIOS: Scenario[] = [
-	// Quick search
-	{ screen: "quick-search", state: "empty", note: "Just opened: hint only" },
+	// Quick search (QuickSearchModal): the panel grows with its content, up to 520.
+	{ screen: "quick-search", state: "empty", note: "Just opened: usage tips, never recent queries" },
 	{
 		screen: "quick-search",
 		state: "loading",
-		note: "Query typed, search still running",
+		note: "Query typed, search still running: skeleton after 150ms",
 		setup: (f) => {
 			f.hang = ["search"];
 		},
-		steps: query(BUDGET),
+		steps: [...query(BUDGET), { wait: ".quick-loading" }],
 	},
 	{
 		screen: "quick-search",
 		state: "results",
-		note: "Hits with highlights; first selected",
+		note: "Hits with highlights; first selected; group headers when there are more than four",
 		steps: [...query(BUDGET), results],
 	},
 	{
@@ -207,51 +207,121 @@ export const SCENARIOS: Scenario[] = [
 		screen: "quick-search",
 		state: "keyboard-nav",
 		note: "Arrow Down twice: selection on the third hit",
+		steps: [...query(BUDGET), results, { key: "ArrowDown" }, { key: "ArrowDown" }],
+	},
+	{
+		screen: "quick-search",
+		state: "keyboard-scroll",
+		note: "Arrow Down ten times: the list scrolls to keep the selection in view",
 		steps: [
-			...query(BUDGET),
+			...query({ en: "the", ko: "the" }),
 			results,
-			{ key: "ArrowDown" },
-			{ key: "ArrowDown" },
+			...Array.from({ length: 10 }, (): Step => ({ key: "ArrowDown" })),
 		],
 	},
 	{
 		screen: "quick-search",
-		state: "filters",
-		note: "Operators parsed into chips",
-		steps: [...query("budget type:pdf after:2026-01"), results],
-	},
-	{
-		screen: "quick-search",
-		state: "partial-indexing",
-		note: "Results while 342 files are still indexing",
+		state: "results-max",
+		note: "50 hits, the most `search` returns (MAX_LIMIT): the list scrolls, rows keep their height",
 		setup: (f) => {
-			f.index.progress = {
-				queued: 340,
-				running: 2,
-				done: 1200,
-				failed: 0,
-				paused: false,
+			const search = f.search;
+			f.search = (q) => {
+				const r = search(q);
+				const hits = Array.from({ length: 50 }, (_, i) => {
+					const h = r.hits[i % r.hits.length];
+					return h && { ...h, chunkId: 1000 + i };
+				}).filter((h) => h !== undefined);
+				return { ...r, hits };
 			};
 		},
 		steps: [...query(BUDGET), results],
 	},
 	{
 		screen: "quick-search",
-		state: "no-results",
-		note: "Nothing matches",
+		state: "typing",
+		note: "Query changed, new results not back yet: the last ones stay, dimmed",
+		setup: (f) => {
+			const search = f.search;
+			f.search = (q) => {
+				// The first search answers; every later one hangs.
+				f.hang = ["search"];
+				return search(q);
+			};
+		},
 		steps: [
-			...query({ en: "zebra crossing", ko: "얼룩말" }),
-			{ wait: "main > p:not([role])" },
+			...query(BUDGET),
+			results,
+			...query({ en: "budget plan", ko: "예산 계획" }),
+			{ wait: ".quick-results[data-stale]" },
 		],
 	},
 	{
 		screen: "quick-search",
+		state: "preview",
+		note: "→ on the first hit: expanded context with its source chip",
+		steps: [...query(BUDGET), results, { key: "ArrowRight" }, { wait: ".quick-context" }],
+	},
+	{
+		screen: "quick-search",
+		state: "preview-keyboard",
+		note: "↓ with the preview open moves the preview along",
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "ArrowRight" },
+			{ key: "ArrowDown" },
+			{ wait: ".quick-context" },
+		],
+	},
+	{
+		screen: "quick-search",
+		state: "ask",
+		note: "⇥ switches to Ask, which is not in this version yet",
+		steps: [...query(BUDGET), results, { key: "Tab" }, { wait: ".quick-line" }],
+	},
+	{
+		screen: "quick-search",
+		state: "filters",
+		note: "Operators parsed into chips inside the field",
+		steps: [...query("budget type:pdf after:2026-01"), results],
+	},
+	{
+		screen: "quick-search",
+		state: "filters-no-results",
+		note: "Nothing matches with filters: suggest removing one",
+		steps: [...query("zebra type:pdf after:2026-01"), { wait: ".quick-line" }],
+	},
+	{
+		screen: "quick-search",
+		state: "partial-indexing",
+		note: "Results while 342 files are still indexing: banner and footer status",
+		setup: indexing,
+		steps: [...query(BUDGET), results],
+	},
+	{
+		screen: "quick-search",
+		state: "no-results",
+		note: "Nothing matches",
+		steps: [...query({ en: "zebra crossing", ko: "얼룩말" }), { wait: ".quick-line" }],
+	},
+	{
+		screen: "quick-search",
 		state: "model-missing",
-		note: "Search refused: no embedding model",
+		note: "Search refused: no embedding model (Air-Gap off); ↵ opens Settings › Models",
+		setup: (f) => {
+			airGapOff(f);
+			f.fail.search = "model_missing";
+		},
+		steps: [...query(BUDGET), { wait: ".quick-body .banner" }],
+	},
+	{
+		screen: "quick-search",
+		state: "airgap-blocked",
+		note: "No model and Air-Gap on: the download is blocked, so import a file instead",
 		setup: (f) => {
 			f.fail.search = "model_missing";
 		},
-		steps: [...query(BUDGET), { wait: "[role=alert]" }],
+		steps: [...query(BUDGET), { wait: ".quick-body .banner" }],
 	},
 	{
 		screen: "quick-search",
@@ -269,18 +339,13 @@ export const SCENARIOS: Scenario[] = [
 		setup: (f) => {
 			f.fail.open_source = "source_not_found";
 		},
-		steps: [
-			...query(BUDGET),
-			results,
-			{ key: "Enter" },
-			{ wait: "[role=alert]" },
-		],
+		steps: [...query(BUDGET), results, { key: "Enter" }, { wait: "[role=alert]" }],
 	},
 	{
 		screen: "quick-search",
 		state: "copied",
-		note: "⌘C copied the citation",
-		steps: [...query(BUDGET), results, { key: "c", meta: true }],
+		note: "⌘C copied the citation: a toast for 1.5s",
+		steps: [...query(BUDGET), results, { key: "c", meta: true }, { wait: ".toast" }],
 	},
 
 	// Main window: the library (docs/design/ia.md)

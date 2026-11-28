@@ -27,6 +27,8 @@ type Props = {
 	description?: string;
 	action?: { label: string; altText: string; onClick(): void };
 	closeLabel: string;
+	/** Milliseconds before it closes; the provider's 4000 when omitted. */
+	duration?: number;
 };
 
 export function Toast({
@@ -36,9 +38,15 @@ export function Toast({
 	description,
 	action,
 	closeLabel,
+	duration,
 }: Props) {
 	return (
-		<T.Root className="toast" open={open} onOpenChange={onOpenChange}>
+		<T.Root
+			className="toast"
+			open={open}
+			onOpenChange={onOpenChange}
+			duration={duration}
+		>
 			<div className="toast-text">
 				<T.Title className="toast-title">{title}</T.Title>
 				{description && (

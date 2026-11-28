@@ -63,6 +63,12 @@ describe("keyboard", () => {
     expect(keyCommand(key("c"), false)).toBeNull();
   });
 
+  it("never copies an unmasked citation on Shift+Cmd+C", () => {
+    expect(
+      keyCommand({ key: "C", metaKey: true, shiftKey: true }, false),
+    ).toBeNull();
+  });
+
   it("leaves Cmd+C to the input when it has selected text", () => {
     expect(keyCommand(key("c", true), true)).toBeNull();
   });

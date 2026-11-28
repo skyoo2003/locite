@@ -1,0 +1,248 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The quick-search panel (QuickSearchModal). The window is transparent with HUD vibrancy and a
+ * 12px radius (tauri.conf.json); the page draws only what sits on that material. */
+:root:has(.quick) {
+	background: transparent;
+}
+#root:has(> .quick) {
+	padding: 0;
+}
+
+.quick {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	max-height: var(--quick-max-height);
+	overflow: hidden;
+	border-radius: var(--radius-panel);
+	background: var(--bg-elevated);
+}
+/* Over the native material the page stays see-through (main.tsx sets data-vibrancy). */
+:root[data-vibrancy] .quick {
+	background: transparent;
+}
+
+.quick-enter {
+	animation: quick-in var(--duration-fast) var(--ease-out);
+}
+@keyframes quick-in {
+	from {
+		opacity: 0;
+		transform: scale(0.98);
+	}
+}
+
+/* Input row: icon, field with filter chips, Search | Ask, Air-Gap dot. */
+.quick-input {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--space-12);
+	height: var(--quick-input-height);
+	padding: 0 var(--space-16);
+}
+.quick-field.searchfield {
+	flex: 1;
+	gap: var(--space-12);
+	height: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+}
+/* The whole panel is the field, as in Spotlight: the caret shows focus, not a ring. */
+.quick-field.searchfield:focus-within {
+	outline: none;
+}
+.quick-field .searchfield-icon {
+	width: 20px;
+	height: 20px;
+}
+.quick-field .searchfield-input {
+	font-size: var(--text-quick-input-size);
+	line-height: var(--text-quick-input-line);
+}
+
+.quick-airgap {
+	flex: none;
+	width: var(--space-8);
+	height: var(--space-8);
+	border-radius: var(--radius-pill);
+	background: var(--success);
+}
+/* Off is a hollow ring, so the state never rests on green vs amber alone. */
+.quick-airgap[data-on="false"] {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px var(--warning);
+}
+
+/* Body: tips, a one-line state, or the results with an optional preview. */
+.quick-body {
+	display: flex;
+	flex: 0 1 auto;
+	flex-direction: column;
+	min-height: 0;
+	border-top: 1px solid var(--border-subtle);
+}
+.quick-body:empty {
+	display: none;
+}
+
+.quick-banner {
+	margin: var(--space-8) var(--space-8) 0;
+}
+.quick-banner:last-child {
+	margin-bottom: var(--space-8);
+}
+
+.quick-tips {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+	margin: 0;
+	padding: var(--space-12) var(--space-16);
+	list-style: none;
+	color: var(--fg-secondary);
+	font-size: var(--text-callout-size);
+	line-height: var(--text-callout-line);
+}
+.quick-tips li,
+.quick-line {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-8);
+}
+.quick-tips svg,
+.quick-line svg {
+	flex: none;
+	margin-top: 1px;
+}
+
+.quick-line {
+	margin: 0;
+	padding: var(--space-12) var(--space-16);
+	color: var(--fg-secondary);
+}
+
+/* Placeholders only after a wait the user notices (DESIGN.md: skeleton after 150ms). */
+.quick-loading {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+	padding: var(--space-8) var(--space-16);
+	animation: quick-appear 1ms linear var(--delay-skeleton) both;
+}
+.quick-loading .skeleton {
+	height: calc(var(--hit-height) - var(--space-8));
+}
+@keyframes quick-appear {
+	from {
+		visibility: hidden;
+	}
+}
+
+.quick-results {
+	display: flex;
+	min-height: 0;
+}
+.quick-list {
+	flex: 1 1 0;
+	min-width: 0;
+	max-height: calc(var(--hit-height) * 8 + var(--space-8));
+	padding: var(--space-4) var(--space-8);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/* Typing: the last results stay, dimmed, until the new ones replace them in one paint. Dimmed by
+ * color, not opacity: opacity takes secondary text under 4.5:1 while the rows still open on ↵. */
+.quick-results[data-stale] .hit {
+	color: var(--fg-secondary);
+}
+.quick-results[data-stale] .hit[aria-selected="true"] {
+	background: var(--bg-selected-inactive);
+	color: var(--fg-primary);
+}
+.quick-results[data-stale] .hit[aria-selected="true"] :is(.hit-where, .hit-snippet) {
+	color: var(--fg-secondary);
+}
+
+.quick-group {
+	padding: var(--space-4) var(--space-8) 0;
+	color: var(--fg-tertiary);
+	font-size: var(--text-subheadline-size);
+	font-weight: var(--text-headline-weight);
+	line-height: var(--text-subheadline-line);
+}
+.quick-group:not(:first-child),
+[role="group"] + [role="group"] .quick-group {
+	margin-top: var(--space-4);
+}
+
+/* Preview: the list keeps 45%, the selected hit's context takes the rest. */
+.quick[data-preview] .quick-list {
+	flex: 0 0 45%;
+}
+/* Too narrow for the location next to the name; the preview's source chip carries it. */
+.quick[data-preview] .hit-where {
+	display: none;
+}
+.quick-preview {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-4);
+	min-width: 0;
+	min-height: calc(var(--hit-height) * 6);
+	max-height: calc(var(--hit-height) * 8 + var(--space-8));
+	padding: var(--space-12) var(--space-16);
+	border-left: 1px solid var(--border-subtle);
+}
+.quick-preview .source-chip {
+	max-width: 100%;
+}
+.quick-preview-meta {
+	color: var(--fg-secondary);
+	font-size: var(--text-callout-size);
+	line-height: var(--text-callout-line);
+}
+.quick-preview-text {
+	position: relative;
+	flex: 1;
+	align-self: stretch;
+	margin-top: var(--space-4);
+	overflow-y: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.quick-context {
+	color: var(--fg-secondary);
+}
+.quick-preview mark {
+	background: var(--highlight-mark);
+	color: var(--fg-primary);
+}
+
+/* Footer: the keys that work right now, and the index status when results are partial. */
+.quick-footer {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--space-12);
+	height: var(--quick-footer-height);
+	padding: 0 var(--space-16);
+	overflow: hidden;
+	border-top: 1px solid var(--border-subtle);
+	color: var(--fg-secondary);
+	font-size: var(--text-subheadline-size);
+	line-height: var(--text-subheadline-line);
+	white-space: nowrap;
+}
+.quick-hint {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-4);
+}
+.quick-status {
+	margin-left: auto;
+}
