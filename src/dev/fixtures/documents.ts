@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // 30 synthetic documents for the UI harness. Invented text only: no real content, names, or paths.
+import type { ChunkContext } from "../../ipc/ChunkContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
 import type { SearchHit } from "../../ipc/SearchHit";
 import type { SearchResults } from "../../ipc/SearchResults";
@@ -348,5 +349,18 @@ export function searchFixtures(query: string): SearchResults {
 		topScore: hits.length ? 0.82 : 0,
 		scores: hits.map((h) => h.score),
 		filters,
+	};
+}
+
+/** A stand-in for `expand_context`: the fixture's snippet with invented text on either side. */
+export function contextFixture(chunkId: number): ChunkContext | null {
+	const doc = DOCUMENTS.find((d) => d.docId * 10 === chunkId);
+	if (!doc) return null;
+	return {
+		before:
+			"The section opens with the background for this decision and the figures from the previous period. ",
+		text: doc.snippet,
+		after:
+			" The next paragraph lists the open questions, who owns each one, and when the team will revisit them.",
 	};
 }

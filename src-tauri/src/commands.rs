@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -26,6 +27,7 @@ use crate::rag::error::ModelError;
 use crate::rag::hybrid::{self, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
+use crate::rag::vector_store::ChunkContext;
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
 use crate::security::pii_guard;
@@ -35,6 +37,27 @@ use crate::storage::documents::{FailedDocument, FolderInfo};
 use crate::update::{self, error::UpdateError, AvailableUpdate};
 
 // Quick-search window set.
+
+/// How long a search waits for an installed model that is still loading at startup.
+const MODEL_LOAD_WAIT: Duration = Duration::from_secs(30);
+
+/// `ready()` once it is Some, polling while `pending()` holds, up to `limit`.
+fn wait_while<T>(
+    pending: impl Fn() -> bool,
+    limit: Duration,
+    mut ready: impl FnMut() -> Option<T>,
+) -> Option<T> {
+    let start = Instant::now();
+    loop {
+        if let Some(t) = ready() {
+            return Some(t);
+        }
+        if !pending() || start.elapsed() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 const DEFAULT_LIMIT: u32 = 10;
 const MAX_LIMIT: u32 = 50;
@@ -50,9 +73,14 @@ pub async fn search<R: Runtime>(
     // Each search means the user is typing; the indexer yields while they do.
     let _ = app.emit(desktop::FOCUS_EVENT, true);
     tauri::async_runtime::spawn_blocking(move || {
-        let service = app
-            .try_state::<SearchService>()
-            .ok_or_else(AppError::model_missing)?;
+        let loading = || {
+            app.try_state::<ModelManager>()
+                .is_some_and(|m| m.embedder_load_claimed())
+        };
+        let service = wait_while(loading, MODEL_LOAD_WAIT, || {
+            app.try_state::<SearchService>()
+        })
+        .ok_or_else(AppError::model_missing)?;
         let db = app
             .try_state::<Arc<Db>>()
             .ok_or_else(|| AppError::internal("storage is not open"))?;
@@ -167,6 +195,30 @@ pub async fn copy_citation<R: Runtime>(app: AppHandle<R>, chunk_id: i64) -> Resu
     })
     .await
     .map_err(|_| AppError::internal("copy citation task failed"))?
+}
+
+/// A hit's chunk with the text around it, for the quick-search preview.
+#[tauri::command]
+pub async fn expand_context<R: Runtime>(
+    app: AppHandle<R>,
+    chunk_id: i64,
+) -> Result<ChunkContext, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        db.chunk_context(ChunkId(chunk_id))
+            .map_err(|_| AppError::internal("source could not be read"))?
+            .ok_or_else(source_not_found)
+    })
+    .await
+    .map_err(|_| AppError::internal("expand context task failed"))?
+}
+
+/// Air-Gap on or off, for windows that may not read the other settings.
+#[tauri::command]
+pub fn get_air_gap(net: State<'_, net::Client>) -> bool {
+    net.guard().is_enabled()
 }
 
 fn pbcopy(text: &str) -> std::io::Result<()> {
@@ -829,6 +881,41 @@ pub fn read_legal_text(which: crate::about::LegalText) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::wait_while;
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_search_waits_for_a_loading_model_and_not_for_a_missing_one() {
+        // Loading: the service appears on the third look.
+        let looks = Cell::new(0);
+        let got = wait_while(
+            || true,
+            Duration::from_secs(5),
+            || {
+                looks.set(looks.get() + 1);
+                (looks.get() == 3).then_some("service")
+            },
+        );
+        assert_eq!(got, Some("service"));
+
+        // No load running: no wait at all.
+        let start = Instant::now();
+        assert_eq!(
+            wait_while(|| false, Duration::from_secs(5), || None::<()>),
+            None
+        );
+        assert!(start.elapsed() < Duration::from_millis(40));
+
+        // A load that never finishes gives up at the limit.
+        let start = Instant::now();
+        assert_eq!(
+            wait_while(|| true, Duration::from_millis(120), || None::<()>),
+            None
+        );
+        assert!(start.elapsed() >= Duration::from_millis(120));
+    }
+
     use super::*;
 
     /// Overwrites the clipboard, so it runs only on request.

@@ -103,6 +103,9 @@
 	--text-footnote-size: 10px;
 	--text-footnote-line: 13px;
 	--text-footnote-weight: 400;
+	/* The quick-search field only, sized like Spotlight's; not a text style for anything else. */
+	--text-quick-input-size: 20px;
+	--text-quick-input-line: 24px;
 	--space-4: 4px;
 	--space-8: 8px;
 	--space-12: 12px;
@@ -115,6 +118,15 @@
 	--radius-panel: 12px;
 	--radius-pill: 999px;
 	--toolbar-height: 52px;
+	/* Quick-search panel: 680 wide, 56 with the input alone, never taller than 520. */
+	--quick-width: 680px;
+	--quick-input-height: 56px;
+	--quick-max-height: 520px;
+	--quick-footer-height: 24px;
+	/* A search hit: a 16px title line and two 14px snippet lines, fixed so arriving results never
+	 * shift the rows around them. */
+	--hit-height: 52px;
+	--delay-skeleton: 150ms;
 	--shadow-popover: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.14);
 	--shadow-panel: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 12px 32px rgb(0 0 0 / 0.22);
 	--duration-fast: 120ms;
@@ -150,6 +162,11 @@
 	--danger: var(--prim-red-l);
 	--highlight-mark: var(--prim-yellow-l);
 	--bg-scrim: color-mix(in srgb, var(--bg-window) 50%, transparent);
+	/* The quick-search panel over native vibrancy. The material takes the color of whatever is behind
+	 * the window, so text on it alone measured 2.0:1 over a dark desktop. With 85% of the theme's
+	 * surface, primary and secondary text keep 4.5:1 over a black or a white desktop in every theme
+	 * (82% is the least; check-contrast.ts). Tertiary would need 94%, so the panel uses secondary. */
+	--bg-vibrant-panel: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
 	--overlay-bbox: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 

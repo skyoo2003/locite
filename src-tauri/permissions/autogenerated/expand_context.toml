@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-expand-context"
+description = "Enables the expand_context command without any pre-configured scope."
+commands.allow = ["expand_context"]
+
+[[permission]]
+identifier = "deny-expand-context"
+description = "Denies the expand_context command without any pre-configured scope."
+commands.deny = ["expand_context"]

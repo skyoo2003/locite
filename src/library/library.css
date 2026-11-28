@@ -103,15 +103,6 @@
 	list-style: none;
 }
 
-.library-results [role="option"] {
-	padding: var(--space-8) var(--space-12);
-	border-radius: var(--radius-control);
-}
-
-.library-results [role="option"] p {
-	margin: var(--space-4) 0 0;
-}
-
 .library-status {
 	margin: 0;
 	color: var(--fg-secondary);

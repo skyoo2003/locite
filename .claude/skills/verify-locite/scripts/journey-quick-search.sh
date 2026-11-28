@@ -26,8 +26,9 @@ log "step 2: type probe"
 osascript -e "tell application \"System Events\" to keystroke \"$PROBE\""
 sleep 0.5
 "$SCRIPTS/shot.sh" quick-search quick-search-typed >/dev/null
-ax_until "$RUN/quick-search-ax.txt" "desc=Search value=$PROBE" || fail "search field (aria-label=Search) does not hold the probe; see quick-search-ax.txt"
-log "  field aria-label=Search value=$PROBE"
+# The field's label follows the UI language ("검색" on a Korean Mac), so match the role, not the label.
+ax_until "$RUN/quick-search-ax.txt" "AXComboBox .*value=$PROBE" || fail "search field (AXComboBox) does not hold the probe; see quick-search-ax.txt"
+log "  search field value=$PROBE"
 
 log "step 3: Escape"
 osascript -e 'tell application "System Events" to key code 53'
@@ -39,7 +40,7 @@ log "step 4: reopen, field must be empty"
 osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
 sleep 1
 [ "$(state)" = 1 ] || fail "popup did not reopen"
-ax_until "$RUN/quick-search-reopen-ax.txt" "AXComboBox title=Search" || fail "search field not found after reopen"
+ax_until "$RUN/quick-search-reopen-ax.txt" "AXComboBox " || fail "search field not found after reopen"
 grep -q "value=$PROBE" "$RUN/quick-search-reopen-ax.txt" && fail "probe still in the field after Escape"
 "$SCRIPTS/shot.sh" quick-search quick-search-reopened >/dev/null
 

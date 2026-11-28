@@ -861,3 +861,33 @@ The main window was one scrolling page of settings panels with no search, no sid
 | tauri feature `macos-private-api` | 2 | Apache-2.0 OR MIT | None | Transparent window for sidebar vibrancy |
 | tauri feature `image-png` | 2 | Apache-2.0 OR MIT | None | Decode the tray template PNGs |
 | objc2-foundation feature `NSLocale` | 0.3 | MIT | None | Preferred languages for menu labels |
+
+## ADR-027. Quick-search panel: preview context, Air-Gap state, and its own size (D4)
+
+- Date: 2026-11-29
+- Status: Accepted
+- Design: docs/design/DESIGN.md (quick-search panel), docs/design/audit.md #4–#11
+
+### Context
+
+The quick-search panel was redesigned to behave like Spotlight: a 680px panel that grows with its content up to 520px, HUD vibrancy, a preview of the selected hit, an Air-Gap dot, and an action that opens Settings › Models when the embedding model is missing. The quick-search window could not do four of those with its old capability (search, open, cite, hide, index status, appearance).
+
+### Decision
+
+- New command `expand_context(chunkId) -> ChunkContext { before, text, after }` for the preview (→). It returns the hit's chunk and the parts of the previous and next chunks of the same document that the hit does not already hold; chunks overlap by up to 60 tokens, and the overlap is cut using the chunks' char offsets. It reads one SQL row in `spawn_blocking`, takes a chunk id the window already got from `search`, returns text the window could already see in snippets, and logs nothing. A chunk that is gone is `source_not_found`. Why a command and not a longer snippet: snippets stay one sentence so results stay two lines, and context is fetched only for the one hit being previewed.
+- New command `get_air_gap() -> bool` for the dot in the input row. `get_settings` would also hand the quick-search window the shortcut and exclude patterns, which it has no use for. Changes arrive on the existing `settings://air-gap` event.
+- `open_settings` is now granted to quick search, so the model-missing line (and Return) open Settings › Models. ADR-026 kept it to `main`; it shows a window and reads nothing.
+- `core:window:allow-set-size`: the page sets the window's height to the panel's on every resize (ResizeObserver), so the transparent area under a short panel does not swallow clicks or keep focus. tauri.conf.json opens the window at the tallest size, 680x520, with `transparent`, `shadow`, and `windowEffects` `hudWindow`, state `active`, radius 12. `desktop::QUICK_SEARCH_SIZE` keeps the 520 for placing the window on screen.
+- Copy Masked (⇧⌘C) stays out of the panel and its footer: `pii_guard::before_copy` is still a no-op (roadmap week 9). ⇧⌘C used to fall through to ⌘C and copy the unmasked citation, in quick search and in the library; `keyCommand` now ignores it.
+- No virtualization: `search` returns at most 50 hits (`MAX_LIMIT`) and quick search asks for 10. With 50 hits the results paint 32ms (p95) after the response in the harness (`pnpm ui:perf`), so a windowed list would add code for no measured gain. Rows have a fixed height (`--hit-height`), so arriving results never move the rows around them.
+
+### Consequences
+
+- The quick-search capability grows from 8 to 12 permissions; all of them read local state or affect only Locite's own windows. The ACL test checks `get_air_gap` and `expand_context` from quick search, and that `main` and `settings` cannot call them.
+- If `MAX_LIMIT` ever rises well above 50, measure again with `pnpm ui:perf` before deciding on virtualization.
+
+### Amendments (2026-11-29, verified in the running app)
+
+- Over `hudWindow` the light material takes the color of whatever is behind the window. Secondary text on it measured 2.0:1 over a dark terminal (window capture). Under vibrancy the panel is now tinted with `--bg-vibrant-panel` (85% of `--bg-elevated`), and `--fg-tertiary` reads as `--fg-secondary` inside it. `check-contrast.ts` checks primary and secondary text on the tint over a black and a white desktop in every theme: 82% is the least that passes; tertiary would need 94%, which leaves almost no material visible. Measured in the app: 4.9:1 for secondary text and for the row dates.
+- A search sent while the installed model is still loading after launch now waits for it (up to 30s) instead of returning `model_missing`. `load_model` claims the load before its thread starts, so the claim covers the whole load; with no model installed, or when loading fails, the claim is released and `search` returns `model_missing` at once.
+- Found while verifying the panel, fixed separately in #62: a main-thread deadlock between the scheduler's menu update and the quick-search focus event left the panel on screen, with the shortcut dead, after every second search (also on main). Without #62 the panel's hide on focus loss is unreliable.

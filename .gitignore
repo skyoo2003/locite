@@ -7,3 +7,4 @@ models/*/
 !models/licenses/
 ui-snapshots/
 ui-snapshots-before/
+ui-demo/

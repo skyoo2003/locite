@@ -58,6 +58,7 @@ export function useLibrarySearch(query: string) {
 			{
 				key: e.key,
 				metaKey: e.metaKey,
+				shiftKey: e.shiftKey,
 				isComposing: e.nativeEvent.isComposing,
 			},
 			el.selectionStart !== el.selectionEnd,

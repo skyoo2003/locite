@@ -26,6 +26,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::search,
         commands::open_source,
         commands::copy_citation,
+        commands::expand_context,
+        commands::get_air_gap,
         commands::hide_window,
         commands::list_folders,
         commands::add_watched_folder,
@@ -102,27 +104,32 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
 }
 
 /// Loads the first installed embedding model off the main thread, then starts search and
-/// indexing. Until it is managed, or if it fails, `search` returns `model_missing` and nothing is
-/// indexed. Called at startup and after a model install; only the first successful call loads.
+/// indexing. While it loads, `search` waits for it; with no model, or if loading fails, `search`
+/// returns `model_missing` and nothing is indexed. Called at startup and after a model install;
+/// only the first successful call loads.
 pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
+    // Claimed here, before the thread starts, so no search in between mistakes the load for no model.
+    match app.try_state::<rag::models::ModelManager>() {
+        Some(models) if models.claim_embedder_load() => {}
+        _ => return,
+    }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (Some(models), Some(db)) = (
-            app.try_state::<rag::models::ModelManager>(),
-            app.try_state::<Arc<storage::db::Db>>(),
-        ) else {
+        let Some(models) = app.try_state::<rag::models::ModelManager>() else {
+            return;
+        };
+        let Some(db) = app.try_state::<Arc<storage::db::Db>>() else {
+            models.release_embedder_load();
             return;
         };
         let installed = rag::embedder::MODELS
             .iter()
             .find(|s| models.is_installed(s.id));
         let Some(spec) = installed else {
+            models.release_embedder_load();
             tracing::info!("no embedding model installed; search is off");
             return;
         };
-        if !models.claim_embedder_load() {
-            return;
-        }
         match rag::embedder::BertEmbedder::load(models.dir(), spec.id) {
             Ok(e) => {
                 let e = Arc::new(e);
@@ -383,9 +390,9 @@ mod tests {
         ] {
             assert_acl_denied(invoke(&settings, cmd));
         }
-        for cmd in ["open_settings", "set_menu_context"] {
-            assert_acl_denied(invoke(&quick, cmd));
-        }
+        assert_acl_denied(invoke(&quick, "set_menu_context"));
+        assert_acl_denied(invoke(&main, "get_air_gap"));
+        assert_acl_denied(invoke(&settings, "expand_context"));
         for cmd in [
             "set_air_gap",
             "set_shortcut",
@@ -459,6 +466,11 @@ mod tests {
         let guard =
             security::airgap::AirGapGuard::load(&app.state::<Arc<storage::db::Db>>()).unwrap();
         app.manage(net::Client::new(Arc::new(guard)).unwrap());
+        let air_gap = invoke(&quick, "get_air_gap").unwrap();
+        assert!(air_gap.deserialize::<bool>().unwrap());
+        let chunk = || tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": 1 }));
+        let err = invoke_with(&quick, "expand_context", chunk()).expect_err("no chunk 1");
+        assert_eq!(err["code"], "source_not_found", "got {err}");
         let list = invoke(&settings, "list_models").unwrap();
         let list = list.deserialize::<serde_json::Value>().unwrap();
         assert_eq!(list[0]["id"], rag::embedder::MODELS[0].id);

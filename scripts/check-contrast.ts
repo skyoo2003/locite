@@ -116,6 +116,11 @@ if (JSON.stringify([...dark]) !== JSON.stringify([...systemDark]))
 		'the prefers-color-scheme: dark block differs from [data-theme="dark"]',
 	);
 
+const DESKTOPS: Record<string, Rgba> = {
+	black: { r: 0, g: 0, b: 0, a: 1 },
+	white: { r: 1, g: 1, b: 1, a: 1 },
+};
+
 let checked = 0;
 for (const [theme, layers] of Object.entries(THEMES)) {
 	for (const increase of [false, true]) {
@@ -132,6 +137,20 @@ for (const [theme, layers] of Object.entries(THEMES)) {
 				failures.push(
 					`${theme}${increase ? " + Increase Contrast" : ""}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1, needs ${min}:1`,
 				);
+		}
+		// The quick-search tint sits on native vibrancy, which can show anything: check text on it
+		// over the two extremes of the desktop behind the window.
+		for (const [desk, under] of Object.entries(DESKTOPS)) {
+			const b = over(resolve(decls, "var(--bg-vibrant-panel)"), under);
+			// quick-search.css maps --fg-tertiary to --fg-secondary on the tint.
+			for (const fg of ["--fg-primary", "--fg-secondary"]) {
+				const ratio = contrast(over(resolve(decls, `var(${fg})`), b), b);
+				checked++;
+				if (ratio < 4.5)
+					failures.push(
+						`${theme}${increase ? " + Increase Contrast" : ""}: ${fg} on --bg-vibrant-panel over a ${desk} desktop is ${ratio.toFixed(2)}:1, needs 4.5:1`,
+					);
+			}
 		}
 	}
 }
