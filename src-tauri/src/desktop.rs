@@ -160,7 +160,7 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
             _ => menu::Key::Other,
         };
         let focused = *focused;
-        menu::update(app, |c| {
+        menu::update(app, move |c| {
             if focused {
                 c.key = Some(key);
             } else if c.key == Some(key) {
@@ -399,7 +399,20 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-fn update_tray_state<R: Runtime>(tray: &Tray<R>, change: impl FnOnce(&mut TrayState)) {
+/// On the main thread, like `menu::update` and for the same reason: the icon setters run there.
+fn update_tray_state<R: Runtime>(
+    app: &AppHandle<R>,
+    change: impl FnOnce(&mut TrayState) + Send + 'static,
+) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = handle.try_state::<Tray<R>>() {
+            apply_tray_state(&tray, change);
+        }
+    });
+}
+
+fn apply_tray_state<R: Runtime>(tray: &Tray<R>, change: impl FnOnce(&mut TrayState)) {
     let Ok(mut state) = tray.state.lock() else {
         return;
     };
@@ -456,7 +469,7 @@ pub fn set_tray_index<R: Runtime>(app: &AppHandle<R>, progress: Option<IndexProg
         return;
     };
     let _ = tray.index.set_text(index_label(lang(), progress));
-    update_tray_state(&tray, |s| {
+    update_tray_state(app, move |s| {
         s.indexing = progress.is_some_and(|p| p.queued + p.running > 0);
         s.paused = progress.is_some_and(|p| p.paused);
     });
@@ -464,7 +477,7 @@ pub fn set_tray_index<R: Runtime>(app: &AppHandle<R>, progress: Option<IndexProg
 
 /// Called with each scheduler decision. `None` until indexing starts.
 pub fn set_tray_schedule<R: Runtime>(app: &AppHandle<R>, current: Option<Current>) {
-    menu::update(app, |c| c.schedule = current);
+    menu::update(app, move |c| c.schedule = current);
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
@@ -480,7 +493,7 @@ pub fn set_tray_schedule<R: Runtime>(app: &AppHandle<R>, current: Option<Current
         },
     ));
     let _ = tray.pause.set_enabled(current.is_some());
-    update_tray_state(&tray, |s| {
+    update_tray_state(app, move |s| {
         s.paused = current.is_some_and(|c| c.state == SchedState::Paused)
     });
 }
@@ -492,7 +505,7 @@ pub fn set_tray_air_gap<R: Runtime>(app: &AppHandle<R>, on: bool) {
         let _ = tray
             .air_gap
             .set_text(s(lang(), if on { S::AirGapOn } else { S::AirGapOff }));
-        update_tray_state(&tray, |s| s.air_gap = on);
+        update_tray_state(app, move |s| s.air_gap = on);
     }
 }
 
