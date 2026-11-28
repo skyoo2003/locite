@@ -163,8 +163,9 @@
 	--highlight-mark: var(--prim-yellow-l);
 	--bg-scrim: color-mix(in srgb, var(--bg-window) 50%, transparent);
 	/* The quick-search panel over native vibrancy. The material takes the color of whatever is behind
-	 * the window, so text on it alone measured 2.0:1 over a dark desktop; 85% of the theme's surface
-	 * keeps every text token at 4.5:1 even over black (76% is the least that does). */
+	 * the window, so text on it alone measured 2.0:1 over a dark desktop. With 85% of the theme's
+	 * surface, primary and secondary text keep 4.5:1 over a black or a white desktop in every theme
+	 * (82% is the least; check-contrast.ts). Tertiary would need 94%, so the panel uses secondary. */
 	--bg-vibrant-panel: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
 	--overlay-bbox: color-mix(in srgb, var(--accent) 28%, transparent);
 }

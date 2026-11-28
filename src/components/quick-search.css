@@ -18,8 +18,10 @@
 	background: var(--bg-elevated);
 }
 /* Over the native material (main.tsx sets data-vibrancy) the blur shows through a tint that keeps
- * text contrast whatever is behind the window. */
+ * text contrast whatever is behind the window. Tertiary text would fail on it, so it reads as
+ * secondary here (tokens.css, --bg-vibrant-panel). */
 :root[data-vibrancy] .quick {
+	--fg-tertiary: var(--fg-secondary);
 	background: var(--bg-vibrant-panel);
 }
 
