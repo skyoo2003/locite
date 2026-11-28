@@ -297,15 +297,21 @@ fn section_name(section: Section) -> &'static str {
 }
 
 /// Changes the menu context and re-applies enablement. A no-op before `install`.
-pub fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Ctx)) {
-    let Some(menu) = app.try_state::<AppMenu<R>>() else {
-        return;
-    };
-    let Ok(mut ctx) = menu.ctx.lock() else {
-        return;
-    };
-    change(&mut ctx);
-    apply(&menu.items, &ctx);
+/// Runs on the main thread (inline when called there, queued otherwise). Menu setters always run on
+/// the main thread, so a caller on another thread holding `ctx` would wait for a main thread that
+/// may itself be waiting for `ctx`: the scheduler and a quick-search focus event deadlocked so.
+pub fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Ctx) + Send + 'static) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(menu) = handle.try_state::<AppMenu<R>>() else {
+            return;
+        };
+        let Ok(mut ctx) = menu.ctx.lock() else {
+            return;
+        };
+        change(&mut ctx);
+        apply(&menu.items, &ctx);
+    });
 }
 
 fn apply<R: Runtime>(i: &Items<R>, c: &Ctx) {
@@ -348,7 +354,7 @@ pub fn set_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: &str, registered: 
             .quick_search
             .set_accelerator(registered.then_some(shortcut));
     }
-    update(app, |c| c.shortcut_registered = registered);
+    update(app, move |c| c.shortcut_registered = registered);
 }
 
 fn emit_main<R: Runtime>(app: &AppHandle<R>, action: MenuAction) {
