@@ -885,3 +885,8 @@ The quick-search panel was redesigned to behave like Spotlight: a 680px panel th
 
 - The quick-search capability grows from 8 to 12 permissions; all of them read local state or affect only Locite's own windows. The ACL test checks `get_air_gap` and `expand_context` from quick search, and that `main` and `settings` cannot call them.
 - If `MAX_LIMIT` ever rises well above 50, measure again with `pnpm ui:perf` before deciding on virtualization.
+
+### Amendments (2026-11-29, verified in the running app)
+
+- Over `hudWindow` the light material takes the color of whatever is behind the window. Secondary text on it measured 2.0:1 over a dark terminal (window capture). Under vibrancy the panel is now tinted with `--bg-vibrant-panel` (85% of `--bg-elevated`): 4.9:1 measured on the same backdrop, and 76% is the least that keeps 4.5:1 over black. The blur still shows faintly through the tint.
+- `menu::update` and the tray state update now run on the main thread. The scheduler thread held the menu context lock while a menu setter waited for the main thread, and the main thread, handling a quick-search focus event, waited for that lock. The panel then stayed on screen while Rust believed it hidden, and the shortcut stopped working. Main had the same bug: every second show after a search stuck (2 of 5 trials). With the fix: 10 of 10.

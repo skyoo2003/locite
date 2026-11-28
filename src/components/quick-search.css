@@ -17,9 +17,10 @@
 	border-radius: var(--radius-panel);
 	background: var(--bg-elevated);
 }
-/* Over the native material the page stays see-through (main.tsx sets data-vibrancy). */
+/* Over the native material (main.tsx sets data-vibrancy) the blur shows through a tint that keeps
+ * text contrast whatever is behind the window. */
 :root[data-vibrancy] .quick {
-	background: transparent;
+	background: var(--bg-vibrant-panel);
 }
 
 .quick-enter {
