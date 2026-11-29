@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BRAND=src-tauri/src/brand.rs
-TARGETS=(src-tauri/src src src-tauri/capabilities index.html)
+TARGETS=(src-tauri/src src src-tauri/capabilities index.html site/src site/build.mjs)
 
 # String literals of `pub const NAME ... ;`, which may span lines (rustfmt wraps long arrays).
 values() {
