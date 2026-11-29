@@ -46,6 +46,8 @@ export function Toast({
 			open={open}
 			onOpenChange={onOpenChange}
 			duration={duration}
+			// Polite: VoiceOver reads it after what it is reading instead of cutting in.
+			type="background"
 		>
 			<div className="toast-text">
 				<T.Title className="toast-title">{title}</T.Title>

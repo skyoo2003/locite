@@ -5,7 +5,8 @@ import type { AppError } from "./ipc/AppError";
 import type { SearchHit } from "./ipc/SearchHit";
 import type { SearchResults } from "./ipc/SearchResults";
 import type { SearchUpdate } from "./search";
-import type { ShortcutKeys } from "./ui/KeyboardShortcut";
+import { accelKeys, type ShortcutKeys } from "./ui/KeyboardShortcut";
+import { SHORTCUTS } from "./ui/shortcuts";
 
 /** Results with the query that produced them, so the panel can tell they are out of date. */
 export type Shown = { query: string; results: SearchResults };
@@ -55,12 +56,12 @@ export type Hint = { keys: ShortcutKeys; label: MessageKey };
 
 export function footerHints(body: Body, preview: boolean): Hint[] {
 	if (body.kind === "modelMissing")
-		return [{ keys: { key: "Enter" }, label: "quick.keys.settings" }];
+		return [{ keys: accelKeys(SHORTCUTS.open.accel), label: "quick.keys.settings" }];
 	if (body.kind !== "hits") return [];
 	return [
-		{ keys: { key: "Enter" }, label: "search.keys.open" },
-		{ keys: { meta: true, key: "Enter" }, label: "search.keys.reveal" },
-		{ keys: { meta: true, key: "c" }, label: "search.keys.copy" },
+		{ keys: accelKeys(SHORTCUTS.open.accel), label: "search.keys.open" },
+		{ keys: accelKeys(SHORTCUTS.reveal.accel), label: "search.keys.reveal" },
+		{ keys: accelKeys(SHORTCUTS.copy.accel), label: "search.keys.copy" },
 		preview
 			? { keys: { key: "ArrowLeft" }, label: "quick.keys.hidePreview" }
 			: { keys: { key: "ArrowRight" }, label: "quick.keys.preview" },

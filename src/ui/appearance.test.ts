@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import type { Appearance } from "../ipc/Appearance";
 import { applyAppearance, onAccent } from "./appearance";
 
 function fakeRoot() {
@@ -14,6 +15,14 @@ function fakeRoot() {
 	};
 }
 
+const BASE: Appearance = {
+	theme: "dark",
+	accent: "brand",
+	textSize: "default",
+	systemAccent: null,
+	reduceTransparency: false,
+};
+
 describe("appearance", () => {
 	it("picks the text color that reads on the accent", () => {
 		expect(onAccent("#007aff")).toBe("white");
@@ -27,7 +36,7 @@ describe("appearance", () => {
 		const root = fakeRoot();
 		const el = root as unknown as HTMLElement;
 		applyAppearance(
-			{ theme: "dark", accent: "system", systemAccent: "#ffc600" },
+			{ ...BASE, accent: "system", systemAccent: "#ffc600" },
 			el,
 		);
 		expect(root.dataset.theme).toBe("dark");
@@ -35,9 +44,26 @@ describe("appearance", () => {
 		expect(root.props.get("--fg-on-accent")).toBe("var(--prim-black)");
 
 		applyAppearance(
-			{ theme: "dark", accent: "brand", systemAccent: "#ffc600" },
+			{ ...BASE, accent: "brand", systemAccent: "#ffc600" },
 			el,
 		);
 		expect(root.props.size).toBe(0);
+	});
+
+	it("sets the text size", () => {
+		const root = fakeRoot();
+		applyAppearance({ ...BASE, textSize: "large" }, root as unknown as HTMLElement);
+		expect(root.dataset.textSize).toBe("large");
+	});
+
+	it("draws vibrant windows opaque while Reduce Transparency is on", () => {
+		const root = fakeRoot();
+		const el = root as unknown as HTMLElement;
+		applyAppearance(BASE, el, true);
+		expect(root.dataset.vibrancy).toBe("");
+		applyAppearance({ ...BASE, reduceTransparency: true }, el, true);
+		expect(root.dataset.vibrancy).toBeUndefined();
+		applyAppearance(BASE, el, false);
+		expect(root.dataset.vibrancy).toBeUndefined();
 	});
 });

@@ -42,7 +42,9 @@
 	color: var(--fg-secondary);
 	font-size: var(--text-subheadline-size);
 	line-height: var(--text-subheadline-line);
-	white-space: nowrap;
+	/* A long label wraps inside its own tab instead of running into the next one. */
+	text-align: center;
+	overflow-wrap: anywhere;
 }
 
 .settings-tab:hover {
@@ -52,6 +54,13 @@
 .settings-tab[aria-selected="true"] {
 	background: var(--bg-hover);
 	color: var(--accent-text);
+}
+
+.settings-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
 }
 
 .settings-pane {
@@ -92,16 +101,24 @@
 	border-top: 1px solid var(--border-subtle);
 }
 
+/* Long labels, translations, and Large text push the control under the label, as System Settings
+ * does, instead of past the window edge. */
 .form-row-main {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--space-12);
+	gap: var(--space-8) var(--space-12);
 	min-height: 24px;
 }
 
 .form-row-label {
+	flex: 1 1 12rem;
 	min-width: 0;
+}
+
+.form-row-control {
+	margin-left: auto;
 }
 
 .form-row-control {

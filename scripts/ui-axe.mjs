@@ -1,87 +1,269 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs axe-core (every rule, color-contrast included) on each Components harness state in WebKit,
-// light and dark, en and ko. Prints each violation and exits non-zero if there is any.
-// An argument keeps only names that start with it, e.g. `pnpm ui:axe components-overlays/menu`.
+// Accessibility and layout checks over every UI harness state (src/dev/scenarios.ts), in WebKit at
+// the real window size. Exits non-zero on any finding.
+//   axe       axe-core, every rule (color contrast included), light and dark, en and ko.
+//   keyboard  light en: Tab (with macOS Keyboard Navigation on) reaches every control with a visible focus ring, and focus stays inside
+//             an open dialog but is never trapped anywhere else.
+//   clipping  en-XA (accented, 40% longer) at Default and Large text size: no UI text is cut off
+//             by an `overflow: hidden` box, an ellipsis, a line clamp, or the window edge.
+// An argument keeps only names that start with it, e.g. `pnpm ui:axe main/search`.
 import { createRequire } from "node:module";
-import { webkit } from "playwright";
-import { createServer } from "vite";
+import { listStates, openHarness, pool, settled, theme } from "./harness.mjs";
 
-const only = process.argv[2] ?? "components";
+const only = process.argv[2] ?? "";
 const axePath = createRequire(import.meta.url).resolve("axe-core");
+const WORKERS = 4;
 
-process.env.VITE_MOCK_IPC = "1";
-const server = await createServer({
-  root: new URL("..", import.meta.url).pathname,
-  logLevel: "warn",
-  server: { port: 1422, strictPort: false },
-});
-await server.listen();
-const base = server.resolvedUrls.local[0].replace(/\/$/, "");
-
-const browser = await webkit.launch();
+const harness = await openHarness();
 const problems = [];
-let violations = 0;
-try {
-  const context = await browser.newContext({
-    viewport: { width: 1200, height: 860 },
-    reducedMotion: "reduce",
-  });
-  const page = await context.newPage();
-  await page.goto(`${base}/__harness`);
-  const states = await page
-    .locator("a[data-scenario]")
-    .evaluateAll((as) => as.map((a) => ({ name: a.dataset.scenario, href: a.getAttribute("href") })));
-  const todo = states.filter((s) => s.name.startsWith(only));
-  if (todo.length === 0) throw new Error(`no harness state starts with "${only}"`);
+const findings = { axe: 0, keyboard: 0, clipping: 0 };
+const report = (name, kind, lines) => {
+	findings[kind] += lines.length;
+	console.log(`${name}: ${lines.length} ${kind} finding${lines.length === 1 ? "" : "s"}`);
+	for (const l of lines) console.log(`  ${l}`);
+};
 
-  for (const { name, href } of todo) {
-    await page.emulateMedia({ colorScheme: name.includes("-dark-") ? "dark" : "light" });
-    await page.goto(base + href);
-    const html = page.frameLocator("#window").locator("html[data-harness]");
-    await html.waitFor({ state: "attached", timeout: 15_000 }).catch(() => {});
-    const status = (await html.getAttribute("data-harness").catch(() => null)) ?? "timed out";
-    if (status !== "ready") {
-      problems.push(`${name}: ${status}`);
-      continue;
-    }
-    const frame = page.frame({ url: /\/__harness\/app/ });
-    if (!frame) throw new Error(`${name}: no app frame`);
-    await frame.addScriptTag({ path: axePath });
-    const found = await frame.evaluate(async () => {
-      // Check the app's own accent. The system accent is the user's macOS choice, which the app
-      // follows with a 3:1 floor (appearance.ts: macOS Blue with white is 4.0:1).
-      document.documentElement.style.removeProperty("--accent");
-      document.documentElement.style.removeProperty("--fg-on-accent");
-      // Colors fade even with reduced motion (base.css); let the accent change settle.
-      await new Promise((r) => setTimeout(r, 400));
-      // A modal layer (sheet, alert, menu, select) hides the page from assistive tech and traps
-      // focus, so only what is still exposed is checked; page-level rules then do not apply.
-      const exposed = [...document.body.children].filter(
-        (el) => el.tagName !== "SCRIPT" && el.getAttribute("aria-hidden") !== "true",
-      );
-      const modal = document.querySelector("#page[aria-hidden=true]");
-      const result = await window.axe.run(modal ? { include: exposed } : document, {
-        // Radix portals popups to <body>; each belongs to the trigger that opened it.
-        checks: { region: { options: { regionMatcher: "[data-radix-popper-content-wrapper]" } } },
-      });
-      return result.violations.map((v) => ({
-        id: v.id,
-        help: v.help,
-        nodes: v.nodes.map((n) => `${n.target.join(" ")}${n.failureSummary ? ` (${n.failureSummary.split("\n").slice(1).join("; ").trim()})` : ""}`),
-      }));
-    });
-    const count = found.reduce((n, v) => n + v.nodes.length, 0);
-    violations += count;
-    console.log(`${name}: ${count} violation${count === 1 ? "" : "s"}`);
-    for (const v of found) {
-      console.log(`  ${v.id}: ${v.help}`);
-      for (const n of v.nodes) console.log(`    ${n}`);
-    }
-  }
-  console.log(`ui-axe: ${todo.length - problems.length}/${todo.length} states checked, ${violations} violations`);
-} finally {
-  await browser.close();
-  await server.close();
+async function axe(page) {
+	await page.addScriptTag({ path: axePath });
+	return page.evaluate(async () => {
+		// Check the app's own accent. The system accent is the user's macOS choice, which the app
+		// follows with a 3:1 floor (appearance.ts: macOS Blue with white is 4.0:1).
+		document.documentElement.style.removeProperty("--accent");
+		document.documentElement.style.removeProperty("--fg-on-accent");
+		// Colors fade even with reduced motion (base.css); let the accent change settle.
+		await new Promise((r) => setTimeout(r, 400));
+		// A modal layer (sheet, alert, menu, select) hides the page from assistive tech and traps
+		// focus, so only what is still exposed is checked; page-level rules then do not apply.
+		const modal = document.querySelector(
+			"#page[aria-hidden=true], #root[aria-hidden=true], [aria-modal=true], [role=alertdialog]",
+		);
+		const exposed = [...document.body.children].filter(
+			(el) =>
+				el.tagName !== "SCRIPT" &&
+				el.getAttribute("aria-hidden") !== "true" &&
+				!(el.id === "root" || el.id === "page"),
+		);
+		const result = await window.axe.run(modal ? { include: exposed } : document, {
+			// Radix portals popups to <body>; each belongs to the trigger that opened it.
+			checks: { region: { options: { regionMatcher: "[data-radix-popper-content-wrapper]" } } },
+		});
+		return result.violations.flatMap((v) =>
+			v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} (${v.help})`),
+		);
+	});
 }
-if (problems.length) console.error(problems.join("\n"));
-if (problems.length || violations) process.exit(1);
+
+async function keyboard(page) {
+	const setup = await page.evaluate(() => {
+		// Not 1px focus proxies (Radix Toast's), which hand focus straight on.
+		const shown = (el) => {
+			const r = el.getBoundingClientRect();
+			return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
+		};
+		const all = [
+			...document.querySelectorAll(
+				"a[href], button, input, select, textarea, [tabindex], [contenteditable=true]",
+			),
+		].filter(
+			(el) =>
+				el.tabIndex >= 0 &&
+				!el.disabled &&
+				shown(el) &&
+				!el.closest("[inert], [aria-hidden=true]"),
+		);
+		const dialog = document.querySelector("[role=dialog][aria-modal=true], [role=alertdialog]");
+		const tabbable = dialog ? all.filter((el) => dialog.contains(el)) : all;
+		tabbable.forEach((el, i) => {
+			el.dataset.kb = String(i);
+		});
+		document.activeElement?.blur?.();
+		return { count: tabbable.length, dialog: !!dialog };
+	});
+	const lines = [];
+	const seen = new Set();
+	let last = null;
+	let repeats = 0;
+	// Time fields take a Tab stop per part (hour, minute, AM/PM), so allow a few presses each.
+	for (let i = 0; i < setup.count * 2 + 6 && seen.size < setup.count; i++) {
+		// WebKit's Tab reaches only text fields, as WKWebView does while macOS Keyboard Navigation is
+		// off; Option-Tab reaches every control, as Tab does once a keyboard user turns it on. In a
+		// dialog, Radix pulls focus back from past the last control, which reads as a repeat.
+		await page.keyboard.press("Alt+Tab");
+		const at = await page.evaluate(() => {
+			const el = document.activeElement;
+			if (!el || el === document.body) return null;
+			const ring = (e) => {
+				for (const s of [getComputedStyle(e), getComputedStyle(e, "::after")]) {
+					if (s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) > 0) return true;
+					if (s.boxShadow && s.boxShadow !== "none") return true;
+				}
+				return false;
+			};
+			const desc = `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${el.className && typeof el.className === "string" ? `.${el.className.trim().split(/\s+/).join(".")}` : ""}`;
+			const within = [];
+			for (let e = el.parentElement; e; e = e.parentElement) if (e.dataset.kb) within.push(e.dataset.kb);
+			return {
+				id: el.dataset.kb ?? null,
+				within,
+				inDialog: !!el.closest("[role=dialog][aria-modal=true], [role=alertdialog]"),
+				desc,
+				ring:
+					ring(el) ||
+					(el.parentElement && ring(el.parentElement)) ||
+					// A field that is a window's only control shows focus with its caret.
+					!!el.closest("[data-focus-ring=caret]"),
+			};
+		});
+		if (!at) continue;
+		if (at.id !== null) {
+			if (!at.ring && !seen.has(at.id)) lines.push(`no visible focus ring: ${at.desc}`);
+			seen.add(at.id);
+		} else if (setup.dialog && !at.inDialog) lines.push(`focus left the open dialog: ${at.desc}`);
+		// A roving-focus group (radio group, tab list) hands its own tab stop to an item inside it.
+		for (const id of at.within) seen.add(id);
+		repeats = at.id === last ? repeats + 1 : 0;
+		if (repeats === 4 && setup.count > 1 && !setup.dialog) {
+			lines.push(`focus is stuck on ${at.desc}`);
+			break;
+		}
+		last = at.id;
+	}
+	// Radix wraps from the last control to the first on a plain Tab only; go back the other way.
+	for (let i = 0; setup.dialog && i < setup.count + 2 && seen.size < setup.count; i++) {
+		await page.keyboard.press("Shift+Alt+Tab");
+		const id = await page.evaluate(() => document.activeElement?.dataset?.kb ?? null);
+		if (id !== null) seen.add(id);
+	}
+	if (seen.size < setup.count) {
+		const missed = await page.evaluate(
+			(ids) =>
+				[...document.querySelectorAll("[data-kb]")]
+					.filter((el) => !ids.includes(el.dataset.kb))
+					.map((el) => el.outerHTML.slice(0, 80)),
+			[...seen],
+		);
+		for (const m of missed) lines.push(`not reachable with Tab: ${m}`);
+	}
+	return lines;
+}
+
+async function clipping(page) {
+	return page.evaluate(() => {
+		// Pseudo-localized text (src/i18n.ts `pseudo`): accented letters or the ~ padding.
+		const PSEUDO = /[áéíóúýçñÅÉÎÖÜÝÇÑ~]/;
+		const visuallyHidden = (el) => {
+			for (let e = el; e; e = e.parentElement) {
+				const s = getComputedStyle(e);
+				const r = e.getBoundingClientRect();
+				if (
+					s.clipPath === "inset(50%)" ||
+					(s.clip && s.clip !== "auto") ||
+					(r.width <= 1 && r.height <= 1) ||
+					s.display === "none" ||
+					s.visibility === "hidden"
+				)
+					return true;
+			}
+			return false;
+		};
+		const out = [];
+		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			const text = node.textContent ?? "";
+			const el = node.parentElement;
+			if (!el || !PSEUDO.test(text) || visuallyHidden(el)) continue;
+			// Only the pseudo message itself, `[…]`: a file or folder name beside it may truncate.
+			const range = document.createRange();
+			const open = text.indexOf("[");
+			const close = text.lastIndexOf("]");
+			if (open >= 0 && close > open) {
+				range.setStart(node, open);
+				range.setEnd(node, close + 1);
+			} else range.selectNodeContents(node);
+			const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+			if (rects.length === 0) continue;
+			const cut = (why, box) =>
+				out.push(`${why}: "${text.trim().slice(0, 48)}" in ${box.tagName.toLowerCase()}.${[...box.classList].join(".")}`);
+			const left = Math.min(...rects.map((r) => r.left));
+			const right = Math.max(...rects.map((r) => r.right));
+			const top = Math.min(...rects.map((r) => r.top));
+			const bottom = Math.max(...rects.map((r) => r.bottom));
+			if (right > innerWidth + 1 || left < -1) {
+				cut("past the window edge", el);
+				continue;
+			}
+			// Text wider or taller than the box that lays it out runs into its neighbors.
+			let own = el;
+			while (own.parentElement && /^(inline|contents)$/.test(getComputedStyle(own).display))
+				own = own.parentElement;
+			const o = own.getBoundingClientRect();
+			if (left < o.left - 1 || right > o.right + 1 || top < o.top - 1 || bottom > o.bottom + 1) {
+				cut("spills out of its box", own);
+				continue;
+			}
+			for (let box = el; box && box !== document.body; box = box.parentElement) {
+				const s = getComputedStyle(box);
+				const b = box.getBoundingClientRect();
+				// A scroll container shows the rest on scroll, and what clips it is not this text's box.
+				if (/auto|scroll/.test(s.overflowX + s.overflowY)) break;
+				const hides = (o) => o === "hidden" || o === "clip";
+				if (hides(s.overflowX) && (left < b.left + box.clientLeft - 1 || right > b.left + box.clientLeft + box.clientWidth + 1)) {
+					cut("cut off at the side", box);
+					break;
+				}
+				if (hides(s.overflowY) && (top < b.top + box.clientTop - 1 || bottom > b.top + box.clientTop + box.clientHeight + 1)) {
+					cut("cut off at the bottom", box);
+					break;
+				}
+			}
+		}
+		return [...new Set(out)];
+	});
+}
+
+try {
+	const scenarios = (await listStates(harness.browser, harness.base, "scenario")).filter((s) =>
+		s.name.startsWith(only),
+	);
+	const pseudo = (await listStates(harness.browser, harness.base, "pseudo")).filter((s) =>
+		s.name.startsWith(only),
+	);
+	if (scenarios.length + pseudo.length === 0) throw new Error(`no harness state starts with "${only}"`);
+	const contexts = await Promise.all(
+		Array.from({ length: WORKERS }, () => harness.browser.newContext({ reducedMotion: "reduce" })),
+	);
+	const pages = await Promise.all(contexts.map((c) => c.newPage()));
+	const jobs = [
+		...scenarios.map((s) => ({ ...s, kind: "scenario" })),
+		...pseudo.map((s) => ({ ...s, kind: "pseudo" })),
+	];
+	await pool(jobs, WORKERS, async (s, w) => {
+		const page = pages[w];
+		await page.setViewportSize({ width: s.width, height: s.height });
+		await page.emulateMedia({ colorScheme: theme(s.name) });
+		await page.goto(harness.base + s.app);
+		const status = await settled(page.locator("html[data-harness]"));
+		if (status !== "ready") {
+			problems.push(`${s.name}: ${status}`);
+			return;
+		}
+		if (s.kind === "pseudo") {
+			report(s.name, "clipping", await clipping(page));
+			return;
+		}
+		// Keyboard first: axe changes the accent and injects a script.
+		if (s.name.endsWith("-light-en")) report(s.name, "keyboard", await keyboard(page));
+		report(s.name, "axe", await axe(page));
+	});
+	const total = findings.axe + findings.keyboard + findings.clipping;
+	console.log(
+		`ui-axe: ${jobs.length - problems.length}/${jobs.length} states checked, ${findings.axe} axe, ${findings.keyboard} keyboard, ${findings.clipping} clipping findings`,
+	);
+	if (total) process.exitCode = 1;
+} finally {
+	await harness.close();
+}
+if (problems.length) {
+	console.error(problems.join("\n"));
+	process.exitCode = 1;
+}

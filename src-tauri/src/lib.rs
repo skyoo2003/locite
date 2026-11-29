@@ -10,6 +10,7 @@ pub mod ingest;
 pub mod net;
 pub mod rag;
 pub mod security;
+pub mod shortcuts;
 pub mod sponsor;
 pub mod storage;
 pub mod update;
@@ -47,6 +48,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_supporter,
         commands::set_theme,
         commands::set_accent,
+        commands::set_text_size,
         commands::get_appearance,
         commands::dismiss_sponsor_banner,
         commands::open_sponsor,
@@ -95,7 +97,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         app.manage(net::Client::new(guard)?);
         app.manage(db.clone());
         desktop::setup(app.handle(), &db, air_gap)?;
-        appearance::watch_accent(app.handle().clone());
+        appearance::watch_system(app.handle().clone());
         app.manage(rag::models::ModelManager::new(
             app.path().app_data_dir()?.join("models"),
         ));
@@ -368,6 +370,7 @@ mod tests {
             "set_supporter",
             "set_theme",
             "set_accent",
+            "set_text_size",
             "open_sponsor",
             "list_models",
             "download_model",
@@ -410,6 +413,7 @@ mod tests {
             "set_supporter",
             "set_theme",
             "set_accent",
+            "set_text_size",
             "dismiss_sponsor_banner",
             "open_sponsor",
             "export_diagnostics",
@@ -952,6 +956,12 @@ mod tests {
             (a["theme"].as_str(), a["accent"].as_str()),
             (Some("terminal"), Some("brand"))
         );
+        assert_eq!(a["textSize"], "default");
+        let s = call("set_text_size", serde_json::json!({ "size": "large" }));
+        assert_eq!(s["textSize"], "large");
+        let a = call("get_appearance", serde_json::json!({}));
+        assert_eq!(a["textSize"], "large");
+        assert!(a["reduceTransparency"].is_boolean(), "got {a}");
     }
 
     #[test]

@@ -29,6 +29,8 @@ export function Sheet({
 				<Dialog.Overlay className="sheet-overlay" />
 				<Dialog.Content
 					className="sheet"
+					// Modal: VoiceOver stays inside it, as focus does.
+					aria-modal="true"
 					// Radix warns unless a missing description is opted out explicitly.
 					{...(description ? {} : { "aria-describedby": undefined })}
 					onOpenAutoFocus={() => {

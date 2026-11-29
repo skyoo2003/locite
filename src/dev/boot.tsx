@@ -2,8 +2,9 @@
 // UI harness entry. The `mock-ipc` Vite plugin puts this script before main.tsx in dev with
 // VITE_MOCK_IPC=1, so it runs first:
 //   /__harness                          the list of every screen × state
-//   /__harness?screen=&state=&theme=&lang=   one state in a frame the size of the real window
-//   /__harness/app?screen=&state=&lang=      the real App on mocked IPC (the frame's content)
+//   /__harness?screen=&state=&theme=&lang=&size=   one state in a frame the size of the real window
+//   /__harness/app?screen=&state=&lang=&size=      the real App on mocked IPC (the frame's content)
+// lang is en, ko, or en-XA (the pseudo-locale); size is a Text size setting, default when absent.
 // It sets `data-harness` on <html> to "ready" once the state is reached, or "error: …".
 import { createRoot } from "react-dom/client";
 import { DEBOUNCE_MS } from "../search";
@@ -13,16 +14,22 @@ import { TokensPage } from "./TokensPage";
 import {
 	LANGS,
 	type Lang,
+	PSEUDO,
 	SCENARIOS,
 	type Scenario,
 	type Step,
 	scenario,
+	TEXT_SIZES,
 	THEMES,
 	WINDOWS,
 } from "./scenarios";
+import type { TextSize } from "../ipc/TextSize";
 
 const params = new URL(location.href).searchParams;
-const lang: Lang = params.get("lang") === "ko" ? "ko" : "en";
+const langParam = params.get("lang");
+const pseudoLang = langParam === PSEUDO;
+const lang: Lang = langParam === "ko" ? "ko" : "en";
+const size = (params.get("size") ?? "default") as TextSize;
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const root = document.documentElement;
 
@@ -88,13 +95,14 @@ async function run(step: Step) {
 function startApp(s: Scenario) {
 	// i18n reads navigator.language when main.tsx imports it, which happens after this script.
 	Object.defineProperty(navigator, "language", {
-		get: () => (lang === "ko" ? "ko-KR" : "en-US"),
+		get: () => (pseudoLang ? PSEUDO : lang === "ko" ? "ko-KR" : "en-US"),
 	});
-	root.lang = lang;
+	root.lang = pseudoLang ? PSEUDO : lang;
 	// Sidebar width and the last settings pane live in localStorage; every state starts clean.
 	localStorage.clear();
 	const f = baseFixture();
 	s.setup?.(f);
+	f.settings.textSize = size;
 	const ipc = installMockIpc(WINDOWS[s.screen].label, f);
 	const settle = async () => {
 		// Settled: no command in flight for 300ms (longer than the search debounce).
@@ -134,8 +142,8 @@ function startApp(s: Scenario) {
 	});
 }
 
-const href = (s: Scenario, t: string, l: string) =>
-	`/__harness?screen=${s.screen}&state=${s.state}&theme=${t}&lang=${l}`;
+const href = (s: Scenario, t: string, l: string, z = "default") =>
+	`/__harness?screen=${s.screen}&state=${s.state}&theme=${t}&lang=${l}${z === "default" ? "" : `&size=${z}`}`;
 
 function List() {
 	return (
@@ -165,6 +173,7 @@ function List() {
 										<td key={t + l} style={{ paddingRight: 8 }}>
 											<a
 												data-scenario={`${s.screen}/${s.state}-${t}-${l}`}
+												data-window={`${WINDOWS[s.screen].width}x${WINDOWS[s.screen].height}`}
 												href={href(s, t, l)}
 											>
 												{t}·{l}
@@ -172,6 +181,18 @@ function List() {
 										</td>
 									)),
 								)}
+								{/* Layout checks only: light, every text size. */}
+								{TEXT_SIZES.map((z) => (
+									<td key={z} style={{ paddingRight: 8 }}>
+										<a
+											data-pseudo={`${s.screen}/${s.state}-${PSEUDO}-${z}`}
+											data-window={`${WINDOWS[s.screen].width}x${WINDOWS[s.screen].height}`}
+											href={href(s, "light", PSEUDO, z)}
+										>
+											{PSEUDO}·{z}
+										</a>
+									</td>
+								))}
 							</tr>
 						))}
 					</tbody>
@@ -202,7 +223,7 @@ function Frame({ s }: { s: Scenario }) {
 			<iframe
 				id="window"
 				title={`${s.screen} ${s.state}`}
-				src={`/__harness/app?screen=${s.screen}&state=${s.state}&lang=${lang}`}
+				src={`/__harness/app?screen=${s.screen}&state=${s.state}&lang=${langParam ?? lang}&size=${size}`}
 				width={w.width}
 				height={w.height}
 				// Sets prefers-color-scheme inside the frame (WebKit and Chromium honor it).

@@ -216,14 +216,15 @@
 }
 
 /* Footer: the keys that work right now, and the index status when results are partial. */
+/* Long translations and Large text wrap to a second row; the window follows the panel's height. */
 .quick-footer {
 	display: flex;
 	flex: none;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--space-12);
-	height: var(--quick-footer-height);
-	padding: 0 var(--space-16);
-	overflow: hidden;
+	gap: var(--space-4) var(--space-12);
+	min-height: var(--quick-footer-height);
+	padding: var(--space-4) var(--space-16);
 	border-top: 1px solid var(--border-subtle);
 	color: var(--fg-secondary);
 	font-size: var(--text-subheadline-size);

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// UI text comes from t() (src/i18n.ts): no letters in JSX text or in string props that people read.
+language js
+
+or {
+  JsxText() as $t where {
+    $t <: r"(?s).*[A-Za-z가-힣].*",
+    register_diagnostic(span=$t, message="UI text must come from t() in src/i18n.ts.")
+  },
+  JsxExpressionChild() as $e where {
+    $e <: r"(?s)\{\s*(?:\"[^\"]*[A-Za-z가-힣]|\'[^\']*[A-Za-z가-힣]|`(?:[^`$]|\$\{[^}]*\})*?[A-Za-z가-힣]).*",
+    register_diagnostic(span=$e, message="UI text must come from t() in src/i18n.ts.")
+  },
+  JsxAttribute() as $a where {
+    $a <: r"(?s)(?:aria-label|aria-description|aria-valuetext|title|placeholder|alt|label|description|closeLabel|altText)=(?:\"[^\"]*[A-Za-z가-힣]|\{\s*(?:\"[^\"]*[A-Za-z가-힣]|\'[^\']*[A-Za-z가-힣]|`(?:[^`$]|\$\{[^}]*\})*?[A-Za-z가-힣])).*",
+    register_diagnostic(span=$a, message="UI text must come from t() in src/i18n.ts.")
+  }
+}

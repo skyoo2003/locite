@@ -39,7 +39,6 @@ export function etaText(
 		return t("first.eta.estimating");
 	const minutes = Math.round(((total - finished) * ms) / files / 60_000);
 	if (minutes < 1) return t("first.eta.lessThanMinute");
-	if (minutes === 1) return t("first.eta.minute");
 	return t("first.eta.minutes", { count: minutes });
 }
 

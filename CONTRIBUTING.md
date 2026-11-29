@@ -43,6 +43,9 @@ bash scripts/check-workflows.sh    # secrets and environments only in release.ym
 node scripts/check-npm-licenses.mjs
 bash scripts/check-net-usage.sh    # networking APIs only in src-tauri/src/net; rewrites docs/network-deps.md
 node scripts/check-dist-urls.mjs   # no external URLs in dist/ outside its allow list
+pnpm exec playwright install webkit  # once
+pnpm ui:axe                        # axe, keyboard, and en-XA clipping on every UI harness state
+pnpm ui:snap --check               # key screens against ui-baselines/ (macOS 26; --update accepts a change)
 cd src-tauri
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cargo deny check                   # licenses, advisories, bans, sources

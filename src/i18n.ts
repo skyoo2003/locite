@@ -10,7 +10,7 @@ const en = {
   "search.firstRun": "Add a folder to search",
   "search.firstRunNote":
     "Its documents are indexed on this Mac, and nothing leaves it.",
-  "search.indexing": "Still indexing {count} files. Results may be incomplete.",
+  "search.indexing": "Still indexing {count, plural, one {# file} other {# files}}. Results may be incomplete.",
   "search.modelMissing": "Search is off until the search model is installed.",
   "search.sourceNotFound":
     "That file was moved or deleted. It is being removed from the results.",
@@ -18,6 +18,7 @@ const en = {
   "search.failed": "Search did not finish. Try again.",
   "search.copied": "Citation copied",
   "search.results": "Results",
+  "search.count": "{count, plural, =0 {No results} one {# result} other {# results}}",
   "search.filters": "Filters",
   "search.keys.open": "Open",
   "search.keys.reveal": "Show in Finder",
@@ -42,7 +43,7 @@ const en = {
   "quick.removeFilter": "Try again without a filter: {filters}.",
   "quick.modelMissingAirGap": "Search is off until the search model is installed. Air-Gap is on, so import the model file instead of downloading it.",
   "quick.openModels": "Open Settings › Models",
-  "quick.indexing": "Indexing {count} files",
+  "quick.indexing": "Indexing {count, plural, one {# file} other {# files}}",
   "quick.preview": "Preview",
   "quick.keys.preview": "Preview",
   "quick.keys.hidePreview": "Hide Preview",
@@ -83,12 +84,16 @@ const en = {
   "theme.dark": "Dark",
   "theme.oled_dark": "OLED dark",
   "theme.terminal": "Terminal",
+  "textSize.label": "Text size",
+  "textSize.small": "Small",
+  "textSize.default": "Default",
+  "textSize.large": "Large",
   "accent.label": "Accent color",
   "accent.system": "System",
   "accent.brand": "{app}",
   "folders.heading": "Folders",
   "folders.empty": "No folders yet. Add one to start indexing.",
-  "folders.counts": "{documents} documents, {errors} failed, {skipped} skipped",
+  "folders.counts": "{documents, plural, one {# document} other {# documents}}, {errors} failed, {skipped} skipped",
   "folders.pausedNote": "(paused, left out of search)",
   "folders.unavailable": "(unavailable)",
   "folders.showErrors": "Show Failed Files",
@@ -154,9 +159,9 @@ const en = {
   "schedule.reason.default": "Indexing at a moderate pace.",
   "schedule.pace.none": "nothing runs",
   "schedule.pace.worker": "1 file at a time",
-  "schedule.pace.workers": "{count} files at a time",
+  "schedule.pace.workers": "{count, plural, one {# file} other {# files}} at a time",
   "schedule.pace.workerWaiting": "1 file at a time, search data added later",
-  "schedule.pace.workersWaiting": "{count} files at a time, search data added later",
+  "schedule.pace.workersWaiting": "{count, plural, one {# file} other {# files}} at a time, search data added later",
   "schedule.modeLegend": "Indexing",
   "schedule.mode.auto": "Automatic",
   "schedule.mode.paused": "Paused",
@@ -268,8 +273,9 @@ const en = {
   "evidence.none": "No evidence",
   "answer.notFound": "Not found in your local documents",
   "answer.aiLabel": "AI summary — check the sources",
-  "pii.count": "{count} personal details masked",
+  "pii.count": "{count, plural, one {# personal detail} other {# personal details}} masked",
   "nav.label": "Library",
+  "nav.sidebar": "Sidebar",
   "nav.search": "Search",
   "nav.ask": "Ask",
   "nav.compare": "Compare",
@@ -307,7 +313,10 @@ const en = {
   "shortcuts.library": "Show the library window",
   "shortcuts.addFolder": "Add Folder",
   "shortcuts.find": "Find in the library",
-  "shortcuts.sections": "Search, Ask, Compare, Changes",
+  "shortcuts.search": "Show Search",
+  "shortcuts.ask": "Show Ask",
+  "shortcuts.compare": "Show Compare",
+  "shortcuts.changes": "Show Changes",
   "shortcuts.sidebar": "Show or hide the sidebar",
   "shortcuts.back": "Back",
   "shortcuts.forward": "Forward",
@@ -354,9 +363,7 @@ const en = {
   "onb.folder.dropActive": "Release to add this folder",
   "onb.folder.choose": "Choose Folder…",
   "onb.folder.added": "Added {label}.",
-  "onb.folder.files": "About {count} files to index.",
-  "onb.folder.filesOne": "1 file to index.",
-  "onb.folder.filesNone": "No files here can be indexed yet. Add another folder, or put documents in this one.",
+  "onb.folder.files": "{count, plural, =0 {No files here can be indexed yet. Add another folder, or put documents in this one.} one {# file to index.} other {About # files to index.}}",
   "onb.folder.filesMany": "More than 100,000 files to index. Indexing will take a while, and you can search as it runs.",
   "onb.model.title": "Get the search model",
   "onb.model.body": "Search runs on a model that stays on this Mac. Get it once, in one of two ways.",
@@ -376,7 +383,7 @@ const en = {
   "onb.try.change": "Change…",
   "onb.try.noShortcut": "No shortcut yet",
   "onb.try.placeholder": "Search what is indexed so far",
-  "onb.try.indexing": "{done} of {total} documents indexed. Results grow as indexing runs.",
+  "onb.try.indexing": "{done} of {total, plural, one {# document} other {# documents}} indexed. Results grow as indexing runs.",
   "onb.try.noModel": "Search starts once the search model is installed. Go back a step to get it.",
   "onb.try.waiting": "The search model is loading. Search starts in a moment.",
   "folders.reasonHelp.encrypted": "Remove the password in Preview and save the file. It is then indexed on its own.",
@@ -389,18 +396,17 @@ const en = {
   "error.retry": "Try Again",
   "footer.noFolders": "No folders yet",
   "first.title": "Indexing your documents",
-  "first.counts": "{done} of {total} documents",
+  "first.counts": "{done} of {total, plural, one {# document} other {# documents}}",
   "first.phase.model": "Waiting for the search model. If it is not installed yet, get it in Settings › Models.",
   "first.phase.reading": "Reading documents and adding them to search.",
   "first.phase.adding": "Adding passages to search.",
   "first.phase.paused": "Paused.",
   "first.eta.estimating": "Estimating the time left…",
   "first.eta.lessThanMinute": "Less than a minute left",
-  "first.eta.minute": "About 1 minute left",
-  "first.eta.minutes": "About {count} minutes left",
+  "first.eta.minutes": "{count, plural, one {About # minute left} other {About # minutes left}}",
   "first.canSearch": "You can already search. Results include the documents indexed so far.",
   "first.done": "Indexing finished",
-  "first.doneBody": "{count} documents are ready to search.",
+  "first.doneBody": "{count, plural, one {# document is ready to search.} other {# documents are ready to search.}}",
 };
 
 export type MessageKey = keyof typeof en;
@@ -487,6 +493,10 @@ const ko: Record<MessageKey, string> = {
   "theme.dark": "다크",
   "theme.oled_dark": "OLED 다크",
   "theme.terminal": "터미널",
+  "textSize.label": "글자 크기",
+  "textSize.small": "작게",
+  "textSize.default": "기본",
+  "textSize.large": "크게",
   "accent.label": "강조 색상",
   "accent.system": "시스템",
   "accent.brand": "{app}",
@@ -682,6 +692,7 @@ const ko: Record<MessageKey, string> = {
   "answer.aiLabel": "AI 요약 — 출처를 확인하세요",
   "pii.count": "개인정보 {count}건 가림",
   "nav.label": "라이브러리",
+  "nav.sidebar": "사이드바",
   "nav.search": "검색",
   "nav.ask": "질문",
   "nav.compare": "비교",
@@ -719,7 +730,10 @@ const ko: Record<MessageKey, string> = {
   "shortcuts.library": "라이브러리 윈도우 보기",
   "shortcuts.addFolder": "폴더 추가",
   "shortcuts.find": "라이브러리에서 찾기",
-  "shortcuts.sections": "검색, 질문, 비교, 변경 사항",
+  "shortcuts.search": "검색 보기",
+  "shortcuts.ask": "질문 보기",
+  "shortcuts.compare": "비교 보기",
+  "shortcuts.changes": "변경 사항 보기",
   "shortcuts.sidebar": "사이드바 보기 또는 가리기",
   "shortcuts.back": "뒤로",
   "shortcuts.forward": "앞으로",
@@ -766,9 +780,7 @@ const ko: Record<MessageKey, string> = {
   "onb.folder.dropActive": "놓으면 이 폴더를 추가합니다",
   "onb.folder.choose": "폴더 선택…",
   "onb.folder.added": "{label} 폴더를 추가했습니다.",
-  "onb.folder.files": "파일 약 {count}개를 색인합니다.",
-  "onb.folder.filesOne": "파일 1개를 색인합니다.",
-  "onb.folder.filesNone": "이 폴더에는 아직 색인할 수 있는 파일이 없습니다. 다른 폴더를 추가하거나 이 폴더에 문서를 넣으세요.",
+  "onb.folder.files": "{count, plural, =0 {이 폴더에는 아직 색인할 수 있는 파일이 없습니다. 다른 폴더를 추가하거나 이 폴더에 문서를 넣으세요.} =1 {파일 1개를 색인합니다.} other {파일 약 #개를 색인합니다.}}",
   "onb.folder.filesMany": "색인할 파일이 100,000개가 넘습니다. 시간이 걸리지만 색인하는 동안에도 검색할 수 있습니다.",
   "onb.model.title": "검색 모델 받기",
   "onb.model.body": "검색은 이 Mac 안에 있는 모델로 이루어집니다. 다음 두 방법 중 하나로 한 번만 받으면 됩니다.",
@@ -800,6 +812,7 @@ const ko: Record<MessageKey, string> = {
   "folders.reasonHelp.parse_failed": "파일을 열어 다시 저장한 뒤 다시 시도하세요.",
   "error.retry": "다시 시도",
   "footer.noFolders": "아직 폴더 없음",
+  "search.count": "{count, plural, =0 {결과 없음} other {결과 #개}}",
   "first.title": "문서를 색인하는 중",
   "first.counts": "문서 {total}개 중 {done}개",
   "first.phase.model": "검색 모델을 기다리는 중입니다. 아직 설치하지 않았다면 설정 › 모델에서 받으세요.",
@@ -808,7 +821,6 @@ const ko: Record<MessageKey, string> = {
   "first.phase.paused": "멈췄습니다.",
   "first.eta.estimating": "남은 시간을 계산하는 중…",
   "first.eta.lessThanMinute": "1분 안에 끝남",
-  "first.eta.minute": "약 1분 남음",
   "first.eta.minutes": "약 {count}분 남음",
   "first.canSearch": "지금도 검색할 수 있습니다. 지금까지 색인한 문서에서 결과를 찾습니다.",
   "first.done": "색인을 마쳤습니다",
@@ -818,14 +830,114 @@ const ko: Record<MessageKey, string> = {
 /** Both catalogs, for the voice check (src/i18n.voice.test.ts). */
 export const catalogs = { en, ko };
 
-export const locale = globalThis.navigator?.language ?? "en";
-const messages = locale.toLowerCase().startsWith("ko") ? ko : en;
+const ACCENTS: Record<string, string> = {
+	a: "á", e: "é", i: "í", o: "ó", u: "ú", y: "ý", c: "ç", n: "ñ",
+	A: "Å", E: "É", I: "Î", O: "Ö", U: "Ü", Y: "Ý", C: "Ç", N: "Ñ",
+};
 
-export function t(
-  key: MessageKey,
-  vars: Record<string, string | number> = {},
-): string {
-  return messages[key].replace(/\{(\w+)\}/g, (m, name: string) =>
-    String(vars[name] ?? m),
-  );
+/** Accents the text of `s`, leaving `{arg}` and ICU syntax as they are and recursing into plural
+ * branches. */
+function accent(s: string): string {
+	let out = "";
+	for (let i = 0; i < s.length; i++) {
+		if (s[i] !== "{") {
+			const ch = s.charAt(i);
+			out += ACCENTS[ch] ?? ch;
+			continue;
+		}
+		const end = closing(s, i);
+		const inner = s.slice(i + 1, end);
+		const head = /^\s*\w+\s*,\s*plural\s*,/.exec(inner);
+		out += head
+			? `{${head[0]}${inner.slice(head[0].length).replace(/(=\d+|\w+)(\s*)\{([^{}]*)\}/g, (_, k, sp, b) => `${k}${sp}{${accent(b)}}`)}}`
+			: `{${inner}}`;
+		i = end;
+	}
+	return out;
+}
+
+/** en-XA: every en string accented and about 40% longer, to catch clipped and hard-coded text in
+ * the UI harness. `{arg}` names and ICU syntax stay as they are. */
+export function pseudo(message: string): string {
+	const letters = message.replace(/\{[^{}]*\}/g, "").match(/\p{L}/gu)?.length ?? 0;
+	// In words of up to 6, so the padding wraps as real text would.
+	const pad = "~".repeat(Math.ceil(letters * 0.4)).replace(/(.{6})(?=.)/g, "$1 ");
+	return pad ? `[${accent(message)} ${pad}]` : message;
+}
+
+const requested = globalThis.navigator?.language ?? "en";
+const isPseudo = requested === "en-XA";
+const isKo = requested.toLowerCase().startsWith("ko");
+const messages: Record<MessageKey, string> = isKo
+	? ko
+	: isPseudo
+		? (Object.fromEntries(
+				Object.entries(en).map(([k, v]) => [k, pseudo(v)]),
+			) as Record<MessageKey, string>)
+		: en;
+
+/** The app locale: the catalog's language, with the system's region when it matches. Dates and
+ * numbers use it, so a Korean UI never shows French digits or an English date. */
+export const locale = isPseudo
+	? "en"
+	: requested.toLowerCase().startsWith(isKo ? "ko" : "en")
+		? requested
+		: isKo
+			? "ko"
+			: "en";
+
+const numberFormat = new Intl.NumberFormat(locale);
+const pluralRules = new Intl.PluralRules(locale);
+export const formatNumber = (n: number) => numberFormat.format(n);
+
+type Vars = Record<string, string | number>;
+
+/** The end of the `{…}` group that opens at `start`. */
+function closing(s: string, start: number): number {
+	for (let i = start, depth = 0; i < s.length; i++) {
+		if (s[i] === "{") depth++;
+		else if (s[i] === "}" && --depth === 0) return i;
+	}
+	return s.length;
+}
+
+/** `{n, plural, =0 {…} one {…} other {…}}` with `#` for the number, as in ICU MessageFormat. */
+function plural(n: number, options: string, vars: Vars): string {
+	const branches: Record<string, string> = {};
+	for (let i = 0; i < options.length; ) {
+		const m = /^\s*(=\d+|\w+)\s*\{/.exec(options.slice(i));
+		if (!m) break;
+		const open = i + m[0].length - 1;
+		const end = closing(options, open);
+		branches[m[1] ?? "other"] = options.slice(open + 1, end);
+		i = end + 1;
+	}
+	const body = branches[`=${n}`] ?? branches[pluralRules.select(n)] ?? branches.other ?? "";
+	return format(body.replaceAll("#", formatNumber(n)), vars);
+}
+
+function format(message: string, vars: Vars): string {
+	let out = "";
+	for (let i = 0; i < message.length; i++) {
+		if (message[i] !== "{") {
+			out += message[i];
+			continue;
+		}
+		const end = closing(message, i);
+		const inner = message.slice(i + 1, end);
+		const [name = "", kind] = inner.split(",", 2).map((p) => p.trim());
+		const value = vars[name];
+		if (kind === "plural" && typeof value === "number")
+			out += plural(value, inner.slice(inner.indexOf(",", inner.indexOf(",") + 1) + 1), vars);
+		else if (value === undefined) out += message.slice(i, end + 1);
+		else out += typeof value === "number" ? formatNumber(value) : value;
+		i = end;
+	}
+	return out;
+}
+
+/** The message for `key` with its `{arg}` and ICU `{arg, plural, …}` parts filled; numbers are
+ * formatted for the app locale. */
+export function t(key: MessageKey, vars: Vars = {}): string {
+	return format(messages[key], vars);
 }

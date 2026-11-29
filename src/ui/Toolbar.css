@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The side slots never shrink below their controls; the center (a search field) gives way first. */
 .toolbar {
 	display: grid;
-	grid-template-columns: 1fr auto 1fr;
+	grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
 	align-items: center;
 	gap: var(--space-8);
 	height: var(--toolbar-height);

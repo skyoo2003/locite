@@ -17,6 +17,7 @@ import { Text } from "../ui/Text";
 import type { FirstIndex } from "./firstIndex";
 import { removeFilter, type Sort, versionCount } from "./resultList";
 import { SearchDetail } from "./SearchDetail";
+import { LiveRegion } from "../ui/LiveRegion";
 import type { LibrarySearch } from "./useLibrarySearch";
 
 type Props = {
@@ -208,6 +209,13 @@ export function SearchPage({
 			<p role="status" className="library-status">
 				{status}
 			</p>
+			<LiveRegion
+				text={
+					update.kind === "done" && query.trim()
+						? t("search.count", { count: hits.length })
+						: null
+				}
+			/>
 		</div>
 	);
 }

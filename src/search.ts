@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { matchesAccel } from "./ui/KeyboardShortcut";
+import { SHORTCUTS } from "./ui/shortcuts";
+
 export const DEBOUNCE_MS = 200;
 
 export type Segment = { text: string; match: boolean };
@@ -65,7 +68,9 @@ export type KeyCommand = "up" | "down" | "open" | "reveal" | "copy" | "close";
 type Key = {
   key: string;
   metaKey: boolean;
+  ctrlKey?: boolean;
   shiftKey?: boolean;
+  altKey?: boolean;
   isComposing?: boolean;
 };
 
@@ -73,19 +78,17 @@ type Key = {
 export function keyCommand(e: Key, textSelected: boolean): KeyCommand | null {
   // Enter and arrows during IME composition (Korean, Japanese) belong to the IME.
   if (e.isComposing) return null;
+  if (matchesAccel(e, SHORTCUTS.open.accel)) return "open";
+  if (matchesAccel(e, SHORTCUTS.reveal.accel)) return "reveal";
+  // Exact match: Shift+Cmd+C is Copy Masked (roadmap week 9) and never falls back to this copy.
+  if (matchesAccel(e, SHORTCUTS.copy.accel)) return textSelected ? null : "copy";
   switch (e.key) {
     case "ArrowUp":
       return "up";
     case "ArrowDown":
       return "down";
-    case "Enter":
-      return e.metaKey ? "reveal" : "open";
     case "Escape":
       return "close";
-    case "c":
-    case "C":
-      // Shift+Cmd+C is Copy Masked (roadmap week 9); it never falls back to the unmasked copy.
-      return e.metaKey && !e.shiftKey && !textSelected ? "copy" : null;
     default:
       return null;
   }

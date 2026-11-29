@@ -58,6 +58,11 @@ export function ShortcutSetting() {
     if (shortcut) void save(shortcut);
   };
 
+  const shown = recording
+    ? t("shortcut.recording")
+    : settings
+      ? formatShortcut(settings.shortcut)
+      : "…";
   return (
     <Group title={t("shortcut.heading")}>
       <Row
@@ -74,18 +79,15 @@ export function ShortcutSetting() {
         }
       >
         <Button
-          aria-label={t("shortcut.buttonLabel")}
+          // The visible text leads the name, so Voice Control users can say what they see.
+          aria-label={`${shown}. ${t("shortcut.buttonLabel")}`}
           className="shortcut-recorder"
           disabled={!settings}
           onClick={() => setRecording(true)}
           onKeyDown={onKeyDown}
           onBlur={() => setRecording(false)}
         >
-          {recording
-            ? t("shortcut.recording")
-            : settings
-              ? formatShortcut(settings.shortcut)
-              : "…"}
+          {shown}
         </Button>
       </Row>
     </Group>

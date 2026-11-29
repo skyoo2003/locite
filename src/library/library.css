@@ -73,6 +73,7 @@
 
 .library-search-field {
 	width: min(420px, 40vw);
+	max-width: 100%;
 }
 
 .library-content {

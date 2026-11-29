@@ -26,6 +26,9 @@ import { ProgressBar } from "../ui/ProgressBar";
 import { Switch } from "../ui/Switch";
 import { updateErrorText } from "../update";
 
+/** The algorithm's name, the same in every language, beside the hash a manual import checks. */
+const HASH_NAME = "SHA-256";
+
 /** null until get_settings answers; controls that depend on it stay disabled until then. */
 export type AirGap = {
 	on: boolean | null;
@@ -44,7 +47,7 @@ function FileList({ model }: { model: ModelInfo }) {
 					{/* Text, not a link: the webview must never request a URL itself (rule 2). */}
 					{f.url}
 					<br />
-					SHA-256 {f.sha256}
+					{HASH_NAME} {f.sha256}
 				</li>
 			))}
 		</ul>

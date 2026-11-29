@@ -25,6 +25,8 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Cursor: the default arrow for buttons and list rows, as on macOS. The hand cursor is only for real links.
 - Text selection is off on chrome (buttons, labels, sidebar) and on in content (snippets, answers, viewer).
 - Motion: 120–200ms ease-out for show/hide, no bounce, nothing longer than 250ms. With `prefers-reduced-motion`, fade only.
+- Reduce Transparency: the sidebar and the quick-search panel paint opaque (`data-vibrancy` is dropped; ADR-031).
+- Live regions: polite only. Result counts once results arrive, indexing progress at most every 10s, toasts, and streamed answers one complete sentence at a time (`src/ui/LiveRegion.tsx`).
 - Icons: Lucide (ISC license), 16px with a 1.5px stroke in chrome, 14px in dense rows. Do not copy SF Symbols artwork.
 - No sounds.
 
@@ -51,3 +53,9 @@ loading (skeleton only after 150ms; no spinner for waits under 300ms), empty (fi
 - Never hard-code colors, sizes, radii, shadows, or durations in components. Use tokens.
 - New UI pieces go into src/ui/ with a story in the UI harness before any screen uses them.
 - After each change, run `pnpm ui:snap` and look at the screenshots of the screens you touched (light/dark × en/ko). Record before/after paths in docs/progress.md.
+- Run `pnpm ui:axe` before a PR (CI runs it): axe-core, a keyboard pass (every control reachable with a visible ring, no trap outside dialogs), and a clipping pass in the `en-XA` pseudo-locale at Default and Large text size. Fix the layout, not the check.
+- Visual baselines: CI runs `pnpm ui:snap --check` against `ui-baselines/`. When a change to a key screen is intended, run `pnpm ui:snap --update` on macOS 26 and commit the new PNGs with the change; a failed CI run uploads `ui-snap-diff/` (shot, baseline, diff) as an artifact.
+- Strings: `t()` only (`pnpm lint` rejects letters in JSX text and read-aloud props). Counts use ICU plurals (`{count, plural, one {# file} other {# files}}`); numbers and dates go through `formatNumber` and `locale` from `src/i18n.ts`.
+- Shortcuts: add or change them in `src-tauri/src/shortcuts.rs` only; the menu bar uses it and `src/ui/shortcuts.ts` is generated from it for the sheet and key handlers.
+- Text sizes: never set a font size or line height in px; use the `--text-*` tokens, which scale with Settings › Appearance › Text size. Rows that hold text grow with it.
+- Real windows: docs/design/qa-checklist.md covers what the harness cannot (vibrancy, menu bar, tray, displays, VoiceOver).

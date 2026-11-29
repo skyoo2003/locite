@@ -12,11 +12,11 @@ use tauri::menu::{
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::strings::{lang, s, S};
-use crate::brand;
 use crate::ingest::scheduler::{Current, Mode, Reason, Scheduler};
 use crate::ingest::watcher::{self, FolderWatcher};
 use crate::sponsor;
 use crate::storage::db::Db;
+use crate::{brand, shortcuts};
 
 /// Payload [`MenuAction`], sent to the main window.
 pub const MENU_EVENT: &str = "menu://action";
@@ -99,10 +99,10 @@ pub fn enabled(c: &Ctx) -> Enabled {
 }
 
 const NAV: [(Section, S, &str); 4] = [
-    (Section::Search, S::Search, "CmdOrCtrl+1"),
-    (Section::Ask, S::Ask, "CmdOrCtrl+2"),
-    (Section::Compare, S::Compare, "CmdOrCtrl+3"),
-    (Section::Changes, S::Changes, "CmdOrCtrl+4"),
+    (Section::Search, S::Search, shortcuts::SEARCH.accel),
+    (Section::Ask, S::Ask, shortcuts::ASK.accel),
+    (Section::Compare, S::Compare, shortcuts::COMPARE.accel),
+    (Section::Changes, S::Changes, shortcuts::CHANGES.accel),
 ];
 
 struct Items<R: Runtime> {
@@ -141,7 +141,7 @@ pub fn install<R: Runtime>(
     let sidebar = item(
         "toggle_sidebar",
         S::HideSidebar,
-        Some("Ctrl+CmdOrCtrl+S"),
+        Some(shortcuts::SIDEBAR.accel),
         false,
     )?;
     let nav = NAV
@@ -157,7 +157,12 @@ pub fn install<R: Runtime>(
     let app_menu = SubmenuBuilder::new(app, brand::APP_NAME)
         .item(&item("about", S::About, None, true)?)
         .separator()
-        .item(&item("settings", S::Settings, Some("CmdOrCtrl+,"), true)?)
+        .item(&item(
+            "settings",
+            S::Settings,
+            Some(shortcuts::SETTINGS.accel),
+            true,
+        )?)
         .item(&item("sponsor", S::Sponsor, None, true)?)
         .separator()
         .item(&PredefinedMenuItem::services(app, Some(&t(S::Services)))?)
@@ -176,14 +181,19 @@ pub fn install<R: Runtime>(
         t(S::File),
         true,
         &[
-            &item("add_folder", S::AddFolder, Some("CmdOrCtrl+O"), true)?,
+            &item(
+                "add_folder",
+                S::AddFolder,
+                Some(shortcuts::ADD_FOLDER.accel),
+                true,
+            )?,
             &quick_search,
             &sep()?,
             // Disabled until pack export exists (roadmap week 11).
             &item(
                 "export_pack",
                 S::ExportPack,
-                Some("Shift+CmdOrCtrl+E"),
+                Some(shortcuts::EXPORT_PACK.accel),
                 false,
             )?,
             &sep()?,
@@ -208,11 +218,11 @@ pub fn install<R: Runtime>(
             &item(
                 "copy_masked",
                 S::CopyMasked,
-                Some("Shift+CmdOrCtrl+C"),
+                Some(shortcuts::COPY_MASKED.accel),
                 false,
             )?,
             &sep()?,
-            &item("find", S::Find, Some("CmdOrCtrl+F"), true)?,
+            &item("find", S::Find, Some(shortcuts::FIND.accel), true)?,
         ],
     )?;
     let mut view_items: Vec<&dyn IsMenuItem<R>> = vec![&sidebar];
@@ -235,7 +245,7 @@ pub fn install<R: Runtime>(
         t(S::Window),
         true,
         &[
-            &item("library", S::Library, Some("CmdOrCtrl+0"), true)?,
+            &item("library", S::Library, Some(shortcuts::LIBRARY.accel), true)?,
             &sep()?,
             &PredefinedMenuItem::minimize(app, Some(&t(S::Minimize)))?,
             &PredefinedMenuItem::maximize(app, Some(&t(S::Zoom)))?,
@@ -250,7 +260,12 @@ pub fn install<R: Runtime>(
         &[
             &item("onboarding", S::GettingStarted, None, true)?,
             &item("help", S::AppHelp, None, true)?,
-            &item("shortcuts", S::KeyboardShortcuts, Some("CmdOrCtrl+/"), true)?,
+            &item(
+                "shortcuts",
+                S::KeyboardShortcuts,
+                Some(shortcuts::HELP.accel),
+                true,
+            )?,
             &item("verify_airgap", S::VerifyAirGap, None, true)?,
         ],
     )?;

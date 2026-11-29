@@ -34,6 +34,18 @@ const SURFACES = [
 	"--accent-soft",
 	"--highlight-mark",
 ];
+type Tone = "primary" | "secondary" | "tertiary";
+/** Where scripts/check-contrast.ts allows fewer tones, the page shows only those. */
+const TONES: Record<string, Tone[]> = {
+	"--bg-selected-inactive": ["primary", "secondary"],
+	"--accent-soft": ["primary"],
+	"--highlight-mark": ["primary"],
+};
+const LABELS: Record<Tone, string> = {
+	primary: "Primary 본문",
+	secondary: "Secondary 보조",
+	tertiary: "Tertiary 3차",
+};
 const FILLS = [
 	"--bg-sidebar",
 	"--border-subtle",
@@ -171,18 +183,26 @@ export function TokensPage() {
 							className={bg === "--bg-selected" ? "tp-surface tp-on-accent" : "tp-surface"}
 							style={{ background: `var(${bg})` }}
 						>
-							<code>{bg}</code>
+							<code
+								style={
+									TONES[bg]?.includes("secondary") === false
+										? { color: "var(--fg-primary)" }
+										: undefined
+								}
+							>
+								{bg}
+							</code>
 							<Resolved token={bg} />
 							{bg === "--bg-selected" ? (
 								<span style={{ color: "var(--fg-on-accent)" }}>
 									On accent text
 								</span>
 							) : (
-								<>
-									<Text tone="primary">Primary 본문</Text>
-									<Text tone="secondary">Secondary 보조</Text>
-									<Text tone="tertiary">Tertiary 3차</Text>
-								</>
+								(TONES[bg] ?? (["primary", "secondary", "tertiary"] as Tone[])).map((tone) => (
+									<Text key={tone} tone={tone}>
+										{LABELS[tone]}
+									</Text>
+								))
 							)}
 						</div>
 					))}

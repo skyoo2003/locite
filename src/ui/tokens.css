@@ -76,38 +76,40 @@
 		-apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo",
 		sans-serif;
 	--font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-	--text-large-title-size: 26px;
-	--text-large-title-line: 32px;
+	/* Settings › General › Text size: data-text-size (appearance.ts) sets the scale. */
+	--text-scale: 1;
+	--text-large-title-size: calc(26px * var(--text-scale));
+	--text-large-title-line: calc(32px * var(--text-scale));
 	--text-large-title-weight: 400;
-	--text-title1-size: 22px;
-	--text-title1-line: 26px;
+	--text-title1-size: calc(22px * var(--text-scale));
+	--text-title1-line: calc(26px * var(--text-scale));
 	--text-title1-weight: 400;
-	--text-title2-size: 17px;
-	--text-title2-line: 22px;
+	--text-title2-size: calc(17px * var(--text-scale));
+	--text-title2-line: calc(22px * var(--text-scale));
 	--text-title2-weight: 400;
-	--text-title3-size: 15px;
-	--text-title3-line: 20px;
+	--text-title3-size: calc(15px * var(--text-scale));
+	--text-title3-line: calc(20px * var(--text-scale));
 	--text-title3-weight: 400;
-	--text-headline-size: 13px;
-	--text-headline-line: 16px;
+	--text-headline-size: calc(13px * var(--text-scale));
+	--text-headline-line: calc(16px * var(--text-scale));
 	--text-headline-weight: 600;
-	--text-body-size: 13px;
-	--text-body-line: 16px;
+	--text-body-size: calc(13px * var(--text-scale));
+	--text-body-line: calc(16px * var(--text-scale));
 	--text-body-weight: 400;
-	--text-callout-size: 12px;
-	--text-callout-line: 15px;
+	--text-callout-size: calc(12px * var(--text-scale));
+	--text-callout-line: calc(15px * var(--text-scale));
 	--text-callout-weight: 400;
-	--text-subheadline-size: 11px;
-	--text-subheadline-line: 14px;
+	--text-subheadline-size: calc(11px * var(--text-scale));
+	--text-subheadline-line: calc(14px * var(--text-scale));
 	--text-subheadline-weight: 400;
-	--text-footnote-size: 10px;
-	--text-footnote-line: 13px;
+	--text-footnote-size: calc(10px * var(--text-scale));
+	--text-footnote-line: calc(13px * var(--text-scale));
 	--text-footnote-weight: 400;
 	/* The quick-search field only, sized like Spotlight's; not a text style for anything else. */
-	--text-quick-input-size: 20px;
-	--text-quick-input-line: 24px;
+	--text-quick-input-size: calc(20px * var(--text-scale));
+	--text-quick-input-line: calc(24px * var(--text-scale));
 	/* Reading: answers and expanded context only, where users read for minutes, not scan. */
-	--text-reading-size: 15px;
+	--text-reading-size: calc(15px * var(--text-scale));
 	--text-reading-line: 1.55;
 	--text-reading-weight: 400;
 	--measure-reading: 72ch;
@@ -130,7 +132,7 @@
 	--quick-footer-height: 24px;
 	/* A search hit: a 16px title line and two 14px snippet lines, fixed so arriving results never
 	 * shift the rows around them. */
-	--hit-height: 52px;
+	--hit-height: calc(52px * var(--text-scale));
 	--result-list-width: 360px;
 	--delay-skeleton: 150ms;
 	--shadow-popover: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.14);
@@ -268,6 +270,16 @@
 	--warning: var(--prim-term-amber);
 	--danger: var(--prim-term-red);
 	--highlight-mark: var(--prim-term-line);
+}
+
+/* Text size Small and Large: Body 13px becomes 12px or 15px; every text style and the rows that
+ * hold text scale with it. */
+:root[data-text-size="small"] {
+	--text-scale: calc(12 / 13);
+}
+
+:root[data-text-size="large"] {
+	--text-scale: calc(15 / 13);
 }
 
 /* Increase Contrast: secondary text and borders move toward the primary text color. `:is(*, …)`

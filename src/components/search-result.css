@@ -31,7 +31,7 @@
 }
 
 .hit-name-stem,
-.hit-where {
+.hit-folder {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -43,7 +43,9 @@
 
 /* The location gives way first, so the file name keeps its room. */
 .hit-where {
+	display: flex;
 	flex: 0 100 auto;
+	white-space: pre;
 	color: var(--fg-secondary);
 	font-size: var(--text-callout-size);
 }
