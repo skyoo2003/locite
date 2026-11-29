@@ -10,6 +10,8 @@ Homebrew and GitHub Releases are the only distribution channels. The Mac App Sto
 
 ## After a release is published
 
+The release workflow's `homebrew` job runs the script once the lead maintainer approves it (ADR-021). To run it by hand, for example after that job failed:
+
 ```sh
 DRY_RUN=1 bash scripts/bump-homebrew-tap.sh X.Y.Z   # prints the cask
 bash scripts/bump-homebrew-tap.sh X.Y.Z             # opens a pull request in the tap

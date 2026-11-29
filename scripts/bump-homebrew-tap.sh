@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Updates Casks/locite.rb in the Homebrew tap after a release is published. Run by a maintainer:
+# Updates Casks/locite.rb in the Homebrew tap after a release is published. Run by release.yml's
+# `homebrew` job, or by a maintainer:
 #   bash scripts/bump-homebrew-tap.sh <X.Y.Z>
 # Downloads the release's DMG and SHA256SUMS, checks both against their build provenance attestations
 # and the DMG against SHA256SUMS, fills packaging/homebrew/locite.rb with the version and hash, and

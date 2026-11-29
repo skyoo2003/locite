@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Release pipeline: one approval signs both the app and the updater archive. A second approval, given after checking the draft DMG, publishes the release and opens the Homebrew cask pull request.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
