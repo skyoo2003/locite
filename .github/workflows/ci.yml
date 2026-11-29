@@ -10,9 +10,55 @@ on:
 permissions:
   contents: read
 
+# A newer push to a PR makes its older run moot.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    # A PR runs check only for Rust changes and web/ui only for frontend ones (scripts/ci-changes.sh).
+    # A push to main runs everything. A skipped job counts as passed.
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.diff.outputs.rust || 'true' }}
+      web: ${{ steps.diff.outputs.web || 'true' }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci-changes.sh ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} | tee -a "$GITHUB_OUTPUT"
+
+  repo:
+    # Repository-wide policy checks that span both sides. Plain bash and node, so Linux is fine.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: bash scripts/check-brand.sh
+      # Landing page: fails on a script, a non-local resource, or an unknown brand key.
+      - run: node site/build.mjs
+      - run: bash scripts/check-supporter.sh
+      - run: bash scripts/check-spdx.sh
+      # Signing secrets stay in release.yml, which runs on tags only (ADR-021).
+      - run: bash scripts/check-workflows.sh
+
   check:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: macos-15
+    env:
+      # No debug info in CI: smaller target/ to compile, link, and restore from the cache.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,25 +76,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Pinned, SHA-256-checked PDFium. tauri-build copies it for the bundle, and the PDF tests load it.
       - run: bash scripts/fetch-pdfium.sh
-      - run: bash scripts/check-brand.sh
-      # Landing page: fails on a script, a non-local resource, or an unknown brand key.
-      - run: node site/build.mjs
-      - run: bash scripts/check-supporter.sh
-      - run: bash scripts/check-spdx.sh
-      # Signing secrets stay in release.yml, which runs on tags only (ADR-021).
-      - run: bash scripts/check-workflows.sh
-      - run: node scripts/check-npm-licenses.mjs
       # Fails on a networking API outside src-tauri/src/net. Also rewrites docs/network-deps.md for the drift check.
       - run: bash scripts/check-net-usage.sh
-      - run: pnpm lint
-      - run: pnpm contrast
-      - run: pnpm typecheck
-      - run: pnpm test
-      # Also creates dist/, which generate_context!() embeds.
+      # Creates dist/, which generate_context!() embeds.
       - run: pnpm build
-      - run: node scripts/check-dist-urls.mjs
-      # The UI harness (src/dev, VITE_MOCK_IPC=1) must never reach a build.
-      - run: "! grep -rlF __LOCITE_MOCK_IPC__ dist"
       - run: cargo fmt --check
         working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
@@ -59,9 +90,36 @@ jobs:
       - name: Generated file drift check
         run: git diff --exit-code src/brand.ts src/funding.ts src/ui/shortcuts.ts src-tauri/tauri.conf.json src/ipc docs/network-deps.md
 
+  web:
+    # Biome, stylelint, tsc, vitest, and vite run the same on Linux.
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-npm-licenses.mjs
+      - run: pnpm lint
+      - run: pnpm contrast
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: node scripts/check-dist-urls.mjs
+      # The UI harness (src/dev, VITE_MOCK_IPC=1) must never reach a build.
+      - run: "! grep -rlF __LOCITE_MOCK_IPC__ dist"
+
   ui:
     # The UI harness in WebKit: axe, keyboard, and pseudo-locale clipping on every state, then the
     # committed baselines. Runs on macOS 26, where the baselines were taken, so system fonts render the same.
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
