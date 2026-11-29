@@ -4,18 +4,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
-### Added
-
-- Offline install: each release carries `models-kit-X.Y.Z.zip` with the redistributable embedding models, their licenses, a manifest, and `SHA256SUMS`. **Import a model file or kit…** installs the whole kit after checking every file against the catalog's SHA-256 ([docs/offline-install.md](docs/offline-install.md)).
-- About panel: copyright, no-warranty notice, the license (GPL-3.0-or-later) with its full text, the third-party notices, and the source link for the exact commit the app was built from. `THIRD_PARTY_NOTICES` is now in the repository and also covers the embedding models.
-- Crash reports are saved locally in the log folder, without the panic message (only the code location and symbol names). **Export diagnostics…** saves a zip of the summary counts, logs, and crash reports. Nothing is sent.
-- **Delete all indexes…** deletes the index database and its keychain key after listing exactly what goes and what stays, then restarts with an empty index.
-
-### Fixed
-
-- PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
-
-## [0.1.0] - 2026-11-25
+## [0.1.0] - 2026-11-30
 
 ### Added
 
@@ -30,6 +19,14 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - Model manager: a built-in catalog with pinned SHA-256s, resumable downloads that Air-Gap refuses or stops, and manual import for offline machines (Security panel).
 - Release pipeline: tagged releases are built without secrets, then signed with the project's release certificate after maintainer approval (not notarized yet), and published as drafts with the source archive, an SBOM, third-party notices, SHA256SUMS, and build provenance attestations. Install with `brew install --cask skyoo2003/tap/locite`.
 - Repository governance: GPL-3.0-or-later license, contribution guide with DCO, security policy, trademark policy, and CI checks for licenses, advisories, SPDX headers, DCO sign-off, and secrets.
+- Offline install: each release carries `models-kit-X.Y.Z.zip` with the redistributable embedding models, their licenses, a manifest, and `SHA256SUMS`. **Import a model file or kit…** installs the whole kit after checking every file against the catalog's SHA-256 ([docs/offline-install.md](docs/offline-install.md)).
+- About panel: copyright, no-warranty notice, the license (GPL-3.0-or-later) with its full text, the third-party notices, and the source link for the exact commit the app was built from. `THIRD_PARTY_NOTICES` is now in the repository and also covers the embedding models.
+- Crash reports are saved locally in the log folder, without the panic message (only the code location and symbol names). **Export diagnostics…** saves a zip of the summary counts, logs, and crash reports. Nothing is sent.
+- **Delete all indexes…** deletes the index database and its keychain key after listing exactly what goes and what stays, then restarts with an empty index.
+
+### Fixed
+
+- PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
 [Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/skyoo2003/locite/releases/tag/v0.1.0
