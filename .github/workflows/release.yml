@@ -148,10 +148,11 @@ jobs:
 
   sign-update:
     # Holds the updater key (ADR-022). Runs the lockfile-pinned tauri CLI with install scripts disabled.
-    # No build script runs here.
+    # No build script runs here. `release-update` has no reviewer: the approval of `sign`, which this job
+    # needs, covers it, so a release asks for one signing approval.
     needs: sign
     runs-on: ubuntu-latest
-    environment: release
+    environment: release-update
     permissions:
       contents: read
     steps:
@@ -223,3 +224,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file extras/release-notes.md assets/*
+
+  homebrew:
+    # The lead maintainer approves this after checking that the draft DMG opens on a clean Mac. It then
+    # publishes the release and opens the cask pull request in the tap. Holds only the tap token, and
+    # runs only this repository's script with gh and git.
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: homebrew
+    permissions:
+      contents: write # publish the draft release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+      - name: Open the cask pull request in the tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          REPO: ${{ github.repository }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          gh auth setup-git
+          bash scripts/bump-homebrew-tap.sh "${GITHUB_REF_NAME#v}"
