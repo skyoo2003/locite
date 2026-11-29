@@ -4,8 +4,8 @@ import { splitHighlights } from "../../search";
 import { DOCUMENTS, searchFixtures } from "./documents";
 
 describe("searchFixtures", () => {
-	it("has 30 documents", () => {
-		expect(DOCUMENTS).toHaveLength(30);
+	it("has 32 documents", () => {
+		expect(DOCUMENTS).toHaveLength(32);
 	});
 
 	it("highlights exactly the query terms, Korean included", () => {

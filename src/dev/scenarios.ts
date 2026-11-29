@@ -259,7 +259,7 @@ export const SCENARIOS: Scenario[] = [
 		screen: "quick-search",
 		state: "preview",
 		note: "→ on the first hit: expanded context with its source chip",
-		steps: [...query(BUDGET), results, { key: "ArrowRight" }, { wait: ".quick-context" }],
+		steps: [...query(BUDGET), results, { key: "ArrowRight" }, { wait: ".hit-context-near" }],
 	},
 	{
 		screen: "quick-search",
@@ -270,7 +270,7 @@ export const SCENARIOS: Scenario[] = [
 			results,
 			{ key: "ArrowRight" },
 			{ key: "ArrowDown" },
-			{ wait: ".quick-context" },
+			{ wait: ".hit-context-near" },
 		],
 	},
 	{
@@ -361,6 +361,12 @@ export const SCENARIOS: Scenario[] = [
 		state: "search-keyboard",
 		note: "Arrow Down twice from the toolbar field",
 		steps: [...query(BUDGET), results, { key: "ArrowDown" }, { key: "ArrowDown" }],
+	},
+	{
+		screen: "main",
+		state: "search-versions",
+		note: "→ shows the selected hit's other versions",
+		steps: [...query(BUDGET), results, { key: "ArrowRight" }, { wait: ".hit-nested" }],
 	},
 	{
 		screen: "main",

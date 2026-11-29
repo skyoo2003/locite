@@ -11,6 +11,13 @@ import {
 	type SearchUpdate,
 } from "../search";
 import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import {
+	foldVersions,
+	type Row,
+	type Sort,
+	sortRows,
+	visibleHits,
+} from "./resultList";
 
 export type LibrarySearch = ReturnType<typeof useLibrarySearch>;
 
@@ -18,7 +25,10 @@ export function useLibrarySearch(query: string) {
 	const [update, setUpdate] = useState<SearchUpdate<SearchResults>>({
 		kind: "idle",
 	});
-	const [selected, setSelected] = useState(0);
+	// By chunk id, so sorting or opening versions keeps the hit the user is reading.
+	const [selectedId, setSelectedId] = useState<number | null>(null);
+	const [sort, setSort] = useState<Sort>("relevance");
+	const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
 	const [status, setStatus] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 
@@ -26,7 +36,8 @@ export function useLibrarySearch(query: string) {
 		() =>
 			createSearcher(runSearch, (u) => {
 				setUpdate(u);
-				setSelected(0);
+				setSelectedId(null);
+				setExpanded(new Set());
 			}),
 		[],
 	);
@@ -38,8 +49,30 @@ export function useLibrarySearch(query: string) {
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
 	const results = update.kind === "done" ? update.result : null;
-	const hits = results?.hits ?? [];
+	const rows = useMemo(
+		() => sortRows(foldVersions(results?.hits ?? []), sort),
+		[results, sort],
+	);
+	const hits = useMemo(() => visibleHits(rows, expanded), [rows, expanded]);
+	const found = hits.findIndex((h) => h.chunkId === selectedId);
+	const selected = found === -1 ? 0 : found;
 	const current: SearchHit | undefined = hits[selected];
+	const setSelected = (i: number) => setSelectedId(hits[i]?.chunkId ?? null);
+	const rowOf = (hit: SearchHit): Row | undefined =>
+		rows.find((r) => r.lead === hit || r.versions.includes(hit));
+
+	const toggleVersions = (row: Row) => {
+		const open = expanded.has(row.lead.chunkId);
+		setExpanded((s) => {
+			const next = new Set(s);
+			if (open) next.delete(row.lead.chunkId);
+			else next.add(row.lead.chunkId);
+			return next;
+		});
+		// A version hidden under its row hands the selection to the row.
+		if (open && current && row.versions.includes(current))
+			setSelectedId(row.lead.chunkId);
+	};
 
 	const act = async (cmd: "open" | "reveal" | "copy", hit: SearchHit) => {
 		try {
@@ -51,9 +84,28 @@ export function useLibrarySearch(query: string) {
 		}
 	};
 
-	/** The toolbar field's keys: ↑↓ select, Return opens, ⌘Return reveals, ⌘C cites. */
+	/** The toolbar field's keys: ↑↓ select, → and ← show and hide other versions, Return opens,
+	 * ⌘Return reveals, ⌘C cites. */
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
 		const el = e.currentTarget;
+		const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+		const row = current && rowOf(current);
+		const open = row ? expanded.has(row.lead.chunkId) : false;
+		// → acts only once the caret is at the end, so it still moves the caret; as in quick search.
+		const toggle =
+			plain &&
+			!e.nativeEvent.isComposing &&
+			row &&
+			row.versions.length > 0 &&
+			((e.key === "ArrowRight" &&
+				!open &&
+				el.selectionEnd === el.value.length) ||
+				(e.key === "ArrowLeft" && open));
+		if (toggle) {
+			e.preventDefault();
+			toggleVersions(row);
+			return;
+		}
 		const cmd = keyCommand(
 			{
 				key: e.key,
@@ -66,7 +118,7 @@ export function useLibrarySearch(query: string) {
 		if (cmd === "close" || !cmd) return;
 		if (cmd === "up" || cmd === "down") {
 			e.preventDefault();
-			setSelected((i) => moveSelection(i, cmd, hits.length));
+			setSelected(moveSelection(selected, cmd, hits.length));
 			return;
 		}
 		if (!current) return;
@@ -80,7 +132,12 @@ export function useLibrarySearch(query: string) {
 	return {
 		update,
 		results,
+		rows,
 		hits,
+		expanded,
+		toggleVersions,
+		sort,
+		setSort,
 		selected,
 		setSelected,
 		current,

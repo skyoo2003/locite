@@ -28,7 +28,7 @@ it("searches, moves, previews, cites, switches mode, and opens without a mouse",
 
 	await user.keyboard("budget");
 	const options = await screen.findAllByRole("option", {}, { timeout: 2000 });
-	expect(options).toHaveLength(9);
+	expect(options).toHaveLength(10);
 	expect(field.getAttribute("aria-activedescendant")).toBe("hit-0");
 
 	await user.keyboard("{ArrowDown}");

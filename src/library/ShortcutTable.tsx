@@ -12,6 +12,8 @@ const ROWS: readonly [MessageKey, ShortcutKeys][] = [
 	["shortcuts.open", { key: "Enter" }],
 	["shortcuts.reveal", { meta: true, key: "Enter" }],
 	["shortcuts.copy", { meta: true, key: "c" }],
+	["shortcuts.versions", { key: "ArrowRight" }],
+	["shortcuts.hideVersions", { key: "ArrowLeft" }],
 	["shortcuts.addFolder", { meta: true, key: "o" }],
 	["shortcuts.sidebar", { ctrl: true, meta: true, key: "s" }],
 	["shortcuts.fullScreen", { ctrl: true, meta: true, key: "f" }],

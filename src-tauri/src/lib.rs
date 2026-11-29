@@ -469,8 +469,10 @@ mod tests {
         let air_gap = invoke(&quick, "get_air_gap").unwrap();
         assert!(air_gap.deserialize::<bool>().unwrap());
         let chunk = || tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": 1 }));
-        let err = invoke_with(&quick, "expand_context", chunk()).expect_err("no chunk 1");
-        assert_eq!(err["code"], "source_not_found", "got {err}");
+        for window in [&quick, &main] {
+            let err = invoke_with(window, "expand_context", chunk()).expect_err("no chunk 1");
+            assert_eq!(err["code"], "source_not_found", "got {err}");
+        }
         let list = invoke(&settings, "list_models").unwrap();
         let list = list.deserialize::<serde_json::Value>().unwrap();
         assert_eq!(list[0]["id"], rag::embedder::MODELS[0].id);

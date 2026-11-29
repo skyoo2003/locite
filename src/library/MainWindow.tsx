@@ -320,7 +320,7 @@ export function MainWindow() {
 					</>
 				}
 			/>
-			<main className="library-content">
+			<main className="library-content" data-route={route.kind}>
 				{notice && (
 					<Banner
 						tone={notice.tone}
@@ -331,7 +331,15 @@ export function MainWindow() {
 					</Banner>
 				)}
 				{route.kind === "search" && (
-					<SearchPage query={query} search={search} pending={pending} />
+					<SearchPage
+						query={query}
+						onQueryChange={(q) => {
+							setQuery(q);
+							field.current?.focus();
+						}}
+						search={search}
+						pending={pending}
+					/>
 				)}
 				{(route.kind === "ask" ||
 					route.kind === "compare" ||

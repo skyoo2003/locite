@@ -50,6 +50,13 @@
 	font-weight: var(--text-footnote-weight);
 }
 
+.text-reading {
+	max-width: var(--measure-reading);
+	font-size: var(--text-reading-size);
+	line-height: var(--text-reading-line);
+	font-weight: var(--text-reading-weight);
+}
+
 .tone-primary {
 	color: var(--fg-primary);
 }
