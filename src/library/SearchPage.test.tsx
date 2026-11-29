@@ -12,12 +12,13 @@ let invoke: MockInstance;
 const calls = (cmd: string) =>
 	invoke.mock.calls.filter(([c]) => c === cmd).map(([, args]) => args);
 
-beforeEach(() => {
-	installMockIpc("main", baseFixture());
+const install = (f = baseFixture()) => {
+	installMockIpc("main", f);
 	const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
 		.__TAURI_INTERNALS__;
 	invoke = vi.spyOn(internals, "invoke");
-});
+};
+beforeEach(() => install());
 
 const detail = () => screen.getByRole("region", { name: "Selected result" });
 const field = () => screen.getByRole("combobox");
@@ -53,12 +54,12 @@ it("selects, shows versions, reads in context, and cites from the search field",
 	await user.keyboard("{Meta>}{Shift>}c{/Shift}{/Meta}");
 	expect(calls("copy_citation")).toHaveLength(1);
 
-	// Unbuilt actions are there and off.
-	for (const name of ["Open in Viewer", "Copy Masked", "Add to Compare"])
-		expect(within(detail()).getByRole("button", { name })).toHaveProperty(
-			"disabled",
-			true,
-		);
+	// Only actions that work are shown.
+	expect(
+		within(detail())
+			.getAllByRole("button")
+			.filter((b) => (b as HTMLButtonElement).disabled),
+	).toEqual([]);
 });
 
 it("sorts by date and keeps the selected hit", async () => {
@@ -107,4 +108,25 @@ it("removes one filter chip or all of them from the query", async () => {
 	await waitFor(() => expect(screen.queryByRole("button", { name: "Clear All" })).toBeNull(), {
 		timeout: 2000,
 	});
+});
+
+it("invites adding a folder on first run, and only then", async () => {
+	const f = baseFixture();
+	f.folders = [];
+	install(f);
+	const user = userEvent.setup();
+	const { unmount } = render(<MainWindow />);
+	const main = screen.getByRole("main");
+	await user.click(
+		await within(main).findByRole("button", { name: "Add Folder…" }),
+	);
+	expect(calls("add_watched_folder")).toHaveLength(1);
+	unmount();
+
+	install();
+	render(<MainWindow />);
+	await screen.findByText("Search your folders");
+	expect(
+		within(screen.getByRole("main")).queryByRole("button", { name: "Add Folder…" }),
+	).toBeNull();
 });

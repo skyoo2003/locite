@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Info, Keyboard, ListFilter, Search } from "lucide-react";
+import { Keyboard, ListFilter, Search } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
 import {
 	type KeyboardEvent,
@@ -15,7 +15,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { APP_NAME } from "../brand";
 import { t } from "../i18n";
 import type { IndexProgress } from "../ipc/IndexProgress";
 import type { IndexStatus } from "../ipc/IndexStatus";
@@ -25,7 +24,6 @@ import {
 	type Body,
 	footerHints,
 	groupHits,
-	type Mode,
 	panelBody,
 	type Shown,
 } from "../quickSearch";
@@ -36,11 +34,11 @@ import {
 	type SearchUpdate,
 } from "../search";
 import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { KeyboardShortcut } from "../ui/KeyboardShortcut";
 import { SearchField } from "../ui/SearchField";
-import { SegmentedControl } from "../ui/SegmentedControl";
 import { Skeleton } from "../ui/Skeleton";
 import { Tag } from "../ui/Tag";
 import { Toast, ToastProvider } from "../ui/Toast";
@@ -57,7 +55,6 @@ const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
 
 export function QuickSearchModal() {
 	const [query, setQuery] = useState("");
-	const [mode, setMode] = useState<Mode>("search");
 	const [update, setUpdate] = useState<SearchUpdate<Shown>>({ kind: "idle" });
 	const [selected, setSelected] = useState(0);
 	const [preview, setPreview] = useState(false);
@@ -130,7 +127,7 @@ export function QuickSearchModal() {
 		};
 	}, []);
 
-	const body = panelBody(mode, query, update);
+	const body = panelBody(query, update);
 	const hits = body.kind === "hits" ? body.shown.results.hits : [];
 	const current: SearchHit | undefined = hits[selected];
 	const showPreview = preview && current !== undefined;
@@ -175,11 +172,6 @@ export function QuickSearchModal() {
 		if (e.nativeEvent.isComposing) return;
 		const el = e.currentTarget;
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-		if (e.key === "Tab" && plain) {
-			e.preventDefault();
-			setMode((m) => (m === "search" ? "ask" : "search"));
-			return;
-		}
 		// → opens the preview only once the caret is at the end, so it still moves the caret.
 		if (
 			e.key === "ArrowRight" &&
@@ -249,26 +241,12 @@ export function QuickSearchModal() {
 						autoFocus
 						onKeyDown={onKeyDown}
 					/>
-					<SegmentedControl
-						size="small"
-						label={t("quick.mode")}
-						value={mode}
-						options={[
-							{ value: "search", label: t("nav.search") },
-							{ value: "ask", label: t("nav.ask") },
-						]}
-						onValueChange={(m) => {
-							setMode(m);
-							input.current?.focus();
-						}}
-					/>
 					{airGap !== null && (
-						<span
-							className="quick-airgap"
-							data-on={airGap}
-							role="img"
-							aria-label={t(airGap ? "airgap.on" : "airgap.off")}
-							title={t(airGap ? "airgap.on" : "airgap.off")}
+						<AirGapIndicator
+							on={airGap}
+							label={t(airGap ? "airgap.on" : "airgap.off")}
+							tabIndex={-1}
+							onClick={() => void invoke("open_settings", { pane: "privacy" })}
 						/>
 					)}
 				</div>
@@ -369,13 +347,6 @@ function PanelBody({
 						{t("quick.tipKeys")}
 					</li>
 				</ul>
-			);
-		case "ask":
-			return (
-				<p className="quick-line">
-					<Info size={14} strokeWidth={1.5} aria-hidden />
-					{t("planned.ask", { app: APP_NAME })}
-				</p>
 			);
 		case "loading":
 			return (

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { SearchX, TextSearch } from "lucide-react";
+import { FolderPlus, SearchX, TextSearch } from "lucide-react";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { SearchResultCard } from "../components/SearchResultCard";
 import { t } from "../i18n";
@@ -21,13 +21,21 @@ type Props = {
 	onQueryChange(query: string): void;
 	search: LibrarySearch;
 	pending: number;
+	/** Set only when no folder is registered: the empty query then invites adding one. */
+	onAddFolder?: () => void;
 };
 
 const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
 
 /** Filter chips over a 360px result list and the selected hit's detail. Keys go through the
  * toolbar field (aria-activedescendant). */
-export function SearchPage({ query, onQueryChange, search, pending }: Props) {
+export function SearchPage({
+	query,
+	onQueryChange,
+	search,
+	pending,
+	onAddFolder,
+}: Props) {
 	const {
 		update,
 		results,
@@ -52,6 +60,19 @@ export function SearchPage({ query, onQueryChange, search, pending }: Props) {
 			?.scrollIntoView({ block: "nearest" });
 	}, [selected]);
 
+	if (!query.trim() && onAddFolder)
+		return (
+			<EmptyState
+				icon={FolderPlus}
+				title={t("search.firstRun")}
+				description={t("search.firstRunNote")}
+				action={
+					<Button variant="primary" onClick={onAddFolder}>
+						{t("toolbar.addFolder")}
+					</Button>
+				}
+			/>
+		);
 	if (!query.trim())
 		return (
 			<EmptyState

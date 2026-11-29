@@ -119,13 +119,14 @@ function startApp(s: Scenario) {
 	}
 	window.addEventListener("load", async () => {
 		try {
-			// A background frame would gray every column; the page forces inactive where it wants it.
-			if (s.screen.startsWith("components")) root.dataset.window = "active";
 			await waitFor(mount);
 			await settle();
 			await ipc.emitEvents();
 			for (const step of s.steps ?? []) await run(step);
 			await settle();
+			// Photograph the key window. A background frame is inactive or active depending on whether
+			// a step focused something; the components page forces inactive where it wants it.
+			root.dataset.window = "active";
 			root.dataset.harness = "ready";
 		} catch (e) {
 			root.dataset.harness = `error: ${e instanceof Error ? e.message : String(e)}`;

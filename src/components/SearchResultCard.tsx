@@ -26,6 +26,12 @@ export function hitLocation(hit: SearchHit): string {
 	return where ? `${where} · ${hit.folderLabel}` : hit.folderLabel;
 }
 
+/** ["Q3 budget review", ".docx"]: the stem gives way to an ellipsis, the extension never does. */
+export function splitExtension(fileName: string): [string, string] {
+	const dot = fileName.lastIndexOf(".");
+	return dot > 0 ? [fileName.slice(0, dot), fileName.slice(dot)] : [fileName, ""];
+}
+
 export const hitDate = (hit: SearchHit) =>
 	hit.modified !== null ? dateFormat.format(hit.modified) : null;
 
@@ -64,10 +70,9 @@ export function SearchResultCard({
 }: Props) {
 	const Icon = iconFor(hit.fileName);
 	const date = hitDate(hit);
-	const name = splitHighlights(
-		hit.fileName,
-		termSpans(hit.fileName, matchedTerms(hit)),
-	);
+	const terms = matchedTerms(hit);
+	const marked = (part: string) => splitHighlights(part, termSpans(part, terms));
+	const [stem, ext] = splitExtension(hit.fileName);
 	return (
 		// Keys go through the search input (aria-activedescendant); a click opens the source.
 		// biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handled by the search input
@@ -84,8 +89,11 @@ export function SearchResultCard({
 		>
 			<Icon className="hit-icon" size={14} strokeWidth={1.5} aria-hidden />
 			<div className="hit-line">
-				<span className="hit-name">
-					<Marked segments={name} as="b" />
+				<span className="hit-name" title={hit.fileName}>
+					<span className="hit-name-stem">
+						<Marked segments={marked(stem)} as="b" />
+					</span>
+					<Marked segments={marked(ext)} as="b" />
 				</span>
 				{/* With versions the row has no room for both; the detail pane shows the location. */}
 				{!versions && <span className="hit-where">{hitLocation(hit)}</span>}

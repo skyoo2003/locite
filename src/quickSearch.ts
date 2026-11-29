@@ -7,14 +7,11 @@ import type { SearchResults } from "./ipc/SearchResults";
 import type { SearchUpdate } from "./search";
 import type { ShortcutKeys } from "./ui/KeyboardShortcut";
 
-export type Mode = "search" | "ask";
-
 /** Results with the query that produced them, so the panel can tell they are out of date. */
 export type Shown = { query: string; results: SearchResults };
 
 export type Body =
 	| { kind: "tips" }
-	| { kind: "ask" }
 	| { kind: "loading" }
 	/** `stale`: the query changed and its results have not arrived; the old ones stay, dimmed. */
 	| { kind: "hits"; shown: Shown; stale: boolean }
@@ -22,12 +19,7 @@ export type Body =
 	| { kind: "modelMissing" }
 	| { kind: "error"; error: unknown };
 
-export function panelBody(
-	mode: Mode,
-	query: string,
-	update: SearchUpdate<Shown>,
-): Body {
-	if (mode === "ask") return { kind: "ask" };
+export function panelBody(query: string, update: SearchUpdate<Shown>): Body {
 	if (!query.trim()) return { kind: "tips" };
 	if (update.kind === "error")
 		return (update.error as Partial<AppError>)?.code === "model_missing"
@@ -62,13 +54,9 @@ export function groupHits(hits: SearchHit[]): Group[] {
 export type Hint = { keys: ShortcutKeys; label: MessageKey };
 
 export function footerHints(body: Body, preview: boolean): Hint[] {
-	const tab: Hint = {
-		keys: { key: "Tab" },
-		label: body.kind === "ask" ? "quick.keys.search" : "quick.keys.ask",
-	};
 	if (body.kind === "modelMissing")
 		return [{ keys: { key: "Enter" }, label: "quick.keys.settings" }];
-	if (body.kind !== "hits") return [tab];
+	if (body.kind !== "hits") return [];
 	return [
 		{ keys: { key: "Enter" }, label: "search.keys.open" },
 		{ keys: { meta: true, key: "Enter" }, label: "search.keys.reveal" },
@@ -76,7 +64,6 @@ export function footerHints(body: Body, preview: boolean): Hint[] {
 		preview
 			? { keys: { key: "ArrowLeft" }, label: "quick.keys.hidePreview" }
 			: { keys: { key: "ArrowRight" }, label: "quick.keys.preview" },
-		tab,
 	];
 }
 
