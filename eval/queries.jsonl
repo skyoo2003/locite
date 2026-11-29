@@ -28,3 +28,23 @@
 {"id": "q28", "query": "employee parental leave policy weeks", "kind": "no_answer", "relevant": []}
 {"id": "q29", "query": "WTFPL license terms", "kind": "no_answer", "relevant": []}
 {"id": "q30", "query": "GDPR Article 17 right to erasure deadline", "kind": "no_answer", "relevant": []}
+{"id": "q31", "query": "Who is the steward of the Mozilla Public License?", "kind": "proper_noun", "relevant": [{"file": "mpl-2.0.txt", "anchor": "Mozilla Foundation is the license steward"}]}
+{"id": "q32", "query": "Which agency originated the eRegulations platform?", "kind": "proper_noun", "relevant": [{"file": "federal-source-code-policy.md", "anchor": "which originated at CFPB"}]}
+{"id": "q33", "query": "Which organization does CC0 identify as outside the agreement and owing no duties under it?", "kind": "proper_noun", "relevant": [{"file": "cc0-1.0.txt", "anchor": "Affirmer understands and acknowledges that Creative Commons"}]}
+{"id": "q34", "query": "What is the name of the White House website where people can petition their government?", "kind": "proper_noun", "relevant": [{"file": "federal-source-code-policy.md", "anchor": "We the People” is a White House service"}]}
+{"id": "q35", "query": "What does Apache section 6 say about using the licensor's brand?", "kind": "clause", "relevant": [{"file": "apache-2.0.txt", "anchor": "This License does not grant permission to use the trade"}]}
+{"id": "q36", "query": "Under cloud agreement section 1.4, how can the provider use customer suggestions?", "kind": "clause", "relevant": [{"file": "commonpaper-cloud-service-agreement.md", "anchor": "may use all Feedback freely without any restriction or obligation"}]}
+{"id": "q37", "query": "Which forum does MPL section 8 designate for litigation?", "kind": "clause", "relevant": [{"file": "mpl-2.0.txt", "anchor": "where the defendant maintains its principal"}]}
+{"id": "q38", "query": "Under CC0 section 4(a), what happens to patent protections?", "kind": "clause", "relevant": [{"file": "cc0-1.0.txt", "anchor": "No trademark or patent rights held by Affirmer are waived"}]}
+{"id": "q39", "query": "How long is a GPL written offer for corresponding source valid?", "kind": "numeric", "relevant": [{"file": "gpl-3.0.txt", "anchor": "written offer, valid for at least three years"}]}
+{"id": "q40", "query": "When does the federal source code pilot expire by default?", "kind": "numeric", "relevant": [{"file": "federal-source-code-policy.md", "anchor": "three years (36 months) after the publication date"}]}
+{"id": "q41", "query": "How many days do the cloud agreement parties have to resolve a disputed fee?", "kind": "numeric", "relevant": [{"file": "commonpaper-cloud-service-agreement.md", "anchor": "resolve the dispute within 15 days"}]}
+{"id": "q42", "query": "After termination, when must the provider delete customer content upon request?", "kind": "numeric", "relevant": [{"file": "commonpaper-cloud-service-agreement.md", "anchor": "will delete Customer Content within 60 days"}]}
+{"id": "q43", "query": "Does the Boost copyright notice exception cover compiler-generated binaries?", "kind": "concept", "relevant": [{"file": "bsl-1.0.txt", "anchor": "solely in the form of machine-executable object code"}]}
+{"id": "q44", "query": "Which rights tied to the original artist are covered by the public domain dedication?", "kind": "concept", "relevant": [{"file": "cc0-1.0.txt", "anchor": "moral rights retained by the original author"}]}
+{"id": "q45", "query": "Does code written by a federal employee on the job count as custom development?", "kind": "concept", "relevant": [{"file": "federal-source-code-policy.md", "anchor": "code developed by agency employees as part of their official duties"}]}
+{"id": "q46", "query": "Under the cloud agreement, when can usage analytics be disclosed to outsiders?", "kind": "concept", "relevant": [{"file": "commonpaper-cloud-service-agreement.md", "anchor": "only disclose Usage Data to others if the Usage Data is aggregated"}]}
+{"id": "q47", "query": "Which Terraform provider version is required for this deployment?", "kind": "no_answer", "relevant": []}
+{"id": "q48", "query": "What mileage reimbursement rate applies to business travel?", "kind": "no_answer", "relevant": []}
+{"id": "q49", "query": "What is the SLA for replacing a failed laptop battery?", "kind": "no_answer", "relevant": []}
+{"id": "q50", "query": "How many database read replicas does the hosted product provision?", "kind": "no_answer", "relevant": []}
