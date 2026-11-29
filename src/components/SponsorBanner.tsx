@@ -28,7 +28,7 @@ export function SponsorBanner() {
 	return (
 		<Banner
 			tone="info"
-			className="sponsor-banner"
+			docked
 			aria-label={t("main.sponsor")}
 			onDismiss={() => void dismiss()}
 			dismissLabel={t("banner.dismiss")}

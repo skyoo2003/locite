@@ -6,7 +6,6 @@ import { App } from "./App";
 import { APP_NAME } from "./brand";
 import "./ui/tokens.css";
 import "./ui/base.css";
-import "./app.css";
 import { startAppearance } from "./ui/appearance";
 import { trackWindowFocus } from "./ui/window";
 

@@ -33,7 +33,7 @@ it("selects, shows versions, reads in context, and cites from the search field",
 	expect(within(detail()).getByRole("heading").textContent).toBe(
 		"2026 budget plan.pdf",
 	);
-	expect(options[0]?.textContent).toContain("Versions +1");
+	expect(options[0]?.textContent).toContain("Versions1");
 	await waitFor(() =>
 		expect(calls("expand_context")).toContainEqual({ chunkId: 10 }),
 	);
@@ -79,7 +79,7 @@ it("sorts by date and keeps the selected hit", async () => {
 
 	// Hiding versions under a row that is not first hands the selection to that row.
 	const rows = screen.getAllByRole("option");
-	const at = rows.findIndex((o) => o.textContent?.includes("Versions +"));
+	const at = rows.findIndex((o) => o.textContent?.includes("Versions"));
 	expect(at).toBeGreaterThan(0);
 	field().focus();
 	await user.keyboard("{ArrowUp}".repeat(rows.length));

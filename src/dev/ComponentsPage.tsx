@@ -808,6 +808,9 @@ function AllComponents() {
 				>
 					{x.bannerError}
 				</Banner>
+				<Banner tone="info" docked onDismiss={noop} dismissLabel={t("ui.dismiss")}>
+					{x.bannerInfo}
+				</Banner>
 			</Section>
 
 			<Section title="Progress and loading">

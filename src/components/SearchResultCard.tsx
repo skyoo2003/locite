@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { FileImage, FileText, type LucideIcon } from "lucide-react";
+import { ChevronRight, FileImage, FileText, type LucideIcon } from "lucide-react";
+import { VisuallyHidden } from "radix-ui";
 import { locale, t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
 import { matchedTerms, termSpans } from "../quickSearch";
 import { type Segment, splitHighlights } from "../search";
+import { Badge } from "../ui/Badge";
 import "./search-result.css";
 
 const IMAGE = new Set(["png", "jpg", "jpeg", "heic", "tif", "tiff"]);
@@ -103,14 +105,28 @@ export function SearchResultCard({
 					// biome-ignore lint/a11y/noStaticElementInteractions: a control inside an option is invalid ARIA
 					<span
 						className="hit-versions"
+						title={versions.expanded ? undefined : t("search.versions")}
+						data-expanded={versions.expanded || undefined}
 						onClick={(e) => {
 							e.stopPropagation();
 							versions.onToggle();
 						}}
 					>
-						{versions.expanded
-							? t("search.hideVersions")
-							: t("search.versions", { count: versions.count })}
+						<ChevronRight
+							className="hit-versions-chevron"
+							size={12}
+							strokeWidth={1.5}
+							aria-hidden
+						/>
+						{/* Collapsed, the word is for screen readers and the tooltip; the file name needs the room. */}
+						{versions.expanded ? (
+							t("search.hideVersions")
+						) : (
+							<>
+								<VisuallyHidden.Root>{t("search.versions")}</VisuallyHidden.Root>
+								<Badge>{versions.count}</Badge>
+							</>
+						)}
 					</span>
 				)}
 				{date && <span className="hit-date">{date}</span>}

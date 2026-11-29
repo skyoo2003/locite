@@ -123,6 +123,12 @@
 	margin: 0 0 var(--space-4);
 }
 
+.form-legal {
+	max-height: 24rem;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
 .form-mono {
 	font-family: var(--font-mono);
 	font-size: var(--text-callout-size);

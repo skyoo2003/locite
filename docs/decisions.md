@@ -926,3 +926,28 @@ The D6 brief asked for the library's Search and Ask screens to be redesigned for
 
 - The library's main capability grows by one read-only command.
 - Ask stays a "not in this version yet" page until the proposal is approved and week 9's synthesizer lands.
+
+## ADR-029. Compare, Changes, viewer, and .locitepack: the IPC their designs need (D7)
+
+- Date: 2026-11-29
+- Status: Proposed; nothing here is built
+- Design: docs/design/DESIGN.md, docs/design/ia.md
+
+### Context
+
+The D7 brief asked to restyle Compare, Changes, the PDF viewer, the `.locitepack` export sheet and pack viewer, and the related documents panel. None of them exists. Compare and Changes show the "not in this version yet" page, `export_pack` returns `not_implemented`, the viewer and pack window are reserved names only (ia.md), and related documents have no data. `pii_guard` masking is still a no-op. DESIGN.md says a design that needs new IPC proposes it and stops, and the design audit (#65) removed placeholders for unbuilt features. So D7 restyled only what exists: the "Versions" disclosure now uses a chevron and a `Badge` count, `Banner` gained `docked` for the sponsor banner, and `src/app.css` is gone. This ADR records the contracts each screen will need, so each one can be built in its roadmap week without guessing.
+
+### Proposed IPC (not built)
+
+All commands take ids, never paths, and return only data the window may already show. Nothing is logged except ids and counts (rule 5) and nothing leaves the device (rule 1).
+
+- **Compare (week 10, UC-01).** `compare(docIds: Vec<i64>, query: String) -> CompareResult`. `CompareResult { columns: Vec<CompareColumn>, differences: Vec<Difference> }`. `CompareColumn { docId, fileName, modified, evidence: "strong" | "weak" | "none", hits: Vec<SearchHit> }`; a `none` column renders the compact `NotFoundState`. `Difference { text, citations: Vec<{ docId, chunkId }>, conflict: Option<{ left: ChunkRef, right: ChunkRef }> }`. The differences summary comes from the synthesizer under the same citation guard as Ask (rule 7), so it carries `AiLabel`. A conflict opens the side-by-side sheet from the two `ChunkRef`s with `expand_context`.
+- **Changes (week 10, UC-05).** `list_changes(since: Option<i64>, snapshot: Option<i64>) -> Vec<ChangeEvent>` with `ChangeEvent { docId, fileName, folderLabel, kind: "new" | "changed" | "deleted", at }`, newest first; the page groups by day in the user's time zone. `list_snapshots() -> Vec<Snapshot { id, at, documentCount }>` backs the toolbar picker. The `changed:7d` shortcut is a search chip and needs no command.
+- **Viewer (week 12, UC-02).** `open_viewer(chunkId)` pushes the reserved `viewer` route. `viewer_document(docId) -> { pageCount, staleSinceIndex: bool }` (stale drives the warning `Banner`), `render_page(docId, page, scale) -> PNG bytes` (no temp file, rule 4; the page is drawn on white in both themes), `page_hits(docId, query) -> Vec<{ page, bbox: [f32; 4] }>` for ⌘G / ⇧⌘G and the `--overlay-bbox` outline. Coordinates come from week 2's PDF extraction.
+- **.locitepack (week 11, UC-08).** `pack_preview(chunkIds) -> Vec<PackItem>`, then `export_pack(items: Vec<i64>, maskPii: bool, includeFileNames: bool, passphrase: String) -> Result<(), AppError>`. The passphrase moves into `Zeroizing` as it is deserialized (rule 6). The save panel opens in Rust, so the web page never sees the target path. Masking depends on `pii_guard` (week 9). The pack window gets its own capability with `read_pack(packId) -> Pack { title, note, items: Vec<PackItem> }` and nothing else.
+- **Related documents (week 12, UC-07).** `related(docId) -> Vec<SearchHit>`, the top documents by mean chunk vector. "Versions" moves from the file-name heuristic (ADR-028) to change history when `list_changes` exists.
+
+### Consequences
+
+- Each screen is built in its roadmap week from this contract, with its harness states, snapshots (light/dark × en/ko), and tests, in the same change as its backend.
+- Until then, Compare and Changes keep the "not in this version yet" page, and Export stays a disabled menu item.

@@ -21,7 +21,7 @@ function LegalDetails({ which, label }: { which: LegalText; label: string }) {
 			}}
 		>
 			<summary>{label}</summary>
-			<pre className="legal-text" data-selectable>{text}</pre>
+			<pre className="form-legal" data-selectable>{text}</pre>
 		</details>
 	);
 }
