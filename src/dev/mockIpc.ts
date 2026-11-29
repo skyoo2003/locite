@@ -60,7 +60,7 @@ export type Commands = {
 	get_settings: () => Settings;
 	set_air_gap: (a: { enabled: boolean }) => null;
 	set_onboarding: (a: { step: OnboardingStep }) => null;
-	open_airgap_guide: () => null;
+	open_airgap_guide: () => SponsorLink | null;
 	set_shortcut: (a: { shortcut: string }) => Settings;
 	set_supporter: (a: { on: boolean }) => Settings;
 	set_theme: (a: { theme: Theme }) => Settings;
@@ -95,6 +95,7 @@ export type Events = {
 	"menu://action": MenuAction;
 	"settings://pane": SettingsPane;
 	"settings://air-gap": boolean;
+	"settings://link-qr": SponsorLink;
 	"onboarding://folder": FolderDrop;
 	/** Tauri's own drag events on the webview. The page uses them for the hover look only. */
 	"tauri://drag-enter": { paths: string[]; position: { x: number; y: number } };
@@ -221,7 +222,7 @@ function handlers(f: Fixture): Commands {
 			settings({ onboarding: step });
 			return null;
 		},
-		open_airgap_guide: () => null,
+		open_airgap_guide: () => (f.settings.airGap ? f.sponsorQr : { kind: "browser" }),
 		set_shortcut: ({ shortcut }) =>
 			settings({ shortcut, shortcutRegistered: true }),
 		set_supporter: ({ on }) =>

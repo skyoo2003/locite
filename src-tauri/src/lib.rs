@@ -134,8 +134,11 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
             tracing::info!("no embedding model installed; search is off");
             return;
         };
-        match rag::embedder::BertEmbedder::load(models.dir(), spec.id) {
-            Ok(e) => {
+        // A panic in candle must release the claim too, or every search would wait out MODEL_LOAD_WAIT.
+        let loaded =
+            std::panic::catch_unwind(|| rag::embedder::BertEmbedder::load(models.dir(), spec.id));
+        match loaded {
+            Ok(Ok(e)) => {
                 let e = Arc::new(e);
                 app.manage(rag::hybrid::SearchService::new(
                     e.clone(),
@@ -143,10 +146,15 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
                 ));
                 start_indexing(&app, db.inner().clone(), e);
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 models.release_embedder_load();
                 // RagError messages carry no paths.
                 tracing::warn!(error = %e, "embedding model not loaded; search is off");
+            }
+            Err(_) => {
+                models.release_embedder_load();
+                // The panic hook already saved a crash report without the message.
+                tracing::warn!("embedding model load panicked; search is off");
             }
         }
     });

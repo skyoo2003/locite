@@ -352,7 +352,8 @@ impl Db {
     }
 
     /// The chunk's text with the text around it in the same document, for a preview. Chunks
-    /// overlap, so the neighbors keep only what the chunk itself does not hold. None if gone.
+    /// overlap, so the neighbors keep only what the chunk itself does not hold. None if gone, or
+    /// if its folder is disabled, as search leaves those out.
     pub fn chunk_context(&self, id: ChunkId) -> Result<Option<ChunkContext>, RagError> {
         type Row = (
             String,
@@ -366,9 +367,11 @@ impl Db {
                 "SELECT c.text, c.start_offset, c.end_offset, p.text, p.start_offset,
                         n.text, n.start_offset
                  FROM chunks c
+                 JOIN documents d ON d.id = c.doc_id
                  LEFT JOIN chunks p ON p.doc_id = c.doc_id AND p.chunk_index = c.chunk_index - 1
                  LEFT JOIN chunks n ON n.doc_id = c.doc_id AND n.chunk_index = c.chunk_index + 1
-                 WHERE c.id = ?1",
+                 WHERE c.id = ?1
+                   AND d.folder_id IN (SELECT id FROM folders WHERE enabled = 1)",
             )?
             .query_row([id.0], |r| {
                 let prev: Option<String> = r.get(3)?;
@@ -556,6 +559,8 @@ mod tests {
             (None, Some(" cccc"))
         );
         assert_eq!(db.chunk_context(ChunkId(9999)).unwrap(), None);
+        db.set_folder_enabled(f, false).unwrap();
+        assert_eq!(db.chunk_context(id(1)).unwrap(), None);
     }
 
     #[test]

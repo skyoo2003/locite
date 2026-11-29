@@ -996,7 +996,7 @@ pub struct IndexProgress { /* … counts … */ pub phase: Option<IndexPhase> }
 
 - The drop zone adds no command. Rust handles `WindowEvent::DragDrop` on the `onboarding` window, takes the path from AppKit, and calls `watcher::add_folder`, as the picker does. It emits `onboarding://folder` with `Result<AddedFolder, AppError>`. The page only styles the hover. The web page still never hands Rust a path, so the trust root of `ScopedPath` (rule 3) stays in Rust.
 - New errors: none. `set_onboarding` fails only as `internal` (setting not saved). The drop reuses `folder_overlap`, `folder_not_found`, `folder_unreadable`, and a dropped file (not a folder) is `folder_unreadable`.
-- `capabilities/onboarding-window.json` allows `get_settings`, `set_onboarding`, `add_watched_folder`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `get_air_gap`, `set_air_gap`, `set_shortcut`, `search`, `get_index_status`, `open_settings`, and event listen. It allows nothing else.
+- `capabilities/onboarding-window.json` allows `get_settings`, `set_onboarding`, `add_watched_folder`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `get_air_gap`, `set_air_gap`, `set_shortcut`, `search`, `get_index_status`, `open_settings`, and event listen. It allows nothing else. (Amended below: as built, the file has no `get_air_gap`, `set_air_gap`, or `open_settings`, and adds `open_airgap_guide` and `get_appearance`.)
 - Existing users: a missing `onboarding` key with at least one folder reads as `Done`, so an upgrade never shows the window.
 - Logs: `set_onboarding` logs the step name only. The drop logs `folder_id`, never the path (rule 5).
 - The current file name in the indexing view stays out. `IndexProgress` also feeds the tray, and the brief marks names as optional.
@@ -1049,3 +1049,35 @@ The D9 brief asks for VoiceOver and keyboard access on every screen, Reduce Moti
 ### Not done
 
 Ask and Compare do not exist (ADR-028, ADR-029). There is no streamed answer to announce, no "Ask answered" or Compare baseline, and no landing shot of either. `useSentences` in `src/ui/LiveRegion.tsx` is ready for the streamed answer.
+
+## ADR-032. Security review of the design track: download lift, Help links, disabled folders
+
+- Date: 2026-11-30
+- Status: Accepted
+- Review: `3242c79..fc74fef` (D1 to #73) against the absolute rules
+
+### Context
+
+The week-end security review of the design track found three problems and four items that needed confirmation.
+
+1. `download_model(id, airGapOffForDownload: true)` turned Air-Gap OFF through `set_enabled`, which saved `"0"`. A crash or force quit mid-download relaunched with Air-Gap OFF, though the user's choice was ON. D8 made this the first-run path, because Air-Gap is ON by default. The TLA+ model did not catch it, because it modeled the download's OFF as the user's own toggle.
+2. Help › Help, Help › How to Verify Air-Gap, and the onboarding Welcome link opened the external browser with Air-Gap ON. The site and docs/funding.md say the app opens nothing then, and sponsor links already show a QR code instead.
+3. `expand_context` returned a chunk of a disabled folder, though search leaves those folders out.
+
+### Decisions
+
+1. **The download's OFF is a memory-only lift.** `AirGapGuard::lift()` sets memory OFF under the `toggle` Mutex and saves nothing. It returns false if Air-Gap was already OFF, and then nothing is restored. `AirGapGuard::restore(db)` sets memory to the saved row (unreadable means ON) and drains like an ON toggle, so a toggle the user made during the download wins. `restore` cannot fail, so no error path leaves Air-Gap OFF. The tray shows OFF while the lift runs, as before. The model gains `LiftStart`, `LiftRestore`, `LiftDrain`, an `intent` variable (the user's last acknowledged choice), and a `LiftSaved` constant. All four invariants pass with `LiftSaved = FALSE` (118k states). `LiftSaved = TRUE` fails `OnSurvivesRestart` in three steps (lift, crash, relaunch OFF), and removing `LiftDrain`'s wait fails `NoSendAfterOnAck`.
+2. **Help links follow the sponsor rule.** `sponsor::open_or_qr(url, air_gap, browser)` is the one place that opens an external link. `link(channel, …)` calls it. `desktop::open_link` serves the Help menu. With Air-Gap ON it shows Settings and sends the QR on `settings://link-qr`, and Settings shows it in a sheet. `open_airgap_guide` now returns `Option<SponsorLink>`, and the Welcome step shows the QR inline. `QrLink` (`src/components/QrLink.tsx`) draws both, and the Sponsor pane uses it too. The `sponsor.qrHint` and `sponsor.qrAlt` strings are now `link.qrHint` and `link.qrAlt`.
+3. **`chunk_context` joins `documents` and keeps only enabled folders**, as `filter_sql!` does for search.
+4. **A panic while loading the embedding model releases the load claim** (`catch_unwind` in `load_model`). Before, every later search would wait the full 30 s `MODEL_LOAD_WAIT`. Weights are hash-checked and our load code has no `unwrap`, so only a panic in candle can reach it.
+
+### Confirmed, no change
+
+- DCO on #70: the PR's one commit is authored and signed off by the same account. The squash merge used that account's display name and private-relay email as the author.
+- The onboarding window is hidden, not destroyed, after Done, because Help › Getting Started reopens it. It keeps `download_model`. After decision 1, a lift from it is never saved, and only the bundled page can call it.
+
+### Not changed
+
+- While a lift runs, Air-Gap is OFF for every purpose, so a manual update check in Settings can also go out. Making the lift purpose-scoped would change how `turned_on` cancels requests. That needs its own model change.
+- `copy_citation` and `open_source` take any chunk id, including a disabled folder's. Opening a registered folder's file is the user's own action, so it is left as is.
+

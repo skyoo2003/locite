@@ -111,6 +111,26 @@ impl AirGapGuard {
     pub fn set_enabled(&self, db: &Db, on: bool) -> Result<(), StorageError> {
         let _toggle = lock(&self.toggle);
         db.set_setting(SETTING, if on { "1" } else { "0" })?;
+        self.store(on);
+        Ok(())
+    }
+
+    /// Turns Air-Gap OFF in memory only, for one download the user agreed to. True if it was ON.
+    /// The saved setting is untouched, so a crash before [`Self::restore`] relaunches with it.
+    pub fn lift(&self) -> bool {
+        let _toggle = lock(&self.toggle);
+        self.on.send_replace(false)
+    }
+
+    /// After [`Self::lift`]: puts the saved mode back in force, so a toggle made during the
+    /// download wins. An unreadable setting means ON, as in [`Self::load`].
+    pub fn restore(&self, db: &Db) {
+        let _toggle = lock(&self.toggle);
+        self.store(db.setting(SETTING).ok().flatten().as_deref() != Some("0"));
+    }
+
+    /// Turning ON returns once every in-flight request has been cancelled or has finished.
+    fn store(&self, on: bool) {
         self.on.send_replace(on);
         if on {
             let mut n = lock(&self.in_flight);
@@ -118,7 +138,6 @@ impl AirGapGuard {
                 n = self.drained.wait(n).unwrap_or_else(PoisonError::into_inner);
             }
         }
-        Ok(())
     }
 
     /// Registers the request, then checks it. Registering first is what lets `set_enabled(true)`
@@ -298,5 +317,27 @@ mod tests {
         assert!(!AirGapGuard::load(&db).unwrap().is_enabled());
         db.set_setting(SETTING, "garbage").unwrap();
         assert!(AirGapGuard::load(&db).unwrap().is_enabled());
+    }
+
+    #[test]
+    fn a_lift_for_one_download_is_never_saved() {
+        let (_dir, db) = temp_db();
+        let guard = AirGapGuard::load(&db).unwrap();
+        assert!(guard.lift());
+        assert!(guard
+            .check(NetPurpose::ModelDownload, "huggingface.co", Hop::First)
+            .is_ok());
+        // A crash now: the relaunch loads the saved row, which is still ON.
+        assert!(AirGapGuard::load(&db).unwrap().is_enabled());
+        guard.restore(&db);
+        assert!(guard.is_enabled());
+
+        // A toggle to OFF during the download wins over the restore.
+        assert!(guard.lift());
+        guard.set_enabled(&db, false).unwrap();
+        guard.restore(&db);
+        assert!(!guard.is_enabled());
+        // Lifting while already OFF reports that nothing was lifted.
+        assert!(!guard.lift());
     }
 }

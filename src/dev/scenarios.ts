@@ -69,7 +69,8 @@ const BUDGET = { en: "budget", ko: "예산" };
 const folderRow = (n: number) =>
 	`.sidebar-section:last-child li:nth-child(${n}) .sidebar-item`;
 const ADD_FOLDER = ".toolbar-trailing .icon-btn:last-child";
-const SETTINGS_ADD = "#pane-folders .form-group:first-child .form-row:last-child .btn";
+const SETTINGS_ADD =
+	"#pane-folders .form-group:first-child .form-row:last-child .btn";
 
 const firstRun = (f: Fixture) => {
 	f.folders = [];
@@ -77,7 +78,14 @@ const firstRun = (f: Fixture) => {
 	f.models = models(false);
 	f.index = {
 		indexing: false,
-		progress: { queued: 0, running: 0, done: 0, failed: 0, paused: false, phase: null },
+		progress: {
+			queued: 0,
+			running: 0,
+			done: 0,
+			failed: 0,
+			paused: false,
+			phase: null,
+		},
 	};
 	f.schedule.current = null;
 };
@@ -124,7 +132,14 @@ const firstIndexing = (done: number, queued: number) => (f: Fixture) => {
 	f.failed = {};
 	f.index = {
 		indexing: true,
-		progress: { queued, running: 2, done, failed: 0, paused: false, phase: "reading" },
+		progress: {
+			queued,
+			running: 2,
+			done,
+			failed: 0,
+			paused: false,
+			phase: "reading",
+		},
 	};
 };
 const broadPath = (f: Fixture) => {
@@ -235,39 +250,77 @@ const keyOpen = (id: string): Step[] => [{ focus: id }, { key: "Enter" }];
 export const SCENARIOS: Scenario[] = [
 	// Onboarding window: four steps, each state of each step
 	onb("welcome", "Step 1: what it does, the promise, how to verify", "welcome"),
-	onb("folder", "Step 2: drop zone and Choose Folder…", "folder"),
-	onb("folder-drop-hover", "Step 2: a folder dragged over the window", "folder", {
-		setup: (f) => {
-			f.events.push({
-				event: "tauri://drag-enter",
-				payload: { paths: [], position: { x: 300, y: 260 } },
-			});
+	onb(
+		"welcome-guide-qr",
+		"Step 1: How to Verify with Air-Gap on: QR, nothing opened",
+		"welcome",
+		{
+			setup: (f) => {
+				f.settings.airGap = true;
+			},
+			steps: [{ click: ".onb-link" }, { wait: ".qr-link" }],
 		},
-		steps: [{ wait: ".onb-drop[data-hover]" }],
-	}),
-	onb("folder-added", "Step 2: a folder added, with its file estimate", "folder", {
-		setup: addedWork,
-		steps: [{ click: ONB_ADD }, { wait: ".onb-step .banner-success" }],
-	}),
+	),
+	onb("folder", "Step 2: drop zone and Choose Folder…", "folder"),
+	onb(
+		"folder-drop-hover",
+		"Step 2: a folder dragged over the window",
+		"folder",
+		{
+			setup: (f) => {
+				f.events.push({
+					event: "tauri://drag-enter",
+					payload: { paths: [], position: { x: 300, y: 260 } },
+				});
+			},
+			steps: [{ wait: ".onb-drop[data-hover]" }],
+		},
+	),
+	onb(
+		"folder-added",
+		"Step 2: a folder added, with its file estimate",
+		"folder",
+		{
+			setup: addedWork,
+			steps: [{ click: ONB_ADD }, { wait: ".onb-step .banner-success" }],
+		},
+	),
 	onb("folder-broad", "Step 2: a very broad folder, warned", "folder", {
 		setup: broadPath,
 		steps: [{ click: ONB_ADD }, { wait: ".onb-step .banner-warning" }],
 	}),
-	onb("folder-drop-error", "Step 2: a dropped folder overlaps a watched one", "folder", {
-		setup: (f) => {
-			f.events.push({
-				event: "onboarding://folder",
-				payload: { kind: "failed", error: { code: "folder_overlap", message: "mock" } },
-			});
+	onb(
+		"folder-drop-error",
+		"Step 2: a dropped folder overlaps a watched one",
+		"folder",
+		{
+			setup: (f) => {
+				f.events.push({
+					event: "onboarding://folder",
+					payload: {
+						kind: "failed",
+						error: { code: "folder_overlap", message: "mock" },
+					},
+				});
+			},
+			steps: [{ wait: ".onb-step [role=alert]" }],
 		},
-		steps: [{ wait: ".onb-step [role=alert]" }],
-	}),
+	),
 	onb("model", "Step 3: download or import, Air-Gap on", "model", {
 		steps: [{ wait: ".onb-options" }],
 	}),
-	onb("model-confirm", "Step 3: confirm turning Air-Gap off for the download", "model", {
-		steps: [{ wait: ".onb-options" }, { click: ONB_DOWNLOAD }, { wait: "[role=alertdialog]" }],
-	}),
+	onb(
+		"model-confirm",
+		"Step 3: confirm turning Air-Gap off for the download",
+		"model",
+		{
+			steps: [
+				{ wait: ".onb-options" },
+				{ click: ONB_DOWNLOAD },
+				{ wait: "[role=alertdialog]" },
+			],
+		},
+	),
 	onb("model-downloading", "Step 3: downloading at 40%", "model", {
 		setup: (f) => {
 			f.hang = ["download_model"];
@@ -287,40 +340,72 @@ export const SCENARIOS: Scenario[] = [
 			{ wait: ".onb-step .banner-success" },
 		],
 	}),
-	onb("model-imported", "Step 3: imported; the integrity check passed", "model", {
-		steps: [{ wait: ".onb-options" }, { click: ONB_IMPORT }, { wait: ".onb-step .banner-success" }],
-	}),
-	onb("model-hash-mismatch", "Step 3: an imported file failed its integrity check", "model", {
-		setup: (f) => {
-			f.fail.import_model_file = "hash_mismatch";
+	onb(
+		"model-imported",
+		"Step 3: imported; the integrity check passed",
+		"model",
+		{
+			steps: [
+				{ wait: ".onb-options" },
+				{ click: ONB_IMPORT },
+				{ wait: ".onb-step .banner-success" },
+			],
 		},
-		steps: [{ wait: ".onb-options" }, { click: ONB_IMPORT }, { wait: ".onb-step [role=alert]" }],
-	}),
+	),
+	onb(
+		"model-hash-mismatch",
+		"Step 3: an imported file failed its integrity check",
+		"model",
+		{
+			setup: (f) => {
+				f.fail.import_model_file = "hash_mismatch";
+			},
+			steps: [
+				{ wait: ".onb-options" },
+				{ click: ONB_IMPORT },
+				{ wait: ".onb-step [role=alert]" },
+			],
+		},
+	),
 	onb("try", "Step 4: the shortcut and a search field, indexing", "try", {
 		setup: (f) => {
 			f.models = models(true);
 			firstIndexing(46, 72)(f);
 		},
 	}),
-	onb("try-results", "Step 4: a first search finds passages while indexing runs", "try", {
-		setup: (f) => {
-			f.models = models(true);
-			firstIndexing(46, 72)(f);
+	onb(
+		"try-results",
+		"Step 4: a first search finds passages while indexing runs",
+		"try",
+		{
+			setup: (f) => {
+				f.models = models(true);
+				firstIndexing(46, 72)(f);
+			},
+			steps: [...query(BUDGET), results],
 		},
-		steps: [...query(BUDGET), results],
-	}),
+	),
 	onb("try-no-model", "Step 4: skipped the model, so search is off", "try", {
 		steps: [...query(BUDGET), { wait: ".onb-step .banner-info" }],
 	}),
-	onb("try-shortcut-conflict", "Step 4: another app holds the shortcut", "try", {
-		setup: (f) => {
-			f.models = models(true);
-			f.settings.shortcutRegistered = false;
+	onb(
+		"try-shortcut-conflict",
+		"Step 4: another app holds the shortcut",
+		"try",
+		{
+			setup: (f) => {
+				f.models = models(true);
+				f.settings.shortcutRegistered = false;
+			},
 		},
-	}),
+	),
 
 	// Quick search (QuickSearchModal): the panel grows with its content, up to 520.
-	{ screen: "quick-search", state: "empty", note: "Just opened: usage tips, never recent queries" },
+	{
+		screen: "quick-search",
+		state: "empty",
+		note: "Just opened: usage tips, never recent queries",
+	},
 	{
 		screen: "quick-search",
 		state: "loading",
@@ -346,7 +431,12 @@ export const SCENARIOS: Scenario[] = [
 		screen: "quick-search",
 		state: "keyboard-nav",
 		note: "Arrow Down twice: selection on the third hit",
-		steps: [...query(BUDGET), results, { key: "ArrowDown" }, { key: "ArrowDown" }],
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "ArrowDown" },
+			{ key: "ArrowDown" },
+		],
 	},
 	{
 		screen: "quick-search",
@@ -398,7 +488,12 @@ export const SCENARIOS: Scenario[] = [
 		screen: "quick-search",
 		state: "preview",
 		note: "→ on the first hit: expanded context with its source chip",
-		steps: [...query(BUDGET), results, { key: "ArrowRight" }, { wait: ".hit-context-near" }],
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "ArrowRight" },
+			{ wait: ".hit-context-near" },
+		],
 	},
 	{
 		screen: "quick-search",
@@ -435,7 +530,10 @@ export const SCENARIOS: Scenario[] = [
 		screen: "quick-search",
 		state: "no-results",
 		note: "Nothing matches",
-		steps: [...query({ en: "zebra crossing", ko: "얼룩말" }), { wait: ".quick-line" }],
+		steps: [
+			...query({ en: "zebra crossing", ko: "얼룩말" }),
+			{ wait: ".quick-line" },
+		],
 	},
 	{
 		screen: "quick-search",
@@ -472,13 +570,23 @@ export const SCENARIOS: Scenario[] = [
 		setup: (f) => {
 			f.fail.open_source = "source_not_found";
 		},
-		steps: [...query(BUDGET), results, { key: "Enter" }, { wait: "[role=alert]" }],
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "Enter" },
+			{ wait: "[role=alert]" },
+		],
 	},
 	{
 		screen: "quick-search",
 		state: "copied",
 		note: "⌘C copied the citation: a toast for 1.5s",
-		steps: [...query(BUDGET), results, { key: "c", meta: true }, { wait: ".toast" }],
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "c", meta: true },
+			{ wait: ".toast" },
+		],
 	},
 
 	// Main window: the library (docs/design/ia.md)
@@ -493,13 +601,23 @@ export const SCENARIOS: Scenario[] = [
 		screen: "main",
 		state: "search-keyboard",
 		note: "Arrow Down twice from the toolbar field",
-		steps: [...query(BUDGET), results, { key: "ArrowDown" }, { key: "ArrowDown" }],
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "ArrowDown" },
+			{ key: "ArrowDown" },
+		],
 	},
 	{
 		screen: "main",
 		state: "search-versions",
 		note: "→ shows the selected hit's other versions",
-		steps: [...query(BUDGET), results, { key: "ArrowRight" }, { wait: ".hit-nested" }],
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "ArrowRight" },
+			{ wait: ".hit-nested" },
+		],
 	},
 	{
 		screen: "main",
@@ -538,7 +656,10 @@ export const SCENARIOS: Scenario[] = [
 		note: "⌘C on the selected hit copied its citation",
 		steps: [...query(BUDGET), results, { key: "c", meta: true }],
 	},
-	menu("ask", "Ask: not in this version yet", { kind: "navigate", section: "ask" }),
+	menu("ask", "Ask: not in this version yet", {
+		kind: "navigate",
+		section: "ask",
+	}),
 	menu("compare", "Compare: not in this version yet", {
 		kind: "navigate",
 		section: "compare",
@@ -579,7 +700,13 @@ export const SCENARIOS: Scenario[] = [
 				["Notes/long meeting.md", "embed_failed"],
 				["Drafts/odd format.docx", "parse_failed"],
 			] as const;
-			f.failed = { 1: reasons.map(([relPath, reason], i) => ({ docId: 901 + i, relPath, reason })) };
+			f.failed = {
+				1: reasons.map(([relPath, reason], i) => ({
+					docId: 901 + i,
+					relPath,
+					reason,
+				})),
+			};
 			const work = f.folders[0];
 			if (work) work.failed = reasons.length;
 		},
@@ -618,7 +745,14 @@ export const SCENARIOS: Scenario[] = [
 			firstIndexing(118, 0)(f);
 			f.events.push({
 				event: "index://progress",
-				payload: { queued: 0, running: 0, done: 120, failed: 0, paused: false, phase: null },
+				payload: {
+					queued: 0,
+					running: 0,
+					done: 120,
+					failed: 0,
+					paused: false,
+					phase: null,
+				},
 			});
 		},
 		steps: [{ wait: ".toast" }],
@@ -665,8 +799,18 @@ export const SCENARIOS: Scenario[] = [
 		},
 		steps: [{ click: ADD_FOLDER }, { wait: "[role=alert]" }],
 	},
-	menu("shortcuts", "Help › Keyboard Shortcuts sheet", { kind: "show_shortcuts" }, "[role=dialog]"),
-	menu("sidebar-hidden", "View › Hide Sidebar", { kind: "toggle_sidebar" }, ".library[data-sidebar=hidden]"),
+	menu(
+		"shortcuts",
+		"Help › Keyboard Shortcuts sheet",
+		{ kind: "show_shortcuts" },
+		"[role=dialog]",
+	),
+	menu(
+		"sidebar-hidden",
+		"View › Hide Sidebar",
+		{ kind: "toggle_sidebar" },
+		".library[data-sidebar=hidden]",
+	),
 	{
 		screen: "main",
 		state: "sponsor-banner",
@@ -731,7 +875,10 @@ export const SCENARIOS: Scenario[] = [
 	}),
 	pane("general", "Delete all indexes: destructive alert", {
 		state: "general-delete-confirm",
-		steps: [{ click: "#pane-general .btn-destructive" }, { wait: "[role=alertdialog]" }],
+		steps: [
+			{ click: "#pane-general .btn-destructive" },
+			{ wait: "[role=alertdialog]" },
+		],
 	}),
 	pane("general", "Export diagnostics failed", {
 		state: "general-export-failed",
@@ -786,7 +933,10 @@ export const SCENARIOS: Scenario[] = [
 		},
 		steps: [{ scroll: "#schedule-status" }],
 	}),
-	pane("folders", "No folders yet", { state: "folders-first-run", setup: firstRun }),
+	pane("folders", "No folders yet", {
+		state: "folders-first-run",
+		setup: firstRun,
+	}),
 	pane("models", "Models: one installed, one not"),
 	pane("models", "First run: no embedding model", {
 		state: "models-first-run",
@@ -815,13 +965,18 @@ export const SCENARIOS: Scenario[] = [
 			f.fail.import_model_file = "hash_mismatch";
 		},
 		steps: [
-			{ click: "#pane-models .form-group:first-child .form-row:last-child .btn" },
+			{
+				click: "#pane-models .form-group:first-child .form-row:last-child .btn",
+			},
 			{ wait: "#pane-models [role=alert]" },
 			{ scroll: "#pane-models [role=alert]" },
 		],
 	}),
 	pane("privacy", "Privacy & Air-Gap: on"),
-	pane("privacy", "Air-Gap off", { state: "privacy-airgap-off", setup: airGapOff }),
+	pane("privacy", "Air-Gap off", {
+		state: "privacy-airgap-off",
+		setup: airGapOff,
+	}),
 	pane("shortcuts", "Shortcuts: recorder and the shortcut list"),
 	pane("shortcuts", "Another app holds the quick-search shortcut", {
 		state: "shortcuts-conflict",
@@ -837,6 +992,13 @@ export const SCENARIOS: Scenario[] = [
 			f.events.push({ event: "sponsor://qr", payload: f.sponsorQr });
 		},
 		steps: [{ wait: "#pane-sponsor figure" }],
+	}),
+	pane("general", "Help › How to Verify Air-Gap with Air-Gap on: QR sheet", {
+		state: "link-qr",
+		setup: (f) => {
+			f.events.push({ event: "settings://link-qr", payload: f.sponsorQr });
+		},
+		steps: [{ wait: ".sheet .qr-link" }],
 	}),
 	pane("sponsor", "Supporter badge on", {
 		state: "sponsor-supporter",

@@ -8,10 +8,10 @@ import { Group, Row } from "../settings/Form";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
+import { type Qr, QrLink } from "./QrLink";
 import type { Settings } from "../ipc/Settings";
 import type { SponsorLink } from "../ipc/SponsorLink";
 
-export type Qr = Extract<SponsorLink, { kind: "qr" }>;
 
 
 // Settings > Sponsor. The supporter flag is read here only, for the badge (scripts/check-supporter.sh).
@@ -68,22 +68,7 @@ export function SponsorPanel({ trayQr }: { trayQr: Qr | null }) {
 						</Button>
 					))}
 				</Row>
-				{qr && (
-					<figure className="form-qr">
-						<img
-							src={`data:image/svg+xml;utf8,${encodeURIComponent(qr.svg)}`}
-							alt={t("sponsor.qrAlt", { url: qr.url })}
-							width={200}
-							height={200}
-						/>
-						<figcaption>
-							{t("sponsor.qrHint")}{" "}
-							<span className="form-mono" data-selectable>
-								{qr.url}
-							</span>
-						</figcaption>
-					</figure>
-				)}
+				{qr && <QrLink qr={qr} />}
 				{notice && (
 					<Row>
 						<span role="status">{notice}</span>
