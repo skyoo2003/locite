@@ -477,7 +477,7 @@ export const SCENARIOS: Scenario[] = [
 		setup: (f) => {
 			f.settings.sponsorBanner = true;
 		},
-		steps: [{ wait: ".sponsor-banner" }],
+		steps: [{ wait: ".banner-docked" }],
 	},
 	{
 		screen: "main",
@@ -640,7 +640,7 @@ export const SCENARIOS: Scenario[] = [
 		state: "about-license-open",
 		steps: [
 			{ click: "#pane-about summary" },
-			{ wait: ".legal-text:not(:empty)" },
+			{ wait: ".form-legal:not(:empty)" },
 		],
 	}),
 	pane("general", "Backend has not answered yet", {
