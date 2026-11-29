@@ -13,6 +13,7 @@ import {
 	useState,
 } from "react";
 import { APP_NAME } from "../brand";
+import { type Qr, QrLink } from "../components/QrLink";
 import { SearchResultCard } from "../components/SearchResultCard";
 import { addError } from "../folders";
 import { t } from "../i18n";
@@ -27,6 +28,7 @@ import type { ModelInfo } from "../ipc/ModelInfo";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { SearchResults } from "../ipc/SearchResults";
 import type { Settings } from "../ipc/Settings";
+import type { SponsorLink } from "../ipc/SponsorLink";
 import { counts } from "../library/firstIndex";
 import {
 	formatBytes,
@@ -135,6 +137,8 @@ function Title({ children }: { children: string }) {
 }
 
 function Welcome() {
+	// With Air-Gap on, Rust opens nothing and hands back the guide's QR code.
+	const [guideQr, setGuideQr] = useState<Qr | null>(null);
 	return (
 		<section className="onb-step">
 			<Title>{t("onb.welcome.title")}</Title>
@@ -157,10 +161,15 @@ function Welcome() {
 						variant="plain"
 						size="small"
 						className="onb-link"
-						onClick={() => void invoke("open_airgap_guide")}
+						onClick={() =>
+							void invoke<SponsorLink | null>("open_airgap_guide").then((l) =>
+								setGuideQr(l?.kind === "qr" ? l : null),
+							)
+						}
 					>
 						{t("onb.welcome.verify")}
 					</Button>
+					{guideQr && <QrLink qr={guideQr} />}
 				</div>
 			</div>
 		</section>

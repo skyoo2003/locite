@@ -41,6 +41,8 @@ const ONBOARDING_SETTING: &str = "onboarding_step";
 pub const AIR_GAP_EVENT: &str = "settings://air-gap";
 /// Payload [`SettingsPane`], sent to the settings window.
 pub const SETTINGS_PANE_EVENT: &str = "settings://pane";
+/// Payload [`SponsorLink`] (always `Qr`): a Help link asked for while Air-Gap is on.
+pub const LINK_QR_EVENT: &str = "settings://link-qr";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -523,17 +525,34 @@ fn on_tray_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let Some(channel) = channel else {
                 return;
             };
-            // Read the guard on every click. A missing client counts as Air-Gap on.
-            let air_gap = app
-                .try_state::<net::Client>()
-                .is_none_or(|n| n.guard().is_enabled());
             if let Some(qr @ SponsorLink::Qr { .. }) =
-                sponsor::link(channel, air_gap, sponsor::open_in_browser)
+                sponsor::link(channel, air_gap_on(app), sponsor::open_in_browser)
             {
                 show_settings(app, Some(SettingsPane::Sponsor));
                 let _ = app.emit_to(SETTINGS, sponsor::QR_EVENT, qr);
             }
         }
+    }
+}
+
+/// Read on every click. A missing client counts as Air-Gap on.
+fn air_gap_on<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<net::Client>()
+        .is_none_or(|n| n.guard().is_enabled())
+}
+
+/// The guide to checking Air-Gap yourself.
+pub fn airgap_guide_url() -> String {
+    format!("{}/blob/main/docs/airgap-verification.md", brand::REPO_URL)
+}
+
+/// Opens a Help link in the browser, or with Air-Gap on shows its QR code in Settings instead.
+pub fn open_link<R: Runtime>(app: &AppHandle<R>, url: &str) {
+    if let Some(qr @ SponsorLink::Qr { .. }) =
+        sponsor::open_or_qr(url, air_gap_on(app), sponsor::open_in_browser)
+    {
+        show_settings(app, None);
+        let _ = app.emit_to(SETTINGS, LINK_QR_EVENT, qr);
     }
 }
 

@@ -22,7 +22,8 @@ Covered code, last confirmed against the model at commit **`16cba8a`**:
 
 | Model action | Code |
 | --- | --- |
-| `ToggleStart` / `ToggleWrite` / `ToggleWriteFails` / `ToggleStore` | `src-tauri/src/security/airgap.rs` `AirGapGuard::set_enabled` (persist, then `on.send_replace`), called from `src-tauri/src/commands.rs` `apply_air_gap`: by `set_air_gap`, and by `download_model` (OFF before and ON after a download the user started from the first-run offer) |
+| `ToggleStart` / `ToggleWrite` / `ToggleWriteFails` / `ToggleStore` | `src-tauri/src/security/airgap.rs` `AirGapGuard::set_enabled` (persist, then `on.send_replace`), called from `src-tauri/src/commands.rs` `apply_air_gap` by `set_air_gap` |
+| `LiftStart` / `LiftRestore` / `LiftDrain` | `AirGapGuard::lift` (memory OFF, nothing saved) and `AirGapGuard::restore` (memory takes the saved row, then drains like an ON toggle), both under the `toggle` Mutex, called by `download_model` around a download the user started from the first-run offer |
 | `ToggleDrain` | `AirGapGuard::set_enabled` with `on = true`: waits on `drained` until `in_flight` is 0, then returns |
 | `ToggleWrite` is one atomic step | `src-tauri/src/storage/db.rs` `Db::set_setting`: one upsert under the `writer` Mutex |
 | `RequestCheck` | `src-tauri/src/net.rs` `Client::get`: `self.guard.begin(purpose, host, hop)?`, which counts the request in `in_flight`, then calls `check`. Each redirect hop is another `RequestCheck`, after the previous hop's `InFlight` is dropped. |
@@ -30,7 +31,8 @@ Covered code, last confirmed against the model at commit **`16cba8a`**:
 | `BodyDone` | `Body::chunk` returns None, or the caller drops the `Body` |
 | `RequestCancel` | `Client::get` or `Body::chunk`: the `turned_on()` branch of the `tokio::select!` wins, and the `InFlight` drop decrements `in_flight` |
 | `Restart`, `Init` | `src-tauri/src/lib.rs` `builder` setup: `AirGapGuard::load(&db)`, which is ON unless the row is `"0"` (`Db::setting`) |
-| `TogglesSerialized = TRUE` | `AirGapGuard::set_enabled` holds the `toggle` Mutex across the write, the store, and the drain, so two calls never overlap, whoever calls them. |
+| `TogglesSerialized = TRUE` | `AirGapGuard::set_enabled` holds the `toggle` Mutex across the write, the store, and the drain, so two calls never overlap, whoever calls them. `lift` and `restore` take the same Mutex. |
+| `LiftSaved = FALSE` | `lift` writes nothing to the DB. The user's choice (`intent`) stays ON while the UI (`uiOn`) shows OFF for the download. |
 
 To see whether a change touches covered code:
 
@@ -48,16 +50,18 @@ verification/airgap/run.sh        # about 6 s; -v also prints each counterexampl
 
 It needs Java 11 or later. The first run downloads `tla2tools.jar` v1.7.4 into `~/.cache/locite-tla/` and checks its SHA-256. The script checks each invariant separately on `AirGap.cfg`.
 
-Bounds: 3 toggles with any ON/OFF values, 2 requests, 2 relaunches, and any starting row (`none`, `"0"`, `"1"`). Each row of output is `PASS` or `FAIL`, followed by `ok` when it matches the `EXPECTED` table in `run.sh`. Exit code 0 means everything matched.
+Bounds: 3 toggles with any ON/OFF values, one download lift per launch, 2 requests, 2 relaunches, and any starting row (`none`, `"0"`, `"1"`). Each row of output is `PASS` or `FAIL`, followed by `ok` when it matches the `EXPECTED` table in `run.sh`. Exit code 0 means everything matched.
 
-Read each result with the pstack `/statechart` skill. A violation comes out as its shortest path in plain words, and a pass comes out as a chart. If its TLC install fails, give it the jar that `run.sh` downloaded through its `TLA2TOOLS` and `JAVA` environment variables. The model has about 31k states, which is over the chart budget, so expect bug paths only. To get a full chart, run it on a copy of the config with smaller bounds.
+Read each result with the pstack `/statechart` skill. A violation comes out as its shortest path in plain words, and a pass comes out as a chart. If its TLC install fails, give it the jar that `run.sh` downloaded through its `TLA2TOOLS` and `JAVA` environment variables. The model has about 118k states, which is over the chart budget, so expect bug paths only. To get a full chart, run it on a copy of the config with smaller bounds.
 
 ## Fixed findings
 
-Both used to be expected FAILs. Each breaks again if its fix is removed, which is the first thing to try when checking that the model can still fail.
+Each used to be a FAIL. Each breaks again if its fix is removed, which is the first thing to try when checking that the model can still fail.
 
 1. **`NoSendAfterOnAck`.** `Client::get` used to check the mode once, before `send().await`, so a request that passed while OFF still went out after the user turned Air-Gap ON. Now `set_enabled(true)` cancels in-flight requests through `turned_on` and returns only once `in_flight` is 0. Removing the `ToggleDrain` wait fails this invariant.
 2. **`OnSurvivesRestart` with overlapping toggles.** OFF and ON both start, ON writes `"1"`, OFF writes `"0"`, OFF stores, and ON stores, so the UI shows ON. The relaunch then loads `"0"` and starts OFF. The `toggle` Mutex now prevents this. Setting `TogglesSerialized = FALSE` fails this invariant and `NoSendAfterOnAck`.
+
+3. **`OnSurvivesRestart` across a crash mid-download.** `download_model` used to turn Air-Gap OFF through `set_enabled`, which saved `"0"`, so a crash during a first-run download relaunched OFF while the user's choice was ON. Now `lift` changes memory only. Setting `LiftSaved = TRUE` fails this invariant in three steps (lift, crash, relaunch OFF). Removing `LiftDrain`'s wait fails `NoSendAfterOnAck`.
 
 ## Real bug or modeling error?
 

@@ -167,19 +167,6 @@
 	padding-left: var(--space-16);
 }
 
-.form-qr {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--space-8);
-	margin: 0;
-	padding: var(--space-12);
-}
-
-.form-qr img {
-	border-radius: var(--radius-card);
-}
-
 /* A switch whose row already names it. The label stays for screen readers only. */
 .form-switch-only .toggle-label {
 	position: absolute;

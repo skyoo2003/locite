@@ -14,7 +14,6 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use super::strings::{lang, s, S};
 use crate::ingest::scheduler::{Current, Mode, Reason, Scheduler};
 use crate::ingest::watcher::{self, FolderWatcher};
-use crate::sponsor;
 use crate::storage::db::Db;
 use crate::{brand, shortcuts};
 
@@ -398,8 +397,8 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "pause" => super::toggle_pause(app),
         "index_now" => set_mode(app, Mode::RunNow),
         "rescan" => rescan(app),
-        "help" => sponsor::open_in_browser(&format!("{}/tree/main/docs", brand::REPO_URL)),
-        "verify_airgap" => crate::commands::open_airgap_guide(),
+        "help" => super::open_link(app, &format!("{}/tree/main/docs", brand::REPO_URL)),
+        "verify_airgap" => super::open_link(app, &super::airgap_guide_url()),
         "onboarding" => super::show_onboarding(app),
         _ => {
             let section = NAV.iter().map(|n| n.0).find(|s| nav_id(*s) == id);

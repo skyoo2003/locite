@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sponsor links. The app never makes a request for sponsorship. With Air-Gap off the external
+//! Sponsor and Help links. The app never makes a request for them. With Air-Gap off the external
 //! browser opens the URL, and with Air-Gap on a QR code generated here is shown instead.
 
 use std::process::Command;
@@ -29,7 +29,12 @@ pub enum SponsorLink {
 /// Opens channel `channel` with `browser` when Air-Gap is off; otherwise returns its QR code and
 /// never calls `browser`. `None` for an unknown channel.
 pub fn link(channel: usize, air_gap: bool, browser: impl FnOnce(&str)) -> Option<SponsorLink> {
-    let url = *brand::SPONSOR_URLS.get(channel)?;
+    open_or_qr(brand::SPONSOR_URLS.get(channel)?, air_gap, browser)
+}
+
+/// Opens `url` with `browser` when Air-Gap is off; otherwise returns its QR code and never calls
+/// `browser`.
+pub fn open_or_qr(url: &str, air_gap: bool, browser: impl FnOnce(&str)) -> Option<SponsorLink> {
     if !air_gap {
         browser(url);
         return Some(SponsorLink::Browser);
@@ -85,6 +90,16 @@ mod tests {
         let mut calls = 0;
         assert_eq!(link(2, false, |_| calls += 1), None);
         assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn a_help_link_follows_the_same_rule() {
+        let guide = crate::desktop::airgap_guide_url();
+        let got = open_or_qr(&guide, true, |_| panic!("opened with Air-Gap on"));
+        assert!(matches!(got, Some(SponsorLink::Qr { url, .. }) if url == guide));
+        let mut opened = None;
+        let got = open_or_qr(&guide, false, |u| opened = Some(u.to_owned()));
+        assert_eq!((got, opened), (Some(SponsorLink::Browser), Some(guide)));
     }
 
     #[test]

@@ -556,13 +556,15 @@ pub fn set_onboarding<R: Runtime>(
         .map_err(|_| AppError::internal("failed to save setting"))
 }
 
-/// The guide to checking Air-Gap yourself, in the browser (as Help › How to Verify Air-Gap).
+/// The guide to checking Air-Gap yourself (as Help › How to Verify Air-Gap): in the browser, or
+/// with Air-Gap on, its QR code and nothing opened.
 #[tauri::command]
-pub fn open_airgap_guide() {
-    sponsor::open_in_browser(&format!(
-        "{}/blob/main/docs/airgap-verification.md",
-        brand::REPO_URL
-    ));
+pub fn open_airgap_guide(net: State<'_, net::Client>) -> Option<SponsorLink> {
+    sponsor::open_or_qr(
+        &desktop::airgap_guide_url(),
+        net.guard().is_enabled(),
+        sponsor::open_in_browser,
+    )
 }
 
 #[tauri::command]
@@ -742,8 +744,9 @@ fn model_error(e: ModelError) -> AppError {
 }
 
 /// Downloads a catalog model; progress goes to `models::PROGRESS_EVENT`. With
-/// `air_gap_off_for_download` (sent only by the user's click on that offer), Air-Gap is turned
-/// OFF for this download and back ON when it ends, however it ends. Otherwise Air-Gap ON refuses.
+/// `air_gap_off_for_download` (sent only by the user's click on that offer), Air-Gap is lifted in
+/// memory for this download and the saved mode returns when it ends, however it ends. Nothing is
+/// saved, so a crash mid-download relaunches ON. Otherwise Air-Gap ON refuses.
 #[tauri::command]
 pub async fn download_model<R: Runtime>(
     app: AppHandle<R>,
@@ -758,16 +761,17 @@ pub async fn download_model<R: Runtime>(
         ) else {
             return Err(AppError::internal("app is not ready"));
         };
-        let restore = air_gap_off_for_download && net.guard().is_enabled();
-        if restore {
-            apply_air_gap(&app, &db, &net, false)?;
+        let lifted = air_gap_off_for_download && net.guard().lift();
+        if lifted {
+            desktop::set_tray_air_gap(&app, false);
         }
         // A dedicated blocking thread drives the download, so its file writes never block the runtime.
         let r = tauri::async_runtime::block_on(models.download(&net, &id, |p| {
             let _ = app.emit(models::PROGRESS_EVENT, p);
         }));
-        if restore {
-            apply_air_gap(&app, &db, &net, true)?;
+        if lifted {
+            net.guard().restore(&db);
+            desktop::set_tray_air_gap(&app, net.guard().is_enabled());
         }
         r.map_err(model_error)?;
         crate::load_model(&app);

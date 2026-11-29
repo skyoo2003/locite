@@ -25,7 +25,8 @@ import {
 	UpdatePanel,
 } from "../components/SecurityPanel";
 import { ShortcutSetting } from "../components/ShortcutSetting";
-import { type Qr, SponsorPanel } from "../components/SponsorPanel";
+import { type Qr, QrLink } from "../components/QrLink";
+import { SponsorPanel } from "../components/SponsorPanel";
 import { ThemeSetting } from "../components/ThemeSetting";
 import { type MessageKey, t } from "../i18n";
 import type { Settings } from "../ipc/Settings";
@@ -33,13 +34,17 @@ import type { SettingsPane } from "../ipc/SettingsPane";
 import type { SponsorLink } from "../ipc/SponsorLink";
 import { formatShortcut } from "../shortcut";
 import { ShortcutTable } from "../library/ShortcutTable";
+import { Button } from "../ui/Button";
+import { Sheet } from "../ui/Sheet";
 import { Group } from "./Form";
 import "./settings.css";
 
-// Must match `desktop::SETTINGS_PANE_EVENT`, `desktop::AIR_GAP_EVENT`, `sponsor::QR_EVENT`.
+// Must match `desktop::SETTINGS_PANE_EVENT`, `desktop::AIR_GAP_EVENT`, `sponsor::QR_EVENT`,
+// `desktop::LINK_QR_EVENT`.
 const PANE_EVENT = "settings://pane";
 const AIR_GAP_EVENT = "settings://air-gap";
 const QR_EVENT = "sponsor://qr";
+const LINK_QR_EVENT = "settings://link-qr";
 const LAST_PANE = "settings-pane";
 
 const TABS: readonly [SettingsPane, MessageKey, LucideIcon][] = [
@@ -89,6 +94,7 @@ export function SettingsWindow() {
 		return isPane(saved) ? saved : "general";
 	});
 	const [trayQr, setTrayQr] = useState<Qr | null>(null);
+	const [linkQr, setLinkQr] = useState<Qr | null>(null);
 	const airGap = useAirGap();
 
 	useEffect(() => localStorage.setItem(LAST_PANE, pane), [pane]);
@@ -99,9 +105,13 @@ export function SettingsWindow() {
 		const qr = listen<SponsorLink>(QR_EVENT, (e) => {
 			if (e.payload.kind === "qr") setTrayQr(e.payload);
 		});
+		const link = listen<SponsorLink>(LINK_QR_EVENT, (e) => {
+			if (e.payload.kind === "qr") setLinkQr(e.payload);
+		});
 		return () => {
 			void paneEvent.then((f) => f());
 			void qr.then((f) => f());
+			void link.then((f) => f());
 		};
 	}, []);
 
@@ -186,6 +196,19 @@ export function SettingsWindow() {
 					</div>
 				))}
 			</main>
+			{/* A Help link asked for with Air-Gap on: nothing was opened. */}
+			<Sheet
+				open={linkQr !== null}
+				onOpenChange={(open) => open || setLinkQr(null)}
+				title={t("link.qrTitle")}
+				footer={
+					<Button variant="primary" onClick={() => setLinkQr(null)}>
+						{t("ui.close")}
+					</Button>
+				}
+			>
+				{linkQr && <QrLink qr={linkQr} />}
+			</Sheet>
 		</div>
 	);
 }

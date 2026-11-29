@@ -65,9 +65,10 @@ const en = {
   "sponsor.channel.1": "Buy Me a Coffee (one-time)",
   "sponsor.opened": "Opened in your browser.",
   "sponsor.failed": "Could not open the link.",
-  "sponsor.qrHint":
+  "link.qrHint":
     "Air-Gap is on, so nothing was opened. Scan this code with your phone, or type the address:",
-  "sponsor.qrAlt": "QR code for {url}",
+  "link.qrAlt": "QR code for {url}",
+  "link.qrTitle": "Open This Link on Another Device",
   "sponsor.iSponsored": "I sponsored",
   "sponsor.selfReported":
     "Self-reported and never checked. It shows a thank-you badge and changes nothing else.",
@@ -474,9 +475,10 @@ const ko: Record<MessageKey, string> = {
   "sponsor.channel.1": "Buy Me a Coffee (한 번)",
   "sponsor.opened": "브라우저에서 열었습니다.",
   "sponsor.failed": "링크를 열지 못했습니다.",
-  "sponsor.qrHint":
+  "link.qrHint":
     "에어갭 모드가 켜져 있어 아무것도 열지 않았습니다. 휴대폰으로 이 코드를 찍거나 주소를 직접 입력하세요:",
-  "sponsor.qrAlt": "{url} QR 코드",
+  "link.qrAlt": "{url} QR 코드",
+  "link.qrTitle": "다른 기기에서 링크 열기",
   "sponsor.iSponsored": "후원했습니다",
   "sponsor.selfReported":
     "직접 표시하며 확인하지 않습니다. 감사 배지만 보이고 다른 것은 바뀌지 않습니다.",
