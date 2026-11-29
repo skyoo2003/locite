@@ -87,10 +87,11 @@ try {
   console.log(`ui-snap: ${todo.length - failures.length}/${todo.length} screenshots in ${out.slice(root.length)}`);
   if (flag === "--check") {
     for (const { name } of todo) {
+      if (failures.some((f) => f.startsWith(`${name}:`))) continue;
       const baseline = `${root}ui-baselines/${name}.png`;
       const current = `${out}${name}.png`;
       const d = await diff(page, readFileSync(baseline, { encoding: "base64" }), readFileSync(current, { encoding: "base64" }));
-      const verdict = d.ratio <= MAX_RATIO && d.sameSize;
+      const verdict = d.ratio < MAX_RATIO && d.sameSize;
       console.log(`${verdict ? "same" : "DIFFERS"} ${name}: ${(d.ratio * 100).toFixed(3)}% of pixels${d.sameSize ? "" : ", other size"}`);
       if (verdict) continue;
       failures.push(`${name}: differs from ui-baselines/ (pnpm ui:snap --update accepts it)`);

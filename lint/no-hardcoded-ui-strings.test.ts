@@ -11,7 +11,7 @@ function flagged(file: string): number {
 }
 
 it("flags letters in JSX text, string children, templates, and read-aloud props", () => {
-	expect(flagged("hardcoded.tsx")).toBe(5);
+	expect(flagged("hardcoded.tsx")).toBe(6);
 });
 
 it("allows t(), symbols, class names, and interpolation-only templates", () => {

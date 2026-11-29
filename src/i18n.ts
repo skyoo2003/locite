@@ -18,7 +18,7 @@ const en = {
   "search.failed": "Search did not finish. Try again.",
   "search.copied": "Citation copied",
   "search.results": "Results",
-  "search.count": "{count, plural, =0 {No results} one {# result} other {# results}}",
+  "search.count": "“{query}”: {count, plural, =0 {no results} one {# result} other {# results}}",
   "search.filters": "Filters",
   "search.keys.open": "Open",
   "search.keys.reveal": "Show in Finder",
@@ -812,7 +812,7 @@ const ko: Record<MessageKey, string> = {
   "folders.reasonHelp.parse_failed": "파일을 열어 다시 저장한 뒤 다시 시도하세요.",
   "error.retry": "다시 시도",
   "footer.noFolders": "아직 폴더 없음",
-  "search.count": "{count, plural, =0 {결과 없음} other {결과 #개}}",
+  "search.count": "“{query}”: {count, plural, =0 {결과 없음} other {결과 #개}}",
   "first.title": "문서를 색인하는 중",
   "first.counts": "문서 {total}개 중 {done}개",
   "first.phase.model": "검색 모델을 기다리는 중입니다. 아직 설치하지 않았다면 설정 › 모델에서 받으세요.",
@@ -859,7 +859,9 @@ function accent(s: string): string {
 /** en-XA: every en string accented and about 40% longer, to catch clipped and hard-coded text in
  * the UI harness. `{arg}` names and ICU syntax stay as they are. */
 export function pseudo(message: string): string {
-	const letters = message.replace(/\{[^{}]*\}/g, "").match(/\p{L}/gu)?.length ?? 0;
+	// Letters a reader sees: drop `{arg}` and ICU syntax, keep every plural branch's text.
+	const shown = message.replace(/\{\w+\}|\{\s*\w+\s*,\s*plural\s*,|(=\d+|\b(zero|one|two|few|many|other)\b)\s*\{|[{}]/g, "");
+	const letters = shown.match(/\p{L}/gu)?.length ?? 0;
 	// In words of up to 6, so the padding wraps as real text would.
 	const pad = "~".repeat(Math.ceil(letters * 0.4)).replace(/(.{6})(?=.)/g, "$1 ");
 	return pad ? `[${accent(message)} ${pad}]` : message;
@@ -927,8 +929,9 @@ function format(message: string, vars: Vars): string {
 		const inner = message.slice(i + 1, end);
 		const [name = "", kind] = inner.split(",", 2).map((p) => p.trim());
 		const value = vars[name];
-		if (kind === "plural" && typeof value === "number")
-			out += plural(value, inner.slice(inner.indexOf(",", inner.indexOf(",") + 1) + 1), vars);
+		const n = Number(value);
+		if (kind === "plural" && value !== undefined && Number.isFinite(n))
+			out += plural(n, inner.slice(inner.indexOf(",", inner.indexOf(",") + 1) + 1), vars);
 		else if (value === undefined) out += message.slice(i, end + 1);
 		else out += typeof value === "number" ? formatNumber(value) : value;
 		i = end;

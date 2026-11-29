@@ -12,7 +12,7 @@ or {
     register_diagnostic(span=$e, message="UI text must come from t() in src/i18n.ts.")
   },
   JsxAttribute() as $a where {
-    $a <: r"(?s)(?:aria-label|aria-description|aria-valuetext|title|placeholder|alt|label|description|closeLabel|altText)=(?:\"[^\"]*[A-Za-z가-힣]|\{\s*(?:\"[^\"]*[A-Za-z가-힣]|\'[^\']*[A-Za-z가-힣]|`(?:[^`$]|\$\{[^}]*\})*?[A-Za-z가-힣])).*",
+    $a <: r"(?s)(?:aria-label|aria-description|aria-valuetext|title|placeholder|alt|label|description|altText|\w+Label)=(?:\"[^\"]*[A-Za-z가-힣]|\{\s*(?:\"[^\"]*[A-Za-z가-힣]|\'[^\']*[A-Za-z가-힣]|`(?:[^`$]|\$\{[^}]*\})*?[A-Za-z가-힣])).*",
     register_diagnostic(span=$a, message="UI text must come from t() in src/i18n.ts.")
   }
 }

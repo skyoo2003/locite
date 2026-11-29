@@ -92,10 +92,16 @@ async function keyboard(page) {
 		const at = await page.evaluate(() => {
 			const el = document.activeElement;
 			if (!el || el === document.body) return null;
+			// The --focus-ring color, resolved: a shadow counts only when it draws in it, so a card's
+			// drop shadow is not mistaken for a ring.
+			const probe = document.body.appendChild(document.createElement("i"));
+			probe.style.color = "var(--focus-ring)";
+			const ringColor = getComputedStyle(probe).color;
+			probe.remove();
 			const ring = (e) => {
 				for (const s of [getComputedStyle(e), getComputedStyle(e, "::after")]) {
 					if (s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) > 0) return true;
-					if (s.boxShadow && s.boxShadow !== "none") return true;
+					if (s.boxShadow?.includes(ringColor)) return true;
 				}
 				return false;
 			};

@@ -290,7 +290,10 @@ export function QuickSearchModal() {
 				<LiveRegion
 					text={
 						body.kind === "hits" && !body.stale
-							? t("search.count", { count: body.shown.results.hits.length })
+							? t("search.count", {
+									query: query.trim(),
+									count: body.shown.results.hits.length,
+								})
 							: null
 					}
 				/>

@@ -34,8 +34,9 @@ describe("LiveRegion", () => {
 
 	it("reads a ticking counter at most every 10 seconds and keeps the last value", () => {
 		vi.useFakeTimers();
-		const { rerender } = render(<Throttled value="Indexing 1/480" />);
+		const { rerender } = render(<Throttled value="Indexing 0/480" />);
 		const region = screen.getByRole("status");
+		rerender(<Throttled value="Indexing 1/480" />);
 		expect(region.textContent).toBe("Indexing 1/480");
 		rerender(<Throttled value="Indexing 2/480" />);
 		rerender(<Throttled value="Indexing 3/480" />);

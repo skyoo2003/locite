@@ -24,6 +24,10 @@ describe("t", () => {
 		);
 	});
 
+	it("reads a count given as a string", () => {
+		expect(t("quick.indexing", { count: "3" })).toBe("Indexing 3 files");
+	});
+
 	it("leaves an argument it was not given", () => {
 		expect(t("footer.indexing", { done: 1 })).toBe("Indexing 1/{total}");
 	});
@@ -42,6 +46,12 @@ describe("pseudo (en-XA)", () => {
 		);
 		expect(pseudo("Step {n} of {total}")).toMatch(/^\[Stép {n} óf {total} [~ ]+\]$/);
 		expect(pseudo("Saves a zip with the app and macOS versions")).toMatch(/ ~{6} ~/);
+	});
+
+	it("pads a plural by its branches' text, not its syntax", () => {
+		const v = "{count, plural, =0 {No files here can be indexed yet.} other {# files}}";
+		const letters = "Nofilesherecanbeindexedyetfiles".length;
+		expect(pseudo(v).match(/~/g)?.length).toBe(Math.ceil(letters * 0.4));
 	});
 
 	it("stays a valid message for every en string", () => {

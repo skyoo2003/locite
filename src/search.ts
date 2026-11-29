@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { matchesAccel } from "./ui/KeyboardShortcut";
+import { accelKeys, matchesAccel } from "./ui/KeyboardShortcut";
 import { SHORTCUTS } from "./ui/shortcuts";
 
 export const DEBOUNCE_MS = 200;
@@ -78,8 +78,9 @@ type Key = {
 export function keyCommand(e: Key, textSelected: boolean): KeyCommand | null {
   // Enter and arrows during IME composition (Korean, Japanese) belong to the IME.
   if (e.isComposing) return null;
-  if (matchesAccel(e, SHORTCUTS.open.accel)) return "open";
-  if (matchesAccel(e, SHORTCUTS.reveal.accel)) return "reveal";
+  // Enter opens and ⌘Enter reveals whatever else is held, as before the shortcut table.
+  if (e.key === accelKeys(SHORTCUTS.open.accel).key)
+    return e.metaKey ? "reveal" : "open";
   // Exact match: Shift+Cmd+C is Copy Masked (roadmap week 9) and never falls back to this copy.
   if (matchesAccel(e, SHORTCUTS.copy.accel)) return textSelected ? null : "copy";
   switch (e.key) {

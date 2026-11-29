@@ -212,7 +212,7 @@ export function SearchPage({
 			<LiveRegion
 				text={
 					update.kind === "done" && query.trim()
-						? t("search.count", { count: hits.length })
+						? t("search.count", { query: query.trim(), count: hits.length })
 						: null
 				}
 			/>

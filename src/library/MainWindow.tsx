@@ -57,7 +57,7 @@ import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "./ShortcutTable";
 import { useLibrarySearch } from "./useLibrarySearch";
 import { useStoredNumber } from "./useStoredNumber";
-import { matchesAccel } from "../ui/KeyboardShortcut";
+import { accelKeys } from "../ui/KeyboardShortcut";
 import { SHORTCUTS } from "../ui/shortcuts";
 import "./library.css";
 
@@ -233,8 +233,9 @@ export function MainWindow() {
 	// ⌘[ and ⌘] as in Finder; the menu bar has no Go menu.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			const back = matchesAccel(e, SHORTCUTS.back.accel);
-			if (!back && !matchesAccel(e, SHORTCUTS.forward.accel)) return;
+			// ⌘ and the bracket character only: on German and Nordic layouts [ itself needs ⌥.
+			const back = e.metaKey && e.key === accelKeys(SHORTCUTS.back.accel).key;
+			if (!back && !(e.metaKey && e.key === accelKeys(SHORTCUTS.forward.accel).key)) return;
 			e.preventDefault();
 			setHistory((h) => go(h, back ? -1 : 1));
 		};

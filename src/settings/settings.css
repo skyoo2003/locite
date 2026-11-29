@@ -118,11 +118,8 @@
 }
 
 .form-row-control {
-	margin-left: auto;
-}
-
-.form-row-control {
 	display: flex;
+	margin-left: auto;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: flex-end;

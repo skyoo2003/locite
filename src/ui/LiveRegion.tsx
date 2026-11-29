@@ -43,6 +43,8 @@ export function useThrottled<T>(value: T, ms: number): T {
 	const [shown, setShown] = useState(value);
 	const last = useRef(0);
 	useEffect(() => {
+		// Mounting is not a change: the first real change is read at once.
+		if (Object.is(value, shown)) return;
 		const wait = last.current + ms - Date.now();
 		if (wait <= 0) {
 			last.current = Date.now();
@@ -54,6 +56,6 @@ export function useThrottled<T>(value: T, ms: number): T {
 			setShown(value);
 		}, wait);
 		return () => clearTimeout(timer);
-	}, [value, ms]);
+	}, [value, ms, shown]);
 	return shown;
 }
