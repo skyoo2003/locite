@@ -27,6 +27,10 @@
 	height: 22px;
 	padding: 0 var(--space-8) 0 var(--space-4);
 	border-radius: var(--radius-control);
+}
+/* The highlight shows focus, as in a macOS menu. The pseudo-class outranks base.css's ring
+ * whichever stylesheet loads last. */
+.menu-item:focus-visible {
 	outline: none;
 }
 .menu-item:is([data-highlighted], [data-demo="hover"]) {

@@ -117,7 +117,9 @@ async function keyboard(page) {
 					ring(el) ||
 					(el.parentElement && ring(el.parentElement)) ||
 					// A field that is a window's only control shows focus with its caret.
-					!!el.closest("[data-focus-ring=caret]"),
+					!!el.closest("[data-focus-ring=caret]") ||
+					// A menu item shows focus with its accent highlight.
+					(!!el.closest("[data-focus-ring=highlight]") && el.hasAttribute("data-highlighted")),
 			};
 		});
 		if (!at) continue;

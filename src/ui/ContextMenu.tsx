@@ -10,7 +10,11 @@ export function ContextMenu({ items, children }: Props) {
 		<C.Root>
 			<C.Trigger asChild>{children}</C.Trigger>
 			<C.Portal>
-				<C.Content className="menu" collisionPadding={8}>
+				<C.Content
+					className="menu"
+					data-focus-ring="highlight"
+					collisionPadding={8}
+				>
 					{renderMenuEntries(items, C)}
 				</C.Content>
 			</C.Portal>

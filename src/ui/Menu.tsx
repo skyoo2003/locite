@@ -85,6 +85,7 @@ export function Menu({ items, trigger }: Props) {
 			<DropdownMenu.Portal>
 				<DropdownMenu.Content
 					className="menu"
+					data-focus-ring="highlight"
 					sideOffset={4}
 					align="start"
 					collisionPadding={8}
