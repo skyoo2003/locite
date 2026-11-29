@@ -15,6 +15,7 @@ import type { Current } from "../ipc/Current";
 import type { DownloadProgress } from "../ipc/DownloadProgress";
 import type { ErrorCode } from "../ipc/ErrorCode";
 import type { FailedDocument } from "../ipc/FailedDocument";
+import type { FolderDrop } from "../ipc/FolderDrop";
 import type { FolderInfo } from "../ipc/FolderInfo";
 import type { ImportedFile } from "../ipc/ImportedFile";
 import type { IndexProgress } from "../ipc/IndexProgress";
@@ -23,6 +24,7 @@ import type { LegalText } from "../ipc/LegalText";
 import type { MenuAction } from "../ipc/MenuAction";
 import type { MenuContext } from "../ipc/MenuContext";
 import type { ModelInfo } from "../ipc/ModelInfo";
+import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { OpenMode } from "../ipc/OpenMode";
 import type { ScheduleSettings } from "../ipc/ScheduleSettings";
 import type { ScheduleStatus } from "../ipc/ScheduleStatus";
@@ -56,6 +58,8 @@ export type Commands = {
 	set_schedule: (a: { settings: ScheduleSettings }) => ScheduleStatus;
 	get_settings: () => Settings;
 	set_air_gap: (a: { enabled: boolean }) => null;
+	set_onboarding: (a: { step: OnboardingStep }) => null;
+	open_airgap_guide: () => null;
 	set_shortcut: (a: { shortcut: string }) => Settings;
 	set_supporter: (a: { on: boolean }) => Settings;
 	set_theme: (a: { theme: Theme }) => Settings;
@@ -89,6 +93,9 @@ export type Events = {
 	"menu://action": MenuAction;
 	"settings://pane": SettingsPane;
 	"settings://air-gap": boolean;
+	"onboarding://folder": FolderDrop;
+	/** Tauri's own drag events on the webview; the page uses them for the hover look only. */
+	"tauri://drag-enter": { paths: string[]; position: { x: number; y: number } };
 };
 export type MockEvent = {
 	[E in keyof Events]: { event: E; payload: Events[E] };
@@ -136,8 +143,34 @@ function handlers(f: Fixture): Commands {
 		emit("ui://appearance", appearance());
 		return s;
 	};
+	// As lib.rs `load_model`: an installed model starts indexing the registered folders.
+	const install = (id: string) => {
+		for (const m of f.models)
+			if (m.id === id) {
+				m.installed = true;
+				for (const file of m.files) file.installed = true;
+			}
+		const some = f.folders.length > 0;
+		f.index = {
+			indexing: true,
+			progress: {
+				queued: some ? 80 : 0,
+				running: 0,
+				done: some ? 40 : 0,
+				failed: 0,
+				paused: false,
+				phase: some ? "reading" : null,
+			},
+		};
+		void emit("index://progress", f.index.progress);
+	};
 	return {
-		search: ({ query }) => f.search(query),
+		search: ({ query }) => {
+			// As lib.rs: with no embedding model loaded, search is off.
+			if (!f.models.some((m) => m.kind === "embedding" && m.installed))
+				throw { code: "model_missing", message: "mock" } satisfies AppError;
+			return f.search(query);
+		},
 		open_source: () => null,
 		copy_citation: () => null,
 		expand_context: ({ chunkId }) => {
@@ -180,6 +213,11 @@ function handlers(f: Fixture): Commands {
 			settings({ airGap: enabled });
 			return null;
 		},
+		set_onboarding: ({ step }) => {
+			settings({ onboarding: step });
+			return null;
+		},
+		open_airgap_guide: () => null,
 		set_shortcut: ({ shortcut }) =>
 			settings({ shortcut, shortcutRegistered: true }),
 		set_supporter: ({ on }) =>
@@ -193,9 +231,22 @@ function handlers(f: Fixture): Commands {
 		dismiss_sponsor_banner: () => settings({ sponsorBanner: false }),
 		open_sponsor: () => (f.settings.airGap ? f.sponsorQr : { kind: "browser" }),
 		list_models: () => f.models.map((m) => ({ ...m })),
-		download_model: () => null,
+		download_model: ({ id }) => {
+			install(id);
+			return null;
+		},
 		cancel_model_download: () => true,
-		import_model_file: () => null,
+		// The picker "picks" the models kit: every file of the first embedding model.
+		import_model_file: () => {
+			const m = f.models.find((x) => x.kind === "embedding" && !x.installed);
+			if (!m) return null;
+			install(m.id);
+			return m.files.map((file, i) => ({
+				id: m.id,
+				name: file.name,
+				modelInstalled: i === m.files.length - 1,
+			}));
+		},
 		check_for_update: () => f.update,
 		install_update: () => null,
 		export_diagnostics: () => true,

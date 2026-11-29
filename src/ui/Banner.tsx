@@ -4,6 +4,8 @@ import type { ComponentPropsWithRef, ReactNode } from "react";
 import "./Banner.css";
 
 const ICONS = {
+	/** Quiet: gray, for a note that asks nothing of the user. */
+	neutral: Info,
 	info: Info,
 	success: CircleCheck,
 	warning: TriangleAlert,
@@ -15,8 +17,6 @@ type Props = {
 	title?: string;
 	children: ReactNode;
 	action?: ReactNode;
-	/** Full width at a window edge: no radius, top border only. */
-	docked?: boolean;
 } & (
 	| { onDismiss?: undefined; dismissLabel?: undefined }
 	| { onDismiss(): void; dismissLabel: string }
@@ -28,7 +28,6 @@ export function Banner({
 	title,
 	children,
 	action,
-	docked,
 	onDismiss,
 	dismissLabel,
 	className,
@@ -39,7 +38,7 @@ export function Banner({
 		<div
 			role={tone === "error" ? "alert" : "status"}
 			{...rest}
-			className={`banner banner-${tone} ${docked ? "banner-docked" : ""} ${className ?? ""}`}
+			className={`banner banner-${tone} ${className ?? ""}`}
 		>
 			<Icon className="banner-icon" size={16} strokeWidth={1.5} aria-hidden />
 			<div className="banner-text">

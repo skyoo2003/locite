@@ -41,6 +41,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_schedule,
         commands::get_settings,
         commands::set_air_gap,
+        commands::set_onboarding,
+        commands::open_airgap_guide,
         commands::set_shortcut,
         commands::set_supporter,
         commands::set_theme,
@@ -444,6 +446,40 @@ mod tests {
             assert_acl_denied(invoke(&quick, cmd));
         }
         assert_not_implemented(invoke(&main, "export_pack"));
+
+        // Onboarding adds a folder, gets the model, sets the shortcut, and searches; nothing else.
+        let onboarding = window(&app, "onboarding");
+        for cmd in [
+            "set_air_gap",
+            "remove_watched_folder",
+            "list_folders",
+            "set_exclude_patterns",
+            "set_schedule",
+            "delete_all_indexes",
+            "export_diagnostics",
+            "open_source",
+            "copy_citation",
+            "expand_context",
+            "check_for_update",
+            "install_update",
+            "open_sponsor",
+            "open_settings",
+            "get_air_gap",
+            "plugin:dialog|open",
+        ] {
+            assert_acl_denied(invoke(&onboarding, cmd));
+        }
+        let err = invoke_with(&onboarding, "search", query()).expect_err("no search service");
+        assert_eq!(err["code"], "model_missing", "got {err}");
+        assert!(invoke(&onboarding, "get_index_status").is_ok());
+        // Allowed: it fails only on the Db state this test does not manage yet.
+        let step = tauri::ipc::InvokeBody::Json(serde_json::json!({ "step": "folder" }));
+        let err = invoke_with(&onboarding, "set_onboarding", step).expect_err("no Db state");
+        assert!(!err.to_string().contains("not allowed"), "got {err}");
+        for w in [&main, &settings, &quick] {
+            assert_acl_denied(invoke(w, "set_onboarding"));
+            assert_acl_denied(invoke(w, "open_airgap_guide"));
+        }
 
         let (_dir, db) = storage::db::tests::temp_db();
         app.manage(Arc::new(db));

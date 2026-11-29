@@ -80,6 +80,7 @@ export function baseFixture(): Fixture {
 			theme: "system",
 			accent: "system",
 			sponsorBanner: false,
+			onboarding: "done",
 		},
 		// The macOS default (Blue / Multicolor).
 		systemAccent: "#007aff",
@@ -147,6 +148,7 @@ export function baseFixture(): Fixture {
 				done: DOCUMENTS.length,
 				failed: 2,
 				paused: false,
+				phase: null,
 			},
 		},
 		schedule: {

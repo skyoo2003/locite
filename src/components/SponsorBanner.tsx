@@ -7,34 +7,33 @@ import type { Settings } from "../ipc/Settings";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 
-// One-time milestone banner at the bottom of the main window. Rust decides when it shows;
-// dismissing it (or turning on "I sponsored") hides it for good.
+// One-time milestone note in the main window's content. Rust decides when it is due. It is
+// dismissed in Rust as soon as it shows, so it appears in one session only; × hides it now.
 export function SponsorBanner() {
 	const [show, setShow] = useState(false);
 
 	useEffect(() => {
 		invoke<Settings>("get_settings").then(
-			(s) => setShow(s.sponsorBanner),
+			(s) => {
+				if (!s.sponsorBanner) return;
+				setShow(true);
+				invoke("dismiss_sponsor_banner").catch(() => {});
+			},
 			() => {},
 		);
 	}, []);
 
 	if (!show) return null;
-	const dismiss = () =>
-		invoke<Settings>("dismiss_sponsor_banner").then(
-			(s) => setShow(s.sponsorBanner),
-			() => setShow(false),
-		);
 	return (
 		<Banner
-			tone="info"
-			docked
+			tone="neutral"
 			aria-label={t("main.sponsor")}
-			onDismiss={() => void dismiss()}
+			onDismiss={() => setShow(false)}
 			dismissLabel={t("banner.dismiss")}
 			action={
 				<Button
 					size="small"
+					variant="plain"
 					onClick={() => void invoke("open_settings", { pane: "sponsor" })}
 				>
 					{t("banner.open")}

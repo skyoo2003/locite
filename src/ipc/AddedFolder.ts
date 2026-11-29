@@ -2,4 +2,8 @@
 import type { FolderInfo } from "./FolderInfo";
 import type { FolderWarning } from "./FolderWarning";
 
-export type AddedFolder = { folder: FolderInfo, warning: FolderWarning | null, };
+export type AddedFolder = { folder: FolderInfo, warning: FolderWarning | null, 
+/**
+ * Files its first scan will index, up to [`ESTIMATE_CAP`]. None if the walk failed.
+ */
+files: number | null, };

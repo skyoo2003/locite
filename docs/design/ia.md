@@ -11,6 +11,7 @@ Goal: make Locite look and behave like a native macOS app. The main window becom
 | `main` | Library: search, folders, indexing status | default 1080x720, min 760x520 (DESIGN.md) | Overlay title bar, hidden title, traffic lights inset (x 18, y 22), Sidebar vibrancy behind the sidebar only | `main-window.json`, reduced (below) |
 | `settings` | Settings, one pane at a time | 680x560, width fixed, height resizable (min 420) | Overlay title bar, hidden title, traffic lights at (14, 14), pane name centered in the title row, tab toolbar under it, opaque | new `settings-window.json` |
 | `quick-search` | Unchanged | 680x460 | Unchanged | Unchanged |
+| `onboarding` | First run, four steps (ADR-030); opens at launch until done, and from Help › Getting Started… | 600x520, fixed | Overlay title bar, hidden title, traffic lights at (14, 14), step strip under it, opaque | `onboarding-window.json` |
 
 - Both `main` and `settings` remember size and position (tauri-plugin-window-state, geometry only). The sidebar width (180–300, default 220) is stored per window in `localStorage` (`sidebar-width:main`), because it is UI geometry, not document data (absolute rule 4 covers paths, snippets, vectors, history).
 - Vibrancy uses Tauri's built-in `windowEffects` (`sidebar`, follows window active state) with `transparent: true`. That needs `app.macOSPrivateApi: true`. Locite does not ship on the Mac App Store, so the private-API restriction costs nothing. No new crate: Tauri already wraps window-vibrancy.
@@ -80,7 +81,7 @@ Sidebar footer: a `ProgressRing` and "Indexing 120/480", "Paused 120/480", or "U
 
 Leading after the traffic lights: back, forward (`IconButton`, disabled at the ends of history). Center: `SearchField`, ⌘F focuses it and selects its text, and typing from anywhere outside a text field does not steal focus. Trailing: `AirGapIndicator` (click opens Settings › Privacy & Air-Gap), then "+" (Add Folder…, same flow as today's Add button, including the broad-path warning and overlap error, shown as an `Alert` sheet).
 
-The milestone `SponsorBanner` stays in main, docked at the bottom of the content area.
+The milestone `SponsorBanner` stays in main: a quiet inline `Banner` at the top of the content area, shown in one session only.
 
 ## Settings window
 

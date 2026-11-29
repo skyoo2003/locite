@@ -12,10 +12,11 @@ import { Popover } from "../ui/Popover";
 import { ProgressRing } from "../ui/ProgressRing";
 
 /** The tray's rule: finished is done + failed, of everything known to the queue. */
-export function footerText(status: IndexStatus | null): {
+export function footerText(status: IndexStatus | null, noFolders = false): {
 	label: string;
 	fraction: number | undefined;
 } {
+	if (noFolders) return { label: t("footer.noFolders"), fraction: 0 };
 	if (!status?.indexing) return { label: t("footer.waiting"), fraction: undefined };
 	const p = status.progress;
 	const done = p.done + p.failed;
@@ -26,7 +27,7 @@ export function footerText(status: IndexStatus | null): {
 }
 
 /** Sidebar footer: progress ring and count; the popover adds the schedule and a way to Settings. */
-export function IndexFooter({ status }: { status: IndexStatus | null }) {
+export function IndexFooter({ status, noFolders }: { status: IndexStatus | null; noFolders?: boolean }) {
 	const [open, setOpen] = useState(false);
 	const [schedule, setSchedule] = useState<ScheduleStatus | null>(null);
 
@@ -41,7 +42,7 @@ export function IndexFooter({ status }: { status: IndexStatus | null }) {
 		};
 	}, [open]);
 
-	const { label, fraction } = footerText(status);
+	const { label, fraction } = footerText(status, noFolders);
 	return (
 		<Popover
 			open={open}

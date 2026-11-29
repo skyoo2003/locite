@@ -53,6 +53,24 @@
         "maximizable": false
       },
       {
+        "label": "onboarding",
+        "title": "Locite",
+        "url": "index.html",
+        "width": 600,
+        "height": 520,
+        "resizable": false,
+        "center": true,
+        "visible": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 14
+        },
+        "maximizable": false,
+        "minimizable": false
+      },
+      {
         "label": "quick-search",
         "title": "Locite",
         "url": "index.html",

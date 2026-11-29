@@ -11,10 +11,11 @@
 	border-radius: var(--radius-card);
 	color: var(--fg-primary);
 }
-.banner-docked {
-	flex: none;
-	border-width: 1px 0 0;
-	border-radius: 0;
+.banner-neutral {
+	--banner-tone: var(--fg-tertiary);
+	background: var(--bg-content);
+	border-color: var(--border-subtle);
+	color: var(--fg-secondary);
 }
 .banner-success {
 	--banner-tone: var(--success);

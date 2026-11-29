@@ -16,11 +16,10 @@ import {
 	Search,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APP_NAME } from "../brand";
 import { SponsorBanner } from "../components/SponsorBanner";
+import { addError } from "../folders";
 import { t } from "../i18n";
 import type { AddedFolder } from "../ipc/AddedFolder";
-import type { AppError } from "../ipc/AppError";
 import type { FolderInfo } from "../ipc/FolderInfo";
 import type { IndexProgress } from "../ipc/IndexProgress";
 import type { IndexStatus } from "../ipc/IndexStatus";
@@ -30,12 +29,15 @@ import type { Settings } from "../ipc/Settings";
 import { formatShortcut } from "../shortcut";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { SearchField } from "../ui/SearchField";
 import { Sheet } from "../ui/Sheet";
 import { Sidebar, type SidebarItem } from "../ui/Sidebar";
 import { SplitView } from "../ui/SplitView";
+import { Toast, ToastProvider } from "../ui/Toast";
 import { Toolbar } from "../ui/Toolbar";
+import { counts, firstIndex, type Sample } from "./firstIndex";
 import { FolderPage } from "./FolderPage";
 import {
 	current,
@@ -78,19 +80,6 @@ const folderItem = (f: FolderInfo): SidebarItem => ({
 	count: f.documents,
 });
 
-function addError(e: unknown): string {
-	switch ((e as Partial<AppError>)?.code) {
-		case "folder_overlap":
-			return t("folders.error.overlap");
-		case "folder_unreadable":
-			return t("folders.error.unreadable", { app: APP_NAME });
-		case "model_missing":
-			return t("folders.error.modelMissing");
-		default:
-			return t("error.generic");
-	}
-}
-
 export function MainWindow() {
 	const [history, setHistory] = useState<History>(START);
 	const route = current(history);
@@ -110,12 +99,22 @@ export function MainWindow() {
 	const [notice, setNotice] = useState<{
 		tone: "info" | "error";
 		text: string;
+		/** The folder list did not load: offer to read everything again. */
+		retry?: boolean;
 	} | null>(null);
+	// Whether the library was empty when this window first read it: only then is indexing "first".
+	const [firstRun, setFirstRun] = useState<boolean | null>(null);
+	const start = useRef<Sample | null>(null);
+	const [finished, setFinished] = useState<number | null>(null);
 	const field = useRef<HTMLInputElement>(null);
 
 	const loadFolders = useCallback(() => {
-		invoke<FolderInfo[]>("list_folders").then(setFolders, () =>
-			setNotice({ tone: "error", text: t("folders.listFailed") }),
+		invoke<FolderInfo[]>("list_folders").then(
+			(fs) => {
+				setFirstRun((v) => v ?? fs.every((f) => f.documents === 0));
+				setFolders(fs);
+			},
+			() => setNotice({ tone: "error", text: t("folders.listFailed"), retry: true }),
 		);
 	}, []);
 	const loadSettings = useCallback(() => {
@@ -236,6 +235,19 @@ export function MainWindow() {
 	}, []);
 
 	const pending = status ? status.progress.queued + status.progress.running : 0;
+	if (status?.indexing && pending > 0 && !start.current)
+		start.current = { at: Date.now(), finished: counts(status).finished };
+	const first = folders?.length && firstRun ? firstIndex(status, start.current, Date.now()) : null;
+
+	// The first indexing just ended: say so once, then the page shows the usual hint.
+	const wasFirst = useRef(false);
+	useEffect(() => {
+		if (wasFirst.current && !first && status?.indexing) {
+			setFinished(status.progress.done);
+			setFirstRun(false);
+		}
+		wasFirst.current = first !== null && first.phase !== "model";
+	}, [first, status]);
 	const folder =
 		route.kind === "folder"
 			? folders?.find((f) => f.id === route.id)
@@ -260,7 +272,7 @@ export function MainWindow() {
 					},
 				]}
 			/>
-			<IndexFooter status={status} />
+			<IndexFooter status={status} noFolders={folders?.length === 0} />
 		</div>
 	);
 
@@ -324,11 +336,27 @@ export function MainWindow() {
 				}
 			/>
 			<main className="library-content" data-route={route.kind}>
+				<SponsorBanner />
 				{notice && (
 					<Banner
 						tone={notice.tone}
 						onDismiss={() => setNotice(null)}
 						dismissLabel={t("ui.dismiss")}
+						action={
+							notice.retry && (
+								<Button
+									size="small"
+									onClick={() => {
+										setNotice(null);
+										loadFolders();
+										loadSettings();
+										invoke<IndexStatus>("get_index_status").then(setStatus, () => {});
+									}}
+								>
+									{t("error.retry")}
+								</Button>
+							)
+						}
 					>
 						{notice.text}
 					</Banner>
@@ -345,6 +373,7 @@ export function MainWindow() {
 						onAddFolder={
 							folders?.length === 0 ? () => void addFolder() : undefined
 						}
+						firstIndex={first}
 					/>
 				)}
 				{(route.kind === "ask" ||
@@ -362,34 +391,42 @@ export function MainWindow() {
 					/>
 				)}
 			</main>
-			<SponsorBanner />
 		</div>
 	);
 
 	return (
-		<div className="library" data-sidebar={sidebarVisible ? "shown" : "hidden"}>
-			{sidebarVisible ? (
-				<SplitView
-					size={sidebarWidth}
-					onSizeChange={setSidebarWidth}
-					dividerLabel={t("ui.resize")}
-					leading={sidebar}
-					trailing={content}
+		<ToastProvider label={t("ui.notifications")}>
+			<div className="library" data-sidebar={sidebarVisible ? "shown" : "hidden"}>
+				{sidebarVisible ? (
+					<SplitView
+						size={sidebarWidth}
+						onSizeChange={setSidebarWidth}
+						dividerLabel={t("ui.resize")}
+						leading={sidebar}
+						trailing={content}
+					/>
+				) : (
+					content
+				)}
+				<Sheet
+					open={shortcutsOpen}
+					onOpenChange={setShortcutsOpen}
+					title={t("shortcuts.title")}
+				>
+					<ShortcutTable
+						quickSearch={
+							settings?.shortcutRegistered ? formatShortcut(settings.shortcut) : null
+						}
+					/>
+				</Sheet>
+				<Toast
+					open={finished !== null}
+					onOpenChange={(open) => !open && setFinished(null)}
+					title={t("first.done")}
+					description={t("first.doneBody", { count: finished ?? 0 })}
+					closeLabel={t("ui.close")}
 				/>
-			) : (
-				content
-			)}
-			<Sheet
-				open={shortcutsOpen}
-				onOpenChange={setShortcutsOpen}
-				title={t("shortcuts.title")}
-			>
-				<ShortcutTable
-					quickSearch={
-						settings?.shortcutRegistered ? formatShortcut(settings.shortcut) : null
-					}
-				/>
-			</Sheet>
-		</div>
+			</div>
+		</ToastProvider>
 	);
 }

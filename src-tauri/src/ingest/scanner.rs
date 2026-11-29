@@ -74,22 +74,7 @@ pub fn scan(
         ..ScanPlan::default()
     };
     let excluded = Arc::new(AtomicUsize::new(0));
-    let excluded_files = excluded.clone();
-    let walk = WalkBuilder::new(root)
-        .standard_filters(false)
-        .hidden(true)
-        .follow_links(false)
-        .max_depth(Some(MAX_DEPTH))
-        .filter_entry(move |e| {
-            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            let excluded = excludes.matched(e.path(), is_dir).is_ignore();
-            if excluded && e.file_type().is_some_and(|t| t.is_file()) {
-                excluded_files.fetch_add(1, Ordering::Relaxed);
-            }
-            !excluded
-        })
-        .build();
-    for entry in walk {
+    for entry in walk(root, excludes, excluded.clone()) {
         let mut fail = || {
             plan.failed += 1;
             plan.complete = false;
@@ -128,6 +113,47 @@ pub fn scan(
     plan.skipped += excluded.load(Ordering::Relaxed);
     db.set_folder_skipped(folder_id, plan.skipped)?;
     Ok(plan)
+}
+
+/// Files a first scan of `root` (canonical, not yet registered) would index, counted by the
+/// same walk, up to `cap`. `indexed` says whether a lowercase extension has a parser.
+pub fn count(
+    db: &Db,
+    root: &Path,
+    indexed: impl Fn(&str) -> bool,
+    cap: u32,
+) -> Result<u32, PipelineError> {
+    let excludes = filter(db, root)?.excludes;
+    let mut n = 0;
+    for entry in walk(root, excludes, Arc::default()).flatten() {
+        let is_file = entry.file_type().is_some_and(|t| t.is_file());
+        let ext = entry.path().extension().and_then(|e| e.to_str());
+        if is_file && ext.is_some_and(|e| indexed(&e.to_ascii_lowercase())) {
+            n += 1;
+            if n == cap {
+                break;
+            }
+        }
+    }
+    Ok(n)
+}
+
+/// No symlinks, no hidden entries, nothing excluded; `excluded_files` counts excluded files.
+fn walk(root: &Path, excludes: Gitignore, excluded_files: Arc<AtomicUsize>) -> ignore::Walk {
+    WalkBuilder::new(root)
+        .standard_filters(false)
+        .hidden(true)
+        .follow_links(false)
+        .max_depth(Some(MAX_DEPTH))
+        .filter_entry(move |e| {
+            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
+            let excluded = excludes.matched(e.path(), is_dir).is_ignore();
+            if excluded && e.file_type().is_some_and(|t| t.is_file()) {
+                excluded_files.fetch_add(1, Ordering::Relaxed);
+            }
+            !excluded
+        })
+        .build()
 }
 
 /// The rules `scan` applies to one path, for callers that see single paths (the watcher).
@@ -337,5 +363,31 @@ mod tests {
                 complete: true,
             }
         );
+    }
+
+    #[test]
+    fn count_sees_what_a_first_scan_would_index() {
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules")).unwrap();
+        for f in [
+            "a.txt",
+            "B.MD",
+            "c.xlsx",
+            ".hidden.txt",
+            "node_modules/x.txt",
+            "sub/d.docx",
+        ] {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        let reg = ParserRegistry::new();
+        let indexed = |e: &str| reg.supports(e);
+        assert_eq!(count(&db, &root, indexed, 100).unwrap(), 3);
+        assert_eq!(count(&db, &root, indexed, 2).unwrap(), 2);
+
+        let (folder, root) = register_folder(&db, &root).unwrap();
+        assert_eq!(scan(&db, &reg, folder, &root).unwrap().new.len(), 3);
     }
 }

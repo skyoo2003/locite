@@ -5,6 +5,7 @@ import { DOCUMENTS } from "./fixtures/documents";
 import { models } from "./fixtures/state";
 import type { Accent } from "../ipc/Accent";
 import type { MenuAction } from "../ipc/MenuAction";
+import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { SettingsPane } from "../ipc/SettingsPane";
 import type { Theme } from "../ipc/Theme";
 import type { Fixture } from "./mockIpc";
@@ -25,6 +26,7 @@ export const WINDOWS = {
 	},
 	main: { label: "main", width: 1080, height: 720, langs: LANGS },
 	settings: { label: "settings", width: 680, height: 560, langs: LANGS },
+	onboarding: { label: "onboarding", width: 600, height: 520, langs: LANGS },
 	tokens: { label: "main", width: 1080, height: 1960, langs: ["en"] },
 	components: { label: "main", width: 1080, height: 3800, langs: LANGS },
 	"components-overlays": {
@@ -72,7 +74,7 @@ const firstRun = (f: Fixture) => {
 	f.models = models(false);
 	f.index = {
 		indexing: false,
-		progress: { queued: 0, running: 0, done: 0, failed: 0, paused: false },
+		progress: { queued: 0, running: 0, done: 0, failed: 0, paused: false, phase: null },
 	};
 	f.schedule.current = null;
 };
@@ -86,6 +88,7 @@ const indexing = (f: Fixture) => {
 		done: 1200,
 		failed: 2,
 		paused: false,
+		phase: "reading",
 	};
 	f.schedule.current = {
 		state: "normal",
@@ -100,12 +103,25 @@ const paused = (f: Fixture) => {
 		done: 1200,
 		failed: 0,
 		paused: true,
+		phase: null,
 	};
 	f.schedule.settings.mode = "paused";
 	f.schedule.current = {
 		state: "paused",
 		reason: "user_paused",
 		plan: { parseWorkers: 0, embedding: false },
+	};
+};
+// A library that was empty at launch: its folders hold no documents yet.
+const firstIndexing = (done: number, queued: number) => (f: Fixture) => {
+	for (const folder of f.folders) {
+		folder.documents = 0;
+		folder.failed = 0;
+	}
+	f.failed = {};
+	f.index = {
+		indexing: true,
+		progress: { queued, running: 2, done, failed: 0, paused: false, phase: "reading" },
 	};
 };
 const broadPath = (f: Fixture) => {
@@ -119,7 +135,7 @@ const broadPath = (f: Fixture) => {
 		failed: 0,
 		skipped: 0,
 	};
-	f.addResult = { folder, warning: "broad_path" };
+	f.addResult = { folder, warning: "broad_path", files: 48_210 };
 };
 
 // A main-window state reached through the native menu bar, which sends `menu://action`.
@@ -154,6 +170,40 @@ const pane = (
 	steps: [{ wait: `#pane-${id}:not([hidden])` }, ...(more.steps ?? [])],
 });
 
+// Onboarding: a fresh install (no folders, no model) opened at `step`.
+const ONB_ADD = ".onb-drop .btn";
+const ONB_DOWNLOAD = ".onb-options .onb-card:first-child .btn";
+const ONB_IMPORT = ".onb-options .onb-card:last-child .btn";
+const onb = (
+	state: string,
+	note: string,
+	step: OnboardingStep,
+	more: Partial<Pick<Scenario, "setup" | "steps">> = {},
+): Scenario => ({
+	screen: "onboarding",
+	state,
+	note,
+	setup: (f) => {
+		firstRun(f);
+		f.settings.onboarding = step;
+		more.setup?.(f);
+	},
+	steps: [{ wait: ".onb-step" }, ...(more.steps ?? [])],
+});
+const addedWork = (f: Fixture) => {
+	const work = {
+		id: 1,
+		path: "/Users/demo/Documents/Work",
+		label: "Work",
+		status: "active" as const,
+		enabled: true,
+		documents: 0,
+		failed: 0,
+		skipped: 0,
+	};
+	f.addResult = { folder: work, warning: null, files: 4210 };
+};
+
 // Tokens page: one state per theme with each accent, the live switch, and Increase Contrast
 // (`pnpm ui:snap` emulates prefers-contrast: more for states named "increase-contrast").
 const tokens = (theme: Theme, accent: Accent, note: string): Scenario => ({
@@ -180,6 +230,92 @@ const overlay = (
 const keyOpen = (id: string): Step[] => [{ focus: id }, { key: "Enter" }];
 
 export const SCENARIOS: Scenario[] = [
+	// Onboarding window: four steps, each state of each step
+	onb("welcome", "Step 1: what it does, the promise, how to verify", "welcome"),
+	onb("folder", "Step 2: drop zone and Choose Folder…", "folder"),
+	onb("folder-drop-hover", "Step 2: a folder dragged over the window", "folder", {
+		setup: (f) => {
+			f.events.push({
+				event: "tauri://drag-enter",
+				payload: { paths: [], position: { x: 300, y: 260 } },
+			});
+		},
+		steps: [{ wait: ".onb-drop[data-hover]" }],
+	}),
+	onb("folder-added", "Step 2: a folder added, with its file estimate", "folder", {
+		setup: addedWork,
+		steps: [{ click: ONB_ADD }, { wait: ".onb-step .banner-success" }],
+	}),
+	onb("folder-broad", "Step 2: a very broad folder, warned", "folder", {
+		setup: broadPath,
+		steps: [{ click: ONB_ADD }, { wait: ".onb-step .banner-warning" }],
+	}),
+	onb("folder-drop-error", "Step 2: a dropped folder overlaps a watched one", "folder", {
+		setup: (f) => {
+			f.events.push({
+				event: "onboarding://folder",
+				payload: { kind: "failed", error: { code: "folder_overlap", message: "mock" } },
+			});
+		},
+		steps: [{ wait: ".onb-step [role=alert]" }],
+	}),
+	onb("model", "Step 3: download or import, Air-Gap on", "model", {
+		steps: [{ wait: ".onb-options" }],
+	}),
+	onb("model-confirm", "Step 3: confirm turning Air-Gap off for the download", "model", {
+		steps: [{ wait: ".onb-options" }, { click: ONB_DOWNLOAD }, { wait: "[role=alertdialog]" }],
+	}),
+	onb("model-downloading", "Step 3: downloading at 40%", "model", {
+		setup: (f) => {
+			f.hang = ["download_model"];
+			airGapOff(f);
+		},
+		steps: [
+			{ wait: ".onb-options" },
+			{ click: ONB_DOWNLOAD },
+			{ wait: ".onb-card .progress-bar" },
+		],
+	}),
+	onb("model-installed", "Step 3: downloaded; Air-Gap is on again", "model", {
+		steps: [
+			{ wait: ".onb-options" },
+			{ click: ONB_DOWNLOAD },
+			{ click: ".alert-buttons .btn-primary" },
+			{ wait: ".onb-step .banner-success" },
+		],
+	}),
+	onb("model-imported", "Step 3: imported; the integrity check passed", "model", {
+		steps: [{ wait: ".onb-options" }, { click: ONB_IMPORT }, { wait: ".onb-step .banner-success" }],
+	}),
+	onb("model-hash-mismatch", "Step 3: an imported file failed its integrity check", "model", {
+		setup: (f) => {
+			f.fail.import_model_file = "hash_mismatch";
+		},
+		steps: [{ wait: ".onb-options" }, { click: ONB_IMPORT }, { wait: ".onb-step [role=alert]" }],
+	}),
+	onb("try", "Step 4: the shortcut and a search field, indexing", "try", {
+		setup: (f) => {
+			f.models = models(true);
+			firstIndexing(46, 72)(f);
+		},
+	}),
+	onb("try-results", "Step 4: a first search finds passages while indexing runs", "try", {
+		setup: (f) => {
+			f.models = models(true);
+			firstIndexing(46, 72)(f);
+		},
+		steps: [...query(BUDGET), results],
+	}),
+	onb("try-no-model", "Step 4: skipped the model, so search is off", "try", {
+		steps: [...query(BUDGET), { wait: ".onb-step .banner-info" }],
+	}),
+	onb("try-shortcut-conflict", "Step 4: another app holds the shortcut", "try", {
+		setup: (f) => {
+			f.models = models(true);
+			f.settings.shortcutRegistered = false;
+		},
+	}),
+
 	// Quick search (QuickSearchModal): the panel grows with its content, up to 520.
 	{ screen: "quick-search", state: "empty", note: "Just opened: usage tips, never recent queries" },
 	{
@@ -428,6 +564,64 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "main",
+		state: "folder-failed-reasons",
+		note: "Every reason a file fails, each with what to do",
+		setup: (f) => {
+			const reasons = [
+				["Legal/Signed NDA (locked).pdf", "encrypted"],
+				["Drafts/broken export.docx", "corrupted"],
+				["Scans/2019 archive (612 pages).pdf", "too_large"],
+				["Scans/receipt photo.jpg", "ocr_failed"],
+				["Shared/permissions test.txt", "read_failed"],
+				["Notes/long meeting.md", "embed_failed"],
+				["Drafts/odd format.docx", "parse_failed"],
+			] as const;
+			f.failed = { 1: reasons.map(([relPath, reason], i) => ({ docId: 901 + i, relPath, reason })) };
+			const work = f.folders[0];
+			if (work) work.failed = reasons.length;
+		},
+		steps: [{ click: folderRow(1) }, { wait: ".folder-failed" }],
+	},
+	{
+		screen: "main",
+		state: "first-indexing-model",
+		note: "First indexing: folders added, the search model is not loaded",
+		setup: (f) => {
+			firstIndexing(0, 0)(f);
+			f.index.indexing = false;
+			f.models = models(false);
+		},
+		steps: [{ wait: ".empty-state .btn" }],
+	},
+	{
+		screen: "main",
+		state: "first-indexing",
+		note: "First indexing: nothing searchable yet",
+		setup: firstIndexing(0, 118),
+		steps: [{ wait: ".first-index" }],
+	},
+	{
+		screen: "main",
+		state: "first-indexing-partial",
+		note: "First indexing: some documents in, search already works",
+		setup: firstIndexing(46, 72),
+		steps: [{ wait: ".first-index" }],
+	},
+	{
+		screen: "main",
+		state: "first-indexing-done",
+		note: "First indexing finished: completion toast",
+		setup: (f) => {
+			firstIndexing(118, 0)(f);
+			f.events.push({
+				event: "index://progress",
+				payload: { queued: 0, running: 0, done: 120, failed: 0, paused: false, phase: null },
+			});
+		},
+		steps: [{ wait: ".toast" }],
+	},
+	{
+		screen: "main",
 		state: "first-run",
 		note: "No folders, never indexed",
 		setup: firstRun,
@@ -473,11 +667,11 @@ export const SCENARIOS: Scenario[] = [
 	{
 		screen: "main",
 		state: "sponsor-banner",
-		note: "One-time milestone banner",
+		note: "One-time milestone banner: quiet, inline, dismissed in Rust as soon as it shows",
 		setup: (f) => {
 			f.settings.sponsorBanner = true;
 		},
-		steps: [{ wait: ".banner-docked" }],
+		steps: [{ wait: ".banner-neutral" }],
 	},
 	{
 		screen: "main",
@@ -610,6 +804,18 @@ export const SCENARIOS: Scenario[] = [
 				},
 			});
 		},
+	}),
+	pane("models", "Imported a file that fails its integrity check", {
+		state: "models-hash-mismatch",
+		setup: (f) => {
+			firstRun(f);
+			f.fail.import_model_file = "hash_mismatch";
+		},
+		steps: [
+			{ click: "#pane-models .form-group:first-child .form-row:last-child .btn" },
+			{ wait: "#pane-models [role=alert]" },
+			{ scroll: "#pane-models [role=alert]" },
+		],
 	}),
 	pane("privacy", "Privacy & Air-Gap: on"),
 	pane("privacy", "Air-Gap off", { state: "privacy-airgap-off", setup: airGapOff }),

@@ -87,6 +87,7 @@ pub enum S {
     Zoom,
     BringAllToFront,
     Help,
+    GettingStarted,
     AppHelp,
     KeyboardShortcuts,
     VerifyAirGap,
@@ -185,6 +186,8 @@ pub fn s(lang: Lang, key: S) -> String {
         (S::BringAllToFront, Ko) => "모두 앞으로 가져오기",
         (S::Help, En) => "Help",
         (S::Help, Ko) => "도움말",
+        (S::GettingStarted, En) => "Getting Started…",
+        (S::GettingStarted, Ko) => "시작하기…",
         (S::AppHelp, En) => return format!("{APP_NAME} Help"),
         (S::AppHelp, Ko) => return format!("{APP_NAME} 도움말"),
         (S::KeyboardShortcuts, En) => "Keyboard Shortcuts",
@@ -294,6 +297,7 @@ mod tests {
             done,
             failed,
             paused,
+            phase: None,
         };
         let en = |p| index_label(Lang::En, p);
         assert_eq!(en(None), "Indexing not started");

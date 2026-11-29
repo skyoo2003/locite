@@ -7,7 +7,7 @@ pub mod menu;
 pub mod strings;
 
 use std::str::FromStr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
@@ -35,6 +35,8 @@ use strings::{index_label, lang, s, schedule_label, S};
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 const QUICK_SEARCH: &str = "quick-search";
+const ONBOARDING: &str = "onboarding";
+const ONBOARDING_SETTING: &str = "onboarding_step";
 /// Payload `bool`, Air-Gap on or off, to every window after it changes.
 pub const AIR_GAP_EVENT: &str = "settings://air-gap";
 /// Payload [`SettingsPane`], sent to the settings window.
@@ -53,6 +55,55 @@ pub enum SettingsPane {
     Sponsor,
     About,
 }
+/// Where the first-run window is. Saved after each step, so a quit resumes there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingStep {
+    Welcome,
+    Folder,
+    Model,
+    Try,
+    Done,
+}
+
+/// The saved step. Unset means a fresh install, unless folders exist: an upgrade from a
+/// version without onboarding never sees it.
+pub fn onboarding_step(db: &Db) -> OnboardingStep {
+    let saved = db
+        .setting(ONBOARDING_SETTING)
+        .inspect_err(|e| tracing::warn!(error = %e, "onboarding step not read"))
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok());
+    saved.unwrap_or_else(|| match db.folders() {
+        Ok(f) if f.is_empty() => OnboardingStep::Welcome,
+        _ => OnboardingStep::Done,
+    })
+}
+
+/// Saves the step. `Done` closes the window and shows the library.
+pub fn set_onboarding<R: Runtime>(
+    app: &AppHandle<R>,
+    db: &Db,
+    step: OnboardingStep,
+) -> Result<(), StorageError> {
+    let json = serde_json::to_string(&step).unwrap_or_default();
+    db.set_setting(ONBOARDING_SETTING, &json)?;
+    tracing::info!(?step, "onboarding step");
+    if step == OnboardingStep::Done {
+        if let Some(w) = app.get_webview_window(ONBOARDING) {
+            let _ = w.hide();
+        }
+        show_main(app);
+    }
+    Ok(())
+}
+
+pub fn show_onboarding<R: Runtime>(app: &AppHandle<R>) {
+    show_window(app, ONBOARDING);
+}
+
 /// Must match the quick-search window size in tauri.conf.json: its width and its tallest
 /// height. The page shrinks it to its content (QuickSearchPanel.tsx).
 const QUICK_SEARCH_SIZE: LogicalSize<f64> = LogicalSize::new(680.0, 520.0);
@@ -90,9 +141,11 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>, db: &Db, air_gap: bool) -> tauri::R
         tracing::warn!("quick-search shortcut not registered");
     }
     menu::install(app, &shortcut, registered)?;
-    // The main window opens at launch only when it has something to tell or ask.
+    // At launch: onboarding until it is done, else main only when it has something to tell or ask.
     let no_folders = db.folders().map(|f| f.is_empty()).unwrap_or(true);
-    if !registered || no_folders {
+    if onboarding_step(db) != OnboardingStep::Done {
+        show_onboarding(app);
+    } else if !registered || no_folders {
         show_main(app);
     }
     Ok(())
@@ -143,11 +196,23 @@ pub fn set_shortcut<R: Runtime>(
 pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
+        // Closing onboarding skips the rest of it: it was shown once, and Help reopens it.
+        (ONBOARDING, WindowEvent::CloseRequested { api, .. }) => {
+            api.prevent_close();
+            if let Some(db) = app.try_state::<Arc<Db>>() {
+                if let Err(e) = set_onboarding(app, &db, OnboardingStep::Done) {
+                    tracing::warn!(error = %e, "onboarding step not saved");
+                }
+            }
+        }
+        (ONBOARDING, WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. })) => {
+            crate::commands::add_dropped_folder(app.clone(), paths.first().cloned());
+        }
         (MAIN | SETTINGS, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             let _ = window.hide();
             #[cfg(target_os = "macos")]
-            if !is_visible(app, MAIN) && !is_visible(app, SETTINGS) {
+            if !any_visible(app) {
                 let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
         }
@@ -169,6 +234,13 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
             }
         });
     }
+}
+
+/// Main, Settings, or onboarding: the windows that keep the Dock icon.
+fn any_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
+    [MAIN, SETTINGS, ONBOARDING]
+        .iter()
+        .any(|l| is_visible(app, l))
 }
 
 fn is_visible<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
@@ -238,7 +310,7 @@ pub fn hide_quick_search<R: Runtime>(app: &AppHandle<R>) {
         Ok(()) => {
             // Hiding the app returns focus to the app the user came from.
             #[cfg(target_os = "macos")]
-            if !is_visible(app, MAIN) && !is_visible(app, SETTINGS) {
+            if !any_visible(app) {
                 let _ = app.hide();
             }
             let _ = app.emit(FOCUS_EVENT, false);
@@ -513,6 +585,20 @@ pub fn set_tray_air_gap<R: Runtime>(app: &AppHandle<R>, on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onboarding_shows_on_a_fresh_install_only_and_resumes_where_it_stopped() {
+        let (_dir, db) = crate::storage::db::tests::temp_db();
+        assert_eq!(onboarding_step(&db), OnboardingStep::Welcome);
+        db.set_setting(ONBOARDING_SETTING, "\"model\"").unwrap();
+        assert_eq!(onboarding_step(&db), OnboardingStep::Model);
+
+        // An upgrade from a version with no onboarding: folders exist, no step was saved.
+        let (_dir, db) = crate::storage::db::tests::temp_db();
+        let folder = tempfile::tempdir().unwrap();
+        crate::ingest::pipeline::register_folder(&db, folder.path()).unwrap();
+        assert_eq!(onboarding_step(&db), OnboardingStep::Done);
+    }
 
     fn screen(x: f64, y: f64, w: f64, h: f64) -> (LogicalPosition<f64>, LogicalSize<f64>) {
         (LogicalPosition::new(x, y), LogicalSize::new(w, h))

@@ -120,7 +120,12 @@ export function FolderPage({ folder, onSearchIn, onChanged }: Props) {
 				>
 					{failed.map((d) => (
 						<li key={d.docId}>
-							<code data-selectable>{d.relPath}</code>
+							<div className="folder-failed-file">
+								<code data-selectable>{d.relPath}</code>
+								<Text variant="callout" tone="secondary">
+									{t(`folders.reasonHelp.${d.reason}`)}
+								</Text>
+							</div>
 							<Text tone="secondary">{t(`folders.reason.${d.reason}`)}</Text>
 							<Button
 								size="small"

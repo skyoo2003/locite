@@ -248,6 +248,7 @@ pub fn install<R: Runtime>(
         t(S::Help),
         true,
         &[
+            &item("onboarding", S::GettingStarted, None, true)?,
             &item("help", S::AppHelp, None, true)?,
             &item("shortcuts", S::KeyboardShortcuts, Some("CmdOrCtrl+/"), true)?,
             &item("verify_airgap", S::VerifyAirGap, None, true)?,
@@ -381,10 +382,8 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "index_now" => set_mode(app, Mode::RunNow),
         "rescan" => rescan(app),
         "help" => sponsor::open_in_browser(&format!("{}/tree/main/docs", brand::REPO_URL)),
-        "verify_airgap" => sponsor::open_in_browser(&format!(
-            "{}/blob/main/docs/airgap-verification.md",
-            brand::REPO_URL
-        )),
+        "verify_airgap" => crate::commands::open_airgap_guide(),
+        "onboarding" => super::show_onboarding(app),
         _ => {
             let section = NAV.iter().map(|n| n.0).find(|s| nav_id(*s) == id);
             if let Some(section) = section {
