@@ -95,7 +95,8 @@ export function MainWindow() {
 	const [history, setHistory] = useState<History>(START);
 	const route = current(history);
 	const navigate = useCallback((r: Route) => setHistory((h) => push(h, r)), []);
-	const [folders, setFolders] = useState<FolderInfo[]>([]);
+	// null until the first list arrives, so first run is never shown for a list that failed to load.
+	const [folders, setFolders] = useState<FolderInfo[] | null>(null);
 	const [status, setStatus] = useState<IndexStatus | null>(null);
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const [sidebarWidth, setSidebarWidth] = useStoredNumber(
@@ -147,7 +148,7 @@ export function MainWindow() {
 
 	// A folder removed in Settings leaves history too.
 	useEffect(() => {
-		const ids = new Set(folders.map((f) => f.id));
+		const ids = new Set((folders ?? []).map((f) => f.id));
 		setHistory((h) =>
 			h.stack.reduce(
 				(acc, r) =>
@@ -236,7 +237,9 @@ export function MainWindow() {
 
 	const pending = status ? status.progress.queued + status.progress.running : 0;
 	const folder =
-		route.kind === "folder" ? folders.find((f) => f.id === route.id) : undefined;
+		route.kind === "folder"
+			? folders?.find((f) => f.id === route.id)
+			: undefined;
 
 	const sidebar = (
 		<div className="library-sidebar">
@@ -253,7 +256,7 @@ export function MainWindow() {
 						id: "folders",
 						title: t("nav.folders"),
 						collapsible: true,
-						items: folders.map(folderItem),
+						items: (folders ?? []).map(folderItem),
 					},
 				]}
 			/>
@@ -339,6 +342,9 @@ export function MainWindow() {
 						}}
 						search={search}
 						pending={pending}
+						onAddFolder={
+							folders?.length === 0 ? () => void addFolder() : undefined
+						}
 					/>
 				)}
 				{(route.kind === "ask" ||

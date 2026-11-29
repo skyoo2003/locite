@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {
-	Columns2,
-	Copy,
-	ExternalLink,
-	EyeOff,
-	FolderSearch,
-	PanelRight,
-} from "lucide-react";
+import { Copy, ExternalLink, FolderSearch } from "lucide-react";
 import { HitContext } from "../components/HitContext";
-import { hitDate, hitPlace } from "../components/SearchResultCard";
+import {
+	hitDate,
+	hitPlace,
+	splitExtension,
+} from "../components/SearchResultCard";
 import { t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
 import { Button } from "../ui/Button";
@@ -24,9 +21,9 @@ type Props = {
 };
 
 const kind = (fileName: string) => {
-	const dot = fileName.lastIndexOf(".");
-	return dot > 0
-		? t("detail.kind", { ext: fileName.slice(dot + 1).toUpperCase() })
+	const ext = splitExtension(fileName)[1].slice(1);
+	return ext
+		? t("detail.kind", { ext: ext.toUpperCase() })
 		: t("detail.kindUnknown");
 };
 
@@ -66,9 +63,6 @@ export function SearchDetail({ hit, index, act }: Props) {
 				>
 					{t("search.keys.open")}
 				</Button>
-				<Button size="small" icon={PanelRight} disabled>
-					{t("detail.viewer")}
-				</Button>
 				<Button
 					size="small"
 					icon={FolderSearch}
@@ -79,14 +73,7 @@ export function SearchDetail({ hit, index, act }: Props) {
 				<Button size="small" icon={Copy} onClick={() => act("copy", hit)}>
 					{t("search.keys.copy")}
 				</Button>
-				<Button size="small" icon={EyeOff} disabled>
-					{t("detail.copyMasked")}
-				</Button>
-				<Button size="small" icon={Columns2} disabled>
-					{t("detail.compare")}
-				</Button>
 			</div>
-			<p className="search-detail-later">{t("detail.later")}</p>
 			<HitContext
 				hit={hit}
 				className="search-detail-text text text-reading"

@@ -275,12 +275,6 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "quick-search",
-		state: "ask",
-		note: "⇥ switches to Ask, which is not in this version yet",
-		steps: [...query(BUDGET), results, { key: "Tab" }, { wait: ".quick-line" }],
-	},
-	{
-		screen: "quick-search",
 		state: "filters",
 		note: "Operators parsed into chips inside the field",
 		steps: [...query("budget type:pdf after:2026-01"), results],

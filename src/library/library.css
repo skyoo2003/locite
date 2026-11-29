@@ -206,13 +206,6 @@
 	gap: var(--space-8);
 }
 
-.search-detail-later {
-	margin: 0;
-	color: var(--fg-tertiary);
-	font-size: var(--text-callout-size);
-	line-height: var(--text-callout-line);
-}
-
 .search-detail-text {
 	flex: 1;
 	min-height: 0;
@@ -327,4 +320,10 @@
 .shortcut-table-note {
 	color: var(--fg-tertiary);
 	font-size: var(--text-callout-size);
+}
+
+/* The 360px list keeps the file name whole; the detail pane shows where the hit is. Versions keep
+ * their location, since it is what tells same-named files apart. */
+.library-results .hit:not(.hit-nested) .hit-where {
+	display: none;
 }

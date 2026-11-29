@@ -19,7 +19,7 @@ beforeEach(() => {
 	invoke = vi.spyOn(internals, "invoke");
 });
 
-it("searches, moves, previews, cites, switches mode, and opens without a mouse", async () => {
+it("searches, moves, previews, cites, and opens without a mouse", async () => {
 	const user = userEvent.setup();
 	render(<QuickSearchModal />);
 	const field = screen.getByRole("combobox");
@@ -46,12 +46,6 @@ it("searches, moves, previews, cites, switches mode, and opens without a mouse",
 	await screen.findByText("Citation copied");
 	await user.keyboard("{Shift>}{Meta>}c{/Meta}{/Shift}");
 	expect(calls("copy_citation")).toEqual([{ chunkId: 30 }]);
-
-	await user.keyboard("{Tab}");
-	expect(await screen.findByText(/Asking a question/)).toBeTruthy();
-	expect(screen.queryByRole("listbox")).toBeNull();
-	await user.keyboard("{Tab}");
-	await screen.findAllByRole("option");
 
 	await user.keyboard("{Enter}");
 	await waitFor(() => expect(calls("hide_window")).toHaveLength(1));

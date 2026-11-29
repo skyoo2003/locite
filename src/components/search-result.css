@@ -24,7 +24,13 @@
 	white-space: nowrap;
 }
 
-.hit-name,
+.hit-name {
+	display: flex;
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.hit-name-stem,
 .hit-where {
 	min-width: 0;
 	overflow: hidden;

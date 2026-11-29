@@ -38,35 +38,32 @@ const done = (query: string, hits: SearchHit[]) => ({
 
 describe("panelBody", () => {
 	it("shows tips for an empty query, never earlier queries", () => {
-		expect(panelBody("search", "  ", done("budget", [hit(1)]))).toEqual({
+		expect(panelBody("  ", done("budget", [hit(1)]))).toEqual({
 			kind: "tips",
 		});
 	});
 
 	it("keeps the previous results, marked stale, until the new query answers", () => {
-		const body = panelBody("search", "budget plan", done("budget", [hit(1)]));
+		const body = panelBody("budget plan", done("budget", [hit(1)]));
 		expect(body).toMatchObject({ kind: "hits", stale: true });
-		expect(panelBody("search", "budget", done("budget", [hit(1)]))).toMatchObject({
+		expect(panelBody("budget", done("budget", [hit(1)]))).toMatchObject({
 			kind: "hits",
 			stale: false,
 		});
 	});
 
 	it("tells loading, no results, a missing model, and other errors apart", () => {
-		expect(panelBody("search", "x", { kind: "idle" })).toEqual({ kind: "loading" });
-		expect(panelBody("search", "x", done("x", []))).toMatchObject({
+		expect(panelBody("x", { kind: "idle" })).toEqual({ kind: "loading" });
+		expect(panelBody("x", done("x", []))).toMatchObject({
 			kind: "noResults",
 		});
 		const error = (code: string) => ({ kind: "error" as const, error: { code } });
-		expect(panelBody("search", "x", error("model_missing"))).toEqual({
+		expect(panelBody("x", error("model_missing"))).toEqual({
 			kind: "modelMissing",
 		});
-		expect(panelBody("search", "x", error("search_failed")).kind).toBe("error");
+		expect(panelBody("x", error("search_failed")).kind).toBe("error");
 	});
 
-	it("shows Ask whatever the search state", () => {
-		expect(panelBody("ask", "x", done("x", [hit(1)]))).toEqual({ kind: "ask" });
-	});
 });
 
 describe("groupHits", () => {
@@ -86,24 +83,18 @@ describe("groupHits", () => {
 
 describe("footerHints", () => {
 	it("offers the hit actions only when there are hits", () => {
-		const hits = panelBody("search", "x", done("x", [hit(1)]));
+		const hits = panelBody("x", done("x", [hit(1)]));
 		expect(footerHints(hits, false).map((h) => h.label)).toEqual([
 			"search.keys.open",
 			"search.keys.reveal",
 			"search.keys.copy",
 			"quick.keys.preview",
-			"quick.keys.ask",
 		]);
 		expect(footerHints(hits, true)).toContainEqual({
 			keys: { key: "ArrowLeft" },
 			label: "quick.keys.hidePreview",
 		});
-		expect(footerHints({ kind: "tips" }, false).map((h) => h.label)).toEqual([
-			"quick.keys.ask",
-		]);
-		expect(footerHints({ kind: "ask" }, false).map((h) => h.label)).toEqual([
-			"quick.keys.search",
-		]);
+		expect(footerHints({ kind: "tips" }, false)).toEqual([]);
 		expect(footerHints({ kind: "modelMissing" }, false).map((h) => h.label)).toEqual([
 			"quick.keys.settings",
 		]);
