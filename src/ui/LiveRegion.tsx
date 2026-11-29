@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Polite announcements for VoiceOver: it reads each new text after what it is reading, and never
+// Polite announcements for VoiceOver. It reads each new text after what it is reading, and never
 // interrupts. Visually hidden; the same words are on screen somewhere else.
 import { useEffect, useRef, useState } from "react";
 import "./LiveRegion.css";
@@ -43,7 +43,7 @@ export function useThrottled<T>(value: T, ms: number): T {
 	const [shown, setShown] = useState(value);
 	const last = useRef(0);
 	useEffect(() => {
-		// Mounting is not a change: the first real change is read at once.
+		// Mounting is not a change, so the first real change is read at once.
 		if (Object.is(value, shown)) return;
 		const wait = last.current + ms - Date.now();
 		if (wait <= 0) {

@@ -59,7 +59,7 @@ const en = {
   "error.generic": "That did not finish. Try again.",
   "main.sponsor": "Sponsor",
   "sponsor.body":
-    "{app} is free and open source. Sponsorships pay for code signing, notarization, and maintenance time. Sponsoring unlocks nothing: every feature is the same for everyone.",
+    "{app} is free and open source. Sponsorships pay for code signing, notarization, and maintenance time. Sponsoring unlocks nothing. Every feature is the same for everyone.",
   "sponsor.goal": "Current goal: {goal}",
   "sponsor.channel.0": "GitHub Sponsors (monthly)",
   "sponsor.channel.1": "Buy Me a Coffee (one-time)",
@@ -214,7 +214,7 @@ const en = {
   "models.firstRun.airGapNote":
     "Air-Gap turns back on when the download ends. Only huggingface.co and its download servers are contacted, and nothing about your documents is sent.",
   "models.firstRun.offline":
-    "On a computer with no network, download the models kit zip from the release page, or these files, on another computer, copy them over, and import the kit or each file:",
+    "On a computer with no network, use another computer to download the models kit zip from the release page, or these files. Copy them over, then import the kit or each file:",
   "models.imported": "Imported {name} for {id}.",
   "models.importedNeeds": "Imported {name} for {id}. Still needed: {left}.",
   "models.error.airGapEnabled": "Air-Gap is on, so nothing can be downloaded. Turn it off for this download, or import the file instead.",
@@ -241,7 +241,7 @@ const en = {
   "data.heading": "Data and diagnostics",
   "diag.export": "Export Diagnostics…",
   "diag.body":
-    "Saves a zip with the app and macOS versions, counts of indexed and failed documents, the logs, and crash reports. It holds no document text, file names, paths, or searches. Nothing is sent: share the file yourself if you want help.",
+    "Saves a zip with the app and macOS versions, counts of indexed and failed documents, the logs, and crash reports. It holds no document text, file names, paths, or searches. Nothing is sent. Share the file yourself if you want help.",
   "diag.saved": "Diagnostics saved.",
   "diag.failed": "Could not save diagnostics.",
   "delete.button": "Delete All Indexes…",
@@ -374,7 +374,7 @@ const en = {
   "onb.model.confirmBody": "Air-Gap turns back on by itself when the download ends, even if it fails.",
   "onb.model.confirm": "Turn Off and Download",
   "onb.model.import": "Import from File…",
-  "onb.model.importNote": "For a Mac with no network: copy the models kit or the model files from another computer, then import them.",
+  "onb.model.importNote": "On a Mac with no network, copy the models kit or the model files from another computer, then import them.",
   "onb.model.installed": "The search model is installed.",
   "onb.model.hashOk": "The file passed its integrity check.",
   "onb.model.airGapBack": "Air-Gap is on again.",
@@ -862,7 +862,7 @@ export function pseudo(message: string): string {
 	// Letters a reader sees: drop `{arg}` and ICU syntax, keep every plural branch's text.
 	const shown = message.replace(/\{\w+\}|\{\s*\w+\s*,\s*plural\s*,|(=\d+|\b(zero|one|two|few|many|other)\b)\s*\{|[{}]/g, "");
 	const letters = shown.match(/\p{L}/gu)?.length ?? 0;
-	// In words of up to 6, so the padding wraps as real text would.
+	// Group the padding in words of up to 6 characters, so it wraps as real text would.
 	const pad = "~".repeat(Math.ceil(letters * 0.4)).replace(/(.{6})(?=.)/g, "$1 ");
 	return pad ? `[${accent(message)} ${pad}]` : message;
 }

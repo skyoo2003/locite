@@ -26,9 +26,9 @@ type Props = {
 	onQueryChange(query: string): void;
 	search: LibrarySearch;
 	pending: number;
-	/** Set only when no folder is registered: the empty query then invites adding one. */
+	/** Set only when no folder is registered. The empty query then invites adding one. */
 	onAddFolder?: () => void;
-	/** Set while an empty library indexes for the first time: shown in place of the hint. */
+	/** Set while an empty library indexes for the first time. The page shows it in place of the hint. */
 	firstIndex?: FirstIndex | null;
 };
 

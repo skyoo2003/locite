@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Watched folders -> index jobs. One actor thread owns the debouncer and the folder map;
+//! Turns watched folders into index jobs. One actor thread owns the debouncer and the folder map;
 //! the debouncer's handler and the IPC side only send it messages. ADR-015.
 //!
 //! Every event path is handled by what is on disk now, not by the event kind: a file is
 //! reindexed (the pipeline skips unchanged hashes), a directory is rescanned, a missing
-//! path deletes its documents. A missing root, e.g. an unplugged drive, only marks the
+//! path deletes its documents. A missing root, such as an unplugged drive, only marks the
 //! folder unavailable and keeps its documents.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -238,7 +238,7 @@ impl Actor {
                 }
                 for p in &ev.paths {
                     if f.root.starts_with(p) {
-                        // The root itself or an ancestor, e.g. `/Volumes/Drive`.
+                        // The root itself or an ancestor, such as `/Volumes/Drive`.
                         reconcile.insert(id);
                     } else if p.starts_with(&f.root) {
                         match f.status {
@@ -608,7 +608,7 @@ mod tests {
             e.found("cherry") == ["sub/c.txt"]
         });
 
-        // A moved-in directory brings no per-file events; a moved-out one none either.
+        // A moved-in directory brings no per-file events, and a moved-out one brings none either.
         let outside = dir.path().join("Outside");
         std::fs::create_dir(&outside).unwrap();
         std::fs::write(outside.join("d.txt"), "a date palm").unwrap();
@@ -683,7 +683,7 @@ mod tests {
             Err(WatchError::NotFound)
         ));
         std::fs::write(root.join("b.txt"), "a blueberry pie").unwrap();
-        // Two debounce windows: nothing may come back for the removed folder.
+        // Wait two debounce windows. Nothing may come back for the removed folder.
         std::thread::sleep(DEBOUNCE * 2);
         assert!(e.queue.wait_idle(TIMEOUT));
         assert!(e.found("blueberry").is_empty());

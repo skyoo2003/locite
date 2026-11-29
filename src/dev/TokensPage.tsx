@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Harness page (/__harness, screen "tokens"): every token of src/ui/tokens.css in the current
-// theme. The pickers go through the same path as the app: set_theme / set_accent answer with
+// theme. The pickers go through the same path as the app: set_theme and set_accent answer with
 // `ui://appearance`, a system accent change arrives as `ui://accent`, and appearance.ts applies both.
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";

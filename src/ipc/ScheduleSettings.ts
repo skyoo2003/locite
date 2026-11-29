@@ -5,6 +5,6 @@ import type { Mode } from "./Mode";
 
 export type ScheduleSettings = { mode: Mode, 
 /**
- * None: any time.
+ * None means any time.
  */
 allowedHours: AllowedHours | null, lowPower: LowPowerPolicy, };

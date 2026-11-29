@@ -1,4 +1,4 @@
-# Information architecture — D5 shell, menu bar, Settings
+# Information architecture: D5 shell, menu bar, Settings
 
 Status: accepted and built, 2026-11-26 (ADR-026). The decisions at the end were settled with the recommended options.
 
@@ -11,10 +11,10 @@ Goal: make Locite look and behave like a native macOS app. The main window becom
 | `main` | Library: search, folders, indexing status | default 1080x720, min 760x520 (DESIGN.md) | Overlay title bar, hidden title, traffic lights inset (x 18, y 22), Sidebar vibrancy behind the sidebar only | `main-window.json`, reduced (below) |
 | `settings` | Settings, one pane at a time | 680x560, width fixed, height resizable (min 420) | Overlay title bar, hidden title, traffic lights at (14, 14), pane name centered in the title row, tab toolbar under it, opaque | new `settings-window.json` |
 | `quick-search` | Unchanged | 680x460 | Unchanged | Unchanged |
-| `onboarding` | First run, four steps (ADR-030); opens at launch until done, and from Help › Getting Started… | 600x520, fixed | Overlay title bar, hidden title, traffic lights at (14, 14), step strip under it, opaque | `onboarding-window.json` |
+| `onboarding` | First run, four steps (ADR-030). Opens at launch until done, and from Help › Getting Started… | 600x520, fixed | Overlay title bar, hidden title, traffic lights at (14, 14), step strip under it, opaque | `onboarding-window.json` |
 
 - Both `main` and `settings` remember size and position (tauri-plugin-window-state, geometry only). The sidebar width (180–300, default 220) is stored per window in `localStorage` (`sidebar-width:main`), because it is UI geometry, not document data (absolute rule 4 covers paths, snippets, vectors, history).
-- Vibrancy uses Tauri's built-in `windowEffects` (`sidebar`, follows window active state) with `transparent: true`. That needs `app.macOSPrivateApi: true`. Locite does not ship on the Mac App Store, so the private-API restriction costs nothing. No new crate: Tauri already wraps window-vibrancy.
+- Vibrancy uses Tauri's built-in `windowEffects` (`sidebar`, follows window active state) with `transparent: true`. That needs `app.macOSPrivateApi: true`. Locite does not ship on the Mac App Store, so the private-API restriction costs nothing. No new crate is needed, because Tauri already wraps window-vibrancy.
 - Closing `main` or `settings` hides it, as `main` does today. The Dock icon shows while either window is visible and goes back to Accessory when both are hidden.
 - Only one `settings` window exists. ⌘, shows it and brings it to the front. Opening it at a pane (from the Air-Gap indicator, the tray, or a menu item) switches the pane.
 
@@ -23,8 +23,8 @@ Goal: make Locite look and behave like a native macOS app. The main window becom
 The PDF viewer opens **inside the main window**. The pack viewer opens in **its own window**.
 
 - PDF viewer in main. A source is opened from a search result, an answer citation, or a compare row, and the user then goes back to that result. The library already has back/forward history, so the viewer is one more route: ⌘[ returns to the result list with the selection and scroll kept. A separate window would lose that context and leave a pile of windows behind each click. Finder's Quick Look and Mail's message view make the same choice. "Open in Default App" stays as an action for anyone who wants Preview.
-- Pack viewer in its own window, one per pack. A `.locitepack` is a document someone else made: it arrives from Finder (double-click, `PACK_EXT` file association), it is not part of the user's library, and two packs may be compared side by side. Its own window can carry its own least-privilege capability (read that one pack, no folder or settings commands), and it keeps foreign content visibly apart from the user's own documents. This is how Preview and Pages treat documents.
-- Neither viewer exists today (`open_source` opens the file in the default app; `export_pack` returns not implemented). This session builds neither. It reserves the `viewer` route in main and the `pack-<id>` window label.
+- Pack viewer in its own window, one per pack. A `.locitepack` is a document someone else made. It arrives from Finder (double-click, `PACK_EXT` file association), it is not part of the user's library, and two packs may be compared side by side. Its own window can carry its own least-privilege capability (read that one pack, no folder or settings commands), and it keeps foreign content visibly apart from the user's own documents. This is how Preview and Pages treat documents.
+- Neither viewer exists today (`open_source` opens the file in the default app, and `export_pack` returns not implemented). This session builds neither. It reserves the `viewer` route in main and the `pack-<id>` window label.
 
 ## Main window
 
@@ -61,7 +61,7 @@ type Route =
   | { kind: "viewer"; chunkId: number }; // reserved, not built
 ```
 
-History is an array of routes plus an index. Back/forward (toolbar, ⌘[ / ⌘]) moves the index. Typing in the toolbar field replaces the current search route instead of pushing one per keystroke; pressing Enter or picking a result pushes.
+History is an array of routes plus an index. Back/forward (toolbar, ⌘[ / ⌘]) moves the index. Typing in the toolbar field replaces the current search route instead of pushing one per keystroke. Pressing Enter or picking a result pushes.
 
 ### Sidebar
 
@@ -79,9 +79,9 @@ Sidebar footer: a `ProgressRing` and "Indexing 120/480", "Paused 120/480", or "U
 
 ### Toolbar
 
-Leading after the traffic lights: back, forward (`IconButton`, disabled at the ends of history). Center: `SearchField`, ⌘F focuses it and selects its text, and typing from anywhere outside a text field does not steal focus. Trailing: `AirGapIndicator` (click opens Settings › Privacy & Air-Gap), then "+" (Add Folder…, same flow as today's Add button, including the broad-path warning and overlap error, shown as an `Alert` sheet).
+Leading after the traffic lights: back, forward (`IconButton`, disabled at the ends of history). Center: `SearchField`. ⌘F focuses it and selects its text, and typing from anywhere outside a text field does not steal focus. Trailing: `AirGapIndicator` (click opens Settings › Privacy & Air-Gap), then "+" (Add Folder…, same flow as today's Add button, including the broad-path warning and overlap error, shown as an `Alert` sheet).
 
-The milestone `SponsorBanner` stays in main: a quiet inline `Banner` at the top of the content area, shown in one session only.
+The milestone `SponsorBanner` stays in main as a quiet inline `Banner` at the top of the content area, shown in one session only.
 
 ## Settings window
 
@@ -112,7 +112,7 @@ Main loses: `remove_watched_folder`, `set_exclude_patterns`, `set_schedule`, `se
 
 ## Menu bar
 
-Built in Rust with the Tauri Menu API, rebuilt when the language or the shortcut changes. Labels come from a Rust string table (en, ko) keyed like `i18n.ts`; the language is the first macOS preferred language that Locite supports, the same one WKWebView reports to `navigator.language`. The tray labels move to the same table, so they are localized too.
+Built in Rust with the Tauri Menu API, rebuilt when the language or the shortcut changes. Labels come from a Rust string table (en, ko) keyed like `i18n.ts`. The language is the first macOS preferred language that Locite supports, the same one WKWebView reports to `navigator.language`. The tray labels move to the same table, so they are localized too.
 
 | Menu | Items | Enabled when |
 |---|---|---|
@@ -134,7 +134,7 @@ Built in Rust with the Tauri Menu API, rebuilt when the language or the shortcut
 | Window | predefined Minimize ⌘M, Zoom, —, Bring All to Front; macOS lists the open windows | |
 | Help | Locite Help (opens `REPO_URL` docs in the browser), Keyboard Shortcuts ⌘/ (a sheet in main), How to Verify Air-Gap (opens `docs/airgap-verification.md` on GitHub in the browser) | always |
 
-Opening a URL uses `/usr/bin/open` like the sponsor links: the browser makes the request, Locite makes none (absolute rule 2).
+Opening a URL uses `/usr/bin/open` like the sponsor links. The browser makes the request, and Locite makes none (absolute rule 2).
 
 Menu items that act inside the web page are emitted to the key window as `menu://action` with a typed `MenuAction`. The web page reports what it can do with `set_menu_context`, and Rust enables or disables items from that plus its own state (key window, schedule, shortcut registration).
 
@@ -166,7 +166,7 @@ Neither command takes a path or returns document data. `set_menu_context` takes 
 
 ## Tray
 
-Same items as today, as native menu items, with localized labels. The icon becomes a template image (black + alpha, macOS tints it for light, dark, and the highlighted state), 18x18 pt at 1x and 2x, drawn by a script from Lucide shapes so it can be regenerated:
+Same items as today, as native menu items, with localized labels. The icon becomes a template image (black and alpha, macOS tints it for light, dark, and the highlighted state), 18x18 pt at 1x and 2x, drawn by a script from Lucide shapes so it can be regenerated:
 
 | State (first match wins) | Icon |
 |---|---|
@@ -175,7 +175,7 @@ Same items as today, as native menu items, with localized labels. The icon becom
 | Indexing | shield with a small progress arc |
 | Idle | plain shield |
 
-Air-Gap off wins because it is the one state the user must not miss. The tooltip carries the same words as the state ("Locite — Air-Gap Off"). The tray "Settings…" item opens the Settings window; a sponsor channel with Air-Gap on opens Settings › Sponsor with the QR.
+Air-Gap off wins because it is the one state the user must not miss. The tooltip carries the same words as the state ("Locite — Air-Gap Off"). The tray "Settings…" item opens the Settings window. A sponsor channel with Air-Gap on opens Settings › Sponsor with the QR.
 
 ## Shortcuts
 
@@ -197,13 +197,13 @@ Air-Gap off wins because it is the one state the user must not miss. The tooltip
 
 ## Harness
 
-Scenarios move from the old long page to routes and panes. Every route and every pane gets at least a default state; the existing 29 main states map onto the pane that now holds them (for example `main/airgap-off` becomes `settings/privacy-airgap-off`). Each renders light/dark × en/ko. The harness draws a fake title bar and traffic-light spacer, because WebKit has no vibrancy or native chrome. The native menu, the tray, and vibrancy are checked in the running app with verify-locite.
+Scenarios move from the old long page to routes and panes. Every route and every pane gets at least a default state. The existing 29 main states map onto the pane that now holds them (for example `main/airgap-off` becomes `settings/privacy-airgap-off`). Each renders light/dark × en/ko. The harness draws a fake title bar and traffic-light spacer, because WebKit has no vibrancy or native chrome. The native menu, the tray, and vibrancy are checked in the running app with verify-locite.
 
 ## Decisions (settled 2026-11-26: option A, the plugin, the Rust table)
 
 1. **Ask, Compare, Changes, Export .locitepack, Copy Masked have no backend.** No IPC exists for cited Q&A, compare, or change history (roadmap weeks 9–11), `export_pack` returns not implemented, and `pii_guard::before_copy` is a no-op. Options:
    - A (recommended). Build the routes, sidebar items, and menu items now. Ask, Compare, and Changes open a neutral `EmptyState` ("Arrives in a later version of Locite", no date, no call to action). Export and Copy Masked are present and disabled. Adding the real screens later changes one route component each, and no IPC is invented.
-   - B. Leave Ask, Compare, Changes, Export, and Copy Masked out until their week. The sidebar and View menu show Search and Folders only; ⌘2–⌘4 come later. Nothing on screen promises unbuilt work.
-   - C. Build mock-backed screens in the harness only, behind no real IPC. More design signal now, but the fixtures would guess at contracts that do not exist (D1 refused that).
+   - B. Leave Ask, Compare, Changes, Export, and Copy Masked out until their week. The sidebar and View menu show Search and Folders only, and ⌘2–⌘4 come later. Nothing on screen promises unbuilt work.
+   - C. Build mock-backed screens in the harness only, behind no real IPC. This gives more design signal now, but the fixtures would guess at contracts that do not exist (D1 refused that).
 2. **Window state crate.** tauri-plugin-window-state (MIT/Apache-2.0, no network) writes window geometry to a JSON file in the app config folder. The alternative is storing geometry in the SQLCipher settings table by hand (about 60 lines of Rust and two more events). Recommended: the plugin, with an ADR, since geometry is not covered by absolute rule 4.
 3. **Rust-side strings.** Recommended: a Rust table (`desktop/strings.rs`) for menu and tray, where each key's `match` must cover both languages, so a missing translation does not compile. The alternative, one JSON shared with `i18n.ts`, keeps one file but couples the native layer to the web build.

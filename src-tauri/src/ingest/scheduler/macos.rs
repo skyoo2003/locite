@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! macOS signals. None of these APIs needs a permission: `CGEventSourceSecondsSinceLastEventType`
+//! macOS signals. None of these APIs needs a permission. `CGEventSourceSecondsSinceLastEventType`
 //! reads the HID idle time, unlike an event tap, which needs Accessibility.
 
 use std::ffi::c_void;
@@ -59,7 +59,7 @@ fn internal_battery() -> Option<(bool, Option<u8>)> {
     let list = unsafe { Retained::from_raw(IOPSCopyPowerSourcesList(blob_ptr)) }?;
     for source in list.iter() {
         let source_ptr = Retained::as_ptr(&source).cast::<c_void>();
-        // SAFETY: a Get function: the dictionary is borrowed from `blob`, which is alive here.
+        // SAFETY: a Get function, so the dictionary is borrowed from `blob`, which is alive here.
         let Some(desc) = (unsafe { IOPSGetPowerSourceDescription(blob_ptr, source_ptr).as_ref() })
         else {
             continue;

@@ -214,7 +214,8 @@ pub fn install<R: Runtime>(
             &PredefinedMenuItem::select_all(app, Some(&t(S::SelectAll)))?,
             &sep()?,
             &copy_citation,
-            // Disabled until masking exists: `pii_guard::before_copy` is a no-op (roadmap week 9).
+            // Disabled until masking exists, because `pii_guard::before_copy` is a no-op
+            // (roadmap week 9).
             &item(
                 "copy_masked",
                 S::CopyMasked,
@@ -315,7 +316,8 @@ fn section_name(section: Section) -> &'static str {
 /// Changes the menu context and re-applies enablement. A no-op before `install`.
 /// Runs on the main thread (inline when called there, queued otherwise). Menu setters always run on
 /// the main thread, so a caller on another thread holding `ctx` would wait for a main thread that
-/// may itself be waiting for `ctx`: the scheduler and a quick-search focus event deadlocked so.
+/// may itself be waiting for `ctx`. The scheduler and a quick-search focus event deadlocked
+/// this way.
 pub fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Ctx) + Send + 'static) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {

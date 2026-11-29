@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Paths the app may read: inside a registered folder after every symlink is resolved.
+//! Paths the app may read, which are inside a registered folder after every symlink is resolved.
 
 use std::path::{Path, PathBuf};
 
 use super::error::SecurityError;
 
-/// A canonical path inside its root. No Debug: paths must not reach logs.
+/// A canonical path inside its root. No Debug, because paths must not reach logs.
 pub struct ScopedPath(PathBuf);
 
 impl ScopedPath {

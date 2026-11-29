@@ -9,7 +9,7 @@ const ALLOW = [
   ["https://react.dev/errors/", "text of React's production error messages; never fetched"],
 ];
 
-// Sponsor and site URLs: defined only in src/brand.ts (check-brand.sh), opened only in the external browser.
+// Sponsor and site URLs are defined only in src/brand.ts (check-brand.sh) and opened only in the external browser.
 const brand = readFileSync(new URL("../src/brand.ts", import.meta.url), "utf8");
 const brandUrls = brand
   .split("\n")

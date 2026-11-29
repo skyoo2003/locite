@@ -7,7 +7,7 @@ import { matchedTerms, termSpans } from "../quickSearch";
 import { splitHighlights } from "../search";
 import { Marked } from "./SearchResultCard";
 
-/** `label` names the text: it scrolls on its own, so it is a region that takes focus and keys. */
+/** `label` names the text. The text scrolls on its own, so it is a region that takes focus and keys. */
 type Props = { hit: SearchHit; className: string; label: string };
 
 /** The hit's chunk with the text around it (`expand_context`); the snippet until that arrives. */

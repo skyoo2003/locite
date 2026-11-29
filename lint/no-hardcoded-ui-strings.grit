@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// UI text comes from t() (src/i18n.ts): no letters in JSX text or in string props that people read.
+// UI text comes from t() (src/i18n.ts). Flags letters in JSX text and in string props that people read.
 language js
 
 or {

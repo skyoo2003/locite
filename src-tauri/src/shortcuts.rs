@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Single source of the keyboard shortcuts: the menu bar (desktop/menu.rs) uses these consts, and
-// build.rs mirrors them into src/ui/shortcuts.ts for the shortcut sheet and the pages' key handlers.
-// Plain consts only: build.rs `include!`s this file. (So no `//!` doc here.)
+// The single source of the keyboard shortcuts. The menu bar (desktop/menu.rs) uses these
+// consts, and build.rs mirrors them into src/ui/shortcuts.ts for the shortcut sheet and the
+// pages' key handlers. Plain consts only, because build.rs `include!`s this file. That is also
+// why there is no `//!` doc.
 
 /// `id` names the label `shortcuts.{id}` in src/i18n.ts. `accel` is Tauri accelerator syntax; keys
 /// that no menu item takes use `KeyboardEvent.key` names. `sheet` lists it in Keyboard Shortcuts.

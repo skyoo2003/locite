@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Fetches the embedding models in models/catalog.json into models/{id}/ (git-ignored) and checks
-# each file's sha256 against the catalog. Developer tooling only: the app installs models itself.
+# each file's sha256 against the catalog. Developer tooling only. The app installs models itself.
 # Idempotent: files that already match are not downloaded again.
 set -eu
 

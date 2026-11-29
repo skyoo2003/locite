@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sponsor links. The app never makes a request for sponsorship: with Air-Gap off the external
+//! Sponsor links. The app never makes a request for sponsorship. With Air-Gap off the external
 //! browser opens the URL, and with Air-Gap on a QR code generated here is shown instead.
 
 use std::process::Command;
@@ -22,7 +22,7 @@ pub const QR_EVENT: &str = "sponsor://qr";
 pub enum SponsorLink {
     /// The external browser was asked to open the URL.
     Browser,
-    /// Air-Gap is on: nothing was opened. `svg` encodes `url`.
+    /// Air-Gap is on, so nothing was opened. `svg` encodes `url`.
     Qr { url: String, svg: String },
 }
 

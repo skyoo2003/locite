@@ -18,7 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0003_folder_skipped.sql"),
 ];
 const READERS: usize = 4;
-/// Page cache budget, in KiB. ADR-001: KNN is ~10x faster once the vector table fits in the cache.
+/// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
 /// Each reader may grow to this size, and `soft_heap_limit` holds all connections together near it.
 // shortcut: fixed 1 GiB (~600k vectors, ADR-001 estimate); derive from physical RAM if 8 GB Macs swap.
 const CACHE_BUDGET_KIB: i64 = 1 << 20;
@@ -43,7 +43,7 @@ pub fn open_or_create(path: &Path, keys: &dyn KeyProvider) -> Result<Db, Storage
         None if path.try_exists()? => Err(StorageError::KeyMissing),
         None => {
             let key = DbKey::generate()?;
-            // Key first: a key without a DB is harmless, a DB without its key is unrecoverable.
+            // Key first. A key without a DB is harmless, but a DB without its key is unrecoverable.
             keys.store(&key)?;
             Db::open(path, &key)
         }
@@ -56,7 +56,7 @@ pub fn db_path(data_dir: &Path) -> std::path::PathBuf {
 }
 
 /// Deletes the DB with its WAL and shared-memory files, then its key.
-/// Files first: a leftover key only makes the next DB reuse it, while a DB without its key
+/// Files first. A leftover key only makes the next DB reuse it, while a DB without its key
 /// would stop the app from starting. Missing files and a missing key are not errors.
 pub fn destroy(path: &Path, keys: &dyn KeyProvider) -> Result<(), StorageError> {
     let mut wal = path.as_os_str().to_owned();
@@ -118,7 +118,7 @@ impl Db {
         Ok(f(&mut lock(&self.writer))?)
     }
 
-    /// One statement, so one transaction: chunks and doc_versions cascade, and the
+    /// One statement, so one transaction. The chunks and doc_versions rows cascade, and the
     /// `chunks_ad` trigger removes the matching chunks_fts and vec_chunks rows.
     pub fn delete_document(&self, id: DocId) -> Result<(), StorageError> {
         self.write(|c| c.execute("DELETE FROM documents WHERE id = ?1", [id.0]))?;
@@ -187,7 +187,7 @@ fn connect(path: &Path, key: &DbKey) -> Result<Connection, StorageError> {
             Some(rusqlite::ErrorCode::NotADatabase) => StorageError::WrongKey,
             _ => e.into(),
         })?;
-    // temp_store: rule 4, no plaintext temp files.
+    // temp_store, for rule 4 (no plaintext temp files).
     c.execute_batch("PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
     Ok(c)
 }
@@ -333,7 +333,7 @@ pub(crate) mod tests {
                 }
             }
         };
-        // WAL not yet checkpointed: the chunk lives only in -wal here.
+        // The WAL is not checkpointed yet, so the chunk lives only in -wal here.
         assert!(
             std::fs::metadata(format!("{}-wal", path.display()))
                 .unwrap()

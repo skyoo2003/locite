@@ -34,7 +34,7 @@ export function footerText(
 	return { label, fraction: done / total };
 }
 
-/** Sidebar footer: progress ring and count; the popover adds the schedule and a way to Settings. */
+/** Sidebar footer: progress ring and count. The popover adds the schedule and a way to Settings. */
 export function IndexFooter({
 	status,
 	noFolders,
@@ -57,7 +57,7 @@ export function IndexFooter({
 	}, [open]);
 
 	const { label, fraction } = footerText(status, noFolders);
-	// The count changes with every file; VoiceOver hears it every 10 seconds at most.
+	// The count changes with every file. VoiceOver hears it every 10 seconds at most.
 	const spoken = useThrottled(label, 10_000);
 	return (
 		<>

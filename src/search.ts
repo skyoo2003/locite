@@ -30,7 +30,7 @@ export type SearchUpdate<R> =
   | { kind: "error"; error: unknown };
 
 /**
- * Debounces queries and tags each with an id; a response is applied only while its id is the
+ * Debounces queries and tags each with an id. A response is applied only while its id is the
  * newest, so a slow earlier search never replaces a later one.
  */
 export function createSearcher<R>(

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Trust UI (docs/design/DESIGN.md): every state is icon + text, never color alone. */
+/* Trust UI (docs/design/DESIGN.md): every state is an icon and text, never color alone. */
 .trust-inline {
 	display: inline-flex;
 	align-items: center;

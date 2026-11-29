@@ -30,14 +30,14 @@ pub enum Theme {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Accent {
-    /// The accent color picked in System Settings > Appearance.
+    /// The accent color picked in System Settings › Appearance.
     #[default]
     System,
     /// The app's own muted indigo.
     Brand,
 }
 
-/// Scales every text style (tokens.css). Default is the macOS text style sizes.
+/// Scales every text style (tokens.css). The default uses the macOS text style sizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]

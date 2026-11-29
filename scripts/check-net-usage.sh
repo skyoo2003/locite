@@ -17,7 +17,7 @@ fi
 
 # tauri-plugin-updater has its own reqwest client behind Updater::check, Update::download, and
 # download_and_install. Only lib.rs (registration) and update.rs may name the crate, and no
-# non-test code (before `mod tests {`) may call those; update.rs fetches through net::Client.
+# non-test code (before `mod tests {`) may call those. update.rs fetches through net::Client.
 hits=$(grep -rlI 'tauri_plugin_updater' src-tauri/src |
   grep -vE '^src-tauri/src/(lib\.rs|update\.rs|update/)' || true)
 for f in $(find src-tauri/src -name '*.rs' | sort); do
@@ -68,7 +68,7 @@ out=docs/network-deps.md
     echo "## $c"
     echo
     echo '```text'
-    # Versions dropped so Dependabot bumps do not change the file; a new path does.
+    # Versions are dropped so Dependabot bumps do not change the file. A new path does.
     tree -i "$c" | sed -E 's/ v[0-9][^ ]*//; s/ \([^)]*\)//'
     echo '```'
   done

@@ -44,7 +44,7 @@ function FileList({ model }: { model: ModelInfo }) {
 					{f.name} ({formatBytes(f.size)})
 					{f.installed ? t("models.file.installed") : ""}
 					<br />
-					{/* Text, not a link: the webview must never request a URL itself (rule 2). */}
+					{/* Text, not a link, because the webview must never request a URL itself (rule 2). */}
 					{f.url}
 					<br />
 					{HASH_NAME} {f.sha256}

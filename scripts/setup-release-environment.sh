@@ -5,7 +5,7 @@
 # Creates or updates (idempotent):
 #   - environment `release`: the admin running this is the required reviewer, deployments only from v* tags;
 #   - tag ruleset `release tags`: only the repository admin role may create, move, or delete refs/tags/v*.
-# The secrets are then added to the `release` environment by hand: RELEASE_SIGNING_P12 and
+# The admin then adds the secrets to the `release` environment by hand: RELEASE_SIGNING_P12 and
 # RELEASE_SIGNING_P12_PASSWORD (ADR-021), TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 # (ADR-022).
 set -euo pipefail

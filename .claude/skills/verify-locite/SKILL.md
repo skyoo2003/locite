@@ -5,13 +5,13 @@ description: Launch and drive the real Locite desktop app (Tauri v2, macOS) to p
 
 # Verify Locite
 
-Locite is a macOS desktop app: a Rust backend plus a React UI in three WKWebView windows. `main` (the library: sidebar, toolbar search, Air-Gap indicator) is 1080x720, hidden at launch once folders exist, and opened from the tray or the Dock. `settings` is 680 wide, opened with ⌘, or the tray's Settings item, and holds Air-Gap, folders, models, and the other panels. `quick-search` is a 680x460 always-on-top popup, hidden at start, toggled by the global shortcut `Cmd+Shift+Space`. There is no web URL to point a browser at. Without the Tauri runtime, `invoke()` fails, so `pnpm dev` in a browser proves nothing. Drive the real binary through macOS Accessibility (System Events keystrokes plus an AX tree dump) and capture windows with `screencapture -l`.
+Locite is a macOS desktop app: a Rust backend plus a React UI in three WKWebView windows. `main` (the library: sidebar, toolbar search, Air-Gap indicator) is 1080x720, hidden at launch once folders exist, and opened from the tray or the Dock. `settings` is 680 wide, opened with `Cmd+,` or the tray's Settings item, and holds Air-Gap, folders, models, and the other panels. `quick-search` is a 680x520 always-on-top popup, hidden at start, toggled by the global shortcut `Cmd+Shift+Space`. There is no web URL to point a browser at. Without the Tauri runtime, `invoke()` fails, so `pnpm dev` in a browser proves nothing. Drive the real binary through macOS Accessibility (System Events keystrokes plus an AX tree dump) and capture windows with `screencapture -l`.
 
 All helpers live in `.claude/skills/verify-locite/scripts/`. Run them from the repo root. Each run writes its evidence to `.verify/<UTC timestamp>/` (git-ignored), and `.verify/current` points at the latest run.
 
 ## Read this first: you are driving the user's real data
 
-Locite cannot run as an isolated instance (paths below use `BUNDLE_ID` from `src-tauri/src/brand.rs`, currently `io.github.skyoo2003.locite`; the scripts read it from there):
+Locite cannot run as an isolated instance. The paths below use `BUNDLE_ID` from `src-tauri/src/brand.rs`, currently `io.github.skyoo2003.locite`, and the scripts read it from there.
 
 - The data dir (`~/Library/Application Support/io.github.skyoo2003.locite/`) and log dir (`~/Library/Logs/io.github.skyoo2003.locite/`) come from the bundle ID.
 - The SQLCipher DB key is always read from the user's **login keychain**.
@@ -31,7 +31,7 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 
 - The build embeds `dist/`, so no Vite server or port 1420 is involved. A cold build takes about 40s, and an incremental one a few seconds.
 - The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed` and the process exits.
-- The app has no Dock icon (Accessory). The main window opens at launch only when no folder is registered or the shortcut failed to register; otherwise open it from the tray's Settings item. It switches to Regular (Dock icon) while open and back when closed.
+- The app has no Dock icon (Accessory). The main window opens at launch only when no folder is registered or the shortcut failed to register. Otherwise, open it from the tray's Settings item. It switches to Regular (Dock icon) while open and back when closed.
 - On success the script prints the run dir. On failure it exits non-zero with the reason: build failed, `storage open failed`, the app exited, or a 30s timeout plus `launch-timeout.png`.
 - An empty data dir is fine. The app creates the DB and the keychain key on first launch. On a machine that already has a key, it reuses it.
 
@@ -47,7 +47,7 @@ This is read-only. It checks that the recorded pid is alive, that no foreign `lo
 
 | Need | Command |
 | --- | --- |
-| Window state | `swift .claude/skills/verify-locite/scripts/windows.swift "$(cat .verify/current/pid)"` gives `main 1 2909 1080x720`, `settings 0 2911 680x560`, and `quick-search 0 2910 680x460` |
+| Window state | `swift .claude/skills/verify-locite/scripts/windows.swift "$(cat .verify/current/pid)"` gives `main 1 2909 1080x720`, `settings 0 2911 680x560`, and `quick-search 0 2910 680x520` |
 | UI tree (ARIA labels, input values, headings) | `swift .claude/skills/verify-locite/scripts/ax.swift "$(cat .verify/current/pid)"` |
 | Toggle quick-search | `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'` |
 | Type into the focused field | `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
@@ -56,7 +56,7 @@ This is read-only. It checks that the recorded pid is alive, that no foreign `lo
 | Press a control (checkbox, switch, button) | `swift .claude/skills/verify-locite/scripts/press.swift "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"` |
 | Scripted journeys | `.claude/skills/verify-locite/scripts/journey-quick-search.sh`, `.claude/skills/verify-locite/scripts/journey-air-gap.sh` |
 
-Stable handles: the search input in both quick search and the main toolbar is `AXComboBox desc=Search` (`aria-label="Search"`); the Air-Gap switch is in the settings window (Privacy & Air-Gap tab). `journey-air-gap.sh` still expects the switch in `main` and needs updating for the settings window. Both windows have the title `Locite`, so identify them by size or by `windows.swift` label, never by title.
+The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). `journey-air-gap.sh` still expects the switch in `main` and needs updating for the settings window. Both windows have the title `Locite`, so identify them by size or by `windows.swift` label, never by title.
 
 Rules:
 
@@ -66,7 +66,7 @@ Rules:
 
 ## Evidence
 
-A proof is: the action you took, the resulting UI state, and the side effect, all from the real user path.
+A proof has three parts, all from the real user path: the action you took, the resulting UI state, and the side effect.
 
 - **UI state:** an `ax.swift` dump (text you can grep) plus a `shot.sh` window capture, taken after each meaningful step, not only at the end.
 - **Side effects:** new lines in the app log since `log-start` (`tail -n +$(( $(cat .verify/current/log-start) + 1 )) ~/Library/Logs/io.github.skyoo2003.locite/locite.$(date -u +%F).log`), the DB file's existence and header (it must not start with `SQLite format 3`), and window visibility from `windows.swift`.

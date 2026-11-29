@@ -4,7 +4,7 @@
 //   /__harness                          the list of every screen × state
 //   /__harness?screen=&state=&theme=&lang=&size=   one state in a frame the size of the real window
 //   /__harness/app?screen=&state=&lang=&size=      the real App on mocked IPC (the frame's content)
-// lang is en, ko, or en-XA (the pseudo-locale); size is a Text size setting, default when absent.
+// lang is en, ko, or en-XA (the pseudo-locale). size is a Text size setting, and a missing size means the default.
 // It sets `data-harness` on <html> to "ready" once the state is reached, or "error: …".
 import { createRoot } from "react-dom/client";
 import { DEBOUNCE_MS } from "../search";
@@ -49,7 +49,7 @@ async function run(step: Step) {
 		const el = (await waitFor(step.fill)) as HTMLInputElement;
 		el.focus();
 		const text = typeof step.text === "string" ? step.text : step.text[lang];
-		// React tracks the value through the prototype setter; assigning `el.value` skips onChange.
+		// React tracks the value through the prototype setter, so assigning `el.value` skips onChange.
 		Object.getOwnPropertyDescriptor(
 			HTMLInputElement.prototype,
 			"value",
@@ -98,7 +98,7 @@ function startApp(s: Scenario) {
 		get: () => (pseudoLang ? PSEUDO : lang === "ko" ? "ko-KR" : "en-US"),
 	});
 	root.lang = pseudoLang ? PSEUDO : lang;
-	// Sidebar width and the last settings pane live in localStorage; every state starts clean.
+	// Sidebar width and the last settings pane live in localStorage. Every state starts clean.
 	localStorage.clear();
 	const f = baseFixture();
 	s.setup?.(f);
@@ -109,7 +109,7 @@ function startApp(s: Scenario) {
 		for (let quiet = 0; quiet < 300; quiet = ipc.idle() ? quiet + 20 : 0)
 			await sleep(20);
 	};
-	// Harness pages replace App; main.tsx still loads the styles and applies the appearance.
+	// Harness pages replace App. main.tsx still loads the styles and applies the appearance.
 	const page = s.screen === "tokens" || s.screen.startsWith("components");
 	const mount = page ? "#page > *" : "#root > *";
 	if (page) {
@@ -245,7 +245,7 @@ if (path === "/__harness/app" && s) {
 } else if (path !== "/__harness") {
 	location.replace("/__harness");
 } else {
-	// main.tsx renders App into #root and App reads the window label when imported; give it a
+	// main.tsx renders App into #root and App reads the window label when imported. Give it a
 	// label and take #root away so only the harness page renders here.
 	installMockIpc("main", baseFixture());
 	document.getElementById("root")?.remove();

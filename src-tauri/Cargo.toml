@@ -46,7 +46,7 @@ tokio-util = { version = "0.7", default-features = false }
 notify-debouncer-full = "0.8"
 tauri-plugin-dialog = "2"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
-# Only restore_update/install are called; its own HTTP client never is (ADR-022).
+# Only restore_update and install are called; its own HTTP client never is (ADR-022).
 tauri-plugin-updater = { version = "2.14.1", default-features = false }
 tauri-plugin-window-state = "2"
 

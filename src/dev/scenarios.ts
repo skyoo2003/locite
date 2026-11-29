@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every screen × state the harness can show. A state is the backend fixture plus the user steps
-// that lead to it; /__harness lists them and `pnpm ui:snap` photographs each one.
+// that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
 import { DOCUMENTS } from "./fixtures/documents";
 import { models } from "./fixtures/state";
 import type { Accent } from "../ipc/Accent";

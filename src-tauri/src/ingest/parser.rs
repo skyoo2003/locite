@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! File -> `ParsedDocument`: the registry, and the TXT, Markdown, and DOCX parsers.
-//! Sync on purpose: callers run it in `spawn_blocking`.
+//! Turns a file into a `ParsedDocument`. Holds the registry and the TXT, Markdown, and DOCX
+//! parsers. Synchronous on purpose, because callers run it in `spawn_blocking`.
 
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
@@ -29,7 +29,7 @@ pub enum DocKind {
     Image,
 }
 
-// No Debug on types that hold document text: it must not reach logs.
+// No Debug on types that hold document text, because it must not reach logs.
 #[derive(Clone, PartialEq)]
 pub struct ParsedDocument {
     pub kind: DocKind,
@@ -467,7 +467,7 @@ fn attr(e: &BytesStart, local: &str) -> Result<Option<String>, ParseError> {
     Ok(None)
 }
 
-/// "heading 1", "Heading1", "HEADING 2" -> level.
+/// Maps "heading 1", "Heading1", or "HEADING 2" to its level.
 fn heading_level(name: &str) -> Option<u8> {
     let n: u8 = name
         .trim()
@@ -479,7 +479,7 @@ fn heading_level(name: &str) -> Option<u8> {
     (1..=9).contains(&n).then_some(n)
 }
 
-/// styleId -> heading level, from each `w:style` whose `w:name` is "heading N".
+/// Maps each styleId to its heading level, from each `w:style` whose `w:name` is "heading N".
 fn heading_styles(xml: &str) -> Result<Vec<(String, u8)>, ParseError> {
     let mut out = Vec::new();
     let mut id: Option<String> = None;

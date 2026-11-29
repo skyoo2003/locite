@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Index jobs, deduplicated by path, run by `parse_workers` threads (stat, hash, parse,
 //! chunk) feeding one embed-and-commit thread through a bounded channel. Each path is in
-//! the queue or in flight at most once: a job submitted while its path runs is held and
+//! the queue or in flight at most once. A job submitted while its path runs is held and
 //! runs after it.
 
 use std::collections::{HashMap, VecDeque};
@@ -55,7 +55,7 @@ impl IndexJob {
     }
 }
 
-/// Counts only: never paths or names.
+/// Counts only, never paths or names.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -384,7 +384,7 @@ impl IndexQueue {
         self.shared.changed(st);
     }
 
-    /// Off: parsed documents wait before embedding, so a search has the CPU to itself.
+    /// When off, parsed documents wait before embedding, so a search has the CPU to itself.
     pub fn set_embedding(&self, on: bool) {
         let mut st = self.shared.lock();
         st.embed_paused = !on;
@@ -480,7 +480,7 @@ impl Shared {
                     continue;
                 }
             }
-            // Nothing delayed: block until a submit, resume, budget change, or cancel.
+            // Nothing is delayed, so block until a submit, resume, budget change, or cancel.
             st = match next_due {
                 Some(d) => {
                     self.wake

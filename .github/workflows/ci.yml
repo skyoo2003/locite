@@ -38,7 +38,7 @@ jobs:
       # Signing secrets stay in release.yml, which runs on tags only (ADR-021).
       - run: bash scripts/check-workflows.sh
       - run: node scripts/check-npm-licenses.mjs
-      # Networking APIs only in src-tauri/src/net; rewrites docs/network-deps.md for the drift check.
+      # Fails on a networking API outside src-tauri/src/net. Also rewrites docs/network-deps.md for the drift check.
       - run: bash scripts/check-net-usage.sh
       - run: pnpm lint
       - run: pnpm contrast
@@ -61,7 +61,7 @@ jobs:
 
   ui:
     # The UI harness in WebKit: axe, keyboard, and pseudo-locale clipping on every state, then the
-    # committed baselines. macOS 26, as the baselines were taken on, so system fonts render the same.
+    # committed baselines. Runs on macOS 26, where the baselines were taken, so system fonts render the same.
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,8 +98,8 @@ jobs:
           command: check advisories bans licenses sources
 
   audit:
-    # cargo-deny checks the built graph; cargo-audit reads every Cargo.lock entry, so it also flags
-    # locked crates no build uses. Vulnerabilities fail; unmaintained and unsound are warnings.
+    # cargo-deny checks the built graph. cargo-audit reads every Cargo.lock entry, so it also flags
+    # locked crates no build uses. Vulnerabilities fail, and unmaintained and unsound crates are warnings.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

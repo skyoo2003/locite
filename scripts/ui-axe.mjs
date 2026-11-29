@@ -6,7 +6,7 @@
 //             an open dialog but is never trapped anywhere else.
 //   clipping  en-XA (accented, 40% longer) at Default and Large text size: no UI text is cut off
 //             by an `overflow: hidden` box, an ellipsis, a line clamp, or the window edge.
-// An argument keeps only names that start with it, e.g. `pnpm ui:axe main/search`.
+// An argument keeps only names that start with it, for example `pnpm ui:axe main/search`.
 import { createRequire } from "node:module";
 import { listStates, openHarness, pool, settled, theme } from "./harness.mjs";
 
@@ -30,10 +30,10 @@ async function axe(page) {
 		// follows with a 3:1 floor (appearance.ts: macOS Blue with white is 4.0:1).
 		document.documentElement.style.removeProperty("--accent");
 		document.documentElement.style.removeProperty("--fg-on-accent");
-		// Colors fade even with reduced motion (base.css); let the accent change settle.
+		// Colors fade even with reduced motion (base.css). Let the accent change settle.
 		await new Promise((r) => setTimeout(r, 400));
 		// A modal layer (sheet, alert, menu, select) hides the page from assistive tech and traps
-		// focus, so only what is still exposed is checked; page-level rules then do not apply.
+		// focus, so only what is still exposed is checked. Page-level rules then do not apply.
 		const modal = document.querySelector(
 			"#page[aria-hidden=true], #root[aria-hidden=true], [aria-modal=true], [role=alertdialog]",
 		);
@@ -44,7 +44,7 @@ async function axe(page) {
 				!(el.id === "root" || el.id === "page"),
 		);
 		const result = await window.axe.run(modal ? { include: exposed } : document, {
-			// Radix portals popups to <body>; each belongs to the trigger that opened it.
+			// Radix portals popups to <body>. Each belongs to the trigger that opened it.
 			checks: { region: { options: { regionMatcher: "[data-radix-popper-content-wrapper]" } } },
 		});
 		return result.violations.flatMap((v) =>
@@ -86,14 +86,14 @@ async function keyboard(page) {
 	// Time fields take a Tab stop per part (hour, minute, AM/PM), so allow a few presses each.
 	for (let i = 0; i < setup.count * 2 + 6 && seen.size < setup.count; i++) {
 		// WebKit's Tab reaches only text fields, as WKWebView does while macOS Keyboard Navigation is
-		// off; Option-Tab reaches every control, as Tab does once a keyboard user turns it on. In a
+		// off. Option-Tab reaches every control, as Tab does once a keyboard user turns it on. In a
 		// dialog, Radix pulls focus back from past the last control, which reads as a repeat.
 		await page.keyboard.press("Alt+Tab");
 		const at = await page.evaluate(() => {
 			const el = document.activeElement;
 			if (!el || el === document.body) return null;
-			// The --focus-ring color, resolved: a shadow counts only when it draws in it, so a card's
-			// drop shadow is not mistaken for a ring.
+			// The resolved --focus-ring color. A shadow counts only when it draws in this color, so a
+			// card's drop shadow is not mistaken for a ring.
 			const probe = document.body.appendChild(document.createElement("i"));
 			probe.style.color = "var(--focus-ring)";
 			const ringColor = getComputedStyle(probe).color;
@@ -136,7 +136,7 @@ async function keyboard(page) {
 		}
 		last = at.id;
 	}
-	// Radix wraps from the last control to the first on a plain Tab only; go back the other way.
+	// Radix wraps from the last control to the first on a plain Tab only. Go back the other way.
 	for (let i = 0; setup.dialog && i < setup.count + 2 && seen.size < setup.count; i++) {
 		await page.keyboard.press("Shift+Alt+Tab");
 		const id = await page.evaluate(() => document.activeElement?.dataset?.kb ?? null);
@@ -180,7 +180,7 @@ async function clipping(page) {
 			const text = node.textContent ?? "";
 			const el = node.parentElement;
 			if (!el || !PSEUDO.test(text) || visuallyHidden(el)) continue;
-			// Only the pseudo message itself, `[…]`: a file or folder name beside it may truncate.
+			// Check only the pseudo message itself, `[…]`. A file or folder name beside it may truncate.
 			const range = document.createRange();
 			const open = text.indexOf("[");
 			const close = text.lastIndexOf("]");
@@ -259,7 +259,7 @@ try {
 			report(s.name, "clipping", await clipping(page));
 			return;
 		}
-		// Keyboard first: axe changes the accent and injects a script.
+		// Keyboard first, because axe changes the accent and injects a script.
 		if (s.name.endsWith("-light-en")) report(s.name, "keyboard", await keyboard(page));
 		report(s.name, "axe", await axe(page));
 	});

@@ -12,7 +12,7 @@ export type FirstIndex =
 			phase: "reading" | "adding" | "paused";
 			finished: number;
 			total: number;
-			/** Some documents are in: a search finds them already. */
+			/** Some documents are in, so a search finds them already. */
 			canSearch: boolean;
 			eta: string;
 	  };

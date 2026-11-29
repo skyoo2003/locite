@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Single source of brand strings. Plain consts only: build.rs `include!`s this file. (So no `//!` doc here.)
+// The single source of brand strings. Plain consts only, because build.rs `include!`s this file.
+// That is also why there is no `//!` doc.
 
 pub const APP_NAME: &str = "Locite";
 pub const APP_SLUG: &str = "locite";

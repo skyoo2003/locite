@@ -44,7 +44,7 @@ impl KindFilter {
 /// Metadata constraints shared by `knn` and `keyword`. The query-operator parser and the
 /// filter-chip UI convert into this. An empty vec or `None` means no constraint; fields are
 /// ANDed. `exts` are lowercase without a dot, as stored in `documents.ext`. `modified_*`
-/// compare `documents.mtime` (ns): after is inclusive, before is exclusive.
+/// compare `documents.mtime` (ns). After is inclusive, and before is exclusive.
 #[derive(Debug, Default, Clone)]
 pub struct SearchFilter {
     pub folders: Vec<i64>,
@@ -159,7 +159,7 @@ fn sql_int(n: usize) -> i64 {
 }
 
 /// Each whitespace token as a quoted FTS5 string, so operators and syntax match literally.
-/// Tokens are ORed so bm25 ranks partial matches (eval: Hybrid Recall@5 0.88 -> 0.92). Tokens without an alphanumeric char are dropped.
+/// Tokens are ORed so bm25 ranks partial matches (eval: Hybrid Recall@5 rose from 0.88 to 0.92). Tokens without an alphanumeric char are dropped.
 fn fts_query(query: &str) -> String {
     query
         .split_whitespace()
@@ -201,7 +201,7 @@ impl Db {
         Ok(())
     }
 
-    /// Up to `k` nearest chunks by L2 distance (lower = closer) that pass `filter`.
+    /// Up to `k` nearest chunks by L2 distance (lower is closer) that pass `filter`.
     pub fn knn(
         &self,
         query: &[f32],
@@ -258,7 +258,7 @@ impl Db {
     }
 
     /// Up to `k` chunks matching any whitespace token of `query` literally, by bm25
-    /// (lower = better). FTS syntax in `query` is never interpreted.
+    /// (lower is better). FTS syntax in `query` is never interpreted.
     pub fn keyword(
         &self,
         query: &str,

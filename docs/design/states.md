@@ -16,7 +16,7 @@ Screenshots are at `ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`. To 
 | Partial | Results, and "Indexing N files" in the footer. | `quick.indexing` | `quick-search/partial-indexing` |
 | Error | Error banner. Typing again retries. | `search.failed` | `quick-search/error` |
 | Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
-| Blocked by Air-Gap | No model and Air-Gap on: import the file instead, with ↵ to Settings › Models. | `quick.modelMissingAirGap`, `quick.openModels` | `quick-search/airgap-blocked` |
+| Blocked by Air-Gap | No model and Air-Gap on. The line says to import the file instead, with ↵ to Settings › Models. | `quick.modelMissingAirGap`, `quick.openModels` | `quick-search/airgap-blocked` |
 | Model missing | Line with ↵ to Settings › Models. | `search.modelMissing`, `quick.openModels` | `quick-search/model-missing` |
 
 ## Main window
@@ -72,7 +72,7 @@ All three show one neutral "Not in this version yet" page (`planned.*`; `main/as
 | Waiting | "Waiting for the search model", with a spinning ring. | `footer.waiting` | `main/first-indexing-model` |
 | Indexing | Ring and "Indexing N/M". The popover adds the schedule. | `footer.indexing`, `schedule.*` | `main/indexing` |
 | Paused | "Paused N/M". | `footer.paused` | `main/indexing-paused` |
-| Error | The folder list did not load: an error banner with **Try Again**, which reads folders, settings, and the index status again. | `folders.listFailed`, `error.retry` | `main/backend-error` |
+| Error | The folder list did not load. An error banner shows **Try Again**, which reads folders, settings, and the index status again. | `folders.listFailed`, `error.retry` | `main/backend-error` |
 | Adding a folder failed | Error banner near the top of the content. | `folders.error.*` | `main/add-folder-error` |
 | Broad folder added | Info banner: "This is a large folder… You can search while it runs." | `folders.broadPath` | `main/add-folder-broad-path` |
 | Air-Gap off | Amber shield in the toolbar. | `airgap.off` | `main/airgap-off` |

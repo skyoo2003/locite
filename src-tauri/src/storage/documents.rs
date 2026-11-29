@@ -71,7 +71,7 @@ pub(crate) fn insert_chunks(
 #[serde(rename_all = "snake_case")]
 pub enum FolderStatus {
     Active,
-    /// The folder is missing, e.g. its drive is unplugged. Its documents are kept.
+    /// The folder is missing, such as when its drive is unplugged. Its documents are kept.
     Unavailable,
 }
 
@@ -185,7 +185,7 @@ fn folder_row(r: &rusqlite::Row) -> rusqlite::Result<FolderInfo> {
     })
 }
 
-/// A document's folder and path as stored. Not yet checked: build a `ScopedPath` before use.
+/// A document's folder and path as stored. Not yet checked, so build a `ScopedPath` before use.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DocFile {
     pub folder_id: i64,
@@ -291,8 +291,8 @@ impl Db {
         })
     }
 
-    /// One transaction: the folder's documents (their chunks, vectors, FTS rows, and
-    /// versions go by cascade and trigger), then the folder.
+    /// Deletes, in one transaction, the folder's documents (their chunks, vectors, FTS rows,
+    /// and versions go by cascade and trigger), then the folder.
     pub fn delete_folder(&self, id: i64) -> Result<(), StorageError> {
         self.write(|c| {
             let tx = c.transaction()?;
@@ -385,7 +385,7 @@ impl Db {
         Ok(())
     }
 
-    /// One transaction: the doc's chunks and their vectors are replaced, the doc is marked
+    /// In one transaction, the doc's chunks and their vectors are replaced, the doc is marked
     /// indexed, and one version row is added. A shape mismatch writes nothing.
     pub fn replace_chunks(
         &self,

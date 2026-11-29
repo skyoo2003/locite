@@ -27,7 +27,7 @@ export function ShortcutSetting() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Refetch on focus: the main window loads once and is shown and hidden after that.
+    // Refetch on focus, because the main window loads once and is shown and hidden after that.
     const refresh = () =>
       invoke<Settings>("get_settings").then(setSettings, () =>
         setError(t("shortcut.readFailed")),

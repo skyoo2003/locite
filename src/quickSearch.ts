@@ -74,7 +74,7 @@ export function matchedTerms(hit: SearchHit): string[] {
 	return [...new Set(terms.map((w) => w.toLocaleLowerCase()))];
 }
 
-/** `[start, end)` UTF-16 spans of `terms` in `text`, ignoring case: for text the backend did not
+/** `[start, end)` UTF-16 spans of `terms` in `text`, ignoring case, for text the backend did not
  * highlight (file names, the preview's wider context). */
 export function termSpans(text: string, terms: string[]): Array<[number, number]> {
 	const words = terms.filter((w) => w.trim());

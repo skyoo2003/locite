@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Text -> L2-normalized vectors. ADR-013: bge-small-en-v1.5 on candle CPU (Accelerate on macOS).
+//! Turns text into L2-normalized vectors. Per ADR-013, the model is bge-small-en-v1.5 on candle
+//! CPU (Accelerate on macOS).
 //! Calls block; run them in `spawn_blocking` or a worker.
 
 use std::collections::HashMap;
@@ -18,8 +19,9 @@ use super::error::RagError;
 use crate::ingest::chunker::TokenCounter;
 use crate::security::paths::ScopedPath;
 
-/// Passages per forward pass. Attention memory grows with batch x 512 tokens: indexing a 610-page
-/// PDF peaked at 4.4 GB RSS with 32 and 1.9 GB with 8, at the same speed (docs/benchmarks.md).
+/// Passages per forward pass. Attention memory grows with batch size times 512 tokens.
+/// Indexing a 610-page PDF peaked at 4.4 GB RSS with 32 and 1.9 GB with 8, at the same speed
+/// (docs/benchmarks.md).
 pub const BATCH: usize = 8;
 const MAX_TOKENS: usize = 512;
 /// The model's weights are dropped after this long without an embed, and reloaded on the next.
@@ -366,7 +368,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Deterministic stand-in for CI: each lowercase word adds +-1 to one of 384 buckets chosen
+/// Deterministic stand-in for CI: each lowercase word adds +1 or -1 to one of 384 buckets chosen
 /// by its sha256, then the vector is L2-normalized. Texts that share words come out similar.
 pub struct FakeEmbedder;
 
@@ -565,7 +567,7 @@ mod tests {
         ));
     }
 
-    /// `LOCITE_MODELS_DIR`, else `<repo>/models`.
+    /// `LOCITE_MODELS_DIR`, or `<repo>/models` when it is unset.
     fn real(id: &str) -> BertEmbedder {
         let dir = std::env::var_os("LOCITE_MODELS_DIR")
             .map(PathBuf::from)
@@ -596,7 +598,7 @@ mod tests {
         assert_eq!(all.len(), texts.len());
         let last = e.embed_passages(&refs[BATCH + 2..]).unwrap();
         assert!(dot(&all[BATCH + 2], &last[0]) > 0.9999);
-        // [CLS] + 2 words + [SEP].
+        // [CLS], 2 words, and [SEP].
         assert_eq!(e.count("hello world"), 4);
     }
 }

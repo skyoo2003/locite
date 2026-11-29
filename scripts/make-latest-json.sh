@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Prints the Tauri v2 static update manifest (latest.json) for one release, for upload as a
-# release asset next to the updater archive. Pure: reads only its arguments, makes no request.
+# release asset next to the updater archive. It reads only its arguments and makes no request.
 #
 # Usage: make-latest-json.sh <version> <notes-file> <sig-file> <asset-url> <pub-date>
 #   <sig-file>  the .sig written by `tauri signer sign --app-version <version>` (or by `tauri build`
-#               with createUpdaterArtifacts); its contents go into `signature` as they are.
+#               with createUpdaterArtifacts). Its contents go into `signature` as they are.
 #   <pub-date>  RFC 3339, for example 2026-11-25T00:00:00Z.
 set -euo pipefail
 

@@ -6,7 +6,7 @@
 brew install --cask skyoo2003/tap/locite
 ```
 
-Homebrew and GitHub Releases are the only distribution channels. The Mac App Store's terms conflict with the GPL, so Locite is not offered there. Releases are signed with the project's own certificate and not notarized ([ADR-021](../../docs/decisions.md)), and homebrew/cask does not take casks that fail Gatekeeper, so the cask lives in the project tap. Its `postflight_steps` clear the quarantine flag on the installed app, and its `sha256` pins the release DMG.
+Homebrew and GitHub Releases are the only distribution channels. The Mac App Store's terms conflict with the GPL, so Locite is not offered there. Releases are signed with the project's own certificate and are not notarized ([ADR-021](../../docs/decisions.md)). homebrew/cask does not take casks that fail Gatekeeper, so the cask lives in the project tap. Its `postflight_steps` clear the quarantine flag on the installed app, and its `sha256` pins the release DMG.
 
 ## After a release is published
 
@@ -25,4 +25,4 @@ brew install --cask "$USER/local/locite" && brew uninstall --zap --cask "$USER/l
 brew untap "$USER/local"
 ```
 
-`brew style` only checks a cask inside a tap; on a loose file it applies the plain Ruby rules. The first time, also add a `locite` row to the tap's README table.
+`brew style` checks a cask only inside a tap. On a loose file, it applies the plain Ruby rules. The first time, also add a `locite` row to the tap's README table.

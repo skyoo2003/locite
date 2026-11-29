@@ -7,8 +7,8 @@ import type { Settings } from "../ipc/Settings";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 
-// One-time milestone note in the main window's content. Rust decides when it is due. It is
-// dismissed in Rust as soon as it shows, so it appears in one session only; × hides it now.
+// One-time milestone note in the main window's content. Rust decides when it is due. Rust
+// dismisses it as soon as it shows, so it appears in one session only; × hides it now.
 export function SponsorBanner() {
 	const [show, setShow] = useState(false);
 

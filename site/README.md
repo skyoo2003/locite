@@ -1,6 +1,6 @@
 # Landing page
 
-The static site at `SITE_URL` (`src-tauri/src/brand.rs`). Plain HTML and CSS, no framework, no dependencies, and no JavaScript in the published pages. Like the rest of the repository, it is free software under GPL-3.0-or-later ([LICENSE](../LICENSE)).
+This folder holds the static site at `SITE_URL` (`src-tauri/src/brand.rs`). Plain HTML and CSS, no framework, no dependencies, and no JavaScript in the published pages. Like the rest of the repository, it is free software under GPL-3.0-or-later ([LICENSE](../LICENSE)).
 
 ## Build
 
@@ -13,7 +13,7 @@ cd site/dist && python3 -m http.server 8765
 
 | Source | Gives |
 | --- | --- |
-| `src-tauri/src/brand.rs` | Name, slug, pack extension, site, repository, and sponsor URLs. The site never hardcodes them; `scripts/check-brand.sh` scans `site/src/`. |
+| `src-tauri/src/brand.rs` | Name, slug, pack extension, site, repository, and sponsor URLs. The site never hardcodes them, and `scripts/check-brand.sh` scans `site/src/` to enforce that. |
 | `docs/funding.md` | The `**Current goal:**` and `**Progress:** <raised> / <target or TODO> USD` lines. |
 | `src/ui/tokens.css` | Copied as is, so the site uses the app's colors, type, spacing, and radii. `site.css` raises `--text-scale` instead of setting its own sizes. |
 

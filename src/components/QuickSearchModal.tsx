@@ -81,7 +81,7 @@ export function QuickSearchModal() {
 	useEffect(() => searcher.set(query), [searcher, query]);
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
-	// The window is created once and shown on each shortcut: select the last query so typing
+	// The window is created once and shown on each shortcut. Select the last query so typing
 	// replaces it, and replay the entrance.
 	useEffect(() => {
 		const onFocus = () => {
@@ -227,7 +227,7 @@ export function QuickSearchModal() {
 					<SearchField
 						ref={input}
 						className="quick-field"
-						// The only field, always focused, as in Spotlight: the caret shows focus (quick-search.css).
+						// The only field, always focused, as in Spotlight. The caret shows focus (quick-search.css).
 						data-focus-ring="caret"
 						value={query}
 						onChange={(v) => {
@@ -347,7 +347,7 @@ function PanelBody({
 }: BodyProps) {
 	switch (body.kind) {
 		case "tips":
-			// Usage tips only: queries are never stored, so there are no recent ones to show.
+			// Usage tips only. Queries are never stored, so there are no recent ones to show.
 			return (
 				<ul className="quick-tips">
 					<li>

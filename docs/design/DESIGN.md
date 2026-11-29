@@ -1,23 +1,23 @@
-# Locite — Design Rules (read before any UI work)
+# Locite design rules (read before any UI work)
 
 ## Character
 
-Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sources) is the hero; chrome stays calm. When unsure, do what a well-made Apple app (Finder, Notes, Spotlight, System Settings) would do. Reference: Apple Human Interface Guidelines for macOS.
+Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sources) comes first, and chrome stays calm. When unsure, do what a well-made Apple app (Finder, Notes, Spotlight, System Settings) would do. Reference: Apple Human Interface Guidelines for macOS.
 
 ## Hard constraints (CLAUDE.md still applies)
 
-- CSP: no external fonts, CDNs, images, or scripts. System fonts only; never ship font files.
+- CSP: no external fonts, CDNs, images, or scripts. Use system fonts only, and never ship font files.
 - The quick-search window keeps its minimal capabilities. A new window gets its own capabilities file with the least permissions.
 - All UI strings go through i18n (en source, ko). Layouts must survive Korean text and English strings up to 1.5x longer than the placeholder.
-- No feature locks: every theme is selectable by everyone. settings.supporter only toggles the badge and the banner.
+- No feature locks. Every theme is selectable by everyone. settings.supporter only toggles the badge and the banner.
 - Sponsorship appears only in Settings > Sponsor, the tray menu, and the one-time milestone banner.
 - Design sessions do not change IPC contracts or Rust behavior unless the session says so. If a design needs a new IPC, propose it and stop.
 
 ## Platform feel
 
-- Fonts: `-apple-system, BlinkMacSystemFont, system-ui` for text; `ui-monospace` (SF Mono) for paths, numbers in chips, and shortcuts.
+- Fonts: `-apple-system, BlinkMacSystemFont, system-ui` for text, and `ui-monospace` (SF Mono) for paths, numbers in chips, and shortcuts.
 - Type scale follows macOS text styles: Large Title 26, Title 1 22, Title 2 17, Title 3 15, Headline 13 semibold, Body 13, Callout 12, Subheadline 11, Footnote 10. Body text is 13px, not 16px.
-- Color: semantic tokens only (tokens.css). Support light and dark (`prefers-color-scheme`) and Increase Contrast (`prefers-contrast: more`). Follow the system accent color, pushed from Rust as a CSS variable; Locite's own accent applies only when the user picks it.
+- Color: semantic tokens only (tokens.css). Support light and dark (`prefers-color-scheme`) and Increase Contrast (`prefers-contrast: more`). Follow the system accent color, pushed from Rust as a CSS variable. Locite's own accent applies only when the user picks it.
 - Materials: the sidebar and the quick-search panel use native vibrancy (window-vibrancy crate: Sidebar, HUDWindow/Popover) with a transparent web background behind them. Content areas are opaque.
 - Window chrome: titleBarStyle Overlay with a hidden title. Leave room for the traffic lights (about 78px left inset). The toolbar area is draggable (`data-tauri-drag-region`) except for its controls.
 - Controls: native sizes (regular 22–28px tall, small 18–20px). Radius 6px for controls, 10px for cards and panels, 12px for the quick-search panel.
@@ -38,9 +38,9 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 
 ## Trust UI (identical everywhere)
 
-- Air-Gap indicator: a shield icon + "Air-Gap On/Off" in the toolbar trailing area and in the tray. Calm green when on, amber when off. Clicking opens Settings > Privacy.
-- Source chip: `[n] file label · p.X`, monospaced number, accent outline. Hover shows the excerpt; click jumps to the source.
-- Evidence level: Strong / Weak / None as icon + text, never color alone.
+- Air-Gap indicator: a shield icon and "Air-Gap On/Off" in the toolbar trailing area and in the tray. Calm green when on, amber when off. Clicking opens Settings > Privacy.
+- Source chip: `[n] file label · p.X`, monospaced number, accent outline. Hover shows the excerpt, and a click jumps to the source.
+- Evidence level: Strong / Weak / None as icon and text, never color alone.
 - "Not found in your local documents" is its own neutral component, never styled as an error.
 - AI-generated text always carries a small "AI summary — check the sources" label.
 
@@ -54,8 +54,8 @@ loading (skeleton only after 150ms; no spinner for waits under 300ms), empty (fi
 - New UI pieces go into src/ui/ with a story in the UI harness before any screen uses them.
 - After each change, run `pnpm ui:snap` and look at the screenshots of the screens you touched (light/dark × en/ko). Record before/after paths in docs/progress.md.
 - Run `pnpm ui:axe` before a PR (CI runs it): axe-core, a keyboard pass (every control reachable with a visible ring, no trap outside dialogs), and a clipping pass in the `en-XA` pseudo-locale at Default and Large text size. Fix the layout, not the check.
-- Visual baselines: CI runs `pnpm ui:snap --check` against `ui-baselines/`. When a change to a key screen is intended, run `pnpm ui:snap --update` on macOS 26 and commit the new PNGs with the change; a failed CI run uploads `ui-snap-diff/` (shot, baseline, diff) as an artifact.
-- Strings: `t()` only (`pnpm lint` rejects letters in JSX text and read-aloud props). Counts use ICU plurals (`{count, plural, one {# file} other {# files}}`); numbers and dates go through `formatNumber` and `locale` from `src/i18n.ts`.
-- Shortcuts: add or change them in `src-tauri/src/shortcuts.rs` only; the menu bar uses it and `src/ui/shortcuts.ts` is generated from it for the sheet and key handlers.
-- Text sizes: never set a font size or line height in px; use the `--text-*` tokens, which scale with Settings › Appearance › Text size. Rows that hold text grow with it.
+- Visual baselines: CI runs `pnpm ui:snap --check` against `ui-baselines/`. When a change to a key screen is intended, run `pnpm ui:snap --update` on macOS 26 and commit the new PNGs with the change. A failed CI run uploads `ui-snap-diff/` (shot, baseline, diff) as an artifact.
+- Strings: `t()` only (`pnpm lint` rejects letters in JSX text and read-aloud props). Counts use ICU plurals (`{count, plural, one {# file} other {# files}}`). Numbers and dates go through `formatNumber` and `locale` from `src/i18n.ts`.
+- Shortcuts: add or change them in `src-tauri/src/shortcuts.rs` only. The menu bar uses that file, and `src/ui/shortcuts.ts` is generated from it for the sheet and key handlers.
+- Text sizes: never set a font size or line height in px. Use the `--text-*` tokens, which scale with Settings › Appearance › Text size. Rows that hold text grow with it.
 - Real windows: docs/design/qa-checklist.md covers what the harness cannot (vibrancy, menu bar, tray, displays, VoiceOver).

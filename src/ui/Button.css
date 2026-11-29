@@ -62,7 +62,7 @@
 	background: color-mix(in srgb, var(--fg-primary) 14%, var(--bg-elevated));
 }
 
-/* Red text on the bezel, as macOS draws destructive actions: a red fill fails contrast in dark. */
+/* Red text on the bezel, as macOS draws destructive actions. A red fill fails contrast in dark. */
 .btn-destructive {
 	color: var(--danger);
 }

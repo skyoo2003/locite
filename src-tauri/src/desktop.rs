@@ -26,7 +26,7 @@ use crate::storage::error::StorageError;
 
 /// Payload `true` when the quick-search window opens and on each search; `false` when it hides.
 pub const FOCUS_EVENT: &str = "search://focus";
-/// Not Alt+Space: Alfred and Raycast use it, and macOS lets both apps register it, so
+/// Not Alt+Space, because Alfred and Raycast use it, and macOS lets both apps register it, so
 /// registration succeeds while the other app takes focus and the popup hides on blur.
 pub const DEFAULT_SHORTCUT: &str = "Cmd+Shift+Space";
 const SHORTCUT_SETTING: &str = "quick_search_shortcut";
@@ -67,7 +67,7 @@ pub enum OnboardingStep {
     Done,
 }
 
-/// The saved step. Unset means a fresh install, unless folders exist: an upgrade from a
+/// The saved step. Unset means a fresh install, unless folders exist. An upgrade from a
 /// version without onboarding never sees it.
 pub fn onboarding_step(db: &Db) -> OnboardingStep {
     let saved = db
@@ -141,7 +141,8 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>, db: &Db, air_gap: bool) -> tauri::R
         tracing::warn!("quick-search shortcut not registered");
     }
     menu::install(app, &shortcut, registered)?;
-    // At launch: onboarding until it is done, else main only when it has something to tell or ask.
+    // At launch, show onboarding until it is done. Otherwise show main only when it has
+    // something to tell or ask.
     let no_folders = db.folders().map(|f| f.is_empty()).unwrap_or(true);
     if onboarding_step(db) != OnboardingStep::Done {
         show_onboarding(app);
@@ -196,7 +197,7 @@ pub fn set_shortcut<R: Runtime>(
 pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
-        // Closing onboarding skips the rest of it: it was shown once, and Help reopens it.
+        // Closing onboarding skips the rest of it, because it was shown once and Help reopens it.
         (ONBOARDING, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             if let Some(db) = app.try_state::<Arc<Db>>() {
@@ -267,7 +268,7 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
     show_window(app, MAIN);
 }
 
-/// Shows the one settings window, switched to `pane` when given (else the last pane used).
+/// Shows the one settings window, switched to `pane` when given (otherwise the last pane used).
 pub fn show_settings<R: Runtime>(app: &AppHandle<R>, pane: Option<SettingsPane>) {
     if let Some(pane) = pane {
         // Before show, so the window never paints the previous pane first.
@@ -382,7 +383,7 @@ enum TrayGlyph {
     AirGapOff,
 }
 
-/// Air-Gap off wins: it is the one state the user must not miss.
+/// Air-Gap off wins, because it is the one state the user must not miss.
 fn tray_glyph(s: TrayState) -> TrayGlyph {
     if !s.air_gap {
         TrayGlyph::AirGapOff
@@ -395,7 +396,7 @@ fn tray_glyph(s: TrayState) -> TrayGlyph {
     }
 }
 
-/// Template images (black + alpha) from `scripts/make-tray-icons.mjs`; macOS tints them.
+/// Template images (black plus alpha) from `scripts/make-tray-icons.mjs`; macOS tints them.
 fn glyph_png(g: TrayGlyph) -> &'static [u8] {
     match g {
         TrayGlyph::Idle => include_bytes!("../icons/tray/idle.png"),
@@ -522,7 +523,7 @@ fn on_tray_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let Some(channel) = channel else {
                 return;
             };
-            // Read the guard on every click: a missing client counts as Air-Gap on.
+            // Read the guard on every click. A missing client counts as Air-Gap on.
             let air_gap = app
                 .try_state::<net::Client>()
                 .is_none_or(|n| n.guard().is_enabled());

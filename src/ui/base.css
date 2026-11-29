@@ -97,7 +97,7 @@ mark {
  * always-visible bars, so there is deliberately no rule for it. */
 
 /* `data-demo="hover|pressed|focus"` forces a state for the harness's Components page; component CSS
- * pairs each pseudo-class with it, e.g. `:is(:hover, [data-demo="hover"])`. */
+ * pairs each pseudo-class with it, as in `:is(:hover, [data-demo="hover"])`. */
 :is(:focus-visible, [data-demo="focus"]) {
 	outline: var(--focus-ring-width) solid var(--focus-ring);
 	outline-offset: 1px;

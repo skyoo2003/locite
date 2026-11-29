@@ -19,7 +19,7 @@ shortcutRegistered: boolean,
 excludePatterns: string, 
 /**
  * Self-reported "I sponsored", never verified. Only the thank-you badge reads it
- * (`scripts/check-supporter.sh`): it unlocks nothing.
+ * (`scripts/check-supporter.sh`). It unlocks nothing.
  */
 supporter: boolean, 
 /**
@@ -27,6 +27,7 @@ supporter: boolean,
  */
 theme: Theme, accent: Accent, textSize: TextSize, 
 /**
- * Show the one-time milestone banner: 100 searches or 100 indexed documents, not dismissed.
+ * Show the one-time milestone banner. True after 100 searches or 100 indexed documents,
+ * until the user dismisses it.
  */
 sponsorBanner: boolean, onboarding: OnboardingStep, };

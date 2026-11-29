@@ -58,7 +58,7 @@ it("goes from launch to a first result", async () => {
 	await screen.findByText("About 4,210 files to index.");
 	await user.click(screen.getByRole("button", { name: "Continue" }));
 
-	// Air-Gap is on: the download asks first, and only the confirmed call may turn it off.
+	// Air-Gap is on, so the download asks first, and only the confirmed call may turn it off.
 	await user.click(await screen.findByRole("button", { name: /^Download/ }));
 	expect(calls("download_model")).toEqual([]);
 	await user.click(

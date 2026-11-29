@@ -13,7 +13,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- PDFs and images (PNG, JPEG) were never indexed: the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
+- PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
 ## [0.1.0] - 2026-11-25
 
