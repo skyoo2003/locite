@@ -13,6 +13,8 @@ export const TEXT_VARIANTS = [
 	"callout",
 	"subheadline",
 	"footnote",
+	/** Answers and expanded context only: 15px, 1.55, about 72 characters a line. */
+	"reading",
 ] as const;
 export type TextVariant = (typeof TEXT_VARIANTS)[number];
 export type TextTone = "primary" | "secondary" | "tertiary";

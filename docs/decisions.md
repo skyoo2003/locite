@@ -891,3 +891,38 @@ The quick-search panel was redesigned to behave like Spotlight: a 680px panel th
 - Over `hudWindow` the light material takes the color of whatever is behind the window. Secondary text on it measured 2.0:1 over a dark terminal (window capture). Under vibrancy the panel is now tinted with `--bg-vibrant-panel` (85% of `--bg-elevated`), and `--fg-tertiary` reads as `--fg-secondary` inside it. `check-contrast.ts` checks primary and secondary text on the tint over a black and a white desktop in every theme: 82% is the least that passes; tertiary would need 94%, which leaves almost no material visible. Measured in the app: 4.9:1 for secondary text and for the row dates.
 - A search sent while the installed model is still loading after launch now waits for it (up to 30s) instead of returning `model_missing`. `load_model` claims the load before its thread starts, so the claim covers the whole load; with no model installed, or when loading fails, the claim is released and `search` returns `model_missing` at once.
 - Found while verifying the panel, fixed separately in #62: a main-thread deadlock between the scheduler's menu update and the quick-search focus event left the panel on screen, with the shortcut dead, after every second search (also on main). Without #62 the panel's hide on focus loss is unreliable.
+
+## ADR-028. Library Search in three columns; the Ask IPC this design needs (D6)
+
+- Date: 2026-11-29
+- Status: Search accepted; the Ask IPC is proposed and waits for approval
+- Design: docs/design/DESIGN.md, docs/design/ia.md
+
+### Context
+
+The D6 brief asked for the library's Search and Ask screens to be redesigned for reading. Search can be built on today's IPC. Ask cannot: there is no `ask` command, no streaming event, no LLM runtime, and no synthesizer (roadmap week 9). `pii_guard::before_copy` is still a no-op, so there is no PII preview or Copy Masked. Related documents (week 12), the viewer, and Compare (week 10) have no backend either. DESIGN.md says a design that needs new IPC proposes it and stops, so this session built Search only.
+
+### Decision
+
+- Search is sidebar | result list | detail. The list is `--result-list-width` (360px), shrinking to 45% in narrow windows, with fixed two-line rows and a Relevance | Date sort. The detail pane shows the file header (name, folder path, type, modified), the hit's `SourceChip`, the passage in context from `expand_context` in the new `reading` text style, and the actions. A click selects and a double-click opens: a hover that selects would make the detail jump while the pointer crosses the list.
+- `main` is granted `expand_context`, which ADR-027 kept to quick search. It reads a chunk id the window already got from `search` and returns text it could already see. The ACL test now calls it from both windows.
+- "Other versions" folds a hit under the better-ranked row of another document with the same file name. More passages of the same document stay rows. → and ← in the search field show and hide them. This is a heuristic until change history exists (week 10). The rule is in `resultList.ts`, with a `shortcut:` note.
+- Filter chips can be removed. A chip's × and Clear All edit the query text with the same normalization as `query_parser.rs`. No autocomplete exists in the frontend, so none was added.
+- Copy Citation goes through `copy_citation`, which runs `pii_guard::before_copy`. Open in Viewer, Copy Masked, and Add to Compare are present and disabled, with one line that says they come later (ia.md decision 1A). Related documents are not shown until data exists.
+- `reading` text style: 15px, line height 1.55, at most `--measure-reading` (72ch). Used only for answers and expanded context.
+
+### Proposed: Ask IPC (not built)
+
+- `ask(requestId: u32, question: String, allowWeak: bool) -> Result<(), AppError>` starts an answer. Results arrive on `ask://event` as `AskEvent`, tagged by `kind`, each carrying `requestId`:
+  - `sources { sources: Vec<SearchHit> }`: first, so the numbered source list renders before any text.
+  - `evidence { level: "strong" | "weak" | "none" }`: before any sentence. `weak` with `allowWeak: false` ends the request here, so the UI shows the warning and "Summarize anyway" (which calls `ask` again with `allowWeak: true`) before any summary.
+  - `sentence { text, citations: Vec<u32> }`: one per sentence, sent only after the synthesizer guard has found at least one citation for it (absolute rule 7). Indices point into `sources`.
+  - `done {}` or `not_found { reason: "no_evidence" | "insufficient" }`.
+- `cancel_ask(requestId)` backs the Stop button (⌘.).
+- Errors: `model_missing` (with the LLM named in the model list) and the existing search errors. The question is never stored or logged (rule 5), and nothing leaves the device (rule 1).
+- Snapshots of Ask (streaming, answered, weak, not found, model missing) come with this contract, through `mockIpc.ts`.
+
+### Consequences
+
+- The library's main capability grows by one read-only command.
+- Ask stays a "not in this version yet" page until the proposal is approved and week 9's synthesizer lands.

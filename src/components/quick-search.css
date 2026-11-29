@@ -165,7 +165,9 @@
 	background: var(--bg-selected-inactive);
 	color: var(--fg-primary);
 }
-.quick-results[data-stale] .hit[aria-selected="true"] :is(.hit-where, .hit-snippet) {
+.quick-results[data-stale]
+	.hit[aria-selected="true"]
+	:is(.hit-where, .hit-snippet) {
 	color: var(--fg-secondary);
 }
 
@@ -218,7 +220,7 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-.quick-context {
+.hit-context-near {
 	color: var(--fg-secondary);
 }
 .quick-preview mark {

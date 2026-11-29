@@ -284,6 +284,25 @@ const ROWS: Array<
 		"Reconciled totals match the ledger except for three transfers booked in the following month.",
 		280,
 	],
+	// Older copies of two files above: the library folds them as "other versions".
+	[
+		"2026 budget plan.pdf",
+		"Planning/Drafts",
+		"Work",
+		3,
+		null,
+		"Draft: the 2026 budget allocates 15% more to field research; travel spending is still under review.",
+		2,
+	],
+	[
+		"2026 예산안.pdf",
+		"기획/초안",
+		"Work",
+		2,
+		null,
+		"초안: 2026년 예산은 현장 조사에 15% 더 배정하고, 출장비는 아직 검토 중이다.",
+		3,
+	],
 ];
 
 export const DOCUMENTS: Doc[] = ROWS.map(

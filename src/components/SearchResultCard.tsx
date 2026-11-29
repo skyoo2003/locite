@@ -14,10 +14,15 @@ const iconFor = (fileName: string): LucideIcon =>
 
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
 
-/** "p.12 · Contracts", or the section path when the file has no pages. */
+/** "p.12", or the section path when the file has no pages. */
+export const hitPlace = (hit: SearchHit) =>
+	hit.page !== null
+		? t("card.page", { page: hit.page })
+		: (hit.sectionPath ?? undefined);
+
+/** "p.12 · Contracts". */
 export function hitLocation(hit: SearchHit): string {
-	const where =
-		hit.page !== null ? t("card.page", { page: hit.page }) : hit.sectionPath;
+	const where = hitPlace(hit);
 	return where ? `${where} · ${hit.folderLabel}` : hit.folderLabel;
 }
 
@@ -37,11 +42,26 @@ type Props = {
 	id: string;
 	selected: boolean;
 	onOpen: () => void;
-	onHover: () => void;
+	/** Quick search follows the pointer; the library, with a detail pane beside it, does not. */
+	onHover?: () => void;
+	onDoubleClick?: () => void;
+	/** Other documents with this file name, folded under the row (library only). */
+	versions?: { count: number; expanded: boolean; onToggle(): void };
+	/** A version shown under its row. */
+	nested?: boolean;
 };
 
 /** Two fixed-height lines: file, location, and date; then the snippet, at most two lines. */
-export function SearchResultCard({ hit, id, selected, onOpen, onHover }: Props) {
+export function SearchResultCard({
+	hit,
+	id,
+	selected,
+	onOpen,
+	onHover,
+	onDoubleClick,
+	versions,
+	nested,
+}: Props) {
 	const Icon = iconFor(hit.fileName);
 	const date = hitDate(hit);
 	const name = splitHighlights(
@@ -56,8 +76,9 @@ export function SearchResultCard({ hit, id, selected, onOpen, onHover }: Props) 
 			role="option"
 			aria-selected={selected}
 			tabIndex={-1}
-			className="hit"
+			className={nested ? "hit hit-nested" : "hit"}
 			onClick={onOpen}
+			onDoubleClick={onDoubleClick}
 			// Move, not enter: results arriving under a still pointer must not steal the selection.
 			onMouseMove={selected ? undefined : onHover}
 		>
@@ -66,7 +87,24 @@ export function SearchResultCard({ hit, id, selected, onOpen, onHover }: Props) 
 				<span className="hit-name">
 					<Marked segments={name} as="b" />
 				</span>
-				<span className="hit-where">{hitLocation(hit)}</span>
+				{/* With versions the row has no room for both; the detail pane shows the location. */}
+				{!versions && <span className="hit-where">{hitLocation(hit)}</span>}
+				{versions && (
+					// Keys: → and ← in the search field. A click toggles without opening the file.
+					// biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handled by the search input
+					// biome-ignore lint/a11y/noStaticElementInteractions: a control inside an option is invalid ARIA
+					<span
+						className="hit-versions"
+						onClick={(e) => {
+							e.stopPropagation();
+							versions.onToggle();
+						}}
+					>
+						{versions.expanded
+							? t("search.hideVersions")
+							: t("search.versions", { count: versions.count })}
+					</span>
+				)}
 				{date && <span className="hit-date">{date}</span>}
 			</div>
 			<p className="hit-snippet" data-selectable>
