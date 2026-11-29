@@ -15,19 +15,19 @@ import {
 	ShieldCheck,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AboutPanel } from "../components/AboutPanel";
-import { DataPanel } from "../components/DataPanel";
+import { AboutPanel } from "./AboutPanel";
+import { DataPanel } from "./DataPanel";
 import { FolderAndSchedulePanel } from "../components/FolderAndSchedulePanel";
 import {
 	type AirGap,
 	AirGapPanel,
 	ModelsPanel,
 	UpdatePanel,
-} from "../components/SecurityPanel";
-import { ShortcutSetting } from "../components/ShortcutSetting";
+} from "./SecurityPanel";
+import { ShortcutSetting } from "./ShortcutSetting";
 import { type Qr, QrLink } from "../components/QrLink";
-import { SponsorPanel } from "../components/SponsorPanel";
-import { ThemeSetting } from "../components/ThemeSetting";
+import { SponsorPanel } from "./SponsorPanel";
+import { ThemeSetting } from "./ThemeSetting";
 import { type MessageKey, t } from "../i18n";
 import type { Settings } from "../ipc/Settings";
 import type { SettingsPane } from "../ipc/SettingsPane";

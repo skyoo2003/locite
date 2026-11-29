@@ -8,7 +8,7 @@ import { Group, Row } from "../settings/Form";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
-import { type Qr, QrLink } from "./QrLink";
+import { type Qr, QrLink } from "../components/QrLink";
 import type { Settings } from "../ipc/Settings";
 import type { SponsorLink } from "../ipc/SponsorLink";
 

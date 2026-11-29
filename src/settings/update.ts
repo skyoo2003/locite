@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { t } from "./i18n";
-import type { AppError } from "./ipc/AppError";
+import { t } from "../i18n";
+import type { AppError } from "../ipc/AppError";
 
 export function updateErrorText(e: unknown): string {
 	switch ((e as Partial<AppError>)?.code) {

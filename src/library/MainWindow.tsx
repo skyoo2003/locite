@@ -16,7 +16,7 @@ import {
 	Search,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SponsorBanner } from "../components/SponsorBanner";
+import { SponsorBanner } from "./SponsorBanner";
 import { addError } from "../folders";
 import { t } from "../i18n";
 import type { AddedFolder } from "../ipc/AddedFolder";
