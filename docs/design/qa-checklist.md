@@ -42,3 +42,7 @@ The UI harness (`pnpm ui:axe`, `pnpm ui:snap`) runs the web pages in WebKit with
 - The terminal had neither Accessibility permission (`ax.swift: this terminal lacks Accessibility permission`) nor Screen Recording (`could not create image from display`), so no window could be listed, captured, or read with VoiceOver.
 - Every item above is therefore **not run**. The harness covers part of the list in WebKit: `pnpm ui:axe` passed 668/668 states with no axe, keyboard (Option-Tab), or clipping (en-XA at Default and Large) findings. That is evidence for the page content only, not for AppKit, VoiceOver, or system settings.
 - To run it: allow Accessibility and Screen Recording for the terminal, set `LOCITE_DEV_SIGN_IDENTITY` (CONTRIBUTING.md) so the keychain does not prompt, run `launch.sh`, and work down the list, recording results here.
+
+### 2026-11-29: D9, second attempt, not run
+
+- After permissions were granted, the build reached `app ready` (`.verify/20261129T091150Z`), but this session still had neither permission (`ax.swift: this terminal lacks Accessibility permission`, `screencapture: could not create image from display`). macOS checks the app that hosts the shell, Ghostty here, and Ghostty had been running since before the grant. Screen Recording takes effect only after the app restarts. Every item is still **not run**.
