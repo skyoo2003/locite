@@ -21,7 +21,7 @@ done
 # The whole `on:` block of release.yml, comments and blank lines dropped, must be exactly this.
 want=$'on:\n  push:\n    tags: [\'v*\']'
 got=$(sed 's/[[:space:]]*#.*//' release.yml | grep -v '^[[:space:]]*$' |
-  awk '/^on:/ {on = 1; print; next} on && /^[^ ]/ {exit} on {print}')
+  awk '/^on:/ {on = 1; print; next} on && /^[^ ]/ {on = 0} on {print}')
 [ "$got" = "$want" ] || bad "release.yml must trigger on push tags ['v*'] only; found:"$'\n'"$got"
 
 [ "$fail" -eq 0 ] || exit 1
