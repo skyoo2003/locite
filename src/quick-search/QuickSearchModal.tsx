@@ -44,7 +44,7 @@ import { Tag } from "../ui/Tag";
 import { Toast, ToastProvider } from "../ui/Toast";
 import { QuickPreview } from "./QuickPreview";
 import { LiveRegion } from "../ui/LiveRegion";
-import { SearchResultCard } from "./SearchResultCard";
+import { SearchResultCard } from "../components/SearchResultCard";
 import "./quick-search.css";
 
 // Must match `ingest::queue::PROGRESS_EVENT` and `desktop::AIR_GAP_EVENT`.

@@ -6,7 +6,7 @@ import type { SearchHit } from "../ipc/SearchHit";
 import { matchedTerms, termSpans } from "../quickSearch";
 import { type Segment, splitHighlights } from "../search";
 import { Badge } from "../ui/Badge";
-import "./search-result.css";
+import "./SearchResultCard.css";
 
 const IMAGE = new Set(["png", "jpg", "jpeg", "heic", "tif", "tiff"]);
 const iconFor = (fileName: string): LucideIcon =>

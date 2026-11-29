@@ -2,8 +2,8 @@
 import { t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
 import { SourceChip } from "../ui/SourceChip";
-import { HitContext } from "./HitContext";
-import { hitDate, hitPlace } from "./SearchResultCard";
+import { HitContext } from "../components/HitContext";
+import { hitDate, hitPlace } from "../components/SearchResultCard";
 
 type Props = { hit: SearchHit; index: number; onOpen(): void };
 

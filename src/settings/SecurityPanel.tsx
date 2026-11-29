@@ -24,7 +24,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { ProgressBar } from "../ui/ProgressBar";
 import { Switch } from "../ui/Switch";
-import { updateErrorText } from "../update";
+import { updateErrorText } from "./update";
 
 /** The algorithm's name, the same in every language, beside the hash a manual import checks. */
 const HASH_NAME = "SHA-256";

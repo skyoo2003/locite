@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { QuickSearchModal } from "./components/QuickSearchModal";
+import { QuickSearchModal } from "./quick-search/QuickSearchModal";
 import { MainWindow } from "./library/MainWindow";
 import { OnboardingWindow } from "./onboarding/OnboardingWindow";
 import { SettingsWindow } from "./settings/SettingsWindow";

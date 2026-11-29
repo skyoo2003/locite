@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ALLOWED=(src-tauri/src/commands.rs src/ipc/Settings.ts src/components/SponsorPanel.tsx)
+ALLOWED=(src-tauri/src/commands.rs src/ipc/Settings.ts src/settings/SponsorPanel.tsx)
 
 hits=""
 # Rust: only the code above the first `#[cfg(test)]` counts, and only the bare word (not `set_supporter`).
