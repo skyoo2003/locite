@@ -46,3 +46,10 @@ The UI harness (`pnpm ui:axe`, `pnpm ui:snap`) runs the web pages in WebKit with
 ### 2026-11-29: D9, second attempt, not run
 
 - After permissions were granted, the build reached `app ready` (`.verify/20261129T091150Z`), but this session still had neither permission (`ax.swift: this terminal lacks Accessibility permission`, `screencapture: could not create image from display`). macOS checks the app that hosts the shell, Ghostty here, and Ghostty had been running since before the grant. Screen Recording takes effect only after the app restarts. Every item is still **not run**.
+
+### 2026-11-29: D9, third attempt, partly run
+
+- Setup: MacBook with a built-in 2560×1664 Liquid Retina display (a notched model), one display, macOS 26.6.2, light appearance, a dark wallpaper behind the menu bar. Debug build of PR #68 at `6d4fd8b`, `app ready` (`.verify/20261129T091303Z`).
+- After Ghostty restarted, Screen Recording worked, but `AXIsProcessTrusted()` was still false. This session runs under the `herdr` multiplexer, which outlived Ghostty and is now parented to launchd, so macOS checks herdr, not Ghostty. Without Accessibility nothing could be clicked or typed, and no window could be opened (main stays hidden at launch because folders exist).
+- **Tray icon, tinted (dark-looking) menu bar: pass, for the Air-Gap Off state only.** The shield-with-slash template glyph is drawn white like the system items next to it (`menubar-right.png`), and it is gone after quitting (`menubar-after-right.png`). Idle, indexing, and paused were not seen.
+- Not run: everything else. Light menu bar and multiple displays could not be tested on this setup; every other item needs Accessibility.
