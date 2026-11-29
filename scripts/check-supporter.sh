@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The self-reported supporter flag unlocks nothing (absolute rule 8): outside tests, only the
+# The self-reported supporter flag unlocks nothing (absolute rule 8). Outside tests, only the
 # files below may name it. commands.rs stores and returns it, src/ipc/Settings.ts is its
 # generated type, and SponsorPanel.tsx shows the switch and the thank-you badge. src/dev (the UI
-# harness mock, never in a build: CI greps dist/ for it) stores and returns it like commands.rs (ADR-023).
+# harness mock, which CI keeps out of every build by grepping dist/) stores and returns it like commands.rs (ADR-023).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

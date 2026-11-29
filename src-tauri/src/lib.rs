@@ -77,9 +77,9 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
             )
             .build(),
     )
-    // No window is granted a dialog permission: only `add_watched_folder` opens the picker.
+    // No window is granted a dialog permission. Only `add_watched_folder` opens the picker.
     .plugin(tauri_plugin_dialog::init())
-    // No window is granted an updater permission either: `update.rs` fetches through `net::Client`.
+    // No window is granted an updater permission either. `update.rs` fetches through `net::Client`.
     .plugin(tauri_plugin_updater::Builder::new().build())
     .manage(update::Pending::default())
     .on_window_event(desktop::on_window_event)
@@ -253,7 +253,8 @@ fn open_storage(dir: &std::path::Path) -> Result<storage::db::Db, storage::error
 
 /// Daily log files in `dir`, seven kept. Public for the privacy audit test.
 pub fn init_tracing(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    // Create first: the appender prunes old files at build and prints an error if the dir is missing.
+    // Create it first. The appender prunes old files when built and prints an error if the
+    // dir is missing.
     std::fs::create_dir_all(dir)?;
     let appender = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
@@ -262,7 +263,7 @@ pub fn init_tracing(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Err
         .max_log_files(7)
         .build(dir)?;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    // try_init: a subscriber may already be set (tests build the app more than once).
+    // try_init, because a subscriber may already be set (tests build the app more than once).
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)
@@ -273,7 +274,7 @@ pub fn init_tracing(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Err
 
 pub fn run() {
     let Ok(app) = builder(tauri::Builder::default()).build(tauri::generate_context!()) else {
-        // No error details: they can carry paths.
+        // No error details, because they can carry paths.
         eprintln!("startup failed");
         std::process::exit(1);
     };
@@ -341,7 +342,7 @@ mod tests {
 
     #[test]
     fn acl_separates_windows() {
-        // Real config + capabilities; `test = true` only skips the macOS Info.plist symbol,
+        // Real config and capabilities; `test = true` only skips the macOS Info.plist symbol,
         // which would otherwise be defined twice next to run()'s generate_context!().
         let app = builder(mock_builder())
             .build(tauri::generate_context!(test = true))
@@ -540,7 +541,7 @@ mod tests {
 
     #[test]
     fn the_app_registry_indexes_pdfs_and_images() {
-        // v0.1.0 indexed only txt, md, and docx: the app never registered these parsers.
+        // v0.1.0 indexed only txt, md, and docx, because the app never registered these parsers.
         let reg = ingest::parser::ParserRegistry::full(&pdfium_path());
         for ext in ["pdf", "png", "jpg", "jpeg", "txt", "md", "docx"] {
             assert!(reg.supports(ext), "{ext}");
@@ -733,7 +734,7 @@ mod tests {
                 assert_eq!(err["code"], "source_not_found", "{rel} {mode}: {err}");
             }
         }
-        // A tampered folder root is just as outside: the document's path no longer resolves.
+        // A tampered folder root is outside too, because the document's path no longer resolves.
         sql(&app, "UPDATE documents SET rel_path = 'plan.txt'");
         sql(&app, "UPDATE folders SET path = '/nonexistent-root'");
         let body =

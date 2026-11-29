@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! PDF -> `ParsedDocument` through PDFium: per-word spans, scan detection, OCR fallback.
-//! Sync on purpose: callers run it in `spawn_blocking`.
+//! Turns a PDF into a `ParsedDocument` through PDFium, with per-word spans, scan detection,
+//! and OCR fallback. Synchronous on purpose, because callers run it in `spawn_blocking`.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,7 +29,7 @@ const OCR_TARGET_WIDTH: f32 = 2000.0;
 /// ...but never with more pixels than this (a 2000 px A4 page is about 5.7 MP).
 const OCR_MAX_PIXELS: f32 = 12_000_000.0;
 
-// PDFium's bindings are process-global: a second bind fails, so every parser shares one.
+// PDFium's bindings are process-global. A second bind fails, so every parser shares one.
 static PDFIUM: OnceLock<Pdfium> = OnceLock::new();
 static BIND: Mutex<()> = Mutex::new(());
 
@@ -133,7 +133,7 @@ fn needs_ocr(text: &str, spans: &[Span]) -> bool {
     non_ws(text) < MIN_TEXT_CHARS || area < MIN_TEXT_AREA_RATIO
 }
 
-/// PDF points (bottom-left origin) -> normalized top-left `[x0, y0, x1, y1]`.
+/// Converts PDF points (bottom-left origin) to normalized top-left `[x0, y0, x1, y1]`.
 // shortcut: assumes an unrotated page whose box starts at (0, 0); handle /Rotate and offset boxes when such PDFs show up.
 fn normalize(r: &PdfRect, w: f32, h: f32) -> [f32; 4] {
     [
@@ -340,7 +340,7 @@ pub(crate) mod tests {
             .filter(|s| slice(&unit.text, s) == "Quartz")
             .collect();
         assert_eq!(word.len(), 1);
-        // Placed at x = 100 pt, baseline y = 600 pt, 24 pt Helvetica (~72 pt wide), on 595 x 842 pt.
+        // Placed at x = 100 pt, baseline y = 600 pt, 24 pt Helvetica (about 72 pt wide), on 595 x 842 pt.
         let [x0, y0, x1, y1] = word[0].bbox;
         assert!((0.16..0.18).contains(&x0), "x0 {x0}");
         assert!((0.27..0.31).contains(&x1), "x1 {x1}");

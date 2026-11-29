@@ -336,7 +336,7 @@
 	font-size: var(--text-callout-size);
 }
 
-/* The 360px list keeps the file name whole; the detail pane shows where the hit is. Versions keep
+/* The 360px list keeps the file name whole. The detail pane shows where the hit is. Versions keep
  * their location, since it is what tells same-named files apart. */
 .library-results .hit:not(.hit-nested) .hit-where {
 	display: none;

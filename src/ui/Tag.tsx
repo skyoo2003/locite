@@ -10,7 +10,7 @@ export type TagProps = Omit<ComponentPropsWithRef<"span">, "children"> & {
 		| { onRemove: () => void; removeLabel: string }
 	);
 
-/** A filter chip, e.g. inside SearchField's `chips` slot. */
+/** A filter chip, for example inside SearchField's `chips` slot. */
 export function Tag({
 	label,
 	onRemove,

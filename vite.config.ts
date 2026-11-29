@@ -3,7 +3,7 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 
 // UI harness (src/dev): with VITE_MOCK_IPC=1 the dev server runs src/dev/boot.tsx before main.tsx,
-// which mocks the IPC and serves /__harness. `apply: "serve"` keeps it out of every build;
+// which mocks the IPC and serves /__harness. `apply: "serve"` keeps it out of every build.
 // CI checks dist/ for the mock's marker.
 const mockIpc: Plugin = {
   name: "mock-ipc",

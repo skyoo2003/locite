@@ -10,7 +10,7 @@ export type Step = (typeof STEPS)[number];
 export const startAt = (saved: OnboardingStep): Step =>
 	saved === "done" ? "welcome" : saved;
 
-/** Continue and Skip both move on; past the last step is done. */
+/** Continue and Skip both move on. Past the last step is done. */
 export const next = (s: Step): OnboardingStep =>
 	STEPS[STEPS.indexOf(s) + 1] ?? "done";
 
@@ -20,7 +20,7 @@ export const previous = (s: Step): Step =>
 // Must match `ingest::watcher::ESTIMATE_CAP`.
 const ESTIMATE_CAP = 100_000;
 
-/** The estimate under an added folder; null when the walk failed, so nothing is claimed. */
+/** The estimate under an added folder, or null when the walk failed, so nothing is claimed. */
 export function filesText(files: number | null): string | null {
 	if (files === null) return null;
 	if (files >= ESTIMATE_CAP) return t("onb.folder.filesMany");

@@ -16,9 +16,9 @@ Locite is a desktop app that indexes, searches, and summarizes the documents in 
 Most "chat with your documents" tools upload your files to someone else's server. Locite is built on the opposite assumption. Your documents, the text pulled out of them, and the questions you ask stay on your machine.
 
 - **Zero cloud.** Parsing, embedding, search, and answer generation all run locally. The app never sends document content, chunks, embeddings, queries, or file paths over the network.
-- **Answers with receipts.** Locite only shows a sentence if it can cite a source in your documents. When the evidence isn't there, it says so rather than guessing.
+- **Answers with receipts.** Locite shows a sentence only if it can cite a source in your documents. When the evidence isn't there, it says so rather than guessing.
 - **Encrypted at rest.** The index lives in a single SQLCipher-encrypted database. The key is kept in the macOS Keychain. There are no plaintext caches or temp files.
-- **You pick the folders.** Locite only reads inside folders you register. It rejects `..` paths and symlinks that point outside them.
+- **You pick the folders.** Locite reads only inside folders you register. It rejects `..` paths and symlinks that point outside them.
 - **Private logs.** Logs never contain document text, snippets, queries, file names, or keys.
 
 ## The Air-Gap principle
@@ -28,7 +28,7 @@ The app makes outbound network requests in exactly two cases:
 1. **Model download.** Fetching a model you asked for, from `huggingface.co`.
 2. **Update check.** Checking for a new app version on GitHub Releases, only when you click "Check for updates". An update installs only if its signature matches the key built into the app.
 
-There is no telemetry. Each starts at one fixed host (`huggingface.co` or `github.com`), and may then follow a redirect only to that service's download servers (`*.hf.co`, or `release-assets.githubusercontent.com`). Every downloaded model file is checked against a SHA-256 pinned in the app, and fully offline machines can import the files instead. All HTTP goes through a single client, and an **Air-Gap guard** checks every request before it is sent. Air-Gap mode is on by default.
+There is no telemetry. Each request starts at one fixed host (`huggingface.co` or `github.com`), and may then follow a redirect only to that service's download servers (`*.hf.co`, or `release-assets.githubusercontent.com`). Every downloaded model file is checked against a SHA-256 pinned in the app, and fully offline machines can import the files instead. All HTTP goes through a single client, and an **Air-Gap guard** checks every request before it is sent. Air-Gap mode is on by default.
 
 The code in this repository is all of the code in official builds. There are no private modules, so anyone can check the claim that nothing leaves the device.
 
@@ -52,7 +52,7 @@ brew install --cask skyoo2003/tap/locite
 
 It is not in the Mac App Store, whose terms conflict with the GPL. Each release also carries the source archive of its tag. See [SUPPORT.md](SUPPORT.md) for supported macOS versions.
 
-Releases are signed with the project's own certificate and not notarized yet: notarization needs the paid Apple Developer Program, the first [sponsorship goal](docs/funding.md). The Homebrew cask handles this for you. If you open the DMG yourself, macOS blocks the first launch; open **System Settings > Privacy & Security** and click **Open Anyway**. Check the DMG against the release's `SHA256SUMS` and attestation first ([docs/building.md](docs/building.md#checking-an-official-build)).
+Releases are signed with the project's own certificate but are not notarized yet. Notarization needs the paid Apple Developer Program, which is the first [sponsorship goal](docs/funding.md). The Homebrew cask handles this for you. If you open the DMG yourself, macOS blocks the first launch. Open **System Settings > Privacy & Security** and click **Open Anyway**. Check the DMG against the release's `SHA256SUMS` and attestation first ([docs/building.md](docs/building.md#checking-an-official-build)).
 
 For a Mac with no network, bring the DMG and the release's `models-kit-X.Y.Z.zip` on a USB drive, as [docs/offline-install.md](docs/offline-install.md) describes.
 
@@ -63,7 +63,7 @@ Work follows a 12-week plan to v1.0 in [docs/roadmap.md](docs/roadmap.md), and [
 - Index PDFs and other documents from folders you choose, and keep the index up to date as files change.
 - Hybrid search that combines vector similarity, keyword search, and a reranker.
 - Source-grounded Q&A and summaries from a local LLM.
-- A quick-search window on a global shortcut (`Cmd+Shift+Space`, changeable in settings) and a menu bar icon; no Dock icon unless the main window is open.
+- A quick-search window on a global shortcut (`Cmd+Shift+Space`, changeable in settings) and a menu bar icon. The Dock icon appears only while the main window is open.
 - `.locitepack` files for packaging an index.
 
 ## Building from source
@@ -116,7 +116,7 @@ On first launch the app creates an encrypted database under `~/Library/Applicati
 | `docs/architecture.md` | Module structure, data flow, and the network boundary. |
 | `src-tauri/src/commands.rs` | IPC entry points called by the frontend. |
 | `src/` | React frontend. |
-| `site/` | The landing page: `node site/build.mjs` writes `site/dist/` (see `site/README.md`). |
+| `site/` | The landing page. `node site/build.mjs` writes `site/dist/` (see `site/README.md`). |
 | `docs/decisions.md` | Architecture decision records, with benchmarks. |
 | `docs/roadmap.md` | The 12-week plan to v1.0 and beyond. |
 
@@ -124,7 +124,7 @@ On first launch the app creates an encrypted database under `~/Library/Applicati
 
 Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the checks CI runs, and the DCO sign-off. The privacy rules in [CLAUDE.md](CLAUDE.md) apply to every change, whoever writes it. [GOVERNANCE.md](GOVERNANCE.md) explains how decisions are made, and everyone is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Found a way for data to leave the device? Please report it privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
+Found a way for data to leave the device? Report it privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 ## License
 

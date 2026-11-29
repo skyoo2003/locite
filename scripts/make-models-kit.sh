@@ -59,6 +59,6 @@ done <"$stage/files"
 mv "$stage/sums" "$kit/SHA256SUMS"
 (cd "$kit" && shasum -a 256 -c SHA256SUMS >/dev/null)
 rm -f "$out"
-# Stored, not deflated: weights barely compress, and the import reads them faster.
+# Stored, not deflated, because weights barely compress and the import reads them faster.
 (cd "$stage" && find "$name" -type f | LC_ALL=C sort | zip -q -0 -X "$out" -@)
 echo "make-models-kit: $out"

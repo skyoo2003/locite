@@ -1,8 +1,8 @@
-# Security Policy
+# Security policy
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue.
+Report vulnerabilities privately through GitHub. Open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue.
 
 Include the version, the platform, and steps to reproduce. Never attach real private documents. Build a minimal sample file instead.
 

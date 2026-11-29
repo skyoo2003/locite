@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Search state for the library window: the toolbar field drives it, the Search page shows it.
+// Search state for the library window. The toolbar field drives it, and the Search page shows it.
 import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
@@ -91,7 +91,7 @@ export function useLibrarySearch(query: string) {
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
 		const row = current && rowOf(current);
 		const open = row ? expanded.has(row.lead.chunkId) : false;
-		// → acts only once the caret is at the end, so it still moves the caret; as in quick search.
+		// → acts only once the caret is at the end, so it still moves the caret, as in quick search.
 		const toggle =
 			plain &&
 			!e.nativeEvent.isComposing &&

@@ -312,7 +312,7 @@ impl ModelManager {
                         && body
                             .header("content-range")
                             .is_some_and(|r| r.starts_with(&resumed)) => {}
-                // The server ignored the Range header: start over.
+                // The server ignored the Range header, so start over.
                 StatusCode::OK => {
                     have = 0;
                     hasher = Sha256::new();

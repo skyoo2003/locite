@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use serde::Serialize;
 
-/// IPC boundary error. Messages must never contain paths, file names, queries or document text.
+/// IPC boundary error. Messages must never contain paths, file names, queries, or document text.
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[error("{code:?}: {message}")]
@@ -23,7 +23,7 @@ pub enum ErrorCode {
     FolderOverlap,
     FolderNotFound,
     FolderUnreadable,
-    /// The result's file was moved, deleted, or is no longer inside its folder.
+    /// The result's file was moved or deleted, or is no longer inside its folder.
     SourceNotFound,
     /// The citation could not be put on the clipboard.
     ClipboardFailed,

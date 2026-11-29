@@ -91,7 +91,7 @@ export function SearchResultCard({
 			className={nested ? "hit hit-nested" : "hit"}
 			onClick={onOpen}
 			onDoubleClick={onDoubleClick}
-			// Move, not enter: results arriving under a still pointer must not steal the selection.
+			// Move, not enter, because results arriving under a still pointer must not steal the selection.
 			onMouseMove={selected ? undefined : onHover}
 		>
 			<Icon className="hit-icon" size={14} strokeWidth={1.5} aria-hidden />

@@ -26,7 +26,7 @@ Covered code, last confirmed against the model at commit **`16cba8a`**:
 | `ToggleDrain` | `AirGapGuard::set_enabled` with `on = true`: waits on `drained` until `in_flight` is 0, then returns |
 | `ToggleWrite` is one atomic step | `src-tauri/src/storage/db.rs` `Db::set_setting`: one upsert under the `writer` Mutex |
 | `RequestCheck` | `src-tauri/src/net.rs` `Client::get`: `self.guard.begin(purpose, host, hop)?`, which counts the request in `in_flight`, then calls `check`. Each redirect hop is another `RequestCheck`, after the previous hop's `InFlight` is dropped. |
-| `RequestSend` | `Client::get`: the `send()` branch of the `tokio::select!` completes; the returned `Body` keeps the `InFlight`. Callers: `rag/models.rs` (model files) and `update.rs` `fetch` (update manifest and archive), both reading through `Body::chunk` |
+| `RequestSend` | `Client::get`: the `send()` branch of the `tokio::select!` completes. The returned `Body` keeps the `InFlight`. Callers: `rag/models.rs` (model files) and `update.rs` `fetch` (update manifest and archive), both reading through `Body::chunk` |
 | `BodyDone` | `Body::chunk` returns None, or the caller drops the `Body` |
 | `RequestCancel` | `Client::get` or `Body::chunk`: the `turned_on()` branch of the `tokio::select!` wins, and the `InFlight` drop decrements `in_flight` |
 | `Restart`, `Init` | `src-tauri/src/lib.rs` `builder` setup: `AirGapGuard::load(&db)`, which is ON unless the row is `"0"` (`Db::setting`) |
@@ -57,7 +57,7 @@ Read each result with the pstack `/statechart` skill. A violation comes out as i
 Both used to be expected FAILs. Each breaks again if its fix is removed, which is the first thing to try when checking that the model can still fail.
 
 1. **`NoSendAfterOnAck`.** `Client::get` used to check the mode once, before `send().await`, so a request that passed while OFF still went out after the user turned Air-Gap ON. Now `set_enabled(true)` cancels in-flight requests through `turned_on` and returns only once `in_flight` is 0. Removing the `ToggleDrain` wait fails this invariant.
-2. **`OnSurvivesRestart` with overlapping toggles.** OFF and ON both start → ON writes `"1"` → OFF writes `"0"` → OFF stores → ON stores, and the UI shows ON → relaunch loads `"0"` → OFF. The `toggle` Mutex now prevents this. Setting `TogglesSerialized = FALSE` fails this invariant and `NoSendAfterOnAck`.
+2. **`OnSurvivesRestart` with overlapping toggles.** OFF and ON both start, ON writes `"1"`, OFF writes `"0"`, OFF stores, and ON stores, so the UI shows ON. The relaunch then loads `"0"` and starts OFF. The `toggle` Mutex now prevents this. Setting `TogglesSerialized = FALSE` fails this invariant and `NoSendAfterOnAck`.
 
 ## Real bug or modeling error?
 
@@ -79,10 +79,10 @@ When a row reads `UNEXPECTED`:
 
 ## Not covered
 
-- Host and scheme checks, and the purpose→host table. Unit tests cover them (`check_matrix`, `each_purpose_redirects_only_to_its_own_cdn_host`, and `blocked_requests_never_reach_reqwest`).
+- Host and scheme checks, and the purpose-to-host table. Unit tests cover them (`check_matrix`, `each_purpose_redirects_only_to_its_own_cdn_host`, and `blocked_requests_never_reach_reqwest`).
 - Whether content, queries, or paths ever reach a request body (absolute rule 1).
 - Network calls that bypass `net::Client`, including tauri-plugin-updater's own client. `scripts/check-net-usage.sh` covers them textually.
 - A failed `AirGapGuard::load` at startup. Setup aborts, so no requests happen.
-- SQLite durability itself: a committed write is assumed to survive a crash.
+- SQLite durability itself. The model assumes that a committed write survives a crash.
 - Bounds beyond 3 toggles, 2 requests, and 2 relaunches. A redirect chain counts one request per hop.
-- Liveness: that ON cancels a body instead of waiting for it to finish. `turning_air_gap_on_stops_a_download_mid_body` in `rag/models.rs` tests it.
+- Liveness, meaning that ON cancels a body instead of waiting for it to finish. `turning_air_gap_on_stops_a_download_mid_body` in `rag/models.rs` tests it.

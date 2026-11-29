@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 for png in site/assets/screens/*.png; do
   crop=()
-  # The Privacy pane is one card on an empty window; keep the card.
+  # The Privacy pane is one card on an empty window, so crop to the card.
   case "$png" in *settings-privacy-*) crop=(-crop 0 0 1360 460) ;; esac
   cwebp -quiet -q 82 ${crop[@]+"${crop[@]}"} "$png" -o "${png%.png}.webp"
 done

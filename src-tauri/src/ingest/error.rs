@@ -30,7 +30,7 @@ pub enum ParseError {
     Ocr(#[from] OcrError),
 }
 
-/// OCR failures. Fixed messages: recognized text never reaches an error.
+/// OCR failures. Messages are fixed, so recognized text never reaches an error.
 #[derive(Debug, thiserror::Error)]
 pub enum OcrError {
     #[error("image is too large or empty for OCR")]

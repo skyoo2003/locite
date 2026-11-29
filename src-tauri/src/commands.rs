@@ -475,13 +475,14 @@ pub struct Settings {
     /// gitignore lines, one per line, applied to every folder. Invalid lines are ignored.
     pub exclude_patterns: String,
     /// Self-reported "I sponsored", never verified. Only the thank-you badge reads it
-    /// (`scripts/check-supporter.sh`): it unlocks nothing.
+    /// (`scripts/check-supporter.sh`). It unlocks nothing.
     pub supporter: bool,
     /// Every theme is selectable by everyone.
     pub theme: Theme,
     pub accent: Accent,
     pub text_size: TextSize,
-    /// Show the one-time milestone banner: 100 searches or 100 indexed documents, not dismissed.
+    /// Show the one-time milestone banner. True after 100 searches or 100 indexed documents,
+    /// until the user dismisses it.
     pub sponsor_banner: bool,
     pub onboarding: desktop::OnboardingStep,
 }

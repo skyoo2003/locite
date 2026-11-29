@@ -19,7 +19,7 @@ Preconditions:
 - `doctor.sh` prints `doctor: ok`.
 - A relaunch must not show a keychain prompt: `LOCITE_DEV_SIGN_IDENTITY` is set, or the user chose "Always Allow" for this binary.
 
-- **Whole journey.** Run `$S/journey-air-gap.sh`. Exit 0 and a last line of `PASS: air-gap toggle/persist/restore (<orig> -> <flipped> -> <orig>)`. It presses the switch through AX (`press.swift`, no keystrokes), relaunches with `--no-build`, checks the value, then restores the user's value and relaunches again. Evidence: `air-gap.txt`, `air-gap-{start,flipped,relaunched,restored,final}-ax.txt`, and the matching `.png` files in the starting run dir.
+- **Whole journey.** Run `$S/journey-air-gap.sh`. Expect exit 0 and a last line of `PASS: air-gap toggle/persist/restore (<orig> -> <flipped> -> <orig>)`. It presses the switch through AX (`press.swift`, no keystrokes), relaunches with `--no-build`, checks the value, then restores the user's value and relaunches again. Evidence: `air-gap.txt`, `air-gap-{start,flipped,relaunched,restored,final}-ax.txt`, and the matching `.png` files in the starting run dir.
 - **Find the switch.** `ax.swift` shows `AXCheckBox/AXSwitch title=Air-Gap mode value=1` (ON) or `value=0` (OFF).
 - **Flip it.** `swift $S/press.swift "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"`. Poll `ax.swift` until `value=` changes. No `role=alert` text may appear.
 

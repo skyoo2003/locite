@@ -10,7 +10,7 @@ export type Row = { lead: SearchHit; versions: SearchHit[] };
 
 /**
  * Folds each hit into the first, better-ranked row of another document with the same file name.
- * More passages of the row's own document stay rows of their own: they are matches, not versions.
+ * More passages of the row's own document stay rows of their own, because they are matches, not versions.
  * shortcut: "version" means same file name in another place; switch to change history (week 10).
  */
 export function foldVersions(hits: SearchHit[]): Row[] {
@@ -30,7 +30,7 @@ export function foldVersions(hits: SearchHit[]): Row[] {
 	return rows;
 }
 
-/** Other documents in the row; a document with several matching passages counts once. */
+/** Other documents in the row. A document with several matching passages counts once. */
 export const versionCount = (row: Row) =>
 	new Set(row.versions.map((v) => v.docId)).size;
 
@@ -40,7 +40,7 @@ export function hitFolder(hit: SearchHit): string {
 	return dir ? `${hit.folderLabel}/${dir}` : hit.folderLabel;
 }
 
-/** Relevance keeps the rank; Date puts the newest first and undated files last. */
+/** Relevance keeps the rank. Date puts the newest first and undated files last. */
 export function sortRows(rows: Row[], sort: Sort): Row[] {
 	if (sort === "relevance") return rows;
 	return [...rows].sort(

@@ -2,6 +2,6 @@
 import type { ErrorCode } from "./ErrorCode";
 
 /**
- * IPC boundary error. Messages must never contain paths, file names, queries or document text.
+ * IPC boundary error. Messages must never contain paths, file names, queries, or document text.
  */
 export type AppError = { code: ErrorCode, message: string, };

@@ -24,7 +24,7 @@
 	animation: progress-bar-stripe 1s linear infinite;
 }
 
-/* A square tile of side 8px·√2 holds whole 45° stripe periods, so moving by one tile loops seamlessly. */
+/* A square tile of side 8px·√2 holds whole 45° stripe periods, so moving by one tile loops with no visible seam. */
 @keyframes progress-bar-stripe {
 	to {
 		background-position: 11.31px 0;

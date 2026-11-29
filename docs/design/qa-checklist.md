@@ -9,7 +9,7 @@ The UI harness (`pnpm ui:axe`, `pnpm ui:snap`) runs the web pages in WebKit with
 - [ ] **Reduce Transparency.** Turn on System Settings › Accessibility › Display › Reduce Transparency while the app runs. The sidebar and the quick-search panel turn opaque at once (`ui://reduce-transparency`), and back when it is turned off.
 - [ ] **Increase Contrast.** With Increase Contrast on, secondary text and borders darken in every window, and the focus ring stays visible.
 - [ ] **Reduce Motion.** With Reduce Motion on, the quick-search panel, sheets, toasts, and popovers fade without scaling or sliding.
-- [ ] **Traffic lights.** In the library they sit in the sidebar's top strip with nothing under them; with the sidebar hidden (⌃⌘S) the toolbar leaves 78px for them. Settings and onboarding have them in the title strip.
+- [ ] **Traffic lights.** In the library they sit in the sidebar's top strip with nothing under them. With the sidebar hidden (⌃⌘S) the toolbar leaves 78px for them. Settings and onboarding have them in the title strip.
 - [ ] **Full screen.** ⌃⌘F enters full screen in the library. The toolbar stays usable, the sidebar keeps its width, and Esc or ⌃⌘F leaves full screen.
 - [ ] **MacBook with a notch.** In full screen and with the menu bar shown, nothing in the toolbar sits under the notch, and the quick-search panel opens below it.
 - [ ] **Multiple displays.** The quick-search shortcut opens the panel on the display with the mouse pointer. Moving the library to the second display and quitting brings it back there.
@@ -18,7 +18,7 @@ The UI harness (`pnpm ui:axe`, `pnpm ui:snap`) runs the web pages in WebKit with
 
 ## Menu bar and tray
 
-- [ ] **Menu bar.** Every menu opens; each item's shortcut matches the Keyboard Shortcuts sheet (⌘/), which reads the same table (`src-tauri/src/shortcuts.rs`). Disabled items (Export, Copy Masked) are gray.
+- [ ] **Menu bar.** Every menu opens, and each item's shortcut matches the Keyboard Shortcuts sheet (⌘/), which reads the same table (`src-tauri/src/shortcuts.rs`). Disabled items (Export, Copy Masked) are gray.
 - [ ] **Tray icon, light menu bar.** Each state (idle, indexing, paused, Air-Gap off) is a template glyph, dark on a light menu bar.
 - [ ] **Tray icon, dark menu bar.** The same glyphs are light on a dark menu bar and on a tinted wallpaper menu bar.
 
@@ -52,4 +52,4 @@ The UI harness (`pnpm ui:axe`, `pnpm ui:snap`) runs the web pages in WebKit with
 - Setup: MacBook with a built-in 2560×1664 Liquid Retina display (a notched model), one display, macOS 26.6.2, light appearance, a dark wallpaper behind the menu bar. Debug build of PR #68 at `6d4fd8b`, `app ready` (`.verify/20261129T091303Z`).
 - After Ghostty restarted, Screen Recording worked, but `AXIsProcessTrusted()` was still false. This session runs under the `herdr` multiplexer, which outlived Ghostty and is now parented to launchd, so macOS checks herdr, not Ghostty. Without Accessibility nothing could be clicked or typed, and no window could be opened (main stays hidden at launch because folders exist).
 - **Tray icon, tinted (dark-looking) menu bar: pass, for the Air-Gap Off state only.** The shield-with-slash template glyph is drawn white like the system items next to it (`menubar-right.png`), and it is gone after quitting (`menubar-after-right.png`). Idle, indexing, and paused were not seen.
-- Not run: everything else. Light menu bar and multiple displays could not be tested on this setup; every other item needs Accessibility.
+- Not run: everything else. Light menu bar and multiple displays could not be tested on this setup. Every other item needs Accessibility.

@@ -80,7 +80,7 @@ impl Model {
     }
 }
 
-/// 1,000 synthetic English passages of ~1,600 chars, the chunker's 400-token target under CharApprox.
+/// 1,000 synthetic English passages of about 1,600 chars, the chunker's 400-token target under CharApprox.
 fn corpus() -> Vec<String> {
     let subj = ["The supplier", "Each party", "The tenant", "Our team", "The committee", "The vendor", "The licensee"];
     let verb = ["shall deliver", "reviewed", "must report", "agreed to extend", "will measure", "documented", "refused to sign"];

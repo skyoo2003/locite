@@ -32,7 +32,7 @@ security unlock-keychain -p "$pw" "$kc"
 security import "$work/cert.p12" -k "$kc" -f pkcs12 -P "$RELEASE_SIGNING_P12_PASSWORD" -T /usr/bin/codesign >/dev/null
 rm -f "$work/cert.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
-# codesign finds an identity only through the search list; --keychain alone does not find it.
+# codesign finds an identity only through the search list. --keychain alone does not find it.
 # shellcheck disable=SC2086
 security list-keychains -d user -s "$kc" $orig
 
@@ -41,7 +41,7 @@ got=$(security find-identity -p codesigning "$kc" | awk '$1 ~ /^[0-9]+\)$/ {prin
 
 SIGN_IDENTITY=$want bash "$here/sign-macos.sh" "$1" "$2"
 bash "$here/check-signatures.sh" "$1"
-# The keychain trusts updates through this requirement; it must name the certificate, not a cdhash.
+# The keychain trusts updates through this requirement. It must name the certificate, not a cdhash.
 codesign -d -r- "$1" 2>&1 | grep -qi "certificate leaf = H\"$want\"" ||
   { echo "sign-release: designated requirement does not name the release certificate" >&2; exit 1; }
 echo "sign-release: signed with certificate $want"

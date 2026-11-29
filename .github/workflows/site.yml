@@ -1,8 +1,8 @@
 name: Site
 
 # Builds the landing page (site/build.mjs) and publishes site/dist to the gh-pages branch, which
-# GitHub Pages serves (Settings > Pages > Deploy from a branch: gh-pages, /). Not actions/deploy-pages:
-# it needs the github-pages environment, and only release.yml may name an environment (ADR-021).
+# GitHub Pages serves (Settings > Pages > Deploy from a branch: gh-pages, /). Not actions/deploy-pages,
+# because it needs the github-pages environment, and only release.yml may name an environment (ADR-021).
 on:
   push:
     branches: [main]
@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 26
       - run: node site/build.mjs
-      # A fresh one-commit branch each time: the site's history lives in main, not in gh-pages.
+      # A fresh one-commit branch each time, because the site's history lives in main, not in gh-pages.
       - name: Publish to gh-pages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

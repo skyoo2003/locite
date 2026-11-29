@@ -2,7 +2,7 @@
 import type { IndexPhase } from "./IndexPhase";
 
 /**
- * Counts only: never paths or names.
+ * Counts only, never paths or names.
  */
 export type IndexProgress = { queued: number, running: number, done: number, failed: number, paused: boolean, 
 /**

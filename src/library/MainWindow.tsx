@@ -76,7 +76,7 @@ const SECTIONS: SidebarItem[] = [
 const folderItem = (f: FolderInfo): SidebarItem => ({
 	id: routeKey({ kind: "folder", id: f.id }),
 	label: f.label,
-	// Shape, not color, tells the states apart; the folder page says it in words.
+	// Shape, not color, tells the states apart. The folder page says it in words.
 	icon: f.status === "unavailable" ? FolderX : f.enabled ? Folder : PauseCircle,
 	count: f.documents,
 });
@@ -103,7 +103,7 @@ export function MainWindow() {
 		/** The folder list did not load: offer to read everything again. */
 		retry?: boolean;
 	} | null>(null);
-	// Whether the library was empty when this window first read it: only then is indexing "first".
+	// Whether the library was empty when this window first read it. Only then is indexing "first".
 	const [firstRun, setFirstRun] = useState<boolean | null>(null);
 	const start = useRef<Sample | null>(null);
 	const [finished, setFinished] = useState<number | null>(null);
@@ -127,7 +127,7 @@ export function MainWindow() {
 		invoke<Settings>("get_settings").then(setSettings, () => {});
 	}, []);
 
-	// Settings is another window: re-read what it may have changed when this one comes back.
+	// Settings is another window, so re-read what it may have changed when this one comes back.
 	useEffect(() => {
 		loadFolders();
 		loadSettings();
@@ -183,7 +183,7 @@ export function MainWindow() {
 		field.current?.select();
 	}, []);
 
-	// Native menu bar → this window.
+	// Actions from the native menu bar reach this window.
 	const searchRef = useRef(search);
 	searchRef.current = search;
 	useEffect(() => {
@@ -217,7 +217,7 @@ export function MainWindow() {
 		};
 	}, [navigate, focusSearch, addFolder]);
 
-	// This window → the menu bar's enabled items.
+	// This window sets which menu bar items are enabled.
 	const hasSelectedHit =
 		route.kind === "search" && search.current !== undefined;
 	useEffect(() => {
@@ -233,7 +233,7 @@ export function MainWindow() {
 	// ⌘[ and ⌘] as in Finder; the menu bar has no Go menu.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			// ⌘ and the bracket character only: on German and Nordic layouts [ itself needs ⌥.
+			// ⌘ and the bracket character only, because on German and Nordic layouts [ itself needs ⌥.
 			const back = e.metaKey && e.key === accelKeys(SHORTCUTS.back.accel).key;
 			if (!back && !(e.metaKey && e.key === accelKeys(SHORTCUTS.forward.accel).key)) return;
 			e.preventDefault();
@@ -251,7 +251,7 @@ export function MainWindow() {
 			? firstIndex(status, start.current, Date.now())
 			: null;
 
-	// The first indexing just ended: say so once, then the page shows the usual hint.
+	// The first indexing just ended. Say so once, and then the page shows the usual hint.
 	const wasFirst = useRef(false);
 	useEffect(() => {
 		if (wasFirst.current && !first && status?.indexing) {

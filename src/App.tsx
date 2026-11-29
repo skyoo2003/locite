@@ -5,7 +5,7 @@ import { MainWindow } from "./library/MainWindow";
 import { OnboardingWindow } from "./onboarding/OnboardingWindow";
 import { SettingsWindow } from "./settings/SettingsWindow";
 
-// Every window loads index.html; the window label picks the UI.
+// Every window loads index.html, and the window label picks the UI.
 const label = getCurrentWindow().label;
 
 export function App() {

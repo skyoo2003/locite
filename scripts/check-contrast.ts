@@ -14,7 +14,7 @@ import {
 
 type Decls = Map<string, string>;
 
-/** Declarations of tokens.css by selector, `@media …` prefixed; whitespace collapsed. */
+/** Declarations of tokens.css by selector, with `@media …` prefixed and whitespace collapsed. */
 function parse(css: string): Map<string, Decls> {
 	const blocks = new Map<string, Decls>();
 	const stack: string[] = [];
@@ -58,7 +58,7 @@ function resolve(decls: Decls, value: string, seen: string[] = []): Rgba {
 }
 
 // [foreground, background, minimum ratio]. A background with alpha is painted over --bg-content.
-// Text needs 4.5:1; the focus ring is a non-text indicator and needs 3:1 (WCAG 1.4.11).
+// Text needs 4.5:1. The focus ring is a non-text indicator and needs 3:1 (WCAG 1.4.11).
 const TEXT = ["--fg-primary", "--fg-secondary", "--fg-tertiary"];
 const SURFACES = ["--bg-window", "--bg-content", "--bg-elevated", "--bg-hover"];
 const STATUS = ["--success", "--warning", "--danger"];
@@ -138,7 +138,7 @@ for (const [theme, layers] of Object.entries(THEMES)) {
 					`${theme}${increase ? " + Increase Contrast" : ""}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1, needs ${min}:1`,
 				);
 		}
-		// The quick-search tint sits on native vibrancy, which can show anything: check text on it
+		// The quick-search tint sits on native vibrancy, which can show anything. Check text on it
 		// over the two extremes of the desktop behind the window.
 		for (const [desk, under] of Object.entries(DESKTOPS)) {
 			const b = over(resolve(decls, "var(--bg-vibrant-panel)"), under);

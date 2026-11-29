@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dev-only stand-in for the Rust backend: every command and event the frontend uses, answered from
 // fixtures. Loaded only by the `mock-ipc` Vite plugin in `vite.config.ts` (dev server with
-// VITE_MOCK_IPC=1); CI fails if MOCK_MARKER appears in dist/.
+// VITE_MOCK_IPC=1). CI fails if MOCK_MARKER appears in dist/.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { About } from "../ipc/About";
@@ -45,7 +45,7 @@ export type Commands = {
 	expand_context: (a: { chunkId: number }) => ChunkContext;
 	get_air_gap: () => boolean;
 	hide_window: () => null;
-	/** `getCurrentWindow().setSize`; the harness frame takes the new height. */
+	/** `getCurrentWindow().setSize`. The harness frame takes the new height. */
 	"plugin:window|set_size": (a: unknown) => null;
 	list_folders: () => FolderInfo[];
 	add_watched_folder: () => AddedFolder | null;
@@ -96,7 +96,7 @@ export type Events = {
 	"settings://pane": SettingsPane;
 	"settings://air-gap": boolean;
 	"onboarding://folder": FolderDrop;
-	/** Tauri's own drag events on the webview; the page uses them for the hover look only. */
+	/** Tauri's own drag events on the webview. The page uses them for the hover look only. */
 	"tauri://drag-enter": { paths: string[]; position: { x: number; y: number } };
 };
 export type MockEvent = {

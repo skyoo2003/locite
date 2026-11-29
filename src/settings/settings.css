@@ -180,7 +180,7 @@
 	border-radius: var(--radius-card);
 }
 
-/* A switch whose row already names it: the label stays for screen readers only. */
+/* A switch whose row already names it. The label stays for screen readers only. */
 .form-switch-only .toggle-label {
 	position: absolute;
 	width: 1px;

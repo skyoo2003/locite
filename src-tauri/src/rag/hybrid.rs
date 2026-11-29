@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Query -> ranked, cited hits: vector KNN and keyword search fused with RRF, then rerank,
-//! per-document cap, and snippets. Calls block; run them in `spawn_blocking` or a worker.
+//! Turns a query into ranked, cited hits. Vector KNN and keyword search are fused with RRF,
+//! then reranked, capped per document, and given snippets. Calls block; run them in
+//! `spawn_blocking` or a worker.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -135,7 +136,8 @@ impl SearchService {
                 .map(|&(id, d)| (id, cosine(d), MatchKind::Vector))
                 .collect(),
             SearchMode::Hybrid => {
-                // Stopwords dropped: with ORed tokens, "of" alone would match nearly every chunk.
+                // Stopwords are dropped, because with ORed tokens "of" alone would match
+                // nearly every chunk.
                 let keyword = db.keyword(&terms.join(" "), POOL, filter)?;
                 rrf(
                     &knn.iter().map(|c| c.0).collect::<Vec<_>>(),
@@ -304,7 +306,7 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
         }
     }
     let sentence = best.map_or(0..0, |b| b.1);
-    // Char index -> byte offset, with the end as the last entry.
+    // The byte offset of each char index, with the end as the last entry.
     let bounds: Vec<usize> = text
         .char_indices()
         .map(|(i, _)| i)
@@ -314,7 +316,7 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
     let total = bounds.len() - 1;
     let (mut fs, mut fe) = (char_at(sentence.start), char_at(sentence.end));
     if fe - fs > SNIPPET_CHARS {
-        // Too long to show whole: center on its first term match instead.
+        // Too long to show whole, so center on its first term match instead.
         let s = &text[sentence.clone()];
         if let Some((a, b)) = words(s)
             .into_iter()

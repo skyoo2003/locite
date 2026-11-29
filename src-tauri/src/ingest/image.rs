@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! PNG/JPEG -> `ParsedDocument` through OCR. Decoding stays in memory.
+//! Turns a PNG or JPEG into a `ParsedDocument` through OCR. Decoding stays in memory.
 
 use std::io::Cursor;
 use std::sync::Arc;

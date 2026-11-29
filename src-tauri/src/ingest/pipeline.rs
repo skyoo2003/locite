@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! One file -> stored chunks: scope, stat, hash, parse, chunk, embed, write.
-//! Sync on purpose: callers run it in `spawn_blocking` or a worker thread. This is the one
-//! ingest file that calls storage. `prepare`, `embed`, and `commit` are the stages the
-//! queue runs on separate workers; `process_file` runs them in a row.
+//! Turns one file into stored chunks: scope, stat, hash, parse, chunk, embed, write.
+//! Synchronous on purpose, because callers run it in `spawn_blocking` or a worker thread.
+//! This is the one ingest file that calls storage. `prepare`, `embed`, and `commit` are the
+//! stages the queue runs on separate workers; `process_file` runs them in a row.
 
 use std::path::Path;
 
@@ -57,7 +57,7 @@ pub enum Commit {
     Unavailable,
 }
 
-/// Stat, hash, parse, and chunk. Creates a pending row for a new file. Idempotent: a crash
+/// Stat, hash, parse, and chunk. Creates a pending row for a new file. Idempotent. A crash
 /// or cancel after the pending row leaves its sha256 NULL, so the next run treats the file
 /// as new.
 pub fn prepare(
@@ -361,7 +361,8 @@ mod tests {
             1
         );
 
-        // Only the mtime changes: skipped, and the new stat is stored so the next run skips hashing.
+        // Only the mtime changes. The file is skipped, and the new stat is stored so the next
+        // run skips hashing.
         set_mtime(&file, 2_000);
         assert_eq!(run().change, Change::Skip);
         assert_eq!(count(&db, "SELECT count(*) FROM doc_versions"), 1);

@@ -4,7 +4,7 @@
 # identity, then exec it. Ad-hoc signatures change on every rebuild, so the login keychain asks for the
 # DB key again each time. With LOCITE_DEV_SIGN_IDENTITY set (a codesigning identity name or SHA-1 from
 # `security find-identity -v -p codesigning`), the identity stays the same and one "Always Allow" sticks.
-# Unset: runs the binary unchanged.
+# Without it, the script runs the binary unchanged.
 set -euo pipefail
 [ $# -ge 1 ] || { echo "usage: dev-sign.sh <binary> [args...]" >&2; exit 2; }
 if [ -n "${LOCITE_DEV_SIGN_IDENTITY:-}" ] && [ "$(uname)" = Darwin ]; then

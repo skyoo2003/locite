@@ -75,7 +75,7 @@ impl AllowedHours {
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleSettings {
     pub mode: Mode,
-    /// None: any time.
+    /// None means any time.
     pub allowed_hours: Option<AllowedHours>,
     pub low_power: LowPowerPolicy,
 }
@@ -192,7 +192,7 @@ pub fn decide(s: &Signals, settings: &ScheduleSettings) -> Reason {
     }
 }
 
-/// What the queue runs. `max` is the number of parse workers spawned (cores / 2).
+/// What the queue runs. `max` is the number of parse workers spawned (half the cores).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -219,7 +219,7 @@ pub fn plan(reason: Reason, low_power: LowPowerPolicy, max: usize) -> Plan {
     }
 }
 
-/// Runs a plan: zero workers pauses the queue, so its progress reads "paused".
+/// Runs a plan. Zero workers pause the queue, so its progress reads "paused".
 pub fn apply(queue: &IndexQueue, p: Plan) {
     queue.set_embedding(p.embedding);
     if p.parse_workers == 0 {

@@ -53,7 +53,8 @@ const COMMANDS: &[&str] = &[
     "set_menu_context",
 ];
 
-/// Writes only on change: tauri-build watches tauri.conf.json, so an unconditional write loops rebuilds.
+/// Writes only on change. tauri-build watches tauri.conf.json, so an unconditional write
+/// loops rebuilds.
 fn write_if_changed(path: &str, content: &str) -> Res<()> {
     if fs::read_to_string(path).ok().as_deref() != Some(content) {
         fs::write(path, content)?;

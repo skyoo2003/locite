@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `ParsedDocument` -> `Vec<Chunk>`. Pure: no I/O.
+//! Turns a `ParsedDocument` into a `Vec<Chunk>`. Pure, with no I/O.
 //!
 //! Offsets are `char` indices into `doc_text(doc)`. A chunk never spans blocks (a page, a
 //! section, a run of lines, an image). Within a block, text is cut into atoms by paragraph,
@@ -31,7 +31,7 @@ pub trait TokenCounter: Send + Sync {
     fn count(&self, text: &str) -> usize;
 }
 
-/// `ceil(chars / 4)`. Tests only: the app counts with the embedding model's tokenizer
+/// `ceil(chars / 4)`. Tests only. The app counts with the embedding model's tokenizer
 /// (`rag::embedder::BertEmbedder`), and chars/4 undercounts Hangul and CJK.
 #[cfg(test)]
 pub struct CharApprox;
@@ -43,7 +43,7 @@ impl TokenCounter for CharApprox {
     }
 }
 
-// No Debug: holds document text.
+// No Debug, because it holds document text.
 #[derive(Clone, PartialEq)]
 pub struct Chunk {
     pub doc_id: DocId,
@@ -60,7 +60,7 @@ pub struct Chunk {
     pub sha256: [u8; 32],
 }
 
-/// The units' text joined with `\n`: the string chunk offsets point into.
+/// The units' text joined with `\n`. Chunk offsets point into this string.
 pub fn doc_text(doc: &ParsedDocument) -> String {
     let texts: Vec<&str> = doc.units.iter().map(|u| u.text.as_str()).collect();
     texts.join("\n")
@@ -186,7 +186,7 @@ impl Text<'_> {
 
     /// Where the next chunk starts inside the previous chunk `ps..pe`, or `None` for no overlap.
     fn overlap(&self, ps: usize, pe: usize, ov: usize) -> Option<usize> {
-        // Tiny chunks don't overlap: a chunk under 2 x overlap would mostly repeat itself.
+        // Tiny chunks don't overlap. A chunk under twice the overlap would mostly repeat itself.
         if ov == 0 || self.count(ps, pe) < 2 * ov {
             return None;
         }
@@ -281,7 +281,7 @@ pub fn chunk(
         pos += u.text.chars().count() + 1;
     }
     let end_of = |u: usize| bases[u] + doc.units[u].text.chars().count();
-    // Overlap (at most 1.2 x overlap) plus one atom always fits in max_tokens.
+    // Overlap (at most 1.2 times `overlap_tokens`) plus one atom always fits in max_tokens.
     let limit = cfg
         .max_tokens
         .saturating_sub((cfg.overlap_tokens * 6).div_ceil(5))

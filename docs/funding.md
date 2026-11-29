@@ -26,7 +26,7 @@ Inside the app, sponsorship appears in three places only: Settings > Sponsor, th
 | 1 | Apple Developer Program annual fee (code signing and notarization) and the domain | TODO before launch |
 | 2 | N hours of maintenance per week | TODO before launch |
 
-The app shows the `**Current goal:**` line above. It is copied into the app at build time (`src/funding.ts`), so changing it takes effect in the next release. The app never fetches it. The landing page (`site/build.mjs`) copies both the goal and the `**Progress:**` line (`<raised> / <target> USD`, totals only, updated by hand with the quarterly report) when the site is built; a `TODO` target shows the amount raised without a bar.
+The app shows the `**Current goal:**` line above. It is copied into the app at build time (`src/funding.ts`), so changing it takes effect in the next release. The app never fetches it. The landing page (`site/build.mjs`) copies both the goal and the `**Progress:**` line (`<raised> / <target> USD`, totals only, updated by hand with the quarterly report) when the site is built. A `TODO` target shows the amount raised without a bar.
 
 ## Quarterly report
 

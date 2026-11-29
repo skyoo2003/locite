@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Landing page styles on the app's tokens (tokens.css, copied from src/ui/ at build time).
- * The app's type ramp is sized for a 13px desktop UI; the site scales the whole ramp with
+/* Landing page styles built on the app's tokens (tokens.css, copied from src/ui/ at build time).
+ * The app's type ramp is sized for a 13px desktop UI. The site scales the whole ramp with
  * --text-scale instead of inventing sizes, so the proportions stay the app's. */
 
 :root {

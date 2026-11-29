@@ -32,7 +32,7 @@ export function FolderPage({ folder, onSearchIn, onChanged }: Props) {
 	const id = folder?.id;
 	const failedCount = folder?.failed;
 
-	// Reloads when the count changes, e.g. after a retry succeeds.
+	// Reloads when the count changes, for example after a retry succeeds.
 	useEffect(() => {
 		setNotice(null);
 		setError(null);

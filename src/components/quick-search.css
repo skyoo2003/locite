@@ -52,7 +52,7 @@
 	border: 0;
 	background: transparent;
 }
-/* The whole panel is the field, as in Spotlight: the caret shows focus, not a ring. */
+/* The whole panel is the field, as in Spotlight. The caret shows focus, not a ring. */
 .quick-field.searchfield:focus-within {
 	outline: none;
 }
@@ -144,7 +144,7 @@
 }
 
 /* Typing: the last results stay, dimmed, until the new ones replace them in one paint. Dimmed by
- * color, not opacity: opacity takes secondary text under 4.5:1 while the rows still open on ↵. */
+ * color, not opacity, because opacity takes secondary text under 4.5:1 while the rows still open on ↵. */
 .quick-results[data-stale] .hit {
 	color: var(--fg-secondary);
 }

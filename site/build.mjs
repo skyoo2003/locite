@@ -2,7 +2,7 @@
 // Builds the static landing page into site/dist/ with no dependencies: `node site/build.mjs`.
 // Brand strings come from src-tauri/src/brand.rs (the single brand config), the funding goal and
 // progress from docs/funding.md, and the design tokens from src/ui/tokens.css, all at build time.
-// Templates in site/src/ use {{KEY}}; an unknown key, a script, or any non-local resource fails the build.
+// Templates in site/src/ use {{KEY}}. An unknown key, a script, or any non-local resource fails the build.
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 const root = new URL("..", import.meta.url);

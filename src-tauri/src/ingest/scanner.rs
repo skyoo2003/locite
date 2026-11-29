@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Folder walk -> what to index, reindex, and delete, compared with the DB by stat.
+//! Walks a folder and compares it with the DB by stat to decide what to index, reindex, and
+//! delete.
 //! Reads only directory entries and metadata, never file content.
 
 use std::collections::HashMap;

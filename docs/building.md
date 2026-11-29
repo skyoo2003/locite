@@ -7,7 +7,7 @@ Official builds are signed with the project's self-signed release certificate (n
 - macOS on Apple Silicon, with the Xcode Command Line Tools (`xcode-select --install`)
 - [rustup](https://rustup.rs/). It installs the Rust version pinned in `rust-toolchain.toml` (1.98.1, with rustfmt, clippy, and the `aarch64-apple-darwin` target) on first use.
 - Node.js 26
-- pnpm at the version in `package.json`'s `packageManager` field (10.27.0); `corepack enable` picks it up.
+- pnpm at the version in `package.json`'s `packageManager` field (10.27.0). `corepack enable` picks it up.
 
 ## Build
 
@@ -34,7 +34,7 @@ bash scripts/sign-macos.sh src-tauri/target/aarch64-apple-darwin/release/bundle/
 bash scripts/check-signatures.sh src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Locite.app
 ```
 
-`sign-macos.sh` ad-hoc signs every library and then the app, the same steps the release workflow runs with its certificate; add an output folder (`sign-macos.sh <App.app> out`) to also get the DMG and the updater archive. For a development build with reload, run `pnpm tauri dev` instead.
+`sign-macos.sh` ad-hoc signs every library and then the app, the same steps the release workflow runs with its certificate. Add an output folder (`sign-macos.sh <App.app> out`) to get the DMG and the updater archive too. For a development build with reload, run `pnpm tauri dev` instead.
 
 Gatekeeper does not trust an ad-hoc signature. A build you made on this Mac carries no quarantine flag and opens normally. If you copied it from somewhere else, open **System Settings > Privacy & Security** after the first blocked launch and click **Open Anyway**, or clear the flag with `xattr -dr com.apple.quarantine Locite.app`. Do this only for a build you made yourself or an official one you checked as below.
 
@@ -57,7 +57,7 @@ gh attestation verify Locite_X.Y.Z_aarch64.dmg --repo skyoo2003/locite
 gh attestation verify locite-X.Y.Z-source.tar.gz --repo skyoo2003/locite
 ```
 
-The attestation proves the file was produced by `release.yml` in this repository from that tag. An installed official app is signed by the committed release certificate, [`packaging/macos/release-signing-cert.pem`](../packaging/macos/release-signing-cert.pem):
+The attestation proves that `release.yml` in this repository produced the file from that tag. An installed official app is signed by the committed release certificate, [`packaging/macos/release-signing-cert.pem`](../packaging/macos/release-signing-cert.pem):
 
 ```sh
 openssl x509 -in packaging/macos/release-signing-cert.pem -noout -fingerprint -sha1   # AE:5B:09:...:0F:AE
@@ -72,4 +72,4 @@ codesign --remove-signature Mine.app/Contents/MacOS/locite Mine.app/Contents/Fra
 diff -r -x _CodeSignature -x CodeResources Official.app Mine.app   # signature files differ by signer
 ```
 
-Builds are not bit-identical yet. Building one commit twice on one Mac in two directories (measured 2026-11-25) gave bundles that matched byte for byte after the signatures were removed, except `Contents/MacOS/locite`: the vendored OpenSSL under SQLCipher embeds its build time and the absolute build directory, and the Mach-O UUID changes with them. So expect `diff -r` to report only that executable. Its link to the source is the tag and the attestation, not a byte comparison.
+Builds are not bit-identical yet. Building one commit twice on one Mac in two directories (measured 2026-11-25) gave bundles that matched byte for byte after the signatures were removed, except `Contents/MacOS/locite`. The vendored OpenSSL under SQLCipher embeds its build time and the absolute build directory, and the Mach-O UUID changes with them. So expect `diff -r` to report only that executable. Its link to the source is the tag and the attestation, not a byte comparison.

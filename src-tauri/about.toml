@@ -1,5 +1,6 @@
-# cargo-about config for THIRD_PARTY_NOTICES (scripts/third-party-notices.mjs). Run offline: license
-# texts come from the crate sources in the cargo registry only, never from ClearlyDefined.
+# cargo-about config for THIRD_PARTY_NOTICES (scripts/third-party-notices.mjs). It runs
+# offline. License texts come from the crate sources in the cargo registry only, never from
+# ClearlyDefined.
 # `accepted` mirrors the allow list in deny.toml.
 accepted = [
   "0BSD",

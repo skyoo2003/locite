@@ -1,6 +1,6 @@
 # Verify the Air-Gap yourself
 
-Locite promises that document content, chunks, embeddings, queries, and file paths never leave your Mac. CI checks this on every change (see [Automated checks](#automated-checks)). This page is the manual check: you cut the network, use every feature, and watch for any connection attempt. It takes about 15 minutes, and you need no Rust knowledge.
+Locite promises that document content, chunks, embeddings, queries, and file paths never leave your Mac. CI checks this on every change (see [Automated checks](#automated-checks)). This page is the manual check. You cut the network, use every feature, and watch for any connection attempt. It takes about 15 minutes, and you need no Rust knowledge.
 
 ## What you need
 
@@ -28,7 +28,7 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
    - In Settings: disable and re-enable the folder, edit the exclude patterns, Retry a failed file, change the index schedule, Pause and Resume from the tray, and change the shortcut.
    - In Settings > Security: Import a model file from disk. Try Download, which must stay disabled while Air-Gap is ON.
    - Remove the test folder.
-7. Turn Wi-Fi back on **with Air-Gap still ON** and repeat step 6. This is the case that matters: the network is there, and Locite still must not use it.
+7. Turn Wi-Fi back on **with Air-Gap still ON** and repeat step 6. This is the case that matters. The network is there, and Locite still must not use it.
 8. Stop `nettop` (Ctrl+C) and quit Locite.
 
 ## What passes

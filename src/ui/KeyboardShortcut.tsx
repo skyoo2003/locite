@@ -12,7 +12,7 @@ export type ShortcutKeys = {
 
 export type KeyboardShortcutProps = {
 	keys: ShortcutKeys;
-	/** Spoken name, e.g. "Command Shift K"; the glyphs alone read poorly. */
+	/** Spoken name, such as "Command Shift K"; the glyphs alone read poorly. */
 	label?: string;
 };
 

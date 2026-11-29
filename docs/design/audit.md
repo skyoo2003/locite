@@ -1,6 +1,6 @@
-# UI audit — 2026-11-26 (D1)
+# UI audit of 2026-11-26 (D1)
 
-The baseline for the design sessions. Every screen and state below was rendered by the UI harness (`VITE_MOCK_IPC=1 pnpm dev`, then open `/__harness`) and photographed with `pnpm ui:snap` in WebKit at 2x. No UI was changed in this session.
+This audit is the baseline for the design sessions. The UI harness (`VITE_MOCK_IPC=1 pnpm dev`, then open `/__harness`) rendered every screen and state below, and `pnpm ui:snap` captured each one in WebKit at 2x. No UI was changed in this session.
 
 Screenshot paths follow `ui-snapshots/{screen}/{state}-{theme}-{lang}.png`, with theme `light|dark` and lang `en|ko`. The harness renders main at the DESIGN.md size, 1080x720. The real main window opens at 960x680 today (`tauri.conf.json`), and quick search opens at 680x460.
 
@@ -70,15 +70,15 @@ Severity: P0 blocks use, P1 broken or confusing, P2 polish. "Rule" quotes `docs/
 | 3 | All | No tokens. 7 hard-coded color values, 0 radii, 0 shadows, and 1 inline style. Everything else is the UA stylesheet. | P1 | Never hard-code colors…; use tokens | `tokens.css` from the style inventory below (D2) |
 | 4 | Quick search | The panel is a bare page. The search field is a 156px mini field with 11px text (measured), not a full-width input. Results scroll the whole document, so the field scrolls away. No 12px radius, no vibrancy. | P1 | Materials: HUD/Popover vibrancy; radius 12 for quick search | Fixed search header, scrolling results list, panel material (D4) |
 | 5 | Quick search | Arrow-key selection leaves the viewport. After 7× ↓ the selected hit is at top 705px in a 460px window with scrollTop 0 (measured). | P1 | Keyboard: the selection must stay visible | `scrollIntoView({ block: "nearest" })` on selection change (D4) |
-| 6 | Quick search | The selected hit is shown only by a 2px `Highlight` outline at 60% alpha: 1.49:1 against white (measured), below the 3:1 non-text minimum. | P1 | Selection uses the accent background with white text | Accent-filled row when key, gray when not (D3/D4) |
+| 6 | Quick search | The selected hit is shown only by a 2px `Highlight` outline at 60% alpha. Its contrast against white is 1.49:1 (measured), below the 3:1 non-text minimum. | P1 | Selection uses the accent background with white text | Accent-filled row when key, gray when not (D3/D4) |
 | 7 | Quick search | Confirmation and errors sit outside the view. "Citation copied." renders after the whole list, below the fold in `copied-light-en`. The key legend also scrolls off. | P1 | States: feedback the user can see | Status line in a fixed footer with the key hints (D4) |
 | 8 | Quick search | Errors look like body text, with no icon, color, or recovery action. "Search is off until the embedding model is installed" gives no way to the install. | P1 | error (with a recovery action); model missing | Shared state component with an action button (D6) |
-| 9 | Quick search | Loading shows nothing: the field and an empty panel (`loading-*`). | P2 | loading: skeleton after 150ms | Delayed skeleton rows (D6) |
+| 9 | Quick search | Loading shows only the field and an empty panel (`loading-*`). | P2 | loading: skeleton after 150ms | Delayed skeleton rows (D6) |
 | 10 | Quick search | File icons are color emoji (📕📘📄🖼️). | P2 | Icons: Lucide 16/14px | Lucide file-type icons (D3) |
 | 11 | Quick search | Filter chips are a bulleted list. The source location (`p. 4`, section path) is plain text next to the file name, not a source chip. | P2 | Source chip `[n] file · p.X`, monospaced number | Chip component (D3), used in result rows (D4) |
 | 12 | Main | The window is one long document: seven `<h2>` sections stacked in a 1080px column with a 32px app-name `<h1>`. No sidebar, no toolbar, and no room left for the traffic lights. | P0 | Window chrome: Overlay title bar, 78px inset; Sidebar 220px | Sidebar + content shell with Settings panes (D5) |
 | 13 | Main | No Air-Gap indicator in a toolbar. Air-Gap is an unstyled checkbox in the middle of the page, and "Off" looks the same as "On": no shield, no green/amber. | P0 | Trust UI: Air-Gap indicator in the toolbar, green on / amber off | Toolbar indicator + Settings > Privacy switch (D5) |
-| 14 | Main | The main window has no search. Searching is only possible from the global shortcut. | P1 | Content is the hero | Search field in the main toolbar or a content area (D5) |
+| 14 | Main | The main window has no search. Searching is only possible from the global shortcut. | P1 | Content comes first | Search field in the main toolbar or a content area (D5) |
 | 15 | Main | Controls are 11px "mini" buttons, 18px tall (measured), next to 16px text, so every control is smaller than the words around it. | P1 | Controls: regular 22–28px | Button and field primitives at regular size (D3) |
 | 16 | Main | Folder rows are bullet-list items that mix a checkbox, a bold label, a 13.3px path, counts, and two buttons in one line. Paths are not monospaced, and the long rows wrap in Terminal and Korean. | P1 | List rows 44–56px with a secondary line; mono for paths | Folder list rows with a secondary line (D7) |
 | 17 | Main | Errors and notices render at the bottom of the Folders section, far from the control that caused them. `folder-add-error` shows the overlap message under the low-power picker, below the fold of the Add button. | P1 | error with recovery, near its cause | Inline message under the control (D6/D7) |
@@ -90,7 +90,7 @@ Severity: P0 blocks use, P1 broken or confusing, P2 polish. "Rule" quotes `docs/
 | 23 | Main | Loading and backend-error states show partial UI. Empty textarea, a "…" shortcut button, a disabled but checked Air-Gap box, and six separate "Could not read…" lines. | P2 | loading and error states | Section-level skeleton and one error state with retry (D6) |
 | 24 | Main | The sponsor goal (`FUNDING_GOAL`) is English inside the Korean UI: "현재 목표: Stage 1, the Apple Developer Program annual fee…". | P2 | All UI strings go through i18n | Localize the goal text in `funding.rs`/i18n (D8) |
 | 25 | All | Keyboard focus is the WebKit default ring: thin, pale, not accent. With macOS default keyboard settings, Tab skips buttons and checkboxes and reaches only fields and selects (measured: 3 Tabs went straight to the Theme select). | P1 | Focus: 3px accent ring on `:focus-visible` | Focus-ring token on every control (D3) |
-| 26 | All | Disabled buttons ("Save patterns", "Download", "Check for updates") render text at 26% alpha: about 1.86:1 (inferred from the computed color). Disabled controls are exempt from WCAG 1.4.3, but these sit next to the reason they are off. | P2 | Text contrast | Readable disabled style; keep the reason text at full contrast (D2/D3) |
+| 26 | All | Disabled buttons ("Save patterns", "Download", "Check for updates") render text at 26% alpha, for a contrast of about 1.86:1 (inferred from the computed color). Disabled controls are exempt from WCAG 1.4.3, but these sit next to the reason they are off. | P2 | Text contrast | Readable disabled style; keep the reason text at full contrast (D2/D3) |
 | 27 | All | Default text cursor and selectable text everywhere. Labels, headings, and buttons can be selected, and result rows use the auto cursor. | P2 | Selection off on chrome, on in content | `user-select: none` on chrome, `text` on snippets (D3) |
 | 28 | Main | The real window opens at 960x680 (`tauri.conf.json`), not the 1080x720 default, and has no minimum size. | P2 | Main window 1080x720, minimum 760x520 | Window config in the shell session (D5) |
 | 29 | Korean | Korean strings fit everywhere checked; wrapping happens only in long body paragraphs. In the Terminal theme the Receipts folder row wraps its "Remove" button onto its own line (`theme-terminal-light-en`). | P2 | Layouts survive Korean and 1.5x strings | Re-check after typography changes (D8) |
@@ -109,10 +109,10 @@ Contrast that passes (measured): body black on white 21:1, highlight mark black 
 | 6 | #5 Keyboard selection leaves the view | Arrow keys are the main way to use quick search | D4 |
 | 7 | #6 Selection nearly invisible (1.49:1) | You cannot tell what Enter will open | D3/D4 |
 | 8 | #8 / #17 Errors look like text, far from their cause, no recovery | Users miss failures | D6 |
-| 9 | #15 Mini 11px controls | Hard to hit and read; most visibly "not a Mac app" | D3 |
+| 9 | #15 Mini 11px controls | Hard to hit and read, and the most visible sign of "not a Mac app" | D3 |
 | 10 | #25 Focus ring | Keyboard users lose their place | D3 |
 
-D-session numbers are a proposal; the repository has no design-session plan yet (only D2 and D9 are named in the D1 brief). D2 tokens, type, dark mode, and themes. D3 primitives in `src/ui/` (buttons, fields, rows, chips, focus, icons). D4 quick-search panel. D5 main-window shell (sidebar, toolbar, Air-Gap indicator, window config). D6 shared states (loading, empty, error, not found, blocked). D7 settings panes. D8 Korean, Increase Contrast, reduced motion pass. D9 committed screenshot baseline.
+D-session numbers are a proposal. The repository has no design-session plan yet (only D2 and D9 are named in the D1 brief). D2 tokens, type, dark mode, and themes. D3 primitives in `src/ui/` (buttons, fields, rows, chips, focus, icons). D4 quick-search panel. D5 main-window shell (sidebar, toolbar, Air-Gap indicator, window config). D6 shared states (loading, empty, error, not found, blocked). D7 settings panes. D8 Korean, Increase Contrast, reduced motion pass. D9 committed screenshot baseline.
 
 ## Style inventory (input for D2)
 

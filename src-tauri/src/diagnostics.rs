@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Local crash reports and the "Export diagnostics" zip. Nothing here sends anything: a report
+//! Local crash reports and the "Export diagnostics" zip. Nothing here sends anything. A report
 //! stays in the app's log folder until the user exports a zip and shares it themselves.
 
 pub mod error;
@@ -18,7 +18,7 @@ use error::DiagnosticsError;
 pub const CRASH_DIR: &str = "crashes";
 
 /// Writes `crash-<unix seconds>-<pid>.txt` into `dir` on every panic.
-/// The panic message is left out: it can quote a path or document text (a failed string
+/// The panic message is left out, because it can quote a path or document text (a failed string
 /// slice prints the string). Only the code location, thread name, and symbol names remain.
 pub fn install_panic_hook(dir: PathBuf) {
     std::panic::set_hook(Box::new(move |info| {
@@ -79,7 +79,7 @@ pub struct AppState<'a> {
 
 /// Writes a zip to `dest`: `summary.txt` (version, OS, counts by status and failure reason),
 /// every file in `log_dir` under `logs/`, and every crash report under `crashes/`.
-/// Never includes document text, paths, file names, or queries: the logs and crash reports
+/// Never includes document text, paths, file names, or queries. The logs and crash reports
 /// hold none (absolute rule 5), and the summary holds only counts.
 pub fn export(dest: &Path, log_dir: &Path, state: &AppState<'_>) -> Result<(), DiagnosticsError> {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(dest)?);

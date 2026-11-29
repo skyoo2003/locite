@@ -40,7 +40,7 @@
 				<a class="button" href="{{REPO_URL}}">View source</a>
 			</div>
 			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask {{OWNER}}/tap/{{APP_SLUG}}</code></p>
-			<p class="fine">Apple silicon, the two latest major macOS versions. Releases are signed with the project's own certificate and not yet notarized, so a DMG opened outside Homebrew needs <b>Open Anyway</b> in System Settings, Privacy &amp; Security, once. Pre-alpha: expect changes.</p>
+			<p class="fine">Requires Apple silicon and one of the two latest major macOS versions. Releases are signed with the project's own certificate and not yet notarized, so a DMG opened outside Homebrew needs <b>Open Anyway</b> in System Settings, Privacy &amp; Security, once. The app is pre-alpha, so expect changes.</p>
 		</div>
 		<figure class="demo">
 			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="Quick search demo: typing budget lists matching files with highlighted excerpts, and the preview shows the source chip, the file, and the passage.">
@@ -63,12 +63,12 @@
 				<p>Parsing, text recognition in scans, embedding, and search run on your Mac. Document content, chunks, embeddings, queries, and file paths are never sent over the network.</p>
 			</article>
 			<article class="card">
-				<h3>SQLCipher + Keychain</h3>
+				<h3>SQLCipher and Keychain</h3>
 				<p>The index lives in one SQLCipher-encrypted database. Its key is kept in the macOS Keychain. There are no plaintext caches or temp files, and logs never hold document text, queries, or file names.</p>
 			</article>
 			<article class="card">
 				<h3>Air-Gap Mode</h3>
-				<p>On by default. While it is on, every outbound request is refused before it is sent. One client handles all HTTP, and a guard checks each request first.</p>
+				<p>Air-Gap Mode is on by default. While it is on, every outbound request is refused before it is sent. One client handles all HTTP, and a guard checks each request first.</p>
 			</article>
 		</div>
 		<div class="split">
@@ -79,7 +79,7 @@
 					<li><b>Model download.</b> Fetching an embedding model you asked for, from <code>huggingface.co</code>. Each file is checked against a SHA-256 pinned in the app. Offline Macs can import the files instead.</li>
 					<li><b>Update check.</b> When you click Check for Updates, from GitHub Releases on <code>github.com</code>. An update installs only if its signature matches the key built into the app.</li>
 				</ol>
-				<p><b>There is no telemetry.</b> No analytics, no crash reporting, no usage pings. Sponsor links open in your browser, or as a QR code drawn locally when Air-Gap Mode is on.</p>
+				<p><b>There is no telemetry.</b> No analytics, no crash reporting, no usage pings. Sponsor links open in your browser. With Air-Gap Mode on, the app opens nothing and shows the link as a QR code drawn locally.</p>
 			</div>
 			<picture>
 				<source srcset="assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
@@ -90,11 +90,11 @@
 
 	<section id="verify" aria-labelledby="verify-title">
 		<h2 id="verify-title">Verify it yourself</h2>
-		<p class="section-lede">You don't have to take our word for it. Every official build comes from this public repository, with no private modules.</p>
+		<p class="section-lede">Every official build comes from the public repository, with no private modules.</p>
 		<div class="cards two">
 			<article class="card">
 				<h3>Build from source</h3>
-				<p>A Mac with Apple silicon, Xcode Command Line Tools, Rust, Node.js, and pnpm. <a href="{{REPO_URL}}/blob/main/docs/building.md">docs/building.md</a> covers self-builds and checking an official build against its <code>SHA256SUMS</code> and attestation.</p>
+				<p>You need a Mac with Apple silicon, Xcode Command Line Tools, Rust, Node.js, and pnpm. <a href="{{REPO_URL}}/blob/main/docs/building.md">docs/building.md</a> covers self-builds and checking an official build against its <code>SHA256SUMS</code> and attestation.</p>
 			</article>
 			<article class="card">
 				<h3>Read the network code</h3>
@@ -102,11 +102,11 @@
 			</article>
 			<article class="card">
 				<h3>Watch it with a firewall</h3>
-				<p>Install <a href="https://objective-see.org/products/lulu.html">LuLu</a> (free, open source) or Little Snitch and set it to alert on every new connection. Turn Air-Gap Mode on, use every feature with Wi-Fi off and then on, and record with <code>nettop -p "$(pgrep -x {{APP_SLUG}})"</code>. A pass shows no connection attempt. The 15-minute procedure: <a href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">docs/airgap-verification.md</a>.</p>
+				<p>Install <a href="https://objective-see.org/products/lulu.html">LuLu</a> (free, open source) or Little Snitch and set it to alert on every new connection. Turn Air-Gap Mode on, use every feature with Wi-Fi off and then on, and record with <code>nettop -p "$(pgrep -x {{APP_SLUG}})"</code>. A pass shows no connection attempt. The full 15-minute procedure is in <a href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">docs/airgap-verification.md</a>.</p>
 			</article>
 			<article class="card">
 				<h3>Install with no network</h3>
-				<p>Each release ships the app and a models kit with the embedding models and their licenses. Download both and <code>SHA256SUMS</code>, carry them on a USB drive, check them with <code>shasum -a 256 -c SHA256SUMS</code>, and import the kit. <a href="{{REPO_URL}}/blob/main/docs/offline-install.md">docs/offline-install.md</a></p>
+				<p>Each release ships the app and a models kit with the embedding models and their licenses. Download both and <code>SHA256SUMS</code>, carry them on a USB drive, check them with <code>shasum -a 256 -c SHA256SUMS</code>, and import the kit. The steps are in <a href="{{REPO_URL}}/blob/main/docs/offline-install.md">docs/offline-install.md</a>.</p>
 			</article>
 		</div>
 		<p class="note">Found a connection? Report it through <a href="{{REPO_URL}}/security/advisories/new">private vulnerability reporting</a>, not a public issue, and leave out document content and file paths.</p>
@@ -114,7 +114,7 @@
 
 	<section id="citations" aria-labelledby="citations-title">
 		<h2 id="citations-title">Citation first</h2>
-		<p class="section-lede">Every result carries its source. Answers from the planned Q&amp;A show a sentence only if it cites one of your documents, and say so plainly when the evidence isn't there.</p>
+		<p class="section-lede">Every result carries its source. Answers from the planned Q&amp;A show a sentence only if it cites one of your documents, and say so when the evidence isn't there.</p>
 		<div class="split">
 			<div class="mock" aria-label="Example search result with source chips">
 				<p class="mock-query"><span class="sr">Query:</span> exit costs in the vendor contract</p>
@@ -131,17 +131,17 @@
 				<p class="meta">None of your indexed files mention this. {{APP_NAME}} doesn't guess.</p>
 			</div>
 		</div>
-		<p class="fine">Example with made-up files. Cited answers are on the roadmap; search with source chips works today.</p>
+		<p class="fine">Example with made-up files. Cited answers are on the roadmap. Search with source chips works today.</p>
 		<picture>
 			<source srcset="assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
 			<img class="shot" src="assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="The main window searching for budget: a result list with highlighted excerpts, and a detail pane with the source chip, Open, Show in Finder, and Copy Citation.">
 		</picture>
-		<p class="fine">Measured on an M4 with 16 GB: search over 12,135 chunks from 2,000 files answers in 15 ms (median) and 19 ms (p95). <a href="{{REPO_URL}}/blob/main/docs/benchmarks.md">docs/benchmarks.md</a></p>
+		<p class="fine">On an M4 with 16 GB, a search over 12,135 chunks from 2,000 files takes 15 ms at the median and 19 ms at p95. The measurements are in <a href="{{REPO_URL}}/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>.</p>
 	</section>
 
 	<section id="sponsor" aria-labelledby="sponsor-title">
 		<h2 id="sponsor-title">Sponsor</h2>
-		<p class="principle">Completely free. Sponsoring never unlocks features.</p>
+		<p class="principle">{{APP_NAME}} is free. Sponsoring never unlocks features.</p>
 		<p class="section-lede">Every feature works the same for everyone. The app has no usage limits, upgrade prompts, payment code, or license checks. Thanks are symbolic: a name in the README if you agree to it, a thank-you badge you turn on yourself, and votes on the roadmap.</p>
 		<div class="split">
 			<div>
@@ -151,7 +151,7 @@
 					<li>The project domain.</li>
 					<li>Maintenance time.</li>
 				</ul>
-				<p>Totals and spending are published every quarter in <a href="{{REPO_URL}}/blob/main/docs/funding.md">docs/funding.md</a>. No sponsor names or amounts.</p>
+				<p>The project publishes totals and spending every quarter in <a href="{{REPO_URL}}/blob/main/docs/funding.md">docs/funding.md</a>, without sponsor names or amounts.</p>
 				<div class="actions">
 					<a class="button primary" href="{{SPONSOR_GITHUB}}">GitHub Sponsors</a>
 					<a class="button" href="{{SPONSOR_BMAC}}">Buy Me a Coffee</a>
@@ -168,9 +168,9 @@
 
 	<section id="roadmap" aria-labelledby="roadmap-title">
 		<h2 id="roadmap-title">What's next</h2>
-		<p class="section-lede">Planned, in no promised order or date.</p>
+		<p class="section-lede">These are planned, with no promised order or dates.</p>
 		<ul class="cards four">
-			<li class="card"><h3>Single-question Q&amp;A</h3><p>Ask one question and get an answer from a local model, every sentence cited.</p></li>
+			<li class="card"><h3>Single-question Q&amp;A</h3><p>Ask one question and get an answer from a local model, with every sentence cited.</p></li>
 			<li class="card"><h3>Compare view</h3><p>Put documents side by side, each passage linked to its source.</p></li>
 			<li class="card"><h3>PII masking</h3><p>A warning when results hold personal data, and a masked copy to share.</p></li>
 			<li class="card"><h3><code>.{{PACK_EXT}}</code></h3><p>Export cited findings as one file that someone else opens in its own window.</p></li>
@@ -182,11 +182,11 @@
 		<h2 id="faq-title">FAQ</h2>
 		<details>
 			<summary>Why is it free?</summary>
-			<p>Because privacy tools you can't inspect ask for trust they can't prove. {{APP_NAME}} is free and open source so anyone can read, build, and check it. Sponsors pay for signing, the domain, and maintenance time, and sponsoring changes nothing in the app.</p>
+			<p>Because you should be able to check a privacy tool instead of trusting it. {{APP_NAME}} is free and open source so anyone can read, build, and check it. Sponsors pay for signing, the domain, and maintenance time, and sponsoring changes nothing in the app.</p>
 		</details>
 		<details>
 			<summary>Who builds it?</summary>
-			<p>An independent open source project led by its maintainer, <a href="https://github.com/{{OWNER}}">@{{OWNER}}</a>, with contributions from anyone. How decisions are made is in <a href="{{REPO_URL}}/blob/main/GOVERNANCE.md">GOVERNANCE.md</a>.</p>
+			<p>It is an independent open source project led by its maintainer, <a href="https://github.com/{{OWNER}}">@{{OWNER}}</a>, with contributions from anyone. <a href="{{REPO_URL}}/blob/main/GOVERNANCE.md">GOVERNANCE.md</a> describes how decisions are made.</p>
 		</details>
 		<details>
 			<summary>Can I fork it?</summary>

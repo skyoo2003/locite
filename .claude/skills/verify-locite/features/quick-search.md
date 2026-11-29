@@ -22,7 +22,7 @@ Preconditions:
 - `doctor.sh` prints `doctor: ok`, and `windows.swift` shows `quick-search 0`.
 - The log has no `quick-search shortcut not registered` line since launch.
 
-- **Whole journey.** Run `$S/journey-quick-search.sh`. Exit 0 and a last line of `PASS: quick-search show/type/escape/clear/toggle`. Evidence: `quick-search.txt`, `quick-search-ax.txt`, `quick-search-typed.png`, `quick-search-reopen-ax.txt`, and `quick-search-reopened.png` in `.verify/current/`.
+- **Whole journey.** Run `$S/journey-quick-search.sh`. Expect exit 0 and a last line of `PASS: quick-search show/type/escape/clear/toggle`. Evidence: `quick-search.txt`, `quick-search-ax.txt`, `quick-search-typed.png`, `quick-search-reopen-ax.txt`, and `quick-search-reopened.png` in `.verify/current/`.
 - **Show.** Run `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'`. `windows.swift` shows `quick-search 1`, and the frontmost pid equals `.verify/current/pid`.
 - **Type.** Run `osascript -e 'tell application "System Events" to keystroke "20261122"'`. `ax.swift` (polled) contains `AXComboBox title=Search desc=Search value=20261122`.
 - **Escape.** Run `osascript -e 'tell application "System Events" to key code 53'`. `windows.swift` shows `quick-search 0`.
@@ -36,4 +36,4 @@ Preconditions:
 - The first `ax.swift` call after the popup shows often returns only `AXGroup`, because WebKit builds the AX tree lazily. Poll with `ax_until` from `lib.sh`.
 - A hidden popup is missing from the AX window list entirely. Use `windows.swift` for visibility, not AX.
 - If the shortcut does nothing, check the log for `quick-search shortcut not registered` before blaming the frontend.
-- Keystrokes go to the frontmost app. If Locite is not frontmost, stop: typing would land in the user's other apps.
+- Keystrokes go to the frontmost app. If Locite is not frontmost, stop. Typing would land in the user's other apps.

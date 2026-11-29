@@ -83,7 +83,7 @@ Guidelines:
 
 ## New dependencies
 
-Record the reason, the license, and any network use in [docs/decisions.md](docs/decisions.md) before adding a crate or npm package. The license must be compatible with GPL-3.0 (Apache-2.0, MIT, BSD, and MPL-2.0 are; GPL-2.0-only, AGPL, and non-commercial licenses are not). If `cargo deny check licenses` rejects it, do not widen `src-tauri/deny.toml` without an ADR explaining why the license is compatible.
+Record the reason, the license, and any network use in [docs/decisions.md](docs/decisions.md) before adding a crate or npm package. The license must be compatible with GPL-3.0. Apache-2.0, MIT, BSD, and MPL-2.0 are compatible. GPL-2.0-only, AGPL, and non-commercial licenses are not. If `cargo deny check licenses` rejects it, do not widen `src-tauri/deny.toml` without an ADR explaining why the license is compatible.
 
 ## Developer Certificate of Origin
 
@@ -97,4 +97,4 @@ This adds a `Signed-off-by: Your Name <you@example.com>` line that must match th
 
 ## License
 
-By contributing, you agree that your contributions are licensed under [GPL-3.0-or-later](LICENSE). Copyright stays with you; there is no CLA.
+By contributing, you agree that your contributions are licensed under [GPL-3.0-or-later](LICENSE). Copyright stays with you. There is no CLA.

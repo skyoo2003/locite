@@ -46,7 +46,7 @@ export function modelErrorText(e: unknown): string {
 	}
 }
 
-/** One sentence per model; a kit lists several files of each model, and the last one is current. */
+/** One sentence per model. A kit lists several files of each model, and the last one is current. */
 export function importText(rs: ImportedFile[], models: ModelInfo[]): string {
 	const last = new Map(rs.map((r) => [r.id, r]));
 	return [...last.values()]

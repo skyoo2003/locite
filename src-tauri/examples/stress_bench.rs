@@ -11,7 +11,7 @@
 //! - `resume`: reopen the DB in `<work>`, run integrity_check, count unfinished documents, rescan,
 //!   and fail unless every document ends indexed or failed with a reason and integrity_check passes.
 //!
-//! The DB key lives in `<work>/key` for this run only: a bench key, never the keychain.
+//! The DB key lives in `<work>/key` for this run only. It is a bench key, never the keychain.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -157,9 +157,9 @@ fn report(db: &Db) -> R<()> {
 }
 
 fn integrity(db: &Db) -> R<()> {
-    // On the writer: a reader whose only FTS5 use was an earlier integrity_check reports
-    // "fts5: corruption found" after other connections write, though the data is intact and a
-    // fresh connection or a MATCH on that reader sees it whole (docs/benchmarks.md).
+    // Run it on the writer, because a reader whose only FTS5 use was an earlier integrity_check
+    // reports "fts5: corruption found" after other connections write, though the data is intact
+    // and a fresh connection or a MATCH on that reader sees it whole (docs/benchmarks.md).
     let r: String = db.write(|c| c.query_row("PRAGMA integrity_check", [], |r| r.get(0)))?;
     println!("integrity_check: {r}");
     // FTS5's own check with rank 1 also compares the index with the `chunks` content.

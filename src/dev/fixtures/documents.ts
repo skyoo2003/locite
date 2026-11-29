@@ -7,7 +7,7 @@ import type { SearchResults } from "../../ipc/SearchResults";
 
 type Doc = Omit<SearchHit, "chunkId" | "highlights" | "score" | "matchKind">;
 
-// 2026-01-05 .. 2026-11-20, fixed so dates render the same on every run.
+// 2026-01-05 to 2026-11-20, fixed so dates render the same on every run.
 const day = (d: number) => Date.UTC(2026, 0, 5) + d * 86_400_000;
 
 // [fileName, relPath dir, folderLabel, page, sectionPath, snippet, day offset]
@@ -284,7 +284,7 @@ const ROWS: Array<
 		"Reconciled totals match the ledger except for three transfers booked in the following month.",
 		280,
 	],
-	// Older copies of two files above: the library folds them as "other versions".
+	// Older copies of two files above. The library folds them as "other versions".
 	[
 		"2026 budget plan.pdf",
 		"Planning/Drafts",

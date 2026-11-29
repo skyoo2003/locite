@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! OCR engines behind one trait: Apple Vision on macOS, a no-op elsewhere.
-//! Sync on purpose: callers run it in `spawn_blocking`.
+//! Synchronous on purpose, because callers run it in `spawn_blocking`.
 
 use super::error::OcrError;
 use super::parser::Span;
@@ -25,7 +25,7 @@ impl OcrLang {
     }
 }
 
-/// One recognized line. No Debug: it holds document text.
+/// One recognized line. No Debug, because it holds document text.
 #[derive(Clone, PartialEq)]
 pub struct OcrLine {
     pub text: String,

@@ -221,8 +221,8 @@ mod tests {
         (addr.port(), seen)
     }
 
-    /// A gzipped tar of `App.app` holding `Contents/MacOS/marker` = `marker`, the layout of
-    /// the bundler's updater archive.
+    /// A gzipped tar of `App.app` holding `Contents/MacOS/marker` with the content `marker`,
+    /// the layout of the bundler's updater archive.
     fn package(dir: &Path, marker: &str) -> Vec<u8> {
         let macos = dir.join("pkg/App.app/Contents/MacOS");
         std::fs::create_dir_all(&macos).unwrap();

@@ -30,8 +30,8 @@
 
 ### What the numbers say
 
-- Peak memory came from embedding, not parsing or OCR. Parsing and chunking the 610-page PDF alone peaks at 0.41 GB (`examples/chunk`). The 200 scanned PDFs alone peak at 1.47 GB. The two long PDFs alone peaked at 5.22 GB: their chunks are all near the 512-token limit, and attention memory grows with batch x tokens. On the 610-page PDF alone, batch 32 peaked at 4.37 GB and batch 8 at 1.90 GB, with indexing time 328 s and 344 s (run side by side, so within noise). The full run with batch 8 took 2% longer than with batch 32.
-- Time is dominated by OCR and the long PDFs. The 200 scanned PDFs alone took 1,238 s (about 4 s per page, run beside other benchmarks, so an upper bound). The 610-page PDF alone took 344 s, one embed thread at about 8 chunks/s.
+- Peak memory came from embedding, not parsing or OCR. Parsing and chunking the 610-page PDF alone peaks at 0.41 GB (`examples/chunk`). The 200 scanned PDFs alone peak at 1.47 GB. The two long PDFs alone peaked at 5.22 GB. Their chunks are all near the 512-token limit, and attention memory grows with batch size times tokens. On the 610-page PDF alone, batch 32 peaked at 4.37 GB and batch 8 at 1.90 GB, with indexing time 328 s and 344 s (run side by side, so within noise). The full run with batch 8 took 2% longer than with batch 32.
+- OCR and the long PDFs dominate the time. The 200 scanned PDFs alone took 1,238 s (about 4 s per page, run beside other benchmarks, so an upper bound). The 610-page PDF alone took 344 s, one embed thread at about 8 chunks/s.
 - Search p95 stays under 20 ms idle at 12,000 chunks, far below the 300 ms target.
 
 ### Force-quit during indexing
@@ -43,9 +43,9 @@
 | Right after SIGKILL at 300 s | ok | ok | 505 | 11 | 4 corrupted, 2 encrypted | 1,805 |
 | After resume (1,129 s) | ok | ok | 1,974 | 0 | 16 corrupted, 10 encrypted | 12,135 |
 
-The end state matches a clean run exactly, with no orphan chunks and no non-empty indexed document without chunks. The 11 pending rows are files a parse worker had claimed; their chunks and hash had not committed, so the rescan treated them as new. A 400-file text subset killed after 15 s gave the same result three times.
+The end state matches a clean run exactly, with no orphan chunks and no non-empty indexed document without chunks. The 11 pending rows are files a parse worker had claimed. Their chunks and hash had not committed, so the rescan treated them as new. A 400-file text subset killed after 15 s gave the same result three times.
 
-False alarm worth knowing: a first version of this check ran `PRAGMA integrity_check` on a reader connection, before and after resuming. The second run reported `fts5: corruption found reading blob … from table "chunks_fts"` every time, even without a crash (index 200 files, add 200, check again). The same DB checked from a fresh connection was clean, and on that same reader a `MATCH` count equaled the writer's (630 and 630), so searches were right. The report needs a connection whose only FTS5 use was an earlier integrity_check, made stale by writes from other connections. The app never runs integrity_check, so this affects only tools; run integrity checks on the writer or a fresh connection.
+One false alarm is worth knowing about. A first version of this check ran `PRAGMA integrity_check` on a reader connection, before and after resuming. The second run reported `fts5: corruption found reading blob … from table "chunks_fts"` every time, even without a crash (index 200 files, add 200, check again). The same DB checked from a fresh connection was clean, and on that same reader a `MATCH` count equaled the writer's (630 and 630), so searches were right. The false report needs a connection whose only FTS5 use was an earlier integrity_check, made stale by writes from other connections. The app never runs integrity_check, so this affects only tools. Run integrity checks on the writer or on a fresh connection.
 
 ### Not measured
 
@@ -68,14 +68,14 @@ False alarm worth knowing: a first version of this check ran `PRAGMA integrity_c
 | Scheduler ON, Normal | 2 parse workers, embedding on | 388 | 40 | 49 | 67 | 84 | 294 |
 | Scheduler ON, Interactive (search open) | 1 parse worker, embedding held | 388 | 32 | 36 | 38 | 55 | 0 |
 
-Target: p95 at or below 300 ms while indexing. Met in every run, including with the scheduler off.
+Target: p95 at or below 300 ms while indexing. Every run met it, including the run with the scheduler off.
 
 ### What the numbers say
 
 - Interactive lowers p95 from 49 to 36 ms and p99 from 58 to 38 ms. With embedding held, a search shares the CPU only with one parser.
 - The limit on indexing speed is the single embed thread, not the parse workers. Normal (2 workers) indexed as many documents as OFF (5 workers). Normal costs no throughput on this corpus.
-- Interactive indexes nothing until search closes. That is the intended trade: in the app it lasts only while the quick-search window is open.
-- The query-first gate in `BertEmbedder` showed no measurable effect here. A second run with the gate removed (a throwaway patch, not committed) gave OFF p95 45 ms, Normal 54 ms, Interactive 37 ms: within run-to-run noise of the table above. On 10 cores a query's forward pass runs beside a passage batch without waiting for it. The gate is kept for slower machines, where it is not yet measured.
+- Interactive indexes nothing until search closes. That is the intended trade. In the app it lasts only while the quick-search window is open.
+- The query-first gate in `BertEmbedder` showed no measurable effect here. A second run with the gate removed (a throwaway patch, not committed) gave a p95 of 45 ms for OFF, 54 ms for Normal, and 37 ms for Interactive. That is within run-to-run noise of the table above. On 10 cores a query's forward pass runs beside a passage batch without waiting for it. The gate is kept for slower machines, where it is not yet measured.
 
 ### Not measured
 

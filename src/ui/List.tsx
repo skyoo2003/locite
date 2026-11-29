@@ -10,7 +10,7 @@ import "./List.css";
 
 const TYPEAHEAD_RESET_MS = 500;
 
-/** The index an arrow/Home/End key moves to, or null for other keys. No wrap at the ends. */
+/** The index an arrow, Home, or End key moves to, or null for other keys. No wrap at the ends. */
 export function navIndex(
 	key: string,
 	current: number,

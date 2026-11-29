@@ -1,7 +1,7 @@
 name: Release
 
-# ADR-021. Secrets live in the `release` environment: the self-signed release certificate reaches only
-# `sign`, the updater key only `sign-update`. Neither job runs a build script.
+# ADR-021. Secrets live in the `release` environment. The self-signed release certificate reaches only
+# `sign`, and the updater key reaches only `sign-update`. Neither job runs a build script.
 # scripts/check-workflows.sh keeps this trigger tag-only.
 on:
   push:
@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      # No caches here: a release must not restore state that another workflow run wrote.
+      # No caches here, because a release must not restore state that another workflow run wrote.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -71,7 +71,7 @@ jobs:
           (cd src-tauri && cargo cyclonedx --format json --spec-version 1.5 --target aarch64-apple-darwin --override-filename sbom)
           mv src-tauri/sbom.json "out/extras/${slug}-${v}.cdx.json"
           node scripts/third-party-notices.mjs out/extras/THIRD_PARTY_NOTICES.txt
-          # The app compiles in the repository copy; a stale one fails the release.
+          # The app compiles in the repository copy. If that copy is stale, cmp fails the release.
           cmp out/extras/THIRD_PARTY_NOTICES.txt THIRD_PARTY_NOTICES
           git archive --format=tar.gz --prefix="${slug}-${v}/" -o "out/extras/${slug}-${v}-source.tar.gz" "$GITHUB_REF_NAME"
           tar -tzf "out/extras/${slug}-${v}-source.tar.gz" | grep -qx "${slug}-${v}/src-tauri/Cargo.lock"
@@ -92,7 +92,7 @@ jobs:
 
   models-kit:
     # docs/offline-install.md. Fetches the pinned weights from huggingface.co and checks each sha256
-    # against models/catalog.json; no secrets, and nothing from the app build.
+    # against models/catalog.json. Uses no secrets and nothing from the app build.
     needs: gate
     runs-on: ubuntu-latest
     permissions:
@@ -147,8 +147,8 @@ jobs:
           if-no-files-found: error
 
   sign-update:
-    # Holds the updater key (ADR-022). Runs the lockfile-pinned tauri CLI with install scripts disabled;
-    # no build script runs here.
+    # Holds the updater key (ADR-022). Runs the lockfile-pinned tauri CLI with install scripts disabled.
+    # No build script runs here.
     needs: sign
     runs-on: ubuntu-latest
     environment: release

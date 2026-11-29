@@ -84,7 +84,7 @@ export function FolderAndSchedulePanel() {
 		);
 	}, []);
 
-	// Reloads when the open folder's error count changes, e.g. after a retry succeeds.
+	// Reloads when the open folder's error count changes, for example after a retry succeeds.
 	const openFailed = folders.find((f) => f.id === errorsOf)?.failed;
 	useEffect(() => {
 		if (errorsOf === null || openFailed === undefined) return;
@@ -111,7 +111,7 @@ export function FolderAndSchedulePanel() {
 			setStatus({ indexing: true, progress: e.payload });
 			refresh();
 		});
-		// Re-read rather than use the payload: the tray's Pause also changes the settings.
+		// Re-read rather than use the payload, because the tray's Pause also changes the settings.
 		const unlistenSchedule = listen(SCHEDULE_EVENT, () => void loadSchedule());
 		return () => {
 			void unlisten.then((f) => f());

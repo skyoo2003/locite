@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Photographs every UI harness state (src/dev/scenarios.ts) in WebKit, the engine behind WKWebView:
 // ui-snapshots/{screen}/{state}-{theme}-{lang}.png. An argument keeps only names that start with it,
-// e.g. `pnpm ui:snap quick-search/results`. Time, randomness, caret, and animations are frozen.
-//   --check   photographs the BASELINES and compares each with ui-baselines/ (committed); writes
+// for example `pnpm ui:snap quick-search/results`. Time, randomness, caret, and animations are frozen.
+//   --check   photographs the BASELINES and compares each with ui-baselines/ (committed). Writes
 //             {name}.png, {name}-baseline.png, and {name}-diff.png to ui-snap-diff/ for each that
 //             differs, and exits non-zero. CI runs this.
-//   --update  rewrites ui-baselines/ from the BASELINES: the way to accept an intended change.
+//   --update  rewrites ui-baselines/ from the BASELINES. Use it to accept an intended change.
 //   --landing photographs LANDING at 2x into site/assets/screens/ for the landing page.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -27,7 +27,7 @@ const LANDING = [
   "main/airgap-off",
   "settings/privacy",
 ].flatMap((s) => ["light", "dark"].map((t) => `${s}-${t}-en`));
-// Per channel, out of 255: antialiasing noise. A shot fails past MAX_RATIO of differing pixels.
+// Antialiasing noise allowed per channel, out of 255. A shot fails past MAX_RATIO of differing pixels.
 const CHANNEL_TOLERANCE = 24;
 const MAX_RATIO = 0.0002;
 

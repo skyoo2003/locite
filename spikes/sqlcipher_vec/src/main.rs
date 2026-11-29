@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Throwaway spike: SQLCipher (rusqlite bundled) + sqlite-vec (static, auto_extension) + FTS5.
+//! Throwaway spike for SQLCipher (rusqlite bundled), sqlite-vec (static, auto_extension), and FTS5.
 //! Run: cargo run --release            (checks 1-3, then KNN bench at 1k/100k/300k)
 //!      cargo run --release -- quick   (checks 1-3 only)
 //!      cargo run --release -- quant   (checks 1-3, then float vs int8 vs bit KNN latency and recall)
@@ -179,7 +179,7 @@ fn checks(dir: &Path) {
     assert_eq!(m, 100);
     assert_eq!(m2, 1);
 
-    // Check 3 (live): connection still open, data sits in the uncheckpointed WAL.
+    // Check 3 (live): the connection is still open, and the data sits in the uncheckpointed WAL.
     let wal = std::fs::metadata(format!("{}-wal", db.display()))
         .map(|m| m.len())
         .unwrap_or(0);
@@ -191,7 +191,7 @@ fn checks(dir: &Path) {
     println!("[3] after close leaks={closed:?}");
     assert!(closed.is_empty());
 
-    // Check 2: wrong key / no key must fail on first read; right key still works.
+    // Check 2: a wrong key or no key must fail on first read, and the right key still works.
     for (label, key) in [("wrong key", Some("wrong-key")), ("no key", None)] {
         let r = open(&db, key).and_then(|c| {
             c.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
@@ -381,7 +381,7 @@ fn quant(dir: &Path) {
             println!("# {n} {t} vector bytes {:.1} MB", bytes as f64 / 1e6);
         }
         c.pragma_update(None, "wal_checkpoint", "TRUNCATE").unwrap();
-        // Ground truth: exact float top-10, untimed. 3 warmups + queries_n timed queries.
+        // Ground truth: exact float top-10, untimed. 3 warmups, then queries_n timed queries.
         let mut qrng = Rng(42);
         let queries: Vec<Vec<f32>> = (0..3 + queries_n).map(|_| qrng.unit_vec()).collect();
         c.pragma_update(None, "cache_size", -1_048_576).unwrap();

@@ -181,7 +181,7 @@ function AddFolder() {
 				setAdded((a) => [...a, d.added]);
 			} else setError(addError(d.error));
 		});
-		// The page only styles the hover; Rust takes the dropped path from the window itself.
+		// The page only styles the hover. Rust takes the dropped path from the window itself.
 		const drag = getCurrentWebview().onDragDropEvent((e) =>
 			setHover(e.payload.type === "enter" || e.payload.type === "over"),
 		);

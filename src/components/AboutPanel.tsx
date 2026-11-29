@@ -7,7 +7,7 @@ import type { About } from "../ipc/About";
 import type { LegalText } from "../ipc/LegalText";
 
 // GPL-3.0 section 5(d) notices: copyright, no warranty, the license and its full text, and the
-// source of this exact build. URLs are text, not links: the webview never requests a URL (rule 2).
+// source of this exact build. URLs are text, not links, because the webview never requests a URL (rule 2).
 function LegalDetails({ which, label }: { which: LegalText; label: string }) {
 	const [text, setText] = useState<string | null>(null);
 	return (

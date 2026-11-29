@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Quick-search responsiveness on mocked IPC, in WebKit: real keystrokes into the panel, timed to the
 // next painted frame. `echo` is keydown to the frame showing the keystroke; `results` is a `search`
-// response to the frame showing its rows (the 200ms debounce is not counted, it is a choice).
+// response to the frame showing its rows (the 200ms debounce is a choice, so it is not counted).
 // Runs on the "results-max" harness state (50 hits, the backend's cap). Fails if p95 >= 50ms or a
 // hit row is not --hit-height tall.
 import { webkit } from "playwright";
@@ -38,7 +38,7 @@ try {
       };
     };
   });
-  // Two warm-up rounds load and JIT everything; only the measured rounds count.
+  // Two warm-up rounds load and JIT everything. Only the measured rounds count.
   for (const [round, measured] of [[0, false], [1, false], [2, true], [3, true], [4, true]]) {
     await page.goto(`${base}/__harness/app?screen=quick-search&state=results-max&lang=en`);
     await page.locator("html[data-harness=ready]").waitFor({ timeout: 15_000 });

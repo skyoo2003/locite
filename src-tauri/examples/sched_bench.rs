@@ -45,7 +45,7 @@ fn main() {
     }
 }
 
-/// Deterministic sentences shuffled from the eval corpus: no real user documents.
+/// Deterministic sentences shuffled from the eval corpus, so no real user documents.
 fn write_corpus(dir: &Path, salt: u64) -> Result<(), Box<dyn Error>> {
     let mut sentences = Vec::new();
     for e in std::fs::read_dir(Path::new(ROOT).join("eval/corpus"))? {
