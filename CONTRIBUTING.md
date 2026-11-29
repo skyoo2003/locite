@@ -37,7 +37,8 @@ Run everything CI runs before you push. `pnpm build` comes before `cargo test` b
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
-bash scripts/check-brand.sh        # brand strings only via brand.rs
+bash scripts/check-brand.sh        # brand strings only via brand.rs (app and site/)
+node site/build.mjs                # landing page builds with no script or non-local resource
 bash scripts/check-spdx.sh         # SPDX header on every source file (--fix adds it)
 bash scripts/check-workflows.sh    # secrets and environments only in release.yml, which runs on tags only
 node scripts/check-npm-licenses.mjs

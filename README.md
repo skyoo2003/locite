@@ -116,6 +116,7 @@ On first launch the app creates an encrypted database under `~/Library/Applicati
 | `docs/architecture.md` | Module structure, data flow, and the network boundary. |
 | `src-tauri/src/commands.rs` | IPC entry points called by the frontend. |
 | `src/` | React frontend. |
+| `site/` | The landing page: `node site/build.mjs` writes `site/dist/` (see `site/README.md`). |
 | `docs/decisions.md` | Architecture decision records, with benchmarks. |
 | `docs/roadmap.md` | The 12-week plan to v1.0 and beyond. |
 
