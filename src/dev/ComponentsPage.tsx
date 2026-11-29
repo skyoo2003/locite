@@ -808,7 +808,7 @@ function AllComponents() {
 				>
 					{x.bannerError}
 				</Banner>
-				<Banner tone="info" docked onDismiss={noop} dismissLabel={t("ui.dismiss")}>
+				<Banner tone="neutral" onDismiss={noop} dismissLabel={t("ui.dismiss")}>
 					{x.bannerInfo}
 				</Banner>
 			</Section>

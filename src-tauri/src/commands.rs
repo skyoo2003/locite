@@ -274,16 +274,47 @@ pub async fn add_watched_folder<R: Runtime>(
         let path = picked
             .into_path()
             .map_err(|_| folder_error(WatchError::Unreadable))?;
-        let db = app
-            .try_state::<Arc<Db>>()
-            .ok_or_else(|| AppError::internal("storage is not open"))?;
-        let watcher = app.try_state::<FolderWatcher>();
-        watcher::add_folder(&db, watcher.as_deref(), &path)
-            .map(Some)
-            .map_err(folder_error)
+        add_folder_at(&app, &path).map(Some)
     })
     .await
     .map_err(|_| AppError::internal("add folder task failed"))?
+}
+
+fn add_folder_at<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<AddedFolder, AppError> {
+    let db = app
+        .try_state::<Arc<Db>>()
+        .ok_or_else(|| AppError::internal("storage is not open"))?;
+    let watcher = app.try_state::<FolderWatcher>();
+    watcher::add_folder(&db, watcher.as_deref(), path).map_err(folder_error)
+}
+
+/// Payload [`FolderDrop`], to the onboarding window after a drop on it.
+pub const FOLDER_DROP_EVENT: &str = "onboarding://folder";
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FolderDrop {
+    Added { added: AddedFolder },
+    Failed { error: AppError },
+}
+
+/// A folder dropped on the onboarding window. The path comes from AppKit's drop, never from
+/// the page; a file or nothing is `folder_unreadable`. The path is never logged.
+pub(crate) fn add_dropped_folder<R: Runtime>(app: AppHandle<R>, path: Option<std::path::PathBuf>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = path
+            .ok_or_else(|| folder_error(WatchError::Unreadable))
+            .and_then(|p| add_folder_at(&app, &p));
+        let payload = match result {
+            Ok(added) => {
+                tracing::info!(folder_id = added.folder.id, "folder added by drop");
+                FolderDrop::Added { added }
+            }
+            Err(error) => FolderDrop::Failed { error },
+        };
+        let _ = app.emit_to("onboarding", FOLDER_DROP_EVENT, payload);
+    });
 }
 
 #[tauri::command]
@@ -451,6 +482,7 @@ pub struct Settings {
     pub accent: Accent,
     /// Show the one-time milestone banner: 100 searches or 100 indexed documents, not dismissed.
     pub sponsor_banner: bool,
+    pub onboarding: desktop::OnboardingStep,
 }
 
 const SUPPORTER_SETTING: &str = "supporter";
@@ -503,9 +535,30 @@ pub fn get_settings<R: Runtime>(
         accent: saved(&db, ACCENT_SETTING),
         sponsor_banner: sponsor_banner(&db),
         air_gap: net.guard().is_enabled(),
+        onboarding: desktop::onboarding_step(&db),
         shortcut_registered: desktop::is_registered(&app, &shortcut),
         shortcut,
     }
+}
+
+/// Saves the first-run step; `done` closes the window and shows the library.
+#[tauri::command]
+pub fn set_onboarding<R: Runtime>(
+    app: AppHandle<R>,
+    step: desktop::OnboardingStep,
+    db: State<'_, Arc<Db>>,
+) -> Result<(), AppError> {
+    desktop::set_onboarding(&app, &db, step)
+        .map_err(|_| AppError::internal("failed to save setting"))
+}
+
+/// The guide to checking Air-Gap yourself, in the browser (as Help › How to Verify Air-Gap).
+#[tauri::command]
+pub fn open_airgap_guide() {
+    sponsor::open_in_browser(&format!(
+        "{}/blob/main/docs/airgap-verification.md",
+        brand::REPO_URL
+    ));
 }
 
 #[tauri::command]

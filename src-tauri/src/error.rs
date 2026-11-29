@@ -2,7 +2,7 @@
 use serde::Serialize;
 
 /// IPC boundary error. Messages must never contain paths, file names, queries or document text.
-#[derive(Debug, Serialize, thiserror::Error)]
+#[derive(Debug, Clone, Serialize, thiserror::Error)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[error("{code:?}: {message}")]
 pub struct AppError {

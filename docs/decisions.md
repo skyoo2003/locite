@@ -951,3 +951,77 @@ All commands take ids, never paths, and return only data the window may already 
 
 - Each screen is built in its roadmap week from this contract, with its harness states, snapshots (light/dark × en/ko), and tests, in the same change as its backend.
 - Until then, Compare and Changes keep the "not in this version yet" page, and Export stays a disabled menu item.
+
+## ADR-030. Onboarding window and first indexing: the IPC they need (D8)
+
+- Date: 2026-11-29
+- Status: Accepted 2026-11-29: option 1, with Air-Gap restored on its own after the download. Built as amended below.
+- Design: docs/design/states.md, docs/design/voice.md
+
+### Context
+
+The D8 brief asks for a 4-step onboarding window (Welcome, Add a Folder, Get the Search Model, Try It), shown once and reopened from Help, with progress kept in settings. It also asks for a first-indexing view with the current phase. The brief and DESIGN.md say to use existing IPC only, and to propose and stop when a step needs more. Six pieces have no IPC today:
+
+| Need | Why existing IPC is not enough |
+|---|---|
+| A window that opens once and again from Help | No `onboarding` window, capability, menu item, or command opens one. |
+| Progress kept in settings | `Settings` has no onboarding field, and no command writes one. |
+| A drop zone for a folder | `add_watched_folder` opens the picker in Rust, and the web page never passes a path. A dropped path would have to come from the page. |
+| An estimated file count | `AddedFolder` has no count. The queue's `queued` grows only while the first scan runs. |
+| Get the model and try it in one window | `list_models`, `download_model`, `import_model_file`, `set_air_gap`, and `set_shortcut` are allowed only in Settings. `search` is allowed only in main and quick search. |
+| The current indexing phase | `IndexProgress` holds counts only. The view built today derives three phases from it: waiting for the search model, reading, and paused. |
+
+What exists and needs no change: `download_model(id, airGapOffForDownload: true)` turns Air-Gap off for one download and back on when it ends, however it ends (`commands.rs`). The `/verify-airgap` model includes both toggles. `import_model_file` returns only after the sha256 matches the catalog, and fails with `hash_mismatch` otherwise. `ModelInfo` carries size and license.
+
+### Proposed IPC (option 1, recommended)
+
+```rust
+// settings
+#[derive(Serialize, Deserialize, TS)] #[serde(rename_all = "snake_case")]
+pub enum OnboardingStep { Welcome, Folder, Model, Try, Done }
+pub struct Settings { /* … */ pub onboarding: OnboardingStep }
+
+#[tauri::command] fn set_onboarding(step: OnboardingStep) -> Result<Settings, AppError>;
+#[tauri::command] fn open_onboarding(app: AppHandle);  // Help › Getting Started…, and at launch while step != Done
+
+// folders
+pub struct AddedFolder { pub folder: FolderInfo, pub warning: Option<FolderWarning>, pub files: u32 }
+// files: files the first scan would index (supported types, not excluded), counted by the same walk; capped at 100_000.
+
+// indexing
+#[serde(rename_all = "snake_case")]
+pub enum IndexPhase { Scanning, Reading, ReadingScans, AddingToSearch }
+pub struct IndexProgress { /* … counts … */ pub phase: Option<IndexPhase> }
+```
+
+- The drop zone adds no command. Rust handles `WindowEvent::DragDrop` on the `onboarding` window, takes the path from AppKit, and calls `watcher::add_folder`, as the picker does. It emits `onboarding://folder` with `Result<AddedFolder, AppError>`. The page only styles the hover. The web page still never hands Rust a path, so the trust root of `ScopedPath` (rule 3) stays in Rust.
+- New errors: none. `set_onboarding` fails only as `internal` (setting not saved). The drop reuses `folder_overlap`, `folder_not_found`, `folder_unreadable`, and a dropped file (not a folder) is `folder_unreadable`.
+- `capabilities/onboarding-window.json` allows `get_settings`, `set_onboarding`, `add_watched_folder`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `get_air_gap`, `set_air_gap`, `set_shortcut`, `search`, `get_index_status`, `open_settings`, and event listen. It allows nothing else.
+- Existing users: a missing `onboarding` key with at least one folder reads as `Done`, so an upgrade never shows the window.
+- Logs: `set_onboarding` logs the step name only. The drop logs `folder_id`, never the path (rule 5).
+- The current file name in the indexing view stays out. `IndexProgress` also feeds the tray, and the brief marks names as optional.
+
+### Air-Gap during the download step
+
+The brief says: confirm before turning Air-Gap off, download, then offer to turn it back on. The recommendation is to keep the existing `airGapOffForDownload` flag. An `Alert` asks first ("Turn off Air-Gap for this download?"). After the download, a line says "Air-Gap is on again." Air-Gap comes back on by itself instead of through an offer. A user who ignores the offer would otherwise be left with Air-Gap off. The `/verify-airgap` model already includes the flag's two toggles.
+
+### Options
+
+1. Build the window as proposed above (recommended). It needs the Rust additions above, one capability file, and a Help menu item (`S::GettingStarted`, en and ko).
+2. Build it only in the frontend, as a `Sheet` in main. Progress goes in `localStorage`, there is no drop zone, only **Choose Folder…**, and the count is "N files found so far" from `queued`. Help cannot reopen it, only a link on the empty Search page can. Main's capability would need the model, Air-Gap, and shortcut commands, which widens main.
+3. Use option 1's commands without a new window. The `Sheet` goes in main, which gains the model, Air-Gap, and shortcut permissions. This puts one fewer window in the app, but main gets a wider capability.
+
+### Consequences
+
+- Until one option is chosen, a new user gets started from the empty Search page (Add Folder…), Settings › Models, and the first-indexing view.
+- The onboarding snapshots (4 steps × light/dark × en/ko) are added in the same change that builds the window.
+
+### Amendment (2026-11-29, as built)
+
+- `IndexPhase` has two values, `reading` and `adding_to_search`. The queue knows when a running job is parsed and handed to the embed worker, so it reports these two exactly. It cannot tell a scan from a walk or OCR from text, so `Scanning` and `ReadingScans` were dropped.
+- `open_onboarding` is not a command. Help › Getting Started… opens the window from Rust, and no page needs to.
+- New command `open_airgap_guide()`, the same browser link as Help › How to Verify Air-Gap. The Welcome step needs it, and no window had a way to open it.
+- `AddedFolder.files` is `Option<u32>`: None when the count walk failed, so the page claims nothing. `ingest::parser::INDEXED_EXTENSIONS` lists what the full registry parses, so a folder is counted before any registry exists. A test keeps the list and the registry in step.
+- `capabilities/onboarding-window.json` has no `set_air_gap`, `get_air_gap`, or `open_settings`. The download flag covers Air-Gap, and `get_settings` reports it.
+- Closing the window counts as done and shows the library, so it is shown once. A quit in the middle resumes at the saved step.
+

@@ -40,13 +40,18 @@ pub enum FolderWarning {
     BroadPath,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct AddedFolder {
     pub folder: FolderInfo,
     pub warning: Option<FolderWarning>,
+    /// Files its first scan will index, up to [`ESTIMATE_CAP`]. None if the walk failed.
+    pub files: Option<u32>,
 }
+
+/// Counting stops here, so a huge folder is still added quickly; the UI shows "100,000+".
+pub const ESTIMATE_CAP: u32 = 100_000;
 
 enum Msg {
     Events(DebounceEventResult),
@@ -370,12 +375,20 @@ pub fn add_folder(
     let existing: Vec<PathBuf> = db.folders()?.into_iter().map(|f| f.path.into()).collect();
     let home = std::env::home_dir().and_then(|h| h.canonicalize().ok());
     let warning = check_new_folder(&existing, &root, home.as_deref())?;
+    let indexed = |e: &str| crate::ingest::parser::INDEXED_EXTENSIONS.contains(&e);
+    let files = scanner::count(db, &root, indexed, ESTIMATE_CAP)
+        .inspect_err(|e| tracing::warn!(error = %e, "folder not counted"))
+        .ok();
     let (id, root) = pipeline::register_folder(db, &root)?;
     if let Some(w) = watcher {
         w.add(id, &root);
     }
     let folder = db.folder(id)?.ok_or(WatchError::NotFound)?;
-    Ok(AddedFolder { folder, warning })
+    Ok(AddedFolder {
+        folder,
+        warning,
+        files,
+    })
 }
 
 /// Stops watching the folder, drops its queued jobs, then deletes it and its documents.
@@ -635,6 +648,17 @@ mod tests {
             e.status(folder.id) == FolderStatus::Active && e.found("blueberry") == ["b.txt"]
         });
         assert_eq!(e.found("apricot"), ["a.txt"]);
+    }
+
+    #[test]
+    fn an_added_folder_says_how_many_files_it_will_index() {
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        for f in ["a.txt", "b.pdf", "scan.JPG", "sheet.xlsx", ".notes.md"] {
+            std::fs::write(dir.path().join(f), "x").unwrap();
+        }
+        let added = add_folder(&db, None, dir.path()).unwrap();
+        assert_eq!(added.files, Some(3));
     }
 
     #[test]

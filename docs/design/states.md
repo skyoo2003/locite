@@ -1,0 +1,132 @@
+# State catalog
+
+Every screen and the states DESIGN.md asks each one to design: loading, empty, no results, partial, error, blocked by Air-Gap, and model missing. Each row gives what the user sees, the i18n key that holds the copy (`src/i18n.ts`), and the harness state that renders it. Copy follows [voice.md](voice.md).
+
+Screenshots are at `ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`. To rebuild them, run `pnpm ui:snap` (or `pnpm ui:snap main/first-` for one prefix). A dash in the harness column means the state has no screenshot. The reason is in the row.
+
+"N/A" means the screen has no such state. The row says why.
+
+## Quick search
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Loading | Skeleton rows after 150ms. Nothing before that. | — | `quick-search/loading` |
+| Empty | Two tips, never past queries. | `quick.tipType`, `quick.tipKeys` | `quick-search/empty` |
+| No results | Neutral line. With filters, a hint to drop one. | `search.noResults`, `quick.removeFilter` | `quick-search/no-results`, `quick-search/filters-no-results` |
+| Partial | Results, and "Indexing N files" in the footer. | `quick.indexing` | `quick-search/partial-indexing` |
+| Error | Error banner. Typing again retries. | `search.failed` | `quick-search/error` |
+| Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
+| Blocked by Air-Gap | No model and Air-Gap on: import the file instead, with ↵ to Settings › Models. | `quick.modelMissingAirGap`, `quick.openModels` | `quick-search/airgap-blocked` |
+| Model missing | Line with ↵ to Settings › Models. | `search.modelMissing`, `quick.openModels` | `quick-search/model-missing` |
+
+## Main window
+
+### Search
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Loading | Skeleton rows after 150ms. | — | `main/loading` |
+| Empty, no folders | "Add a folder to search", the promise that nothing leaves the Mac, and **Add Folder…**. | `search.firstRun`, `search.firstRunNote` | `main/first-run` |
+| Empty, first indexing, model not loaded | "Indexing your documents", what to do if the search model is missing, and **Open Settings › Models**. | `first.title`, `first.phase.model` | `main/first-indexing-model` |
+| Empty, first indexing | Progress bar, "N of M documents", the phase, and the time left. | `first.counts`, `first.phase.reading`, `first.eta.*` | `main/first-indexing` |
+| Partial, first indexing | As above, plus "You can already search". | `first.canSearch` | `main/first-indexing-partial` |
+| First indexing finished | Toast: "Indexing finished. N documents are ready to search." | `first.done`, `first.doneBody` | `main/first-indexing-done` |
+| Empty | Search hint with the filter syntax. | `search.placeholder`, `search.hint` | `main/search-empty` |
+| No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |
+| Partial | Results under an info banner: "Still indexing N files." | `search.indexing` | `main/search-partial-indexing` |
+| Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
+| Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
+| Model missing | Banner after a query. | `search.modelMissing` | `main/search-model-missing` |
+
+The first-indexing states show only for a library with no indexed documents when the window first read it. A later rescan never brings them back. `src/library/firstIndex.ts` holds the rule. The time left appears after 3 files and 5 seconds, measured from when indexing was first seen.
+
+### Folder page
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Loading | The sidebar has the folder before the page opens. Failed files fill in when `list_failed_documents` answers. | — | `main/folder` |
+| Empty | "No files failed in this folder." | `folder.noFailed` | `main/folder-paused` |
+| No results | N/A. The page has no query. | — | — |
+| Partial | The sidebar footer shows the progress. Counts update on each progress event. | `footer.indexing` | `main/indexing` |
+| Error | Banner when a pause, a resume, or a retry fails, or when the failed list cannot be read. | `error.generic`, `folders.errorListFailed` | — |
+| Failed file: password-protected PDF | Reason, and "Remove the password in Preview and save the file." | `folders.reason.encrypted`, `folders.reasonHelp.encrypted` | `main/folder-failed-reasons` |
+| Failed file: too large | "Files over 200 MB are skipped. Split it into smaller files." | `folders.reason.too_large`, `folders.reasonHelp.too_large` | `main/folder-failed-reasons` |
+| Failed file: text in a scan not read | "The scan may be blurry or rotated. Scan it again, then retry." | `folders.reason.ocr_failed`, `folders.reasonHelp.ocr_failed` | `main/folder-failed-reasons` |
+| Failed file: damaged, unreadable, unparsed, not added | Reason and next step for each. | `folders.reason.*`, `folders.reasonHelp.*` | `main/folder-failed-reasons` |
+| Folder unavailable (external drive) | Status line: "Cannot be reached. If it is on an external drive, connect the drive." The sidebar icon changes shape. When the drive returns, the watcher rescans it. | `folder.statusUnavailable`, `nav.folderUnavailable` | `main/folder-unavailable` |
+| Folder paused | "Paused, left out of search." **Search in This Folder** is off. | `folder.statusPaused` | `main/folder-paused` |
+| Folder removed elsewhere | "This folder is no longer in the index." | `folder.gone` | — (needs a removal in Settings while the page is open) |
+| Blocked by Air-Gap | N/A. Indexing never uses the network. | — | — |
+| Model missing | The footer says "Waiting for the search model". The folder still lists its files. | `footer.waiting` | `main/first-indexing-model` |
+
+### Ask, Compare, Changes
+
+All three show one neutral "Not in this version yet" page (`planned.*`; `main/ask`, `main/compare`, `main/changes`). They have no other states until their IPC exists (ADR-028, ADR-029).
+
+### Sidebar footer and whole window
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Loading | Toolbar and sidebar with no folders, and nothing in the content area. | — | `main/loading` |
+| No folders | "No folders yet", with an empty ring that does not spin. | `footer.noFolders` | `main/first-run` |
+| Waiting | "Waiting for the search model", with a spinning ring. | `footer.waiting` | `main/first-indexing-model` |
+| Indexing | Ring and "Indexing N/M". The popover adds the schedule. | `footer.indexing`, `schedule.*` | `main/indexing` |
+| Paused | "Paused N/M". | `footer.paused` | `main/indexing-paused` |
+| Error | The folder list did not load: an error banner with **Try Again**, which reads folders, settings, and the index status again. | `folders.listFailed`, `error.retry` | `main/backend-error` |
+| Adding a folder failed | Error banner near the top of the content. | `folders.error.*` | `main/add-folder-error` |
+| Broad folder added | Info banner: "This is a large folder… You can search while it runs." | `folders.broadPath` | `main/add-folder-broad-path` |
+| Air-Gap off | Amber shield in the toolbar. | `airgap.off` | `main/airgap-off` |
+| Sponsor milestone | A quiet gray inline banner at the top of the content. It shows in one session only and closes with ×. | `banner.text`, `banner.open` | `main/sponsor-banner` |
+
+## Settings window
+
+| Pane | State | What the user sees | Copy | Harness |
+|---|---|---|---|---|
+| All | Loading | Controls render disabled until their command answers. | — | `settings/loading` |
+| All | Error | Each group says what it could not read. | `folders.listFailed`, `models.listFailed`, `security.readFailed`, `shortcut.readFailed` | `settings/backend-error` |
+| General | Update available | "Version N is available." and **Install and Restart**. | `update.available`, `update.install` | `settings/general-update-available` |
+| General | Update error | What failed and to try later. Signature failures say nothing was installed. | `update.error.*` | `settings/general-update-error` |
+| General | Blocked by Air-Gap | **Check for Updates** is off, with "Air-Gap is on, so update checks are off." | `update.airGapOnNote` | `settings/general` |
+| General | Delete all indexes | A destructive alert that lists what goes and what stays. | `delete.*` | `settings/general-delete-confirm` |
+| General | Export failed | Inline status under the button. | `diag.failed` | `settings/general-export-failed` |
+| Folders & Indexing | Empty | "No folders yet. Add one to start indexing." | `folders.empty` | `settings/folders-first-run` |
+| Folders & Indexing | Failed files | Each file, its reason, what to do, and **Retry**. | `folders.reason.*`, `folders.reasonHelp.*` | `settings/folders-errors` |
+| Folders & Indexing | Unavailable folder | "(unavailable)" after the counts. | `folders.unavailable` | `settings/folders` |
+| Folders & Indexing | Errors | Overlap, missing, unreadable, invalid hours. | `folders.error.*` | `settings/folders-add-error` |
+| Folders & Indexing | Partial | The schedule line says what runs and why. | `schedule.*` | `settings/folders-schedule` |
+| Folders & Indexing | Model missing | "Indexing starts once the search model loads." | `folders.progress.waiting` | `settings/folders-first-run` |
+| Models | Model missing | The first-run group: size, two ways to install, and the file list for a manual import. | `models.firstRun.*` | `settings/models-first-run` |
+| Models | Blocked by Air-Gap | The primary button reads "Turn off Air-Gap for this download". Air-Gap turns back on when the download ends. | `models.firstRun.downloadAirGap`, `models.firstRun.airGapNote`, `models.airGapOnNote` | `settings/models-first-run` |
+| Models | Downloading | Progress bar, percent, and **Cancel**. | `models.downloading` | `settings/models-downloading` |
+| Models | Integrity check failed | "The file did not pass its integrity check, so it was not installed." | `models.error.hashMismatch` | `settings/models-hash-mismatch` |
+| Models | Other errors | Not in the catalog, cancelled, download stopped. | `models.error.*` | — |
+| Privacy & Air-Gap | On, off | Switch and what each state allows. | `security.airGapOn`, `security.airGapOff` | `settings/privacy`, `settings/privacy-airgap-off` |
+| Shortcuts | Conflict | "{keys} is in use by another app…" | `shortcut.unregistered` | `settings/shortcuts-conflict` |
+| Appearance | — | No waiting or error state beyond the shared ones. | — | `settings/appearance` |
+| Sponsor | Blocked by Air-Gap | A QR code and the address instead of opening the browser. | `sponsor.qrHint` | `settings/sponsor-qr` |
+| About | Error | "Could not read this text." under a disclosure. | `about.readFailed` | — |
+
+## Onboarding window
+
+It opens at launch on a fresh install, until it is done. **Help › Getting Started…** reopens it. Each step has **Skip**, and each move saves the step in Rust (`set_onboarding`). Closing the window counts as done and shows the library. ADR-030 has the contract.
+
+| Step | State | What the user sees | Copy | Harness |
+|---|---|---|---|---|
+| Welcome | Default | What the app does, "Nothing leaves your Mac.", and **How to Verify This**. | `onb.welcome.*` | `onboarding/welcome` |
+| Add a folder | Empty | A drop zone and **Choose Folder…**. | `onb.folder.body`, `onb.folder.drop` | `onboarding/folder` |
+| Add a folder | Drag over | The zone turns accent: "Release to add this folder". | `onb.folder.dropActive` | `onboarding/folder-drop-hover` |
+| Add a folder | Added | "Added Work." and the estimate: "About 4,210 files to index." | `onb.folder.added`, `onb.folder.files*` | `onboarding/folder-added` |
+| Add a folder | Broad folder | A warning banner with the estimate. | `folders.broadPath`, `onb.folder.filesMany` | `onboarding/folder-broad` |
+| Add a folder | Error | Overlap, missing, or unreadable, as in Settings. | `folders.error.*` | `onboarding/folder-drop-error` |
+| Get the search model | Offer | The model's name, size, and license, then **Download (size)** and **Import from File…** side by side. | `onb.model.*` | `onboarding/model` |
+| Get the search model | Blocked by Air-Gap | Download asks first: "Turn off Air-Gap for this download?" Cancel changes nothing. | `onb.model.confirm*` | `onboarding/model-confirm` |
+| Get the search model | Downloading | A progress bar, the percentage, and **Cancel**. | `models.downloading` | `onboarding/model-downloading` |
+| Get the search model | Installed | "The search model is installed." and "Air-Gap is on again." | `onb.model.installed`, `onb.model.airGapBack` | `onboarding/model-installed` |
+| Get the search model | Imported | "The file passed its integrity check." and what was installed. | `onb.model.hashOk`, `models.installed` | `onboarding/model-imported` |
+| Get the search model | Integrity check failed | The hash mismatch message. Nothing is installed. | `models.error.hashMismatch` | `onboarding/model-hash-mismatch` |
+| Try it | Indexing | The shortcut with **Change…**, a search field, and "N of M documents indexed". | `onb.try.*` | `onboarding/try` |
+| Try it | Results | Up to 5 passages from what is indexed so far. | — | `onboarding/try-results` |
+| Try it | Model missing | "Search starts once the search model is installed. Go back a step to get it." | `onb.try.noModel` | `onboarding/try-no-model` |
+| Try it | Shortcut in use | "No shortcut yet", with **Change…** to pick another. | `onb.try.noShortcut`, `shortcut.inUse` | `onboarding/try-shortcut-conflict` |
+
+`src/onboarding/OnboardingWindow.test.tsx` runs a fresh profile from launch to a first result through these steps alone, on the harness mock.

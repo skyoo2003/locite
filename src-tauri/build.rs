@@ -26,6 +26,8 @@ const COMMANDS: &[&str] = &[
     "set_schedule",
     "get_settings",
     "set_air_gap",
+    "set_onboarding",
+    "open_airgap_guide",
     "set_shortcut",
     "set_supporter",
     "set_theme",

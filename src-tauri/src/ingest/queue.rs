@@ -65,6 +65,18 @@ pub struct IndexProgress {
     pub done: u32,
     pub failed: u32,
     pub paused: bool,
+    /// What the running jobs are doing; None when nothing runs.
+    pub phase: Option<IndexPhase>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum IndexPhase {
+    /// A parse worker is reading a file (text, PDF, or a scan through OCR).
+    Reading,
+    /// Every running job is parsed and waits for, or is in, the embedder.
+    AddingToSearch,
 }
 
 /// How many parse workers may run at once, from 0 (none) to the number spawned.
@@ -121,6 +133,13 @@ enum Slot {
     },
 }
 
+/// Which worker settles a job.
+#[derive(PartialEq, Eq)]
+enum Stage {
+    Parse,
+    Embed,
+}
+
 #[derive(Default)]
 struct State {
     order: VecDeque<Key>,
@@ -128,6 +147,8 @@ struct State {
     delayed: Vec<Key>,
     slots: HashMap<Key, Slot>,
     running: u32,
+    /// Running jobs handed to the embed worker: parsed, waiting for or in the embedder.
+    embedding: u32,
     done: u32,
     failed: u32,
     paused: bool,
@@ -169,6 +190,11 @@ impl State {
             done: self.done,
             failed: self.failed,
             paused: self.paused,
+            phase: match (self.running, self.embedding) {
+                (0, _) => None,
+                (r, e) if r > e => Some(IndexPhase::Reading),
+                _ => Some(IndexPhase::AddingToSearch),
+            },
         }
     }
 }
@@ -483,6 +509,9 @@ impl Shared {
                 ) {
                     Ok(Prepared::Skip(_)) => Ok(Settle::Done),
                     Ok(Prepared::Ready(parsed)) => {
+                        let mut st = self.lock();
+                        st.embedding += 1;
+                        self.changed(st);
                         // The embed worker settles it. It only exits after every sender
                         // is gone, so a send never fails.
                         let _ = tx.send((job, attempts, parsed));
@@ -496,7 +525,7 @@ impl Shared {
                     Err(e) => Err(e),
                 },
             };
-            self.settle(job, attempts, result);
+            self.settle(job, attempts, result, Stage::Parse);
         }
     }
 
@@ -512,7 +541,7 @@ impl Shared {
             } else {
                 self.embed_and_commit(parsed)
             };
-            self.settle(job, attempts, result);
+            self.settle(job, attempts, result, Stage::Embed);
         }
     }
 
@@ -539,9 +568,18 @@ impl Shared {
         Ok(())
     }
 
-    fn settle(&self, job: IndexJob, attempts: u32, result: Result<Settle, PipelineError>) {
+    fn settle(
+        &self,
+        job: IndexJob,
+        attempts: u32,
+        result: Result<Settle, PipelineError>,
+        stage: Stage,
+    ) {
         let mut st = self.lock();
         st.running -= 1;
+        if stage == Stage::Embed {
+            st.embedding -= 1;
+        }
         let key = job.key();
         let rerun = match st.slots.remove(&key) {
             Some(Slot::Running { rerun }) => rerun,
@@ -1067,9 +1105,23 @@ mod tests {
         assert!(!q.wait_idle(Duration::from_millis(300)));
         assert_eq!(embedder.calls.load(Ordering::SeqCst), 0);
         assert_eq!(q.progress().running, 2, "both parsed, waiting to embed");
+        assert_eq!(q.progress().phase, Some(IndexPhase::AddingToSearch));
         q.set_embedding(true);
         assert!(q.wait_idle(WAIT));
         assert_eq!(q.progress().done, 2);
+        assert_eq!(q.progress().phase, None);
+    }
+
+    #[test]
+    fn phase_is_reading_while_any_running_job_is_unparsed() {
+        let st = |running, embedding| State {
+            running,
+            embedding,
+            ..State::default()
+        };
+        assert_eq!(st(0, 0).progress().phase, None);
+        assert_eq!(st(3, 1).progress().phase, Some(IndexPhase::Reading));
+        assert_eq!(st(2, 2).progress().phase, Some(IndexPhase::AddingToSearch));
     }
 
     #[test]

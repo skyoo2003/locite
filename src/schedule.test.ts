@@ -14,7 +14,7 @@ describe("scheduleText", () => {
 				plan: { parseWorkers: 1, embedding: false },
 			}),
 		).toBe(
-			"Interactive: Search is open, so indexing yields to it. (1 worker, embedding waits)",
+			"Interactive: Search is open, so indexing yields to it. (1 file at a time, search data added later)",
 		);
 		expect(
 			scheduleText({

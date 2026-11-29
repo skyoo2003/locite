@@ -225,6 +225,7 @@ export function FolderAndSchedulePanel() {
 												{d.relPath}
 											</span>{" "}
 											<em>{t(`folders.reason.${d.reason}`)}</em>{" "}
+											{t(`folders.reasonHelp.${d.reason}`)}{" "}
 											<Button
 												size="small"
 												disabled={busy || !f.enabled}

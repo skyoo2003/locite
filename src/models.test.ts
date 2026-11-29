@@ -47,8 +47,8 @@ describe("models", () => {
 
 	it("explains why a download was refused", () => {
 		expect(modelErrorText({ code: "air_gap_enabled", message: "" })).toMatch(/Air-Gap/);
-		expect(modelErrorText({ code: "hash_mismatch", message: "" })).toMatch(/SHA-256/);
-		expect(modelErrorText(new Error("x"))).toMatch(/went wrong/);
+		expect(modelErrorText({ code: "hash_mismatch", message: "" })).toMatch(/integrity check/);
+		expect(modelErrorText(new Error("x"))).toMatch(/did not finish/);
 	});
 
 	it("lists the files an import still needs", () => {

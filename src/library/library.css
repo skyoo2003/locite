@@ -283,12 +283,25 @@
 	grid-template-columns: minmax(0, 1fr) auto auto;
 	align-items: center;
 	gap: var(--space-12);
-	min-height: 32px;
+	min-height: 44px;
 	padding: var(--space-4) var(--space-12);
 }
 
 .folder-failed li + li {
 	border-top: 1px solid var(--border-subtle);
+}
+
+.first-index {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+	width: min(360px, 100%);
+}
+
+.folder-failed-file {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
 }
 
 .folder-failed code {

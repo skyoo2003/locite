@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { FolderPlus, SearchX, TextSearch } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { FolderPlus, Hourglass, SearchX, TextSearch } from "lucide-react";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { SearchResultCard } from "../components/SearchResultCard";
 import { t } from "../i18n";
@@ -8,9 +9,12 @@ import type { SearchHit } from "../ipc/SearchHit";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { ProgressBar } from "../ui/ProgressBar";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Skeleton } from "../ui/Skeleton";
 import { Tag } from "../ui/Tag";
+import { Text } from "../ui/Text";
+import type { FirstIndex } from "./firstIndex";
 import { removeFilter, type Sort, versionCount } from "./resultList";
 import { SearchDetail } from "./SearchDetail";
 import type { LibrarySearch } from "./useLibrarySearch";
@@ -23,6 +27,8 @@ type Props = {
 	pending: number;
 	/** Set only when no folder is registered: the empty query then invites adding one. */
 	onAddFolder?: () => void;
+	/** Set while an empty library indexes for the first time: shown in place of the hint. */
+	firstIndex?: FirstIndex | null;
 };
 
 const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
@@ -35,6 +41,7 @@ export function SearchPage({
 	search,
 	pending,
 	onAddFolder,
+	firstIndex,
 }: Props) {
 	const {
 		update,
@@ -73,6 +80,7 @@ export function SearchPage({
 				}
 			/>
 		);
+	if (!query.trim() && firstIndex) return <FirstIndexing state={firstIndex} />;
 	if (!query.trim())
 		return (
 			<EmptyState
@@ -201,5 +209,40 @@ export function SearchPage({
 				{status}
 			</p>
 		</div>
+	);
+}
+
+function FirstIndexing({ state }: { state: FirstIndex }) {
+	if (state.phase === "model")
+		return (
+			<EmptyState
+				icon={Hourglass}
+				title={t("first.title")}
+				description={t("first.phase.model")}
+				action={
+					<Button
+						onClick={() => void invoke("open_settings", { pane: "models" })}
+					>
+						{t("quick.openModels")}
+					</Button>
+				}
+			/>
+		);
+	const done = t("first.counts", { done: state.finished, total: state.total });
+	return (
+		<EmptyState
+			icon={Hourglass}
+			title={t("first.title")}
+			description={t(`first.phase.${state.phase}`)}
+			action={
+				<div className="first-index">
+					<ProgressBar label={done} value={state.finished / state.total} />
+					<Text tone="secondary">
+						{done} · {state.eta}
+					</Text>
+					{state.canSearch && <Text>{t("first.canSearch")}</Text>}
+				</div>
+			}
+		/>
 	);
 }

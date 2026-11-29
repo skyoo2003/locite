@@ -88,6 +88,11 @@ pub trait Parser: Send + Sync {
 /// A parser and the magic prefix its files must start with, if any.
 type Entry = (Option<&'static [u8]>, Box<dyn Parser>);
 
+/// Lowercase extensions that [`ParserRegistry::full`] indexes, for counting a folder before any
+/// registry exists (the first-run estimate). A test keeps the two in step.
+pub const INDEXED_EXTENSIONS: &[&str] =
+    &["txt", "md", "markdown", "docx", "png", "jpg", "jpeg", "pdf"];
+
 pub struct ParserRegistry {
     parsers: Vec<Entry>,
 }
@@ -636,6 +641,22 @@ pub(crate) mod tests {
         std::fs::write(dir.path().join(name), bytes).unwrap();
         let p = ScopedPath::new(dir.path(), Path::new(name)).unwrap();
         (dir, p)
+    }
+
+    #[test]
+    fn indexed_extensions_are_the_full_registrys() {
+        let pdfium =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/pdfium/lib/libpdfium.dylib");
+        let full = ParserRegistry::full(&pdfium);
+        for ext in INDEXED_EXTENSIONS {
+            assert!(full.supports(ext), "{ext} has no parser");
+        }
+        for ext in ["xlsx", "pptx", "rtf", "html", "gif", "heic", "doc"] {
+            assert!(
+                !full.supports(ext),
+                "{ext} has a parser: add it to INDEXED_EXTENSIONS"
+            );
+        }
     }
 
     fn parse(bytes: &[u8], name: &str) -> Result<ParsedDocument, ParseError> {
