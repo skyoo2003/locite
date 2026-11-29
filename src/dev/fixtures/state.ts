@@ -79,6 +79,7 @@ export function baseFixture(): Fixture {
 			supporter: false,
 			theme: "system",
 			accent: "system",
+			textSize: "default",
 			sponsorBanner: false,
 			onboarding: "done",
 		},

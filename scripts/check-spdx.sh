@@ -28,7 +28,7 @@ while IFS= read -r f; do
   rm -f "$tmp"
   echo "fixed: $f"
 done < <(git ls-files -- '*.rs' '*.ts' '*.tsx' '*.js' '*.mjs' '*.swift' '*.sh' \
-  ':!src/ipc/*' ':!src/brand.ts' ':!*.d.ts')
+  ':!src/ipc/*' ':!src/brand.ts' ':!src/ui/shortcuts.ts' ':!*.d.ts')
 
 if [ "$missing" -ne 0 ]; then
   echo "check-spdx: files above lack '$ID'; run scripts/check-spdx.sh --fix" >&2

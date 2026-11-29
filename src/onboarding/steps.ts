@@ -23,8 +23,6 @@ const ESTIMATE_CAP = 100_000;
 /** The estimate under an added folder; null when the walk failed, so nothing is claimed. */
 export function filesText(files: number | null): string | null {
 	if (files === null) return null;
-	if (files === 0) return t("onb.folder.filesNone");
 	if (files >= ESTIMATE_CAP) return t("onb.folder.filesMany");
-	if (files === 1) return t("onb.folder.filesOne");
-	return t("onb.folder.files", { count: files.toLocaleString() });
+	return t("onb.folder.files", { count: files });
 }

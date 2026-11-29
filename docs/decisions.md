@@ -1025,3 +1025,28 @@ The brief says: confirm before turning Air-Gap off, download, then offer to turn
 - `capabilities/onboarding-window.json` has no `set_air_gap`, `get_air_gap`, or `open_settings`. The download flag covers Air-Gap, and `get_settings` reports it.
 - Closing the window counts as done and shows the library, so it is shown once. A quit in the middle resumes at the saved step.
 
+
+## ADR-031. Accessibility, localization, and visual regression checks (D9)
+
+- Date: 2026-11-29
+- Status: Accepted
+- Design: docs/design/DESIGN.md, docs/design/qa-checklist.md
+
+### Context
+
+The D9 brief asks for VoiceOver and keyboard access on every screen, Reduce Motion, Increase Contrast, Reduce Transparency, a Text size setting, axe on every harness page in CI, a lint for hard-coded UI strings, ICU plurals, Intl with the app locale, a pseudo-locale, committed visual baselines, a real-window checklist, and landing screenshots. It names `src/ui/shortcuts.ts` as the one source for the menu bar and the shortcut sheet.
+
+### Decisions
+
+1. **Shortcuts live in Rust and are generated into TypeScript.** The menu bar is built in Rust before any web page loads, so TypeScript cannot feed it. `src-tauri/src/shortcuts.rs` holds plain consts that `desktop/menu.rs` uses, and `build.rs` writes `src/ui/shortcuts.ts` from them, as it does `brand.ts`. The sheet (⌘/ and Settings › Shortcuts), the quick-search footer, `keyCommand`, and ⌘[ ⌘] read the generated table. CI's drift check covers the file.
+2. **`Appearance` gains `textSize` and `reduceTransparency`.** `TextSize` (small, default, large) is a JSON setting like the theme, written by the new `set_text_size` command (Settings window only). `reduceTransparency` is `NSWorkspace.accessibilityDisplayShouldReduceTransparency`, read whenever `Appearance` is built and sent as `ui://reduce-transparency` (a bool) on `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`. While it is on, the page drops `data-vibrancy`, so the sidebar and the quick-search panel paint opaque. Text size sets `data-text-size`, and tokens.css scales every text style and `--hit-height` by `--text-scale` (12/13 or 15/13). The objc2-app-kit features `NSWorkspace` and `NSAccessibility` were added. No new crate.
+3. **ICU MessageFormat, the plural subset, in `src/i18n.ts`.** `{n, plural, =0 {…} one {# file} other {# files}}` with `Intl.PluralRules` and `Intl.NumberFormat` for the app locale, and every number argument formatted. About 60 lines and a test, instead of `intl-messageformat` and its parser. Not supported: `select`, `selectordinal`, nested plurals. Add the library if a message needs them.
+4. **The app locale is the catalog's language.** It takes the system region only when the region's language matches the catalog (`ko-KR` with ko). A French Mac gets English text with English dates and numbers, not English words with French digits.
+5. **The string lint is a Biome GritQL plugin** (`lint/no-hardcoded-ui-strings.grit`), run by `pnpm lint` on shipped TSX. It flags letters in JSX text, string children, and read-aloud props (`aria-label`, `title`, `placeholder`, `label`, …). Fixtures in `lint/fixtures/` pin what it catches.
+6. **`pnpm ui:axe` checks three things on every harness state.** axe-core in light and dark, en and ko. A keyboard pass in light en: Option-Tab, which reaches every control as Tab does once macOS Keyboard Navigation is on, must reach every control, show a ring on each, and stay inside an open dialog. A clipping pass in `en-XA` (accented and about 40% longer) at Default and Large text size: no pseudo text may be cut by an `overflow: hidden` box, run past the window, or spill out of the box that lays it out. A file or folder name beside UI text may still truncate. Four workers, under 10 minutes.
+7. **Visual baselines are committed PNGs compared in WebKit.** `pnpm ui:snap --check` photographs 10 key states and diffs each against `ui-baselines/` in a canvas, with 24/255 per-channel tolerance and at most 0.02% of pixels (a 1px radius change on the main window is 0.02%). No image dependency. CI runs it on `macos-26`, the OS the baselines were taken on, because system fonts render differently across macOS versions. `pnpm ui:snap --update` accepts an intended change.
+8. **Vite runs the harness with no watcher and no HMR.** An edit during a run reloaded a frame onto no mock IPC and hung the run. This was also the likely cause of D7's 42-minute `ui:snap` hang.
+
+### Not done
+
+Ask and Compare do not exist (ADR-028, ADR-029). There is no streamed answer to announce, no "Ask answered" or Compare baseline, and no landing shot of either. `useSentences` in `src/ui/LiveRegion.tsx` is ready for the streamed answer.

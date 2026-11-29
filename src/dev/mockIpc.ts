@@ -32,6 +32,7 @@ import type { SearchResults } from "../ipc/SearchResults";
 import type { Settings } from "../ipc/Settings";
 import type { SettingsPane } from "../ipc/SettingsPane";
 import type { SponsorLink } from "../ipc/SponsorLink";
+import type { TextSize } from "../ipc/TextSize";
 import type { Theme } from "../ipc/Theme";
 
 export const MOCK_MARKER = "__LOCITE_MOCK_IPC__";
@@ -63,6 +64,7 @@ export type Commands = {
 	set_shortcut: (a: { shortcut: string }) => Settings;
 	set_supporter: (a: { on: boolean }) => Settings;
 	set_theme: (a: { theme: Theme }) => Settings;
+	set_text_size: (a: { size: TextSize }) => Settings;
 	set_accent: (a: { accent: Accent }) => Settings;
 	get_appearance: () => Appearance;
 	dismiss_sponsor_banner: () => Settings;
@@ -136,7 +138,9 @@ function handlers(f: Fixture): Commands {
 	const appearance = (): Appearance => ({
 		theme: f.settings.theme,
 		accent: f.settings.accent,
+		textSize: f.settings.textSize,
 		systemAccent: f.systemAccent,
+		reduceTransparency: false,
 	});
 	// As appearance.rs does: a theme or accent change reaches every window as an event.
 	const appearanceChanged = (s: Settings) => {
@@ -227,6 +231,7 @@ function handlers(f: Fixture): Commands {
 			}),
 		set_theme: ({ theme }) => appearanceChanged(settings({ theme })),
 		set_accent: ({ accent }) => appearanceChanged(settings({ accent })),
+		set_text_size: ({ size }) => appearanceChanged(settings({ textSize: size })),
 		get_appearance: appearance,
 		dismiss_sponsor_banner: () => settings({ sponsorBanner: false }),
 		open_sponsor: () => (f.settings.airGap ? f.sponsorQr : { kind: "browser" }),

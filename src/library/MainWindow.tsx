@@ -57,6 +57,8 @@ import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "./ShortcutTable";
 import { useLibrarySearch } from "./useLibrarySearch";
 import { useStoredNumber } from "./useStoredNumber";
+import { accelKeys } from "../ui/KeyboardShortcut";
+import { SHORTCUTS } from "../ui/shortcuts";
 import "./library.css";
 
 // Must match `ingest::queue::PROGRESS_EVENT`, `desktop::menu::MENU_EVENT`, `desktop::AIR_GAP_EVENT`.
@@ -75,8 +77,7 @@ const folderItem = (f: FolderInfo): SidebarItem => ({
 	id: routeKey({ kind: "folder", id: f.id }),
 	label: f.label,
 	// Shape, not color, tells the states apart; the folder page says it in words.
-	icon:
-		f.status === "unavailable" ? FolderX : f.enabled ? Folder : PauseCircle,
+	icon: f.status === "unavailable" ? FolderX : f.enabled ? Folder : PauseCircle,
 	count: f.documents,
 });
 
@@ -114,7 +115,12 @@ export function MainWindow() {
 				setFirstRun((v) => v ?? fs.every((f) => f.documents === 0));
 				setFolders(fs);
 			},
-			() => setNotice({ tone: "error", text: t("folders.listFailed"), retry: true }),
+			() =>
+				setNotice({
+					tone: "error",
+					text: t("folders.listFailed"),
+					retry: true,
+				}),
 		);
 	}, []);
 	const loadSettings = useCallback(() => {
@@ -212,7 +218,8 @@ export function MainWindow() {
 	}, [navigate, focusSearch, addFolder]);
 
 	// This window → the menu bar's enabled items.
-	const hasSelectedHit = route.kind === "search" && search.current !== undefined;
+	const hasSelectedHit =
+		route.kind === "search" && search.current !== undefined;
 	useEffect(() => {
 		const context: MenuContext = {
 			section: section(route),
@@ -226,9 +233,11 @@ export function MainWindow() {
 	// ⌘[ and ⌘] as in Finder; the menu bar has no Go menu.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (!e.metaKey || (e.key !== "[" && e.key !== "]")) return;
+			// ⌘ and the bracket character only: on German and Nordic layouts [ itself needs ⌥.
+			const back = e.metaKey && e.key === accelKeys(SHORTCUTS.back.accel).key;
+			if (!back && !(e.metaKey && e.key === accelKeys(SHORTCUTS.forward.accel).key)) return;
 			e.preventDefault();
-			setHistory((h) => go(h, e.key === "[" ? -1 : 1));
+			setHistory((h) => go(h, back ? -1 : 1));
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
@@ -237,7 +246,10 @@ export function MainWindow() {
 	const pending = status ? status.progress.queued + status.progress.running : 0;
 	if (status?.indexing && pending > 0 && !start.current)
 		start.current = { at: Date.now(), finished: counts(status).finished };
-	const first = folders?.length && firstRun ? firstIndex(status, start.current, Date.now()) : null;
+	const first =
+		folders?.length && firstRun
+			? firstIndex(status, start.current, Date.now())
+			: null;
 
 	// The first indexing just ended: say so once, then the page shows the usual hint.
 	const wasFirst = useRef(false);
@@ -278,63 +290,69 @@ export function MainWindow() {
 
 	const content = (
 		<div className="library-main">
-			<Toolbar
-				label={t("toolbar.label")}
-				inset={!sidebarVisible}
-				leading={
-					<>
-						<IconButton
-							label={t("toolbar.back")}
-							icon={ChevronLeft}
-							disabled={history.index === 0}
-							onClick={() => setHistory((h) => go(h, -1))}
+			<header>
+				<Toolbar
+					label={t("toolbar.label")}
+					inset={!sidebarVisible}
+					leading={
+						<>
+							<IconButton
+								label={t("toolbar.back")}
+								icon={ChevronLeft}
+								disabled={history.index === 0}
+								onClick={() => setHistory((h) => go(h, -1))}
+							/>
+							<IconButton
+								label={t("toolbar.forward")}
+								icon={ChevronRight}
+								disabled={history.index === history.stack.length - 1}
+								onClick={() => setHistory((h) => go(h, 1))}
+							/>
+						</>
+					}
+					center={
+						<SearchField
+							ref={field}
+							className="library-search-field"
+							role="combobox"
+							aria-label={t("search.label")}
+							aria-expanded={search.hits.length > 0 && route.kind === "search"}
+							aria-controls="results"
+							aria-activedescendant={
+								route.kind === "search" && search.current
+									? `hit-${search.selected}`
+									: undefined
+							}
+							placeholder={t("search.placeholder")}
+							clearLabel={t("ui.clear")}
+							value={query}
+							onChange={(v) => {
+								setQuery(v);
+								if (route.kind !== "search") navigate({ kind: "search" });
+							}}
+							onKeyDown={route.kind === "search" ? search.onKeyDown : undefined}
 						/>
-						<IconButton
-							label={t("toolbar.forward")}
-							icon={ChevronRight}
-							disabled={history.index === history.stack.length - 1}
-							onClick={() => setHistory((h) => go(h, 1))}
-						/>
-					</>
-				}
-				center={
-					<SearchField
-						ref={field}
-						className="library-search-field"
-						role="combobox"
-						aria-label={t("search.label")}
-						aria-expanded={search.hits.length > 0 && route.kind === "search"}
-						aria-controls="results"
-						aria-activedescendant={
-							route.kind === "search" && search.current
-								? `hit-${search.selected}`
-								: undefined
-						}
-						placeholder={t("search.placeholder")}
-						clearLabel={t("ui.clear")}
-						value={query}
-						onChange={(v) => {
-							setQuery(v);
-							if (route.kind !== "search") navigate({ kind: "search" });
-						}}
-						onKeyDown={route.kind === "search" ? search.onKeyDown : undefined}
-					/>
-				}
-				trailing={
-					<>
-						<AirGapIndicator
-							on={settings?.airGap ?? true}
-							label={settings?.airGap === false ? t("airgap.off") : t("airgap.on")}
-							onClick={() => void invoke("open_settings", { pane: "privacy" })}
-						/>
-						<IconButton
-							label={t("toolbar.addFolder")}
-							icon={Plus}
-							onClick={() => void addFolder()}
-						/>
-					</>
-				}
-			/>
+					}
+					trailing={
+						<>
+							<AirGapIndicator
+								on={settings?.airGap ?? true}
+								label={
+									settings?.airGap === false ? t("airgap.off") : t("airgap.on")
+								}
+								onClick={() =>
+									void invoke("open_settings", { pane: "privacy" })
+								}
+							/>
+							<IconButton
+								label={t("toolbar.addFolder")}
+								icon={Plus}
+								onClick={() => void addFolder()}
+							/>
+						</>
+					}
+				/>
+			</header>
 			<main className="library-content" data-route={route.kind}>
 				<SponsorBanner />
 				{notice && (
@@ -350,7 +368,10 @@ export function MainWindow() {
 										setNotice(null);
 										loadFolders();
 										loadSettings();
-										invoke<IndexStatus>("get_index_status").then(setStatus, () => {});
+										invoke<IndexStatus>("get_index_status").then(
+											setStatus,
+											() => {},
+										);
 									}}
 								>
 									{t("error.retry")}
@@ -396,12 +417,16 @@ export function MainWindow() {
 
 	return (
 		<ToastProvider label={t("ui.notifications")}>
-			<div className="library" data-sidebar={sidebarVisible ? "shown" : "hidden"}>
+			<div
+				className="library"
+				data-sidebar={sidebarVisible ? "shown" : "hidden"}
+			>
 				{sidebarVisible ? (
 					<SplitView
 						size={sidebarWidth}
 						onSizeChange={setSidebarWidth}
 						dividerLabel={t("ui.resize")}
+						leadingLabel={t("nav.sidebar")}
 						leading={sidebar}
 						trailing={content}
 					/>
@@ -415,7 +440,9 @@ export function MainWindow() {
 				>
 					<ShortcutTable
 						quickSearch={
-							settings?.shortcutRegistered ? formatShortcut(settings.shortcut) : null
+							settings?.shortcutRegistered
+								? formatShortcut(settings.shortcut)
+								: null
 						}
 					/>
 				</Sheet>

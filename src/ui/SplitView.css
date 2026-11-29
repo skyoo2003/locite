@@ -11,17 +11,24 @@
 	overflow: hidden;
 }
 
-.split-view-divider {
+.split-view-leading {
 	position: relative;
+}
+
+/* The leading pane's 1px trailing edge. */
+.split-view-divider {
+	position: absolute;
+	inset: 0 0 0 auto;
 	z-index: 1;
+	width: 1px;
 	background: var(--border-subtle);
 	touch-action: none;
 }
 
-/* A wider invisible hit area over the 1px hairline. */
+/* A wider invisible hit area over the hairline, inside the pane that clips it. */
 .split-view-divider::before {
 	content: "";
 	position: absolute;
-	inset: 0 -4px;
+	inset: 0 0 0 -7px;
 	cursor: col-resize;
 }

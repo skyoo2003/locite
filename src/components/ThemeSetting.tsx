@@ -7,10 +7,12 @@ import { Group, Row } from "../settings/Form";
 import { Select } from "../ui/Select";
 import type { Accent } from "../ipc/Accent";
 import type { Settings } from "../ipc/Settings";
+import type { TextSize } from "../ipc/TextSize";
 import type { Theme } from "../ipc/Theme";
 
 const THEMES: Theme[] = ["system", "light", "dark", "oled_dark", "terminal"];
 const ACCENTS: Accent[] = ["system", "brand"];
+const TEXT_SIZES: TextSize[] = ["small", "default", "large"];
 
 // Every theme is open to everyone (absolute rule 8). Rust saves the choice and emits
 // `ui://appearance`, which src/ui/appearance.ts applies in every window.
@@ -45,6 +47,17 @@ export function ThemeSetting() {
 					}))}
 					onValueChange={(accent) =>
 						invoke<Settings>("set_accent", { accent }).then(setSettings)
+					}
+				/>
+			</Row>
+			<Row label={t("textSize.label")}>
+				<Select
+					label={t("textSize.label")}
+					value={settings?.textSize ?? "default"}
+					disabled={!settings}
+					options={TEXT_SIZES.map((v) => ({ value: v, label: t(`textSize.${v}`) }))}
+					onValueChange={(size) =>
+						invoke<Settings>("set_text_size", { size }).then(setSettings)
 					}
 				/>
 			</Row>

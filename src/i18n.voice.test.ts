@@ -6,7 +6,7 @@ import { catalogs, type MessageKey } from "./i18n";
 const JARGON =
 	/embedding|chunk|\bIPC\b|vector|rerank|worker|SHA-256|checksum|임베딩|청크|벡터|리랭커|작업자|인덱스|인덱싱/i;
 const placeholders = (s: string) =>
-	[...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+	[...new Set([...s.matchAll(/\{(\w+)[,}]/g)].map((m) => m[1]))].sort();
 
 describe("UI strings follow voice.md", () => {
 	for (const [lang, messages] of Object.entries(catalogs)) {

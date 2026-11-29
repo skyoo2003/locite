@@ -52,6 +52,13 @@
 	gap: var(--space-8);
 	margin-top: var(--space-8);
 }
+/* A label longer than the alert is wide wraps inside its button. */
+.alert-buttons .btn {
+	height: auto;
+	min-height: 24px;
+	padding-block: 3px;
+	white-space: normal;
+}
 
 @keyframes alert-in {
 	from {

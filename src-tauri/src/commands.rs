@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use tauri_plugin_dialog::DialogExt;
 
-use crate::appearance::{Accent, Appearance, Theme};
+use crate::appearance::{Accent, Appearance, TextSize, Theme};
 use crate::brand;
 use crate::desktop::{self, ShortcutError};
 use crate::error::{AppError, ErrorCode};
@@ -480,6 +480,7 @@ pub struct Settings {
     /// Every theme is selectable by everyone.
     pub theme: Theme,
     pub accent: Accent,
+    pub text_size: TextSize,
     /// Show the one-time milestone banner: 100 searches or 100 indexed documents, not dismissed.
     pub sponsor_banner: bool,
     pub onboarding: desktop::OnboardingStep,
@@ -488,6 +489,7 @@ pub struct Settings {
 const SUPPORTER_SETTING: &str = "supporter";
 const THEME_SETTING: &str = "theme";
 const ACCENT_SETTING: &str = "accent";
+const TEXT_SIZE_SETTING: &str = "text_size";
 const BANNER_DISMISSED_SETTING: &str = "sponsor_banner_dismissed";
 const MILESTONE: i64 = 100;
 
@@ -533,6 +535,7 @@ pub fn get_settings<R: Runtime>(
         supporter: flag(&db, SUPPORTER_SETTING),
         theme: saved(&db, THEME_SETTING),
         accent: saved(&db, ACCENT_SETTING),
+        text_size: saved(&db, TEXT_SIZE_SETTING),
         sponsor_banner: sponsor_banner(&db),
         air_gap: net.guard().is_enabled(),
         onboarding: desktop::onboarding_step(&db),
@@ -653,7 +656,7 @@ pub fn set_theme<R: Runtime>(
     let value = serde_json::to_string(&theme).map_err(|e| AppError::internal(&e.to_string()))?;
     save(&db, THEME_SETTING, &value)?;
     let s = get_settings(app.clone(), db, net);
-    Appearance::new(s.theme, s.accent).emit(&app);
+    Appearance::new(s.theme, s.accent, s.text_size).emit(&app);
     Ok(s)
 }
 
@@ -667,14 +670,33 @@ pub fn set_accent<R: Runtime>(
     let value = serde_json::to_string(&accent).map_err(|e| AppError::internal(&e.to_string()))?;
     save(&db, ACCENT_SETTING, &value)?;
     let s = get_settings(app.clone(), db, net);
-    Appearance::new(s.theme, s.accent).emit(&app);
+    Appearance::new(s.theme, s.accent, s.text_size).emit(&app);
     Ok(s)
 }
 
-/// Theme and accent for every window; the quick-search window cannot read the other settings.
+#[tauri::command]
+pub fn set_text_size<R: Runtime>(
+    app: AppHandle<R>,
+    size: TextSize,
+    db: State<'_, Arc<Db>>,
+    net: State<'_, net::Client>,
+) -> Result<Settings, AppError> {
+    let value = serde_json::to_string(&size).map_err(|e| AppError::internal(&e.to_string()))?;
+    save(&db, TEXT_SIZE_SETTING, &value)?;
+    let s = get_settings(app.clone(), db, net);
+    Appearance::new(s.theme, s.accent, s.text_size).emit(&app);
+    Ok(s)
+}
+
+/// Theme, accent, and text size for every window; the quick-search window cannot read the other
+/// settings.
 #[tauri::command]
 pub fn get_appearance(db: State<'_, Arc<Db>>) -> Appearance {
-    Appearance::new(saved(&db, THEME_SETTING), saved(&db, ACCENT_SETTING))
+    Appearance::new(
+        saved(&db, THEME_SETTING),
+        saved(&db, ACCENT_SETTING),
+        saved(&db, TEXT_SIZE_SETTING),
+    )
 }
 
 #[tauri::command]

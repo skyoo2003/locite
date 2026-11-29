@@ -22,10 +22,15 @@ export const hitPlace = (hit: SearchHit) =>
 		? t("card.page", { page: hit.page })
 		: (hit.sectionPath ?? undefined);
 
-/** "p.12 · Contracts". */
-export function hitLocation(hit: SearchHit): string {
+/** "p.12 · Contracts": the folder name gives way to an ellipsis, the page never does. */
+function HitLocation({ hit }: { hit: SearchHit }) {
 	const where = hitPlace(hit);
-	return where ? `${where} · ${hit.folderLabel}` : hit.folderLabel;
+	return (
+		<span className="hit-where">
+			{where && <span className="hit-place">{`${where} · `}</span>}
+			<span className="hit-folder">{hit.folderLabel}</span>
+		</span>
+	);
 }
 
 /** ["Q3 budget review", ".docx"]: the stem gives way to an ellipsis, the extension never does. */
@@ -98,7 +103,7 @@ export function SearchResultCard({
 					<Marked segments={marked(ext)} as="b" />
 				</span>
 				{/* With versions the row has no room for both; the detail pane shows the location. */}
-				{!versions && <span className="hit-where">{hitLocation(hit)}</span>}
+				{!versions && <HitLocation hit={hit} />}
 				{versions && (
 					// Keys: → and ← in the search field. A click toggles without opening the file.
 					// biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handled by the search input

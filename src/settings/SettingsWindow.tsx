@@ -53,8 +53,7 @@ const TABS: readonly [SettingsPane, MessageKey, LucideIcon][] = [
 	["about", "settings.about", Info],
 ];
 
-const isPane = (v: unknown): v is SettingsPane =>
-	TABS.some(([p]) => p === v);
+const isPane = (v: unknown): v is SettingsPane => TABS.some(([p]) => p === v);
 
 function useAirGap(): AirGap & { shortcut: string | null } {
 	const [settings, setSettings] = useState<Settings | null>(null);
@@ -173,18 +172,20 @@ export function SettingsWindow() {
 					))}
 				</div>
 			</header>
-			{TABS.map(([id]) => (
-				<div
-					key={id}
-					id={`pane-${id}`}
-					role="tabpanel"
-					aria-labelledby={`tab-${id}`}
-					className="settings-pane"
-					hidden={id !== pane}
-				>
-					{panes[id]}
-				</div>
-			))}
+			<main className="settings-main">
+				{TABS.map(([id]) => (
+					<div
+						key={id}
+						id={`pane-${id}`}
+						role="tabpanel"
+						aria-labelledby={`tab-${id}`}
+						className="settings-pane"
+						hidden={id !== pane}
+					>
+						{panes[id]}
+					</div>
+				))}
+			</main>
 		</div>
 	);
 }

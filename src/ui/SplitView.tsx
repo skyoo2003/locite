@@ -17,6 +17,8 @@ export type SplitViewProps = Omit<ComponentPropsWithRef<"div">, "children"> & {
 	min?: number;
 	max?: number;
 	dividerLabel: string;
+	/** Makes the leading pane, divider included, a labeled `<aside>` landmark. */
+	leadingLabel?: string;
 	leading: ReactNode;
 	trailing: ReactNode;
 };
@@ -27,12 +29,15 @@ export function SplitView({
 	min = 180,
 	max = 300,
 	dividerLabel,
+	leadingLabel,
 	leading,
 	trailing,
 	className,
 	style,
 	...rest
 }: SplitViewProps) {
+	// The divider sits inside the leading pane, so a landmark there contains it too.
+	const Leading = leadingLabel ? "aside" : "div";
 	const drag = useRef<{ x: number; size: number } | null>(null);
 	const resize = (next: number) =>
 		onSizeChange(Math.min(max, Math.max(min, Math.round(next))));
@@ -59,25 +64,30 @@ export function SplitView({
 		<div
 			{...rest}
 			className={`split-view${className ? ` ${className}` : ""}`}
-			style={{ ...style, gridTemplateColumns: `${size}px 1px minmax(0, 1fr)` }}
+			style={{ ...style, gridTemplateColumns: `${size}px minmax(0, 1fr)` }}
 		>
-			<div className="split-view-pane">{leading}</div>
-			{/* biome-ignore lint/a11y/useSemanticElements: a focusable, resizable separator has no native element */}
-			<div
-				role="separator"
-				aria-orientation="vertical"
-				aria-label={dividerLabel}
-				aria-valuenow={size}
-				aria-valuemin={min}
-				aria-valuemax={max}
-				tabIndex={0}
-				className="split-view-divider"
-				onKeyDown={onKeyDown}
-				onPointerDown={onPointerDown}
-				onPointerMove={onPointerMove}
-				onPointerUp={endDrag}
-				onPointerCancel={endDrag}
-			/>
+			<Leading
+				className="split-view-pane split-view-leading"
+				aria-label={leadingLabel}
+			>
+				{leading}
+				{/* biome-ignore lint/a11y/useSemanticElements: a focusable, resizable separator has no native element */}
+				<div
+					role="separator"
+					aria-orientation="vertical"
+					aria-label={dividerLabel}
+					aria-valuenow={size}
+					aria-valuemin={min}
+					aria-valuemax={max}
+					tabIndex={0}
+					className="split-view-divider"
+					onKeyDown={onKeyDown}
+					onPointerDown={onPointerDown}
+					onPointerMove={onPointerMove}
+					onPointerUp={endDrag}
+					onPointerCancel={endDrag}
+				/>
+			</Leading>
 			<div className="split-view-pane">{trailing}</div>
 		</div>
 	);

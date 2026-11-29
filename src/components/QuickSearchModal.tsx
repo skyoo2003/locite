@@ -43,6 +43,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { Tag } from "../ui/Tag";
 import { Toast, ToastProvider } from "../ui/Toast";
 import { QuickPreview } from "./QuickPreview";
+import { LiveRegion } from "../ui/LiveRegion";
 import { SearchResultCard } from "./SearchResultCard";
 import "./quick-search.css";
 
@@ -143,7 +144,10 @@ export function QuickSearchModal() {
 		if (!el) return;
 		// The first hit scrolls its group header back into view too.
 		if (selected === 0) el.scrollTop = 0;
-		else el.querySelector(`#hit-${selected}`)?.scrollIntoView({ block: "nearest" });
+		else
+			el.querySelector(`#hit-${selected}`)?.scrollIntoView({
+				block: "nearest",
+			});
 	}, [selected]);
 
 	const hide = () => {
@@ -223,6 +227,8 @@ export function QuickSearchModal() {
 					<SearchField
 						ref={input}
 						className="quick-field"
+						// The only field, always focused, as in Spotlight: the caret shows focus (quick-search.css).
+						data-focus-ring="caret"
 						value={query}
 						onChange={(v) => {
 							setQuery(v);
@@ -281,6 +287,16 @@ export function QuickSearchModal() {
 						}
 					/>
 				</div>
+				<LiveRegion
+					text={
+						body.kind === "hits" && !body.stale
+							? t("search.count", {
+									query: query.trim(),
+									count: body.shown.results.hits.length,
+								})
+							: null
+					}
+				/>
 				<footer className="quick-footer">
 					{footerHints(body, showPreview).map((h) => (
 						<span key={h.label} className="quick-hint">

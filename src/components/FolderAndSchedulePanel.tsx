@@ -24,6 +24,9 @@ import { SegmentedControl } from "../ui/SegmentedControl";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 
+/** gitignore patterns, shown as code in every language. */
+const EXCLUDE_EXAMPLES = ["drafts/", "*.bak"] as const;
+
 // Must match `ingest::queue::PROGRESS_EVENT`.
 const PROGRESS_EVENT = "index://progress";
 
@@ -290,8 +293,8 @@ export function FolderAndSchedulePanel() {
 				title={t("folders.excludeLabel")}
 				description={
 					<span id="exclude-help">
-						{t("folders.excludeHelp.lead")} <code>drafts/</code>{" "}
-						{t("folders.excludeHelp.or")} <code>*.bak</code>
+						{t("folders.excludeHelp.lead")} <code>{EXCLUDE_EXAMPLES[0]}</code>{" "}
+						{t("folders.excludeHelp.or")} <code>{EXCLUDE_EXAMPLES[1]}</code>
 						{t("folders.excludeHelp.tail")}
 					</span>
 				}

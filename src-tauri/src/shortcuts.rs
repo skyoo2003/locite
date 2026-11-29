@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Single source of the keyboard shortcuts: the menu bar (desktop/menu.rs) uses these consts, and
+// build.rs mirrors them into src/ui/shortcuts.ts for the shortcut sheet and the pages' key handlers.
+// Plain consts only: build.rs `include!`s this file. (So no `//!` doc here.)
+
+/// `id` names the label `shortcuts.{id}` in src/i18n.ts. `accel` is Tauri accelerator syntax; keys
+/// that no menu item takes use `KeyboardEvent.key` names. `sheet` lists it in Keyboard Shortcuts.
+pub struct Shortcut {
+    pub id: &'static str,
+    pub accel: &'static str,
+    pub sheet: bool,
+}
+
+const fn sheet(id: &'static str, accel: &'static str) -> Shortcut {
+    Shortcut {
+        id,
+        accel,
+        sheet: true,
+    }
+}
+
+pub const FIND: Shortcut = sheet("find", "CmdOrCtrl+F");
+pub const SEARCH: Shortcut = sheet("search", "CmdOrCtrl+1");
+pub const ASK: Shortcut = sheet("ask", "CmdOrCtrl+2");
+pub const COMPARE: Shortcut = sheet("compare", "CmdOrCtrl+3");
+pub const CHANGES: Shortcut = sheet("changes", "CmdOrCtrl+4");
+pub const BACK: Shortcut = sheet("back", "CmdOrCtrl+[");
+pub const FORWARD: Shortcut = sheet("forward", "CmdOrCtrl+]");
+pub const OPEN: Shortcut = sheet("open", "Enter");
+pub const REVEAL: Shortcut = sheet("reveal", "CmdOrCtrl+Enter");
+pub const COPY: Shortcut = sheet("copy", "CmdOrCtrl+C");
+pub const VERSIONS: Shortcut = sheet("versions", "ArrowRight");
+pub const HIDE_VERSIONS: Shortcut = sheet("hideVersions", "ArrowLeft");
+pub const ADD_FOLDER: Shortcut = sheet("addFolder", "CmdOrCtrl+O");
+pub const SIDEBAR: Shortcut = sheet("sidebar", "Ctrl+CmdOrCtrl+S");
+/// AppKit's own Enter Full Screen item; listed, never set.
+pub const FULL_SCREEN: Shortcut = sheet("fullScreen", "Ctrl+CmdOrCtrl+F");
+pub const LIBRARY: Shortcut = sheet("library", "CmdOrCtrl+0");
+pub const SETTINGS: Shortcut = sheet("settings", "CmdOrCtrl+,");
+pub const HELP: Shortcut = sheet("help", "CmdOrCtrl+/");
+/// AppKit's own Close item; listed, never set.
+pub const CLOSE: Shortcut = sheet("close", "CmdOrCtrl+W");
+/// Disabled until pack export exists (roadmap week 11), so not in the sheet.
+pub const EXPORT_PACK: Shortcut = Shortcut {
+    id: "exportPack",
+    accel: "Shift+CmdOrCtrl+E",
+    sheet: false,
+};
+/// Disabled until masking exists (roadmap week 9), so not in the sheet.
+pub const COPY_MASKED: Shortcut = Shortcut {
+    id: "copyMasked",
+    accel: "Shift+CmdOrCtrl+C",
+    sheet: false,
+};
+
+/// Sheet order.
+pub const SHORTCUTS: &[Shortcut] = &[
+    FIND,
+    SEARCH,
+    ASK,
+    COMPARE,
+    CHANGES,
+    BACK,
+    FORWARD,
+    OPEN,
+    REVEAL,
+    COPY,
+    VERSIONS,
+    HIDE_VERSIONS,
+    ADD_FOLDER,
+    SIDEBAR,
+    FULL_SCREEN,
+    LIBRARY,
+    SETTINGS,
+    HELP,
+    CLOSE,
+    EXPORT_PACK,
+    COPY_MASKED,
+];
