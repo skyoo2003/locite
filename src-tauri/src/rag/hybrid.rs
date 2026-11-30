@@ -13,6 +13,7 @@ use super::embedder::Embedder;
 use super::error::RagError;
 use super::query_parser::QueryFilter;
 use super::vector_store::{ChunkDetail, SearchFilter};
+use crate::storage::analyzer::{analyze, query_terms};
 use crate::storage::db::{ChunkId, Db};
 
 /// Candidates fetched from each retriever.
@@ -20,12 +21,6 @@ const POOL: usize = 50;
 const RRF_K: f32 = 60.0;
 const PER_DOC: usize = 3;
 const SNIPPET_CHARS: usize = 300;
-const STOPWORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from", "has",
-    "have", "how", "i", "if", "in", "is", "it", "its", "my", "of", "on", "or", "that", "the",
-    "their", "this", "to", "was", "were", "what", "when", "where", "which", "who", "why", "will",
-    "with", "you",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchMode {
@@ -138,14 +133,12 @@ impl SearchService {
                 .map(|&(id, d)| (id, cosine(d), MatchKind::Vector))
                 .collect(),
             SearchMode::KeywordOnly => db
-                .keyword(&terms.join(" "), POOL, filter)?
+                .keyword(query, POOL, filter)?
                 .into_iter()
                 .map(|(id, bm25)| (id, -bm25 as f32, MatchKind::Keyword))
                 .collect(),
             SearchMode::Hybrid => {
-                // Stopwords are dropped, because with ORed tokens "of" alone would match
-                // nearly every chunk.
-                let keyword = db.keyword(&terms.join(" "), POOL, filter)?;
+                let keyword = db.keyword(query, POOL, filter)?;
                 rrf(
                     &knn.iter().map(|c| c.0).collect::<Vec<_>>(),
                     &keyword.iter().map(|c| c.0).collect::<Vec<_>>(),
@@ -261,38 +254,13 @@ pub fn citation(d: &ChunkDetail) -> String {
     format!("[{head}] \"{excerpt}\"")
 }
 
-/// Byte ranges of maximal alphanumeric runs.
-fn words(s: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut start = None;
-    for (i, ch) in s.char_indices() {
-        match (ch.is_alphanumeric(), start) {
-            (true, None) => start = Some(i),
-            (false, Some(st)) => {
-                out.push((st, i));
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(st) = start {
-        out.push((st, s.len()));
-    }
-    out
-}
-
-/// Distinct lowercase query words, stopwords removed, in query order.
-fn query_terms(query: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
-    words(query)
+/// Byte ranges in `s` of analyzer terms that are query terms, with the term.
+fn matches(s: &str, terms: &[String]) -> Vec<(usize, usize, String)> {
+    analyze(s)
         .into_iter()
-        .map(|(a, b)| query[a..b].to_lowercase())
-        .filter(|w| !STOPWORDS.contains(&w.as_str()) && seen.insert(w.clone()))
+        .filter(|t| terms.contains(&t.text))
+        .map(|t| (t.start, t.end, t.text))
         .collect()
-}
-
-fn is_term(word: &str, terms: &[String]) -> bool {
-    terms.contains(&word.to_lowercase())
 }
 
 /// At most `SNIPPET_CHARS` chars centered on the sentence with the most distinct query terms
@@ -303,11 +271,7 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
     for s in text.split_sentence_bounds() {
         let range = pos..pos + s.len();
         pos += s.len();
-        let found: HashSet<String> = words(s)
-            .into_iter()
-            .map(|(a, b)| s[a..b].to_lowercase())
-            .filter(|w| terms.contains(w))
-            .collect();
+        let found: HashSet<String> = matches(s, terms).into_iter().map(|m| m.2).collect();
         if best.as_ref().is_none_or(|(n, _)| found.len() > *n) {
             best = Some((found.len(), range));
         }
@@ -325,10 +289,7 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
     if fe - fs > SNIPPET_CHARS {
         // Too long to show whole, so center on its first term match instead.
         let s = &text[sentence.clone()];
-        if let Some((a, b)) = words(s)
-            .into_iter()
-            .find(|&(a, b)| is_term(&s[a..b], terms))
-        {
+        if let Some((a, b, _)) = matches(s, terms).into_iter().next() {
             (fs, fe) = (char_at(sentence.start + a), char_at(sentence.start + b));
         } else {
             fe = fs;
@@ -341,11 +302,12 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
     let end = (start + SNIPPET_CHARS).min(total);
     let snippet = text[bounds[start]..bounds[end]].trim().to_string();
     let utf16 = |byte: usize| snippet[..byte].encode_utf16().count();
-    let highlights = words(&snippet)
+    let mut highlights: Vec<(usize, usize)> = matches(&snippet, terms)
         .into_iter()
-        .filter(|&(a, b)| is_term(&snippet[a..b], terms))
-        .map(|(a, b)| (utf16(a), utf16(b)))
+        .map(|(a, b, _)| (utf16(a), utf16(b)))
         .collect();
+    // A compound and its parts share one span.
+    highlights.dedup();
     (snippet, highlights)
 }
 

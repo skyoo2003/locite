@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
+use super::analyzer::index_text;
 use super::db::{ChunkId, Db, DocId};
 use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
@@ -37,6 +38,15 @@ pub(crate) fn insert_chunks(
 ) -> rusqlite::Result<()> {
     let mut insert_vec =
         tx.prepare("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?1, ?2)")?;
+    let mut insert_terms =
+        tx.prepare("INSERT INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)")?;
+    let rel_path: String = tx.query_row(
+        "SELECT rel_path FROM documents WHERE id = ?1",
+        [doc.0],
+        |r| r.get(0),
+    )?;
+    let file = rel_path.rsplit('/').next().unwrap_or_default();
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     let mut insert = tx.prepare(
         "INSERT INTO chunks(doc_id, chunk_index, page, section_path, start_offset,
                             end_offset, bbox_json, text, sha256)
@@ -60,7 +70,13 @@ pub(crate) fn insert_chunks(
             ch.text,
             &ch.sha256[..],
         ])?;
-        insert_vec.execute(params![tx.last_insert_rowid(), to_blob(e)])?;
+        let id = tx.last_insert_rowid();
+        insert_vec.execute(params![id, to_blob(e)])?;
+        let title = match &ch.section_path {
+            Some(section) => format!("{stem} {section}"),
+            None => stem.to_string(),
+        };
+        insert_terms.execute(params![id, index_text(&title), index_text(&ch.text)])?;
     }
     Ok(())
 }

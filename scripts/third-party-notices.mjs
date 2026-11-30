@@ -66,6 +66,20 @@ for (const f of readdirSync(join(pdfium, "licenses")).sort()) {
   parts.push(`${"-".repeat(80)}\n${f}\n\n${read(join(pdfium, "licenses", f))}\n`);
 }
 
+// The keyword analyzer embeds mecab-ko-dic (Apache-2.0); lindera-ko-dic ships its notice beside the
+// crate's own MIT license, which cargo-about covers.
+parts.push(`\n${rule}mecab-ko-dic (Korean dictionary, embedded through lindera-ko-dic)\n${rule}`);
+const meta = JSON.parse(
+  execFileSync("cargo", ["metadata", "--format-version", "1", "--frozen"], {
+    cwd: tauri,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  }),
+);
+const koDic = meta.packages.find((p) => p.name === "lindera-ko-dic");
+if (!koDic) throw new Error("third-party-notices: lindera-ko-dic is not in the crate graph");
+parts.push(`${read(join(koDic.manifest_path, "..", "NOTICE.txt"))}\n`);
+
 parts.push(`\n${rule}Embedding models (downloaded or imported separately, not bundled)\n${rule}`);
 const catalog = JSON.parse(read(join(root, "models", "catalog.json")));
 for (const m of catalog.models.filter((m) => m.kind === "embedding").sort((a, b) => a.id.localeCompare(b.id))) {

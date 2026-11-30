@@ -1145,3 +1145,43 @@ Of the last 60 CI runs, 13 failed, and 11 of those failed in the `ui` job. Five 
 
 - A PR can merge with a screenshot difference, and main then fails until someone runs `pnpm ui:snap:accept` and commits the shots. The PR's warning and job summary say so.
 - A finding that appears on one load in two is now reported as a warning, not a failure.
+
+## ADR-036. Korean morphological keyword index (Lindera, mecab-ko-dic)
+
+- Date: 2026-12-01
+- Status: Accepted
+
+### Context
+
+The keyword path indexed whole words with FTS5 `unicode61`. Korean attaches particles and endings to words, so "계약서" never matched "계약서를". On the Korean eval set (#90), keyword-only nDCG@10 was 0.238, and Hybrid (0.450) scored below vectors alone (0.495).
+
+### Decisions
+
+1. **Analyze in Rust, index into a contentless table.** `storage/analyzer.rs` runs Lindera with the embedded mecab-ko-dic over the whole text and keeps the content morphemes of Hangul words: nouns, numerals, verb and adjective stems (with the inflected form beside them), roots, and foreign, Hanja, and number tokens. Dictionary compounds also index their parts. Other words stay whole, as `unicode61` makes them. Migration 0004 adds `chunks_terms` (`fts5(title, terms, content='', contentless_delete=1)`). `insert_chunks` writes it, and `chunks_ad` deletes from it. `chunks_fts` stays for quoted-phrase filters. The other option, Lindera as an FTS5 tokenizer, needs FFI `unsafe`, must register on every connection, and leaves the table unreadable on a connection without it. That option was rejected on these grounds, not prototyped.
+2. **Queries use the same analyzer, plus each Hangul word alone.** A short query lacks context ("계약서를 해지" reads "해지" as 하 + 지), so `query_terms` also analyzes each word alone and ORs the terms. Compound parts are left out of queries.
+3. **File name and section path weigh 5 times the text.** The `title` column holds the analyzed file stem and section path, and `bm25(chunks_terms, 5.0, 1.0)` ranks. The table below shows weights 0, 2, 5, and 10.
+4. **Migration 0004 clears every `documents.sha256`**, so the next scan reindexes all files once.
+
+| Title weight | ko KeywordOnly | ko Hybrid | en KeywordOnly | en Hybrid |
+| --- | --- | --- | --- | --- |
+| before (unicode61) | 0.238 | 0.450 | 0.787 | 0.776 |
+| 0 (morphology only) | 0.562 | 0.589 | 0.806 | 0.776 |
+| 2 | 0.699 | 0.646 | 0.852 | 0.791 |
+| 5 | 0.728 | 0.669 | 0.870 | 0.791 |
+| 10 | 0.721 | 0.662 | 0.870 | 0.791 |
+
+nDCG@10, measured with `examples/eval.rs`. At weight 5, compared with the baselines of #90, Korean Hybrid is worse on 3 of 51 queries and better on 20. English Hybrid is worse on 3 of 41 and better on 3, and its Recall@5 is 0.902, up from 0.878.
+
+### New crate
+
+`lindera` 7.2 (MIT), with `default-features = false, features = ["embed-ko-dic"]`. It brings `lindera-segmenter`, `lindera-dictionary`, and `lindera-ko-dic` (MIT), and the dictionary data mecab-ko-dic 2.1.1-20180720 (Apache-2.0, notice added to THIRD_PARTY_NOTICES).
+
+Network use: none at runtime. At build time, `lindera-ko-dic`'s build script downloads the prebuilt dictionary from the lindera GitHub release, or with `LINDERA_BUILD_DICTIONARY_FROM_SOURCE` the source archive from Bitbucket. Either way, the file's SHA-256 is pinned in the crate. `LINDERA_BUILD_DICTIONARY_PUBLISHED_BASE_URL` and `LINDERA_BUILD_DICTIONARY_SOURCE_BASE_URL` point a build at a mirror, and `LINDERA_BUILD_DICTIONARY_CACHE_DIR` reuses a build. The downloader (`ureq`, `ring`, `webpki-roots`) is a build dependency only and does not reach the app (`scripts/check-net-usage.sh`).
+
+### Consequences
+
+- The release binary grows from 36.3 MB to 122.9 MB (measured), about 20 MB more compressed (estimated). The dictionary loads on first use, in about 110 ms.
+- Analysis runs at about 9.5 MB/s, far faster than embedding, so indexing speed does not change noticeably (estimated).
+- Every library reindexes once after the update. Until a document is reindexed, the keyword path cannot find it. The vector path still can.
+- In both sets, KeywordOnly now beats Hybrid, so fusion costs quality. Fusion tuning (ranking doc, proposal 4) is the follow-up.
+- The Korean eval's file names are statute names that many queries repeat, so the title weight may look better here than on a real library (guess).
