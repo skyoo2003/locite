@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns text into keyword-index terms. A word with Hangul goes through Lindera with the
-//! embedded mecab-ko-dic, and its content morphemes become terms, so "계약서를" indexes as
-//! "계약서" plus its parts "계약" and "서". Any other word is one lowercased term, the same unit
-//! the unicode61 tokenizer makes, and a word of Latin letters is stemmed ("running" -> "run").
-//! Pure and in-memory; the dictionary loads on first use.
+//! Turns text into keyword-index terms. A word in Hangul, kana, or Han goes through Lindera with
+//! the embedded dictionary of its language (mecab-ko-dic, IPADIC, or Jieba), and its content
+//! morphemes become terms, so "계약서를" indexes as "계약서" plus its parts "계약" and "서", and
+//! "個人情報の保護" as "個人", "情報", and "保護". Any other word is one lowercased term, the same
+//! unit the unicode61 tokenizer makes, and a word of Latin letters is stemmed ("running" -> "run").
+//! Pure and in-memory; each dictionary loads the first time its script appears.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -23,20 +24,69 @@ const STOPWORDS: &[&str] = &[
     "with", "you",
 ];
 
-/// Nouns, numerals, verb and adjective stems, roots, and foreign, Hanja, and number tokens.
-/// Particles, endings, affixes, and symbols are dropped.
-const CONTENT_TAGS: &[&str] = &["NNG", "NNP", "NR", "VV", "VA", "XR", "SL", "SH", "SN"];
+/// ko-dic: nouns, numerals, verb and adjective stems, roots, and foreign, Hanja, and number
+/// tokens. Particles, endings, affixes, and symbols are dropped.
+const KO_TAGS: &[&str] = &["NNG", "NNP", "NR", "VV", "VA", "XR", "SL", "SH", "SN"];
 
-static SEGMENTER: LazyLock<Option<Segmenter>> = LazyLock::new(|| {
-    load_dictionary("embedded://ko-dic")
-        .map(|d| Segmenter::new(Mode::Normal, d, None))
-        .inspect_err(|_| tracing::error!("Korean dictionary failed to load"))
-        .ok()
-});
+/// Jieba (ICTCLAS) tag initials dropped: particles, prepositions, conjunctions, pronouns,
+/// adverbs, modal words, interjections, onomatopoeia, and punctuation.
+const ZH_SKIP: &[char] = &['u', 'p', 'c', 'r', 'd', 'y', 'e', 'o', 'w'];
 
 // shortcut: English Snowball for every Latin-script word, on both the index and the query side, so
 // matching stays symmetric; pick the stemmer per document language once a non-English Latin eval set exists.
 static STEMMER: LazyLock<Stemmer> = LazyLock::new(|| Stemmer::create(Algorithm::English));
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    Ko,
+    Ja,
+    Zh,
+}
+
+impl Lang {
+    fn segmenter(self) -> Option<&'static Segmenter> {
+        fn load(uri: &str) -> Option<Segmenter> {
+            load_dictionary(uri)
+                .map(|d| Segmenter::new(Mode::Normal, d, None))
+                .inspect_err(|_| tracing::error!("keyword dictionary {uri} failed to load"))
+                .ok()
+        }
+        static KO: LazyLock<Option<Segmenter>> = LazyLock::new(|| load("embedded://ko-dic"));
+        static JA: LazyLock<Option<Segmenter>> = LazyLock::new(|| load("embedded://ipadic"));
+        static ZH: LazyLock<Option<Segmenter>> = LazyLock::new(|| load("embedded://jieba"));
+        match self {
+            Lang::Ko => KO.as_ref(),
+            Lang::Ja => JA.as_ref(),
+            Lang::Zh => ZH.as_ref(),
+        }
+    }
+
+    /// The dictionary for a word: Hangul reads as Korean, kana as Japanese, and other Han as
+    /// `han`. None for a word with none of them.
+    fn of(word: &str, han: Lang) -> Option<Lang> {
+        if word.chars().any(is_hangul) {
+            Some(Lang::Ko)
+        } else if word.chars().any(is_kana) {
+            Some(Lang::Ja)
+        } else if word.chars().any(is_han) {
+            Some(han)
+        } else {
+            None
+        }
+    }
+
+    /// The language of a text's Han-only words: Japanese if the text has kana, Korean if it has
+    /// Hangul, else Chinese.
+    fn of_han(text: &str) -> Lang {
+        if text.chars().any(is_kana) {
+            Lang::Ja
+        } else if text.chars().any(is_hangul) {
+            Lang::Ko
+        } else {
+            Lang::Zh
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Term {
@@ -49,24 +99,40 @@ pub struct Term {
 }
 
 pub fn analyze(text: &str) -> Vec<Term> {
+    analyze_as(text, Lang::of_han(text))
+}
+
+/// `analyze` with the Han-only words read as `han`.
+fn analyze_as(text: &str, han: Lang) -> Vec<Term> {
     let runs = words(text);
-    let korean_runs: Vec<(usize, usize)> = runs
+    let langs: Vec<Option<Lang>> = runs
         .iter()
-        .copied()
-        .filter(|&(a, b)| text[a..b].chars().any(is_hangul))
+        .map(|&(a, b)| Lang::of(&text[a..b], han))
         .collect();
     let mut out = Vec::new();
-    // Lindera reads the whole text, because a word alone loses the context that tells "정한"
-    // (verb, stem "정하") from a noun.
-    let segmented = match SEGMENTER.as_ref() {
-        Some(seg) if !korean_runs.is_empty() => korean(seg, text, &korean_runs, &mut out),
-        _ => false,
-    };
-    for &(start, end) in &runs {
+    let mut segmented = Vec::new();
+    for lang in [Lang::Ko, Lang::Ja, Lang::Zh] {
+        let mine: Vec<(usize, usize)> = runs
+            .iter()
+            .zip(&langs)
+            .filter(|(_, l)| **l == Some(lang))
+            .map(|(r, _)| *r)
+            .collect();
+        // Lindera reads the whole text, because a word alone loses the context that tells "정한"
+        // (verb, stem "정하") from a noun.
+        if !mine.is_empty()
+            && lang
+                .segmenter()
+                .is_some_and(|seg| segment(seg, lang, text, &mine, &mut out))
+        {
+            segmented.push(lang);
+        }
+    }
+    for (&(start, end), lang) in runs.iter().zip(&langs) {
         let word = &text[start..end];
-        let in_korean = korean_runs.binary_search(&(start, end)).is_ok();
-        // A Korean word with digits ("제60조") stays findable as written, beside its morphemes.
-        if !in_korean || !segmented || word.chars().any(|c| c.is_ascii_digit()) {
+        let done = lang.is_some_and(|l| segmented.contains(&l));
+        // A word with digits ("제60조", "第13条") stays findable as written, beside its morphemes.
+        if !done || word.chars().any(|c| c.is_ascii_digit()) {
             out.push(latin(start, end, word));
         }
     }
@@ -85,20 +151,27 @@ pub fn index_text(text: &str) -> String {
 }
 
 /// Distinct whole-word terms of a query without stopwords. Compound parts are left out so that
-/// "계약서" does not also match every "서". A query has little context, so each word is also
-/// analyzed alone: "계약서를 해지" reads "해지" as 하 + 지, but "해지" alone is the noun.
+/// "계약서" does not also match every "서". A query has little context, so each Hangul word is
+/// also analyzed alone ("계약서를 해지" reads "해지" as 하 + 지, but "해지" alone is the noun),
+/// and a Han-only word as Japanese, Chinese, and Korean, since nothing says which it is.
 pub fn query_terms(query: &str) -> Vec<String> {
     let mut seen = HashSet::new();
-    let alone = words(query)
-        .into_iter()
-        .filter(|&(a, b)| query[a..b].chars().any(is_hangul))
-        .flat_map(|(a, b)| {
-            analyze(&query[a..b]).into_iter().map(move |t| Term {
+    let alone = words(query).into_iter().flat_map(|(a, b)| {
+        let word = &query[a..b];
+        let hans: &[Lang] = match Lang::of(word, Lang::Zh) {
+            Some(Lang::Ko) => &[Lang::Ko],
+            Some(Lang::Zh) => &[Lang::Ja, Lang::Zh, Lang::Ko],
+            _ => &[],
+        };
+        hans.iter()
+            .flat_map(|&han| analyze_as(word, han))
+            .map(move |t| Term {
                 start: t.start + a,
                 end: t.end + a,
                 ..t
             })
-        });
+            .collect::<Vec<_>>()
+    });
     analyze(query)
         .into_iter()
         .chain(alone)
@@ -109,9 +182,15 @@ pub fn query_terms(query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Pushes the content morphemes that fall inside `runs`, the Hangul words of `text`. False
+/// Pushes the content morphemes that fall inside `runs`, the words of `text` in `lang`. False
 /// when Lindera fails on the text.
-fn korean(seg: &Segmenter, text: &str, runs: &[(usize, usize)], out: &mut Vec<Term>) -> bool {
+fn segment(
+    seg: &Segmenter,
+    lang: Lang,
+    text: &str,
+    runs: &[(usize, usize)],
+    out: &mut Vec<Term>,
+) -> bool {
     let Ok(mut tokens) = seg.segment(Cow::Borrowed(text)) else {
         return false;
     };
@@ -122,48 +201,79 @@ fn korean(seg: &Segmenter, text: &str, runs: &[(usize, usize)], out: &mut Vec<Te
             continue;
         }
         let surface = tok.surface.to_string();
-        // ko-dic details: tag, meaning, final consonant, reading, type, first tag, last tag,
-        // expression ("정하/VV/*+ᆫ/ETM/*").
         let d: Vec<String> = tok.details().into_iter().map(str::to_string).collect();
-        let tag = d.first().map(|t| t.split('+').next().unwrap_or(t));
-        if !tag.is_some_and(|t| CONTENT_TAGS.contains(&t)) {
-            continue;
-        }
-        let kind = d.get(4).map(String::as_str);
-        let morphemes = || {
-            d.get(7)
-                .into_iter()
-                .flat_map(|e| e.split('+'))
-                .filter_map(|m| {
-                    let mut f = m.split('/');
-                    Some((f.next()?, f.next()?))
-                })
-        };
-        match kind {
-            // An inflected form indexes as its stem ("정한" -> "정하") and as written, since a
-            // short query can read the other way ("해지" as 하 + 지).
-            Some("Inflect") => {
-                let stem = morphemes().next().map_or(surface.as_str(), |m| m.0);
-                out.push(term(start, end, stem, false));
-                if stem != surface {
-                    out.push(term(start, end, &surface, false));
+        let mut push = |text: &str, part: bool| out.push(term(start, end, text, part));
+        match lang {
+            Lang::Ko => korean(&d, &surface, &mut push),
+            Lang::Ja => japanese(&d, &surface, &mut push),
+            Lang::Zh => {
+                let tag = d.first().and_then(|t| t.chars().next());
+                if !tag.is_some_and(|c| ZH_SKIP.contains(&c)) {
+                    push(&surface, false);
                 }
             }
-            Some("Compound") => {
-                out.push(term(start, end, &surface, false));
-                for (m, tag) in morphemes() {
-                    if CONTENT_TAGS.contains(&tag) && m != surface {
-                        out.push(term(start, end, m, true));
-                    }
-                }
-            }
-            _ => out.push(term(start, end, &surface, false)),
         }
     }
     true
 }
 
-/// A non-Korean word: stemmed when it is all Latin letters, else lowercased as written.
+/// ko-dic details: tag, meaning, final consonant, reading, type, first tag, last tag,
+/// expression ("정하/VV/*+ᆫ/ETM/*").
+fn korean(d: &[String], surface: &str, push: &mut impl FnMut(&str, bool)) {
+    let tag = d.first().map(|t| t.split('+').next().unwrap_or(t));
+    if !tag.is_some_and(|t| KO_TAGS.contains(&t)) {
+        return;
+    }
+    let morphemes = || {
+        d.get(7)
+            .into_iter()
+            .flat_map(|e| e.split('+'))
+            .filter_map(|m| {
+                let mut f = m.split('/');
+                Some((f.next()?, f.next()?))
+            })
+    };
+    match d.get(4).map(String::as_str) {
+        // An inflected form indexes as its stem ("정한" -> "정하") and as written, since a
+        // short query can read the other way ("해지" as 하 + 지).
+        Some("Inflect") => {
+            let stem = morphemes().next().map_or(surface, |m| m.0);
+            push(stem, false);
+            if stem != surface {
+                push(surface, false);
+            }
+        }
+        Some("Compound") => {
+            push(surface, false);
+            for (m, tag) in morphemes() {
+                if KO_TAGS.contains(&tag) && m != surface {
+                    push(m, true);
+                }
+            }
+        }
+        _ => push(surface, false),
+    }
+}
+
+/// IPADIC details: part of speech, three subclasses, conjugation type and form, base form,
+/// reading, pronunciation. Nouns index as written, independent verbs and adjectives as their
+/// base form ("施行した" -> "する"), and the rest is dropped.
+fn japanese(d: &[String], surface: &str, push: &mut impl FnMut(&str, bool)) {
+    let field = |i: usize| d.get(i).map(String::as_str);
+    match (field(0), field(1)) {
+        (Some("名詞"), Some(sub)) if !matches!(sub, "非自立" | "代名詞" | "接尾") => {
+            push(surface, false)
+        }
+        (Some("動詞" | "形容詞"), Some("自立")) => match field(6) {
+            Some(base) if base != "*" => push(base, false),
+            _ => push(surface, false),
+        },
+        (Some("UNK") | None, _) => push(surface, false),
+        _ => {}
+    }
+}
+
+/// A word without a dictionary: stemmed when it is all Latin letters, else lowercased as written.
 fn latin(start: usize, end: usize, word: &str) -> Term {
     let mut t = term(start, end, word, false);
     if t.text.chars().all(|c| c.is_alphabetic() && c < '\u{0250}') {
@@ -183,6 +293,16 @@ fn term(start: usize, end: usize, text: &str, part: bool) -> Term {
 
 fn is_hangul(c: char) -> bool {
     matches!(c, '\u{AC00}'..='\u{D7A3}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}')
+}
+
+/// Hiragana and katakana, including half-width katakana.
+fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}' | '\u{FF66}'..='\u{FF9F}')
+}
+
+/// CJK unified ideographs, extension A, and compatibility ideographs.
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}')
 }
 
 /// Byte ranges of maximal alphanumeric runs.
@@ -243,6 +363,32 @@ mod tests {
         assert_eq!(query_terms("terminated agreement"), ["termin", "agreement"]);
         assert_eq!(query_terms("Does it apply"), ["appli"]);
         assert_eq!(texts("v2 Ωmega"), ["v2", "ωmega"]);
+    }
+
+    #[test]
+    fn japanese_keeps_nouns_and_base_forms() {
+        assert_eq!(
+            texts("個人情報の保護に関する法律を施行した"),
+            ["個人", "情報", "保護", "法律", "施行", "する"]
+        );
+    }
+
+    #[test]
+    fn chinese_drops_particles_and_punctuation() {
+        assert_eq!(texts("保护作者的权利，"), ["保护", "作者", "权利"]);
+    }
+
+    #[test]
+    fn han_only_query_words_read_as_every_language() {
+        // Alone, "個人情報" is Chinese by default; the Japanese reading must also be there.
+        let q = query_terms("個人情報");
+        assert!(
+            q.contains(&"個人".to_string()) && q.contains(&"情報".to_string()),
+            "{q:?}"
+        );
+        // In a Japanese text, Han-only words take the Japanese dictionary.
+        assert_eq!(Lang::of_han("情報の保護"), Lang::Ja);
+        assert_eq!(Lang::of_han("个人信息保护法"), Lang::Zh);
     }
 
     #[test]

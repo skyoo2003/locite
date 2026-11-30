@@ -1,0 +1,22 @@
+{"id": "j01", "query": "個人情報保護委員会の設置根拠", "kind": "proper_noun", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "内閣府設置法第四十九条第三項の規定に基づいて、個人情報保護委員会"}]}
+{"id": "j02", "query": "適格消費者団体とは何か", "kind": "proper_noun", "relevant": [{"file": "消費者契約法.md", "anchor": "「適格消費者団体」とは"}]}
+{"id": "j03", "query": "通報対象事実の定義", "kind": "proper_noun", "relevant": [{"file": "公益通報者保護法.md", "anchor": "「通報対象事実」とは"}]}
+{"id": "j04", "query": "要配慮個人情報に含まれるもの", "kind": "proper_noun", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "「要配慮個人情報」とは、本人の人種、信条"}]}
+{"id": "j05", "query": "著作権の保護期間は死後何年か", "kind": "numeric", "relevant": [{"file": "著作権法.md", "anchor": "著作者の死後（共同著作物にあつては、最終に死亡した著作者の死後"}]}
+{"id": "j06", "query": "週の法定労働時間", "kind": "numeric", "relevant": [{"file": "労働基準法.md", "anchor": "一週間について四十時間を超えて、労働させてはならない"}]}
+{"id": "j07", "query": "解雇予告は何日前にするか", "kind": "numeric", "relevant": [{"file": "労働基準法.md", "anchor": "少くとも三十日前にその予告をしなければならない"}]}
+{"id": "j08", "query": "年次有給休暇は何日与えるか", "kind": "numeric", "relevant": [{"file": "労働基準法.md", "anchor": "十労働日の有給休暇を与えなければならない"}]}
+{"id": "j09", "query": "休業手当の金額", "kind": "numeric", "relevant": [{"file": "労働基準法.md", "anchor": "平均賃金の百分の六十以上の手当"}]}
+{"id": "j10", "query": "取消権の時効期間", "kind": "numeric", "relevant": [{"file": "消費者契約法.md", "anchor": "追認をすることができる時から一年間"}]}
+{"id": "j11", "query": "産前休業の期間", "kind": "clause", "relevant": [{"file": "労働基準法.md", "anchor": "以内に出産する予定の女性が休業を請求した場合"}]}
+{"id": "j12", "query": "本人の同意なく個人データを第三者に提供できるか", "kind": "clause", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "あらかじめ本人の同意を得ないで、個人データを第三者に提供してはならない"}]}
+{"id": "j13", "query": "公益通報を理由とする解雇の禁止", "kind": "clause", "relevant": [{"file": "公益通報者保護法.md", "anchor": "公益通報をしたことを理由として、当該公益通報者に対して、解雇その他不利益な取扱いをしてはならない"}]}
+{"id": "j14", "query": "事業者の損害賠償責任を全部免除する条項", "kind": "clause", "relevant": [{"file": "消費者契約法.md", "anchor": "損害を賠償する責任の全部を免除し、又は当該事業者にその責任の有無を決定する権限を付与する条項"}]}
+{"id": "j15", "query": "他人の著作物を引用するときの条件", "kind": "concept", "relevant": [{"file": "著作権法.md", "anchor": "公正な慣行に合致するものであり"}]}
+{"id": "j16", "query": "個人データが漏れたときの報告義務", "kind": "concept", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "当該事態が生じた旨を個人情報保護委員会に報告しなければならない"}]}
+{"id": "j17", "query": "解約時の違約金の上限", "kind": "concept", "relevant": [{"file": "消費者契約法.md", "anchor": "平均的な損害の額を超えるもの　当該超える部分"}]}
+{"id": "j18", "query": "未成年者の年齢証明", "kind": "concept", "relevant": [{"file": "労働基準法.md", "anchor": "その年齢を証明する戸籍証明書を事業場に備え付けなければならない"}]}
+{"id": "j19", "query": "従業員が業務で作ったプログラムの著作者", "kind": "concept", "relevant": [{"file": "著作権法.md", "anchor": "法人等の発意に基づきその法人等の業務に従事する者が職務上作成するプログラムの著作物の著作者は"}]}
+{"id": "j20", "query": "個人データの安全管理措置", "kind": "concept", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "個人データの漏えい、滅失又は毀損の防止その他の個人データの安全管理のために必要かつ適切な措置"}]}
+{"id": "j21", "query": "特許権の存続期間", "kind": "no_answer", "relevant": []}
+{"id": "j22", "query": "道路交通法の速度制限", "kind": "no_answer", "relevant": []}

@@ -9,6 +9,17 @@ cargo run --release --example eval -- --model multilingual-e5-small \
   ../eval/ko/queries.jsonl ../eval/ko/corpus ../eval/corpus
 ```
 
+The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../eval/ja/queries.jsonl ../eval/ja/corpus ../eval/zh/corpus
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../eval/zh/queries.jsonl ../eval/ja/corpus ../eval/zh/corpus
+```
+
+The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
+
 ## Baselines and Loss Rate
 
 `baselines/en.json` and `baselines/ko.json` hold per-query nDCG@10 for each mode on `main`. Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
@@ -21,6 +32,12 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 | ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
 | | | KeywordOnly | 0.728 | 0.794 | 0.708 |
 | | | Hybrid | 0.756 | 0.833 | 0.720 |
+| ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
+| | | KeywordOnly | 0.713 | 0.800 | 0.683 |
+| | | Hybrid | 0.782 | 0.850 | 0.758 |
+| zh (20 answerable) | multilingual-e5-small | VectorOnly | 0.801 | 0.900 | 0.767 |
+| | | KeywordOnly | 0.897 | 0.950 | 0.879 |
+| | | Hybrid | 0.907 | 0.950 | 0.892 |
 
 ## queries.jsonl
 
@@ -55,3 +72,27 @@ Statutes are not protected works under Article 7 of the Korean Copyright Act. Th
 | `주택임대차보호법.md` | Act No. 21065, 2025-10-01 | 2026-01-02 |
 | `약관의 규제에 관한 법률.md` | Act No. 20240, 2024-02-06 | 2024-02-09 |
 | `전자서명법.md` | Act No. 18479, 2021-10-19 | 2022-10-20 |
+
+### Japanese set (`ja/corpus`)
+
+Statutes are not protected works under Article 13 of the Japanese Copyright Act. The text comes from the [e-Gov law API](https://laws.e-gov.go.jp) (v1 `lawdata`), fetched on 2026-12-01 and converted to Markdown: main provisions only, without supplementary provisions or tables.
+
+| File | Law ID |
+| --- | --- |
+| `個人情報の保護に関する法律.md` | 415AC0000000057 |
+| `著作権法.md` | 345AC0000000048 |
+| `労働基準法.md` | 322AC0000000049 |
+| `消費者契約法.md` | 412AC0000000061 |
+| `公益通報者保護法.md` | 416AC0000000122 |
+
+### Chinese set (`zh/corpus`)
+
+Laws are not protected under Article 5 of the Copyright Law of the People's Republic of China. The text comes from [LawRefBook/Laws](https://github.com/LawRefBook/Laws), a Markdown mirror of the [National Database of Laws and Regulations](https://flk.npc.gov.cn), fetched on 2026-12-01 with its `<!-- INFO END -->` marker removed.
+
+| File | Version |
+| --- | --- |
+| `中华人民共和国著作权法.md` | 2020-11-11 |
+| `中华人民共和国个人信息保护法.md` | 2021-08-20 |
+| `中华人民共和国劳动合同法.md` | 2012-12-28 |
+| `中华人民共和国消费者权益保护法.md` | 2013-10-25 |
+| `中华人民共和国数据安全法.md` | 2021-06-10 |
