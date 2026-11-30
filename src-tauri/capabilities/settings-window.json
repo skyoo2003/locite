@@ -27,6 +27,7 @@
     "allow-open-sponsor",
     "allow-list-models",
     "allow-download-model",
+    "allow-set-embedding-model",
     "allow-cancel-model-download",
     "allow-import-model-file",
     "allow-check-for-update",

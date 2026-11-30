@@ -23,7 +23,7 @@ Covered code, last confirmed against the model at commit **`16cba8a`**:
 | Model action | Code |
 | --- | --- |
 | `ToggleStart` / `ToggleWrite` / `ToggleWriteFails` / `ToggleStore` | `src-tauri/src/security/airgap.rs` `AirGapGuard::set_enabled` (persist, then `on.send_replace`), called from `src-tauri/src/commands.rs` `apply_air_gap` by `set_air_gap` |
-| `LiftStart` / `LiftRestore` / `LiftDrain` | `AirGapGuard::lift` (memory OFF, nothing saved) and `AirGapGuard::restore` (memory takes the saved row, then drains like an ON toggle), both under the `toggle` Mutex, called by `download_model` around a download the user started from the first-run offer |
+| `LiftStart` / `LiftRestore` / `LiftDrain` | `AirGapGuard::lift` (count + 1, memory OFF, nothing saved) and `Lift::drop` (count - 1; the last one sets memory to the saved row, then drains like an ON toggle), both under the `toggle` Mutex, which holds the count. `commands::lifted` wraps `download_model`, `check_for_update`, and `install_update` in one. The `Lifts` constant lets two overlap. |
 | `ToggleDrain` | `AirGapGuard::set_enabled` with `on = true`: waits on `drained` until `in_flight` is 0, then returns |
 | `ToggleWrite` is one atomic step | `src-tauri/src/storage/db.rs` `Db::set_setting`: one upsert under the `writer` Mutex |
 | `RequestCheck` | `src-tauri/src/net.rs` `Client::get`: `self.guard.begin(purpose, host, hop)?`, which counts the request in `in_flight`, then calls `check`. Each redirect hop is another `RequestCheck`, after the previous hop's `InFlight` is dropped. |

@@ -28,7 +28,7 @@ The app makes outbound network requests in exactly two cases:
 1. **Model download.** Fetching a model you asked for, from `huggingface.co`.
 2. **Update check.** Checking for a new app version on GitHub Releases, only when you click "Check for updates". An update installs only if its signature matches the key built into the app.
 
-There is no telemetry. Each request starts at one fixed host (`huggingface.co` or `github.com`), and may then follow a redirect only to that service's download servers (`*.hf.co`, or `release-assets.githubusercontent.com`). Every downloaded model file is checked against a SHA-256 pinned in the app, and fully offline machines can import the files instead. All HTTP goes through a single client, and an **Air-Gap guard** checks every request before it is sent. Air-Gap mode is on by default.
+There is no telemetry. Each request starts at one fixed host (`huggingface.co` or `github.com`), and may then follow a redirect only to that service's download servers (`*.hf.co`, or `release-assets.githubusercontent.com`). Every downloaded model file is checked against a SHA-256 pinned in the app, and fully offline machines can import the files instead. All HTTP goes through a single client, and an **Air-Gap guard** checks every request before it is sent. Air-Gap mode is on by default. While it is on, nothing leaves unless you click a download or update button. Air-Gap then turns off for that step only and comes back on when it ends, even if the app crashes.
 
 The code in this repository is all of the code in official builds. There are no private modules, so anyone can check the claim that nothing leaves the device.
 

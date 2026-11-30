@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Air-Gap mode. ON (the default) blocks every outbound request. OFF allows one starting host per
+//! Air-Gap mode. ON (the default) blocks every outbound request, except while a [`Lift`] for a
+//! network action the user clicked is alive. OFF allows one starting host per
 //! purpose, plus one redirect target each: `*.hf.co` for model downloads, the GitHub release asset
 //! host for update checks.
 
@@ -67,11 +68,31 @@ impl NetPurpose {
 pub struct AirGapGuard {
     /// The mode. Requests subscribe to it so that turning ON cancels them.
     on: watch::Sender<bool>,
-    /// Serializes `set_enabled`, so the DB row and memory always end on the same toggle.
-    toggle: Mutex<()>,
+    /// Serializes `set_enabled`, `lift`, and the end of a lift, so the DB row and memory always
+    /// end on the same toggle. Holds the number of live [`Lift`]s.
+    toggle: Mutex<usize>,
     /// Requests between `begin` and the drop of their `InFlight`.
     in_flight: Mutex<usize>,
     drained: Condvar,
+}
+
+/// Air-Gap lifted for one network action; see [`AirGapGuard::lift`].
+pub struct Lift<'a> {
+    guard: &'a AirGapGuard,
+    db: &'a Db,
+}
+
+impl Drop for Lift<'_> {
+    /// The last lift puts the saved mode back, so a toggle made meanwhile wins. An unreadable
+    /// setting means ON, as in [`AirGapGuard::load`].
+    fn drop(&mut self) {
+        let mut lifts = lock(&self.guard.toggle);
+        *lifts -= 1;
+        if *lifts == 0 {
+            let saved = self.db.setting(SETTING).ok().flatten();
+            self.guard.store(saved.as_deref() != Some("0"));
+        }
+    }
 }
 
 /// A request that passed the guard. Dropping it lets a pending `set_enabled(true)` return.
@@ -95,7 +116,7 @@ impl AirGapGuard {
         let enabled = db.setting(SETTING)?.as_deref() != Some("0");
         Ok(Self {
             on: watch::Sender::new(enabled),
-            toggle: Mutex::new(()),
+            toggle: Mutex::new(0),
             in_flight: Mutex::new(0),
             drained: Condvar::new(),
         })
@@ -115,18 +136,14 @@ impl AirGapGuard {
         Ok(())
     }
 
-    /// Turns Air-Gap OFF in memory only, for one download the user agreed to. True if it was ON.
-    /// The saved setting is untouched, so a crash before [`Self::restore`] relaunches with it.
-    pub fn lift(&self) -> bool {
-        let _toggle = lock(&self.toggle);
-        self.on.send_replace(false)
-    }
-
-    /// After [`Self::lift`]: puts the saved mode back in force, so a toggle made during the
-    /// download wins. An unreadable setting means ON, as in [`Self::load`].
-    pub fn restore(&self, db: &Db) {
-        let _toggle = lock(&self.toggle);
-        self.store(db.setting(SETTING).ok().flatten().as_deref() != Some("0"));
+    /// Turns Air-Gap OFF in memory only, for one network action the user clicked. Nothing is
+    /// saved, so a crash before the [`Lift`] drops relaunches with the saved mode. Lifts overlap:
+    /// the saved mode returns when the last one drops, so one ending never cancels another.
+    pub fn lift<'a>(&'a self, db: &'a Db) -> Lift<'a> {
+        let mut lifts = lock(&self.toggle);
+        *lifts += 1;
+        self.on.send_replace(false);
+        Lift { guard: self, db }
     }
 
     /// Turning ON returns once every in-flight request has been cancelled or has finished.
@@ -320,24 +337,29 @@ mod tests {
     }
 
     #[test]
-    fn a_lift_for_one_download_is_never_saved() {
+    fn a_lift_is_never_saved_and_ends_with_the_last_one() {
         let (_dir, db) = temp_db();
         let guard = AirGapGuard::load(&db).unwrap();
-        assert!(guard.lift());
+        let first = guard.lift(&db);
         assert!(guard
             .check(NetPurpose::ModelDownload, "huggingface.co", Hop::First)
             .is_ok());
         // A crash now: the relaunch loads the saved row, which is still ON.
         assert!(AirGapGuard::load(&db).unwrap().is_enabled());
-        guard.restore(&db);
+        // An overlapping lift keeps Air-Gap OFF after the first one ends.
+        let second = guard.lift(&db);
+        drop(first);
+        assert!(!guard.is_enabled());
+        drop(second);
         assert!(guard.is_enabled());
 
-        // A toggle to OFF during the download wins over the restore.
-        assert!(guard.lift());
+        // A toggle to OFF during the action wins over the saved ON.
+        let lift = guard.lift(&db);
         guard.set_enabled(&db, false).unwrap();
-        guard.restore(&db);
+        drop(lift);
         assert!(!guard.is_enabled());
-        // Lifting while already OFF reports that nothing was lifted.
-        assert!(!guard.lift());
+        // Lifting while already OFF leaves it OFF.
+        drop(guard.lift(&db));
+        assert!(!guard.is_enabled());
     }
 }

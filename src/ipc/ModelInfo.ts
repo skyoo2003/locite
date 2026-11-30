@@ -4,6 +4,10 @@ import type { ModelKind } from "./ModelKind";
 
 export type ModelInfo = { id: string, kind: ModelKind, license: string, redistributable: boolean, size: number, installed: boolean, downloading: boolean, 
 /**
+ * The embedding model search and indexing use. At most one model is active.
+ */
+active: boolean, 
+/**
  * What to fetch on another computer for a manual import.
  */
 files: Array<ModelFile>, };

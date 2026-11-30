@@ -55,6 +55,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::list_models,
         commands::download_model,
         commands::cancel_model_download,
+        commands::set_embedding_model,
         commands::import_model_file,
         commands::export_pack,
         commands::check_for_update,
@@ -126,10 +127,7 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
             models.release_embedder_load();
             return;
         };
-        let installed = rag::embedder::MODELS
-            .iter()
-            .find(|s| models.is_installed(s.id));
-        let Some(spec) = installed else {
+        let Some(spec) = active_embedding(&models, &db) else {
             models.release_embedder_load();
             tracing::info!("no embedding model installed; search is off");
             return;
@@ -158,6 +156,26 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
             }
         }
     });
+}
+
+/// The model the user picked in Settings › Models, saved by `set_embedding_model`.
+pub(crate) const EMBEDDING_CHOICE_SETTING: &str = "embedding_model_choice";
+
+/// The embedding model to load: the user's pick while it is installed, otherwise the first
+/// installed model in ADR-013 order.
+pub(crate) fn active_embedding(
+    models: &rag::models::ModelManager,
+    db: &storage::db::Db,
+) -> Option<&'static rag::embedder::ModelSpec> {
+    let chosen = db.setting(EMBEDDING_CHOICE_SETTING).ok().flatten();
+    let installed = || {
+        rag::embedder::MODELS
+            .iter()
+            .filter(|s| models.is_installed(s.id))
+    };
+    installed()
+        .find(|s| Some(s.id) == chosen.as_deref())
+        .or_else(|| installed().next())
 }
 
 /// Starts the index queue and the folder watcher, which rescans every present folder.
@@ -384,6 +402,7 @@ mod tests {
             "list_models",
             "download_model",
             "cancel_model_download",
+            "set_embedding_model",
             "import_model_file",
             "check_for_update",
             "install_update",
@@ -452,6 +471,7 @@ mod tests {
             "list_models",
             "download_model",
             "cancel_model_download",
+            "set_embedding_model",
             "import_model_file",
             "check_for_update",
             "install_update",
@@ -475,6 +495,7 @@ mod tests {
             "expand_context",
             "check_for_update",
             "install_update",
+            "set_embedding_model",
             "open_sponsor",
             "open_settings",
             "get_air_gap",
@@ -526,25 +547,45 @@ mod tests {
         let list = list.deserialize::<serde_json::Value>().unwrap();
         assert_eq!(list[0]["id"], rag::embedder::MODELS[0].id);
         assert_eq!(list[0]["installed"], false);
-        let id = rag::embedder::MODELS[0].id;
-        let body = |off: bool| {
-            tauri::ipc::InvokeBody::Json(
-                serde_json::json!({ "id": id, "airGapOffForDownload": off }),
-            )
-        };
-        let err = invoke_with(&settings, "download_model", body(false)).expect_err("air-gap is on");
-        assert_eq!(err["code"], "air_gap_enabled", "got {err}");
-        let unknown = tauri::ipc::InvokeBody::Json(
-            serde_json::json!({ "id": "nope", "airGapOffForDownload": false }),
-        );
+        // Each of these lifts Air-Gap for the click; none reaches the network here, because the
+        // id is unknown and nothing was checked.
+        let unknown = tauri::ipc::InvokeBody::Json(serde_json::json!({ "id": "nope" }));
         let err = invoke_with(&settings, "download_model", unknown).expect_err("unknown id");
         assert_eq!(err["code"], "not_in_catalog", "got {err}");
-        let err = invoke(&settings, "check_for_update").expect_err("air-gap is on");
-        assert_eq!(err["code"], "air_gap_enabled", "got {err}");
         let err = invoke(&settings, "install_update").expect_err("nothing checked");
         assert_eq!(err["code"], "update_failed", "got {err}");
         assert!(app.state::<net::Client>().guard().is_enabled());
         assert_eq!(app.state::<net::Client>().sent_count(), 0);
+    }
+
+    #[test]
+    fn the_picked_embedding_model_loads_while_it_is_installed() {
+        let (_dir, db) = storage::db::tests::temp_db();
+        let models_dir = tempfile::tempdir().unwrap();
+        let models = rag::models::ModelManager::new(models_dir.path().into());
+        let active = || active_embedding(&models, &db).map(|s| s.id);
+        assert_eq!(active(), None);
+        // Files of the catalog size count as installed; sparse files keep this cheap.
+        let install = |id: &str| {
+            let m = rag::models::find(id).unwrap();
+            for f in &m.files {
+                let path = models_dir.path().join(id).join(&f.name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::File::create(path)
+                    .unwrap()
+                    .set_len(f.size)
+                    .unwrap();
+            }
+        };
+        let [first, second] = [rag::embedder::MODELS[0].id, rag::embedder::MODELS[1].id];
+        install(second);
+        assert_eq!(active(), Some(second));
+        install(first);
+        assert_eq!(active(), Some(first), "no pick: ADR-013 order");
+        db.set_setting(EMBEDDING_CHOICE_SETTING, second).unwrap();
+        assert_eq!(active(), Some(second));
+        std::fs::remove_dir_all(models_dir.path().join(second)).unwrap();
+        assert_eq!(active(), Some(first), "a removed pick falls back");
     }
 
     #[test]

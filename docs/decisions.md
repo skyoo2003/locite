@@ -1082,3 +1082,24 @@ The week-end security review of the design track found three problems and four i
 - While a lift runs, Air-Gap is OFF for every purpose, so a manual update check in Settings can also go out. Making the lift purpose-scoped would change how `turned_on` cancels requests. That needs its own model change.
 - `copy_citation` and `open_source` take any chunk id, including a disabled folder's. Opening a registered folder's file is the user's own action, so it is left as is.
 
+
+## ADR-033. Air-Gap lifts per click, Cmd+Q keeps the tray, picking the embedding model
+
+- Date: 2026-11-30
+- Status: Accepted
+
+### Context
+
+Three requests from the lead maintainer. With Air-Gap ON, only the first-run model offer could download, and update checks were disabled, so a user had to turn Air-Gap off by hand and remember to turn it back on. Cmd+Q ended the process, tray included, though the app is meant to keep indexing from the menu bar. With two embedding models installed, the app always loaded the first in ADR-013 order and the user could not pick.
+
+### Decisions
+
+1. **Every network action is a lift.** `download_model`, `check_for_update`, and `install_update` run inside `commands::lifted`, which holds an `AirGapGuard::lift(db)` for the action. Only a click sends these commands, so the click is the consent, and the buttons say Air-Gap turns off for that step only. `download_model` loses its `airGapOffForDownload` argument. `lift` now returns a `Lift` guard and the `toggle` Mutex counts live lifts. Dropping the last one puts the saved row back in force and drains like an ON toggle, so one action ending never cancels another that overlaps it. Nothing is saved, so a crash mid-action relaunches with the saved mode, as in ADR-032. The TLA+ model gains a `Lifts` set and a `lifts` count. All four invariants pass with two overlapping lifts (453k states), and `LiftSaved = TRUE` still fails `OnSurvivesRestart`. Absolute rule 2 is unchanged: every request still passes the guard, for two purposes and their fixed hosts.
+2. **Cmd+Q closes windows, the tray quits.** The app menu's last item is `close_windows` (`shortcuts::CLOSE_WINDOWS`, Cmd+Q), not AppKit's Quit. It hides every window and goes back to the Accessory policy. Indexing, the global shortcut, and the tray keep running. The tray's Quit is the one way to end the process. AppKit's Quit sends `terminate:`, and tao 0.37 has no `applicationShouldTerminate`, so `RunEvent::ExitRequested` never fires for it and cannot be prevented.
+3. **The embedding model is the user's pick.** `set_embedding_model(id)` (settings window only) saves `embedding_model_choice`, then relaunches, because the loaded model, the index queue, and search all hold the old one. `active_embedding` loads the pick while it is installed, otherwise the first installed model in ADR-013 order. `ModelInfo.active` marks it in Settings › Models. The relaunch reindexes everything through `Db::sync_embedding_model`.
+
+### Consequences
+
+- Air-Gap ON now means "nothing leaves unless you click a download or update button", not "nothing leaves". README and the Models and Update panes say so.
+- The Dock icon's Quit (shown while a window is open) still ends the process, for the reason in decision 2.
+- Only embedding models can be picked. Reranker and LLM models are not loaded by this build yet.

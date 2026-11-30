@@ -173,7 +173,12 @@ pub fn install<R: Runtime>(
         )?)
         .item(&PredefinedMenuItem::show_all(app, Some(&t(S::ShowAll)))?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some(&t(S::Quit)))?)
+        .item(&item(
+            "close_windows",
+            S::CloseWindows,
+            Some(shortcuts::CLOSE_WINDOWS.accel),
+            true,
+        )?)
         .build()?;
     let file = Submenu::with_items(
         app,
@@ -387,6 +392,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "about" => super::show_settings(app, Some(SettingsPane::About)),
         "settings" => super::show_settings(app, None),
         "library" => super::show_main(app),
+        "close_windows" => super::close_windows(app),
         "sponsor" => super::show_settings(app, Some(SettingsPane::Sponsor)),
         "add_folder" => emit_main(app, MenuAction::AddFolder),
         "quick_search" => super::toggle_quick_search(app),

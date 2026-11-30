@@ -32,6 +32,7 @@ export function models(installed: boolean): ModelInfo[] {
 			size: 487_725_000,
 			installed,
 			downloading: false,
+			active: installed,
 			files: [
 				file("intfloat/multilingual-e5-small", "config.json", 655, installed),
 				file(
@@ -56,6 +57,7 @@ export function models(installed: boolean): ModelInfo[] {
 			size: 134_178_443,
 			installed: false,
 			downloading: false,
+			active: false,
 			files: [
 				file("BAAI/bge-small-en-v1.5", "config.json", 743, false),
 				file("BAAI/bge-small-en-v1.5", "tokenizer.json", 711_396, false),

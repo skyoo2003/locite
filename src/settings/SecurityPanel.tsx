@@ -19,6 +19,8 @@ import {
 	percent,
 } from "../models";
 import { Group, Row } from "../settings/Form";
+import { APP_NAME } from "../brand";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -106,6 +108,7 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 	);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [choosing, setChoosing] = useState<string | null>(null);
 
 	const refresh = useCallback(() => {
 		invoke<ModelInfo[]>("list_models").then(setModels, () =>
@@ -123,16 +126,15 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 		};
 	}, [refresh]);
 
-	// airGapOffForDownload is true only from the first-run button the user clicked.
-	const download = async (id: string, airGapOffForDownload: boolean) => {
+	// Rust lifts Air-Gap for this click only; the buttons say so while it is on.
+	const download = async (id: string) => {
 		setError(null);
 		setNotice(null);
 		setModels((ms) =>
 			ms.map((m) => (m.id === id ? { ...m, downloading: true } : m)),
 		);
-		if (airGapOffForDownload) airGap.set(false);
 		try {
-			await invoke("download_model", { id, airGapOffForDownload });
+			await invoke("download_model", { id });
 			setNotice(t("models.installed", { id }));
 		} catch (e) {
 			setError(modelErrorText(e));
@@ -155,6 +157,17 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 		}
 	};
 
+	// On success the app relaunches with the model, so only a failure comes back.
+	const use = async (id: string) => {
+		setChoosing(null);
+		setError(null);
+		try {
+			await invoke("set_embedding_model", { id });
+		} catch (e) {
+			setError(modelErrorText(e));
+		}
+	};
+
 	const firstRun = missingEmbedding(models);
 
 	return (
@@ -172,7 +185,7 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 							variant="primary"
 							icon={Download}
 							disabled={firstRun.downloading || airGap.on === null}
-							onClick={() => void download(firstRun.id, airGap.on === true)}
+							onClick={() => void download(firstRun.id)}
 						>
 							{airGap.on
 								? t("models.firstRun.downloadAirGap")
@@ -224,8 +237,17 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 								</>
 							}
 						>
-							{m.installed ? (
-								<Badge tone="success">{t("models.installedBadge")}</Badge>
+							{m.active ? (
+								<Badge tone="success">{t("models.activeBadge")}</Badge>
+							) : m.installed ? (
+								<>
+									<Badge>{t("models.installedBadge")}</Badge>
+									{m.kind === "embedding" && (
+										<Button size="small" onClick={() => setChoosing(m.id)}>
+											{t("models.use")}
+										</Button>
+									)}
+								</>
 							) : m.downloading ? (
 								<>
 									<ProgressBar
@@ -248,10 +270,12 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 								<Button
 									size="small"
 									icon={Download}
-									disabled={airGap.on !== false}
-									onClick={() => void download(m.id, false)}
+									disabled={airGap.on === null}
+									onClick={() => void download(m.id)}
 								>
-									{t("models.download")}
+									{airGap.on
+										? t("models.firstRun.downloadAirGap")
+										: t("models.download")}
 								</Button>
 							)}
 						</Row>
@@ -265,6 +289,16 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 			</Group>
 			{notice && <Banner tone="success">{notice}</Banner>}
 			{error && <Banner tone="error">{error}</Banner>}
+			<Alert
+				open={choosing !== null}
+				onOpenChange={(open) => !open && setChoosing(null)}
+				title={t("models.useTitle", { id: choosing ?? "" })}
+				message={t("models.useBody", { app: APP_NAME })}
+				confirmLabel={t("models.useConfirm")}
+				cancelLabel={t("action.cancel")}
+				tone="default"
+				onConfirm={() => choosing && void use(choosing)}
+			/>
 		</>
 	);
 }
@@ -307,20 +341,20 @@ export function UpdatePanel({ airGap }: { airGap: AirGap }) {
 		}
 	};
 
-	const off = airGap.on !== false;
+	const unknown = airGap.on === null;
 	return (
 		<Group title={t("update.heading")} description={t("update.manualNote")}>
 			<Row
 				label={<span role="status">{status}</span>}
-				note={off ? t("update.airGapOnNote") : undefined}
+				note={airGap.on ? t("update.airGapOnNote") : undefined}
 			>
-				<Button disabled={off || updating} onClick={() => void check()}>
+				<Button disabled={unknown || updating} onClick={() => void check()}>
 					{t("update.check")}
 				</Button>
 				{available && (
 					<Button
 						variant="primary"
-						disabled={off || updating}
+						disabled={unknown || updating}
 						onClick={() => void install()}
 					>
 						{t("update.install")}
