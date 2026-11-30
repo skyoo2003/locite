@@ -1,0 +1,22 @@
+{"id": "z01", "query": "著作权集体管理组织的性质", "kind": "proper_noun", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "依法设立的著作权集体管理组织是非营利法人"}]}
+{"id": "z02", "query": "个人信息保护负责人", "kind": "proper_noun", "relevant": [{"file": "中华人民共和国个人信息保护法.md", "anchor": "应当指定个人信息保护负责人"}]}
+{"id": "z03", "query": "无固定期限劳动合同是什么", "kind": "proper_noun", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "无固定期限劳动合同，是指用人单位与劳动者约定无确定终止时间的劳动合同"}]}
+{"id": "z04", "query": "国家核心数据", "kind": "proper_noun", "relevant": [{"file": "中华人民共和国数据安全法.md", "anchor": "数据属于国家核心数据，实行更加严格的管理制度"}]}
+{"id": "z05", "query": "著作权保护期多少年", "kind": "numeric", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "截止于作者死亡后第五十年的12月31日"}]}
+{"id": "z06", "query": "网购商品几天内可以无理由退货", "kind": "numeric", "relevant": [{"file": "中华人民共和国消费者权益保护法.md", "anchor": "消费者有权自收到商品之日起七日内退货，且无需说明理由"}]}
+{"id": "z07", "query": "欺诈行为的惩罚性赔偿", "kind": "numeric", "relevant": [{"file": "中华人民共和国消费者权益保护法.md", "anchor": "增加赔偿的金额为消费者购买商品的价款或者接受服务的费用的三倍"}]}
+{"id": "z08", "query": "试用期最长多久", "kind": "numeric", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "试用期不得超过一个月"}]}
+{"id": "z09", "query": "未订立书面劳动合同的双倍工资", "kind": "numeric", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "应当向劳动者每月支付二倍的工资"}]}
+{"id": "z10", "query": "违反核心数据管理制度的罚款", "kind": "numeric", "relevant": [{"file": "中华人民共和国数据安全法.md", "anchor": "违反国家核心数据管理制度"}]}
+{"id": "z11", "query": "处理未成年人个人信息需要谁同意", "kind": "clause", "relevant": [{"file": "中华人民共和国个人信息保护法.md", "anchor": "应当取得未成年人的父母或者其他监护人的同意"}]}
+{"id": "z12", "query": "向其他处理者提供个人信息需要单独同意吗", "kind": "clause", "relevant": [{"file": "中华人民共和国个人信息保护法.md", "anchor": "并取得个人的单独同意"}]}
+{"id": "z13", "query": "竞业限制适用于哪些人员", "kind": "clause", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "竞业限制的人员限于用人单位的高级管理人员"}]}
+{"id": "z14", "query": "合理使用不需要许可的情形", "kind": "clause", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "可以不经著作权人许可，不向其支付报酬"}]}
+{"id": "z15", "query": "敏感个人信息包括哪些", "kind": "concept", "relevant": [{"file": "中华人民共和国个人信息保护法.md", "anchor": "包括生物识别、宗教信仰、特定身份、医疗健康"}]}
+{"id": "z16", "query": "商品质量问题如何退货", "kind": "concept", "relevant": [{"file": "中华人民共和国消费者权益保护法.md", "anchor": "消费者可以自收到商品之日起七日内退货；七日后符合法定解除合同条件的"}]}
+{"id": "z17", "query": "数据分类分级保护制度", "kind": "concept", "relevant": [{"file": "中华人民共和国数据安全法.md", "anchor": "国家建立数据分类分级保护制度"}]}
+{"id": "z18", "query": "什么是信息网络传播权", "kind": "concept", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "信息网络传播权，即以有线或者无线方式向公众提供"}]}
+{"id": "z19", "query": "解除劳动合同时的经济补偿", "kind": "concept", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "有下列情形之一的，用人单位应当向劳动者支付经济补偿"}]}
+{"id": "z20", "query": "教科书汇编作品是否需要许可", "kind": "concept", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "为实施义务教育和国家教育规划而编写出版教科书"}]}
+{"id": "z21", "query": "专利申请的审查期限", "kind": "no_answer", "relevant": []}
+{"id": "z22", "query": "道路交通安全法的限速规定", "kind": "no_answer", "relevant": []}

@@ -1247,3 +1247,44 @@ nDCG@10, measured with `examples/eval.rs` against the baselines of ADR-037. Engl
 
 - Every library reindexes once after the update.
 - German, French, and other Latin-script text is stemmed with English rules. Its plurals and inflections conflate less than a matching stemmer would, but no worse than before stemming (guess).
+
+## ADR-039. Japanese and Chinese keyword analysis (IPADIC, Jieba)
+
+- Date: 2026-12-01
+- Status: Accepted
+
+### Context
+
+Japanese and Chinese have no spaces, so the keyword analyzer (ADR-036) indexed each run between punctuation as one term, and a query matched only an identical run. On new Japanese and Chinese eval sets (20 answerable queries each), KeywordOnly nDCG@10 was 0.000, and Hybrid was vectors alone.
+
+### Decisions
+
+1. **The script picks the dictionary.** A word with Hangul goes to mecab-ko-dic, a word with kana to IPADIC, and a Han-only word to the language of its text: Japanese if the text has kana, Korean if it has Hangul, else Chinese (Jieba). No language detector is needed. As for Korean, Lindera reads the whole text, and each dictionary loads the first time its script appears.
+2. **Content morphemes only.** IPADIC: nouns other than dependent nouns, pronouns, and suffixes as written; independent verbs and adjectives as their base form. Jieba: every token except particles, prepositions, conjunctions, pronouns, adverbs, modal words, interjections, onomatopoeia, and punctuation. A CJK word with digits ("第13条") also stays whole, as Korean words with digits already did.
+3. **A Han-only query word is analyzed as Japanese, Chinese, and Korean**, and the terms are ORed, since a short query cannot say which it is. The plan's per-library language counts were left out: extra ORed terms cost little, and the counts would need a migration and upkeep.
+4. **Migration 0007 clears every `documents.sha256`**, so the next scan reindexes once.
+
+| Set | Mode | Before | After | Worse / better |
+| --- | --- | --- | --- | --- |
+| ja | KeywordOnly | 0.000 | 0.713 | 0 / 16 of 20 |
+| ja | Hybrid | 0.757 | 0.782 | 1 / 1 of 20 |
+| zh | KeywordOnly | 0.000 | 0.897 | 0 / 19 of 20 |
+| zh | Hybrid | 0.801 | 0.907 | 0 / 4 of 20 |
+
+nDCG@10, measured with `examples/eval.rs`, each set over both corpora. English and Korean are unchanged in every mode (0 worse, 0 better). The queries were written while reading the statutes, so the keyword gains are likely higher than on real queries (guess).
+
+### New dictionaries
+
+Through the existing `lindera` crate, features `embed-ipadic` and `embed-jieba`:
+
+- `lindera-ipadic` (MIT) with mecab-ipadic 2.7.0-20070801, under the NAIST / ICOT Free Software terms: free use, modification, and redistribution, provided the NO WARRANTY section accompanies it. That is a notice requirement, so it is GPL-3.0-compatible; THIRD_PARTY_NOTICES carries it.
+- `lindera-jieba` (MIT) with mecab-jieba 0.1.3 (MIT), built from jieba's dictionary (MIT), CC-CEDICT data, and costs trained on UD Chinese GSD. CC-CEDICT and UD are CC BY-SA 4.0, which Creative Commons lists as one-way compatible with GPLv3, so the data may ship in this GPL-3.0-or-later app. Attribution is in THIRD_PARTY_NOTICES. The plan had rejected CC-CEDICT as CC BY-SA 3.0; it is now 4.0.
+
+Network use: none at runtime. At build time the dictionaries download like ko-dic (ADR-036): a prebuilt archive from the lindera GitHub release with a pinned SHA-256, overridable by the same `LINDERA_BUILD_DICTIONARY_*` variables.
+
+### Consequences
+
+- The release binary grows from 122.9 MB to 222.7 MB, and gzip-compressed from 33.1 MB to 59.8 MB (measured).
+- The first Japanese or Chinese text loads its dictionary in under 2 ms (measured), so the embedded dictionaries appear to be read in place (inferred). Analysis runs at 6.9 MB/s for Japanese and 5.8 MB/s for Chinese (measured), far faster than embedding.
+- Every library reindexes once after the update.
+- Han-only text in a Korean document goes to ko-dic, which reads Hanja as single characters. A mostly Korean library with Chinese passages that lack kana and Hangul still gets Jieba for those chunks.

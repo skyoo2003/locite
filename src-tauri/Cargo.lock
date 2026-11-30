@@ -2860,6 +2860,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lindera-ipadic"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31ad7150bdb54af73d9d179e73612932a04873ee9a34957f3fbdbcc5d8979611"
+dependencies = [
+ "lindera-dictionary",
+]
+
+[[package]]
+name = "lindera-jieba"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29bad7629ccd874d4856d39923da320821b461ae779bf7de4d37aab900f494aa"
+dependencies = [
+ "lindera-dictionary",
+]
+
+[[package]]
 name = "lindera-ko-dic"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2876,6 +2894,8 @@ checksum = "34008c7b8f923d0bacc8ac72ab4d2258f19c5dd32ee62ad26cb50fe7ea46607f"
 dependencies = [
  "anyhow",
  "lindera-dictionary",
+ "lindera-ipadic",
+ "lindera-jieba",
  "lindera-ko-dic",
  "log",
  "percent-encoding",
