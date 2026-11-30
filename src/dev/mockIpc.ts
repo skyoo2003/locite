@@ -70,8 +70,9 @@ export type Commands = {
 	dismiss_sponsor_banner: () => Settings;
 	open_sponsor: (a: { channel: number }) => SponsorLink;
 	list_models: () => ModelInfo[];
-	download_model: (a: { id: string; airGapOffForDownload: boolean }) => null;
+	download_model: (a: { id: string }) => null;
 	cancel_model_download: (a: { id: string }) => boolean;
+	set_embedding_model: (a: { id: string }) => null;
 	import_model_file: () => ImportedFile[] | null;
 	check_for_update: () => AvailableUpdate | null;
 	install_update: () => null;
@@ -154,6 +155,7 @@ function handlers(f: Fixture): Commands {
 			if (m.id === id) {
 				m.installed = true;
 				for (const file of m.files) file.installed = true;
+				m.active ||= !f.models.some((x) => x.active);
 			}
 		const some = f.folders.length > 0;
 		f.index = {
@@ -242,6 +244,11 @@ function handlers(f: Fixture): Commands {
 			return null;
 		},
 		cancel_model_download: () => true,
+		// The real app relaunches; the mock just moves the active flag.
+		set_embedding_model: ({ id }) => {
+			for (const m of f.models) m.active = m.id === id;
+			return null;
+		},
 		// The picker "picks" the models kit: every file of the first embedding model.
 		import_model_file: () => {
 			const m = f.models.find((x) => x.kind === "embedding" && !x.installed);

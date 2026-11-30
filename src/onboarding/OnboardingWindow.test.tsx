@@ -66,7 +66,7 @@ it("goes from launch to a first result", async () => {
 	);
 	await screen.findByText("Air-Gap is on again.");
 	expect(calls("download_model")).toEqual([
-		{ id: "multilingual-e5-small", airGapOffForDownload: true },
+		{ id: "multilingual-e5-small" },
 	]);
 	expect(calls("set_air_gap")).toEqual([]);
 	await user.click(screen.getByRole("button", { name: "Continue" }));

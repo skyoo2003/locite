@@ -41,6 +41,13 @@ pub const SETTINGS: Shortcut = sheet("settings", "CmdOrCtrl+,");
 pub const HELP: Shortcut = sheet("help", "CmdOrCtrl+/");
 /// AppKit's own Close item; listed, never set.
 pub const CLOSE: Shortcut = sheet("close", "CmdOrCtrl+W");
+/// Closes every window but keeps the app in the menu bar; the tray's Quit ends it. Not AppKit's
+/// own Quit, which ends the process before the app can keep the tray.
+pub const CLOSE_WINDOWS: Shortcut = Shortcut {
+    id: "closeWindows",
+    accel: "CmdOrCtrl+Q",
+    sheet: false,
+};
 /// Disabled until pack export exists (roadmap week 11), so not in the sheet.
 pub const EXPORT_PACK: Shortcut = Shortcut {
     id: "exportPack",

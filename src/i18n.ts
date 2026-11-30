@@ -200,6 +200,12 @@ const en = {
   "models.kind.llm": "Answer model",
   "models.file.installed": ", installed",
   "models.installedBadge": "Installed",
+  "models.activeBadge": "In Use",
+  "models.use": "Use This Model",
+  "models.useTitle": "Use {id} for search?",
+  "models.useBody":
+    "{app} restarts and indexes every document again with this model. Search finds less until indexing finishes.",
+  "models.useConfirm": "Restart and Use",
   "models.installed": "{id} is installed.",
   "models.download": "Download",
   "models.downloading": "Downloading {id}",
@@ -208,7 +214,7 @@ const en = {
   "models.importFile": "Import a File…",
   "models.importModelFile": "Import Model File or Kit…",
   "models.airGapOnNote":
-    "Air-Gap is on, so downloads are off. Import the files instead.",
+    "Air-Gap is on. A download turns it off for that download only, then back on. Or import the files instead.",
   "models.firstRun.legend": "No search model is installed, so search and indexing are off.",
   "models.firstRun.install": "Install {id} ({size}) one of two ways.",
   "models.firstRun.downloadAirGap": "Turn off Air-Gap for this download",
@@ -218,7 +224,7 @@ const en = {
     "On a computer with no network, use another computer to download the models kit zip from the release page, or these files. Copy them over, then import the kit or each file:",
   "models.imported": "Imported {name} for {id}.",
   "models.importedNeeds": "Imported {name} for {id}. Still needed: {left}.",
-  "models.error.airGapEnabled": "Air-Gap is on, so nothing can be downloaded. Turn it off for this download, or import the file instead.",
+  "models.error.airGapEnabled": "Air-Gap was turned on, so the download stopped. Try again, or import the file instead.",
   "models.error.hashMismatch": "The file did not pass its integrity check, so it was not installed. Download it again, or import the original file.",
   "models.error.notInCatalog": "That file is not one of the models {app} knows. Pick a file from Files for a manual import.",
   "models.error.downloadCancelled":
@@ -227,14 +233,14 @@ const en = {
   "update.heading": "App updates",
   "update.check": "Check for Updates",
   "update.checking": "Checking for updates…",
-  "update.airGapOnNote": "Air-Gap is on, so update checks are off.",
+  "update.airGapOnNote": "Air-Gap is on. Checking or installing turns it off for that step only, then back on.",
   "update.upToDate": "You have the latest version.",
   "update.available": "Version {version} is available.",
   "update.install": "Install and Restart",
   "update.installing": "Downloading the update and checking its signature…",
   "update.manualNote":
     "Updates are checked only when you click. Only github.com and its release download server are contacted, and nothing about your documents is sent.",
-  "update.error.airGapEnabled": "Air-Gap is on, so updates cannot be checked. Turn it off to check for updates.",
+  "update.error.airGapEnabled": "Air-Gap was turned on, so the update stopped. Try again.",
   "update.error.notConfigured": "Updates are not set up in this build yet.",
   "update.error.signature":
     "The update was rejected because its signature did not verify. Nothing was installed.",
@@ -616,6 +622,12 @@ const ko: Record<MessageKey, string> = {
   "models.kind.llm": "답변 모델",
   "models.file.installed": ", 설치됨",
   "models.installedBadge": "설치됨",
+  "models.activeBadge": "사용 중",
+  "models.use": "이 모델 사용",
+  "models.useTitle": "검색에 {id} 모델을 쓸까요?",
+  "models.useBody":
+    "{app}을(를) 다시 시작하고 이 모델로 모든 문서를 다시 색인합니다. 색인이 끝날 때까지는 검색 결과가 적을 수 있습니다.",
+  "models.useConfirm": "다시 시작하고 사용",
   "models.installed": "{id} 모델을 설치했습니다.",
   "models.download": "다운로드",
   "models.downloading": "{id} 다운로드 중",
@@ -624,7 +636,7 @@ const ko: Record<MessageKey, string> = {
   "models.importFile": "파일 가져오기…",
   "models.importModelFile": "모델 파일 또는 키트 가져오기…",
   "models.airGapOnNote":
-    "에어갭이 켜져 있어 다운로드할 수 없습니다. 파일을 직접 가져오세요.",
+    "에어갭이 켜져 있습니다. 다운로드하는 동안에만 에어갭을 껐다가 다시 켭니다. 파일을 직접 가져와도 됩니다.",
   "models.firstRun.legend": "검색 모델이 설치되지 않아 검색과 색인이 꺼져 있습니다.",
   "models.firstRun.install":
     "{id} 모델({size})을 다음 두 가지 방법 중 하나로 설치합니다.",
@@ -636,7 +648,7 @@ const ko: Record<MessageKey, string> = {
   "models.imported": "{id} 모델의 {name} 파일을 가져왔습니다.",
   "models.importedNeeds":
     "{id} 모델의 {name} 파일을 가져왔습니다. {left} 파일이 아직 더 필요합니다.",
-  "models.error.airGapEnabled": "에어갭이 켜져 있어 내려받을 수 없습니다. 이 다운로드에만 에어갭을 끄거나, 파일을 직접 가져오세요.",
+  "models.error.airGapEnabled": "에어갭이 켜져서 다운로드를 멈췄습니다. 다시 시도하거나 파일을 직접 가져오세요.",
   "models.error.hashMismatch": "파일이 무결성 검사를 통과하지 못해 설치하지 않았습니다. 다시 내려받거나 원본 파일을 가져오세요.",
   "models.error.notInCatalog": "{app}에서 아는 모델 파일이 아닙니다. 직접 가져올 파일 목록에 있는 파일을 고르세요.",
   "models.error.downloadCancelled":
@@ -645,14 +657,14 @@ const ko: Record<MessageKey, string> = {
   "update.heading": "앱 업데이트",
   "update.check": "업데이트 확인",
   "update.checking": "업데이트를 확인하는 중…",
-  "update.airGapOnNote": "에어갭이 켜져 있어 업데이트를 확인할 수 없습니다.",
+  "update.airGapOnNote": "에어갭이 켜져 있습니다. 확인하거나 설치하는 동안에만 에어갭을 껐다가 다시 켭니다.",
   "update.upToDate": "최신 버전을 사용하고 있습니다.",
   "update.available": "{version} 버전을 설치할 수 있습니다.",
   "update.install": "설치하고 다시 시작",
   "update.installing": "업데이트를 내려받고 서명을 확인하는 중…",
   "update.manualNote":
     "업데이트는 직접 누를 때만 확인합니다. github.com과 그 릴리스 다운로드 서버에만 연결하며, 문서에 관한 정보는 보내지 않습니다.",
-  "update.error.airGapEnabled": "에어갭이 켜져 있어 업데이트를 확인할 수 없습니다. 확인하려면 에어갭을 끄세요.",
+  "update.error.airGapEnabled": "에어갭이 켜져서 업데이트를 멈췄습니다. 다시 시도하세요.",
   "update.error.notConfigured": "이 빌드에는 아직 업데이트가 설정되지 않았습니다.",
   "update.error.signature":
     "서명을 확인하지 못해 업데이트를 거부했습니다. 아무것도 설치하지 않았습니다.",

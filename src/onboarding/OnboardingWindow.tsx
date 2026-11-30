@@ -287,7 +287,7 @@ function GetModel({ airGap }: { airGap: boolean | null }) {
 		setNotes([]);
 		setProgress({ id: model.id, done: 0, total: model.size });
 		try {
-			await invoke("download_model", { id: model.id, airGapOffForDownload });
+			await invoke("download_model", { id: model.id });
 			if (airGapOffForDownload) setNotes([t("onb.model.airGapBack")]);
 		} catch (e) {
 			setError(

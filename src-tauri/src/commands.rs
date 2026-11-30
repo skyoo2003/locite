@@ -721,8 +721,32 @@ pub fn open_sponsor(channel: usize, net: State<'_, net::Client>) -> Result<Spons
 }
 
 #[tauri::command]
-pub fn list_models(models: State<'_, ModelManager>) -> Vec<ModelInfo> {
-    models.list()
+pub fn list_models(models: State<'_, ModelManager>, db: State<'_, Arc<Db>>) -> Vec<ModelInfo> {
+    let active = crate::active_embedding(&models, &db).map(|s| s.id);
+    let mut list = models.list();
+    for m in &mut list {
+        m.active = Some(m.id.as_str()) == active;
+    }
+    list
+}
+
+/// Makes the installed embedding model `id` the one search uses, then relaunches the app,
+/// because the loaded model, the index queue, and search all hold the old one. The relaunch
+/// reindexes every document with the new model (`Db::sync_embedding_model`).
+#[tauri::command]
+pub fn set_embedding_model<R: Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    db: State<'_, Arc<Db>>,
+    models: State<'_, ModelManager>,
+) -> Result<(), AppError> {
+    let embedding = crate::rag::embedder::MODELS.iter().any(|s| s.id == id);
+    if !embedding || !models.is_installed(&id) {
+        return Err(model_error(ModelError::NotInCatalog));
+    }
+    save(&db, crate::EMBEDDING_CHOICE_SETTING, &id)?;
+    tracing::info!("embedding model changed; relaunching");
+    app.restart()
 }
 
 fn model_error(e: ModelError) -> AppError {
@@ -743,16 +767,28 @@ fn model_error(e: ModelError) -> AppError {
     }
 }
 
-/// Downloads a catalog model; progress goes to `models::PROGRESS_EVENT`. With
-/// `air_gap_off_for_download` (sent only by the user's click on that offer), Air-Gap is lifted in
-/// memory for this download and the saved mode returns when it ends, however it ends. Nothing is
-/// saved, so a crash mid-download relaunches ON. Otherwise Air-Gap ON refuses.
+/// Runs one network action the user clicked with Air-Gap lifted in memory (see
+/// [`AirGapGuard::lift`](crate::security::airgap::AirGapGuard::lift)), and shows the lift in the
+/// tray and every window while it lasts. Call it on a blocking thread: the end of the lift may
+/// wait for in-flight requests to drain.
+fn lifted<R: Runtime, T>(
+    app: &AppHandle<R>,
+    db: &Db,
+    net: &net::Client,
+    f: impl FnOnce() -> T,
+) -> T {
+    let lift = net.guard().lift(db);
+    desktop::set_tray_air_gap(app, false);
+    let r = f();
+    drop(lift);
+    desktop::set_tray_air_gap(app, net.guard().is_enabled());
+    r
+}
+
+/// Downloads a catalog model; progress goes to `models::PROGRESS_EVENT`. Only the user's click
+/// sends it, so Air-Gap is lifted for the download whatever its saved mode.
 #[tauri::command]
-pub async fn download_model<R: Runtime>(
-    app: AppHandle<R>,
-    id: String,
-    air_gap_off_for_download: bool,
-) -> Result<(), AppError> {
+pub async fn download_model<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let (Some(db), Some(net), Some(models)) = (
             app.try_state::<Arc<Db>>(),
@@ -761,19 +797,13 @@ pub async fn download_model<R: Runtime>(
         ) else {
             return Err(AppError::internal("app is not ready"));
         };
-        let lifted = air_gap_off_for_download && net.guard().lift();
-        if lifted {
-            desktop::set_tray_air_gap(&app, false);
-        }
         // A dedicated blocking thread drives the download, so its file writes never block the runtime.
-        let r = tauri::async_runtime::block_on(models.download(&net, &id, |p| {
-            let _ = app.emit(models::PROGRESS_EVENT, p);
-        }));
-        if lifted {
-            net.guard().restore(&db);
-            desktop::set_tray_air_gap(&app, net.guard().is_enabled());
-        }
-        r.map_err(model_error)?;
+        lifted(&app, &db, &net, || {
+            tauri::async_runtime::block_on(models.download(&net, &id, |p| {
+                let _ = app.emit(models::PROGRESS_EVENT, p);
+            }))
+        })
+        .map_err(model_error)?;
         crate::load_model(&app);
         Ok(())
     })
@@ -831,34 +861,53 @@ fn update_error(e: UpdateError) -> AppError {
     }
 }
 
-/// Checks the latest release's signed manifest. Only a click runs it; nothing checks on its own.
-/// None means this is the latest version.
+/// Checks the latest release's signed manifest with Air-Gap lifted for the check. Only a click
+/// runs it; nothing checks on its own. None means this is the latest version.
 #[tauri::command]
 pub async fn check_for_update<R: Runtime>(
     app: AppHandle<R>,
-    net: State<'_, net::Client>,
-    pending: State<'_, update::Pending>,
 ) -> Result<Option<AvailableUpdate>, AppError> {
     let updater = update::updater(&app).map_err(update_error)?;
-    update::check(&net, brand::UPDATE_MANIFEST_URL, &updater, &pending)
-        .await
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(db), Some(net), Some(pending)) = (
+            app.try_state::<Arc<Db>>(),
+            app.try_state::<net::Client>(),
+            app.try_state::<update::Pending>(),
+        ) else {
+            return Err(AppError::internal("app is not ready"));
+        };
+        lifted(&app, &db, &net, || {
+            tauri::async_runtime::block_on(update::check(
+                &net,
+                brand::UPDATE_MANIFEST_URL,
+                &updater,
+                &pending,
+            ))
+        })
         .map_err(update_error)
+    })
+    .await
+    .map_err(|_| AppError::internal("update task failed"))?
 }
 
-/// Downloads and installs the update the last check found once its signature verifies, then
-/// relaunches the app.
+/// Downloads and installs the update the last check found once its signature verifies, with
+/// Air-Gap lifted for the download, then relaunches the app.
 #[tauri::command]
 pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), AppError> {
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (Some(net), Some(pending)) = (
+        let (Some(db), Some(net), Some(pending)) = (
+            a.try_state::<Arc<Db>>(),
             a.try_state::<net::Client>(),
             a.try_state::<update::Pending>(),
         ) else {
             return Err(AppError::internal("app is not ready"));
         };
         // A dedicated blocking thread, because extracting the archive writes files.
-        tauri::async_runtime::block_on(update::install(&net, &pending)).map_err(update_error)
+        lifted(&a, &db, &net, || {
+            tauri::async_runtime::block_on(update::install(&net, &pending))
+        })
+        .map_err(update_error)
     })
     .await
     .map_err(|_| AppError::internal("update task failed"))??;

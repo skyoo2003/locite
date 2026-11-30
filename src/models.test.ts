@@ -19,6 +19,7 @@ const model = (id: string, kind: ModelInfo["kind"], installed: boolean): ModelIn
 	size: 3,
 	installed,
 	downloading: false,
+	active: false,
 	files: [file("config.json", installed), file("model.safetensors", installed)],
 });
 

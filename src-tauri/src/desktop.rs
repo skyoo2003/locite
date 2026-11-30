@@ -239,6 +239,19 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
     }
 }
 
+/// Cmd+Q: hides every window and the Dock icon. Indexing, the shortcut, and the tray keep
+/// running until the tray's Quit.
+pub fn close_windows<R: Runtime>(app: &AppHandle<R>) {
+    hide_quick_search(app);
+    for label in [MAIN, SETTINGS, ONBOARDING] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
 /// Main, Settings, or onboarding: the windows that keep the Dock icon.
 fn any_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
     [MAIN, SETTINGS, ONBOARDING]

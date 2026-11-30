@@ -82,6 +82,8 @@ pub struct ModelInfo {
     pub size: u64,
     pub installed: bool,
     pub downloading: bool,
+    /// The embedding model search and indexing use. At most one model is active.
+    pub active: bool,
     /// What to fetch on another computer for a manual import.
     pub files: Vec<ModelFile>,
 }
@@ -199,6 +201,7 @@ impl ModelManager {
                     size: m.files.iter().map(|f| f.size).sum(),
                     installed: files.iter().all(|f| f.installed),
                     downloading: downloads.contains_key(&m.id),
+                    active: false,
                     files,
                 }
             })
