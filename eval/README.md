@@ -15,12 +15,12 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 | Set | Model | Mode | nDCG@10 | Recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- | --- |
-| en (41 answerable) | bge-small-en-v1.5 | VectorOnly | 0.719 | 0.793 | 0.694 |
+| en (41 answerable) | bge-small-en-v1.5 | VectorOnly | 0.824 | 0.890 | 0.809 |
 | | | KeywordOnly | 0.870 | 0.927 | 0.844 |
-| | | Hybrid | 0.791 | 0.902 | 0.755 |
-| ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.495 | 0.569 | 0.467 |
+| | | Hybrid | 0.828 | 0.915 | 0.808 |
+| ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
 | | | KeywordOnly | 0.728 | 0.794 | 0.708 |
-| | | Hybrid | 0.669 | 0.716 | 0.643 |
+| | | Hybrid | 0.756 | 0.833 | 0.720 |
 
 ## queries.jsonl
 

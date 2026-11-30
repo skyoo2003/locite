@@ -45,8 +45,6 @@ pub(crate) fn insert_chunks(
         [doc.0],
         |r| r.get(0),
     )?;
-    let file = rel_path.rsplit('/').next().unwrap_or_default();
-    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     let mut insert = tx.prepare(
         "INSERT INTO chunks(doc_id, chunk_index, page, section_path, start_offset,
                             end_offset, bbox_json, text, sha256)
@@ -72,11 +70,11 @@ pub(crate) fn insert_chunks(
         ])?;
         let id = tx.last_insert_rowid();
         insert_vec.execute(params![id, to_blob(e)])?;
-        let title = match &ch.section_path {
-            Some(section) => format!("{stem} {section}"),
-            None => stem.to_string(),
-        };
-        insert_terms.execute(params![id, index_text(&title), index_text(&ch.text)])?;
+        insert_terms.execute(params![
+            id,
+            index_text(&ch.title(&rel_path)),
+            index_text(&ch.text)
+        ])?;
     }
     Ok(())
 }

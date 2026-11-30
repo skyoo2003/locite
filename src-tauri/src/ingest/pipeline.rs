@@ -142,7 +142,17 @@ pub fn embed(
     parsed: &Parsed,
     embedder: &dyn Embedder,
 ) -> Result<Vec<Vec<f32>>, PipelineError> {
-    let texts: Vec<&str> = parsed.chunks.iter().map(|c| c.text.as_str()).collect();
+    // The title leads, so a chunk that never names its file or section still embeds near them.
+    // shortcut: the chunker sizes chunks without the title, so a chunk near max_tokens with a long
+    // title loses its tail to truncation (the next chunk's overlap repeats it); budget the title in
+    // the chunker if titles grow.
+    let path = parsed.path.as_path().to_string_lossy();
+    let inputs: Vec<String> = parsed
+        .chunks
+        .iter()
+        .map(|c| format!("{}\n{}", c.title(&path), c.text))
+        .collect();
+    let texts: Vec<&str> = inputs.iter().map(String::as_str).collect();
     embedder.embed_passages(&texts).map_err(|e| {
         match db.mark_error(parsed.doc_id, FailReason::EmbedFailed) {
             Ok(()) => PipelineError::Embed(e),
@@ -450,6 +460,59 @@ mod tests {
         }
         fn embed_query(&self, _: &str) -> Result<Vec<f32>, crate::rag::error::RagError> {
             Err(crate::rag::error::RagError::Tokenizer)
+        }
+    }
+
+    #[derive(Default)]
+    struct RecordingEmbedder(std::sync::Mutex<Vec<String>>);
+
+    impl Embedder for RecordingEmbedder {
+        fn dim(&self) -> usize {
+            FakeEmbedder.dim()
+        }
+        fn model_id(&self) -> &str {
+            "recording"
+        }
+        fn embed_passages(
+            &self,
+            texts: &[&str],
+        ) -> Result<Vec<Vec<f32>>, crate::rag::error::RagError> {
+            self.0
+                .lock()
+                .unwrap()
+                .extend(texts.iter().map(|t| t.to_string()));
+            FakeEmbedder.embed_passages(texts)
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, crate::rag::error::RagError> {
+            FakeEmbedder.embed_query(text)
+        }
+    }
+
+    #[test]
+    fn passages_embed_with_file_name_and_section() {
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("lease.md"),
+            "# Termination\n\nEither party may end it.\n",
+        )
+        .unwrap();
+        let e = RecordingEmbedder::default();
+        process_file(
+            &db,
+            &ParserRegistry::new(),
+            folder(&db),
+            dir.path(),
+            "lease.md",
+            &ChunkerConfig::default(),
+            &CharApprox,
+            &e,
+        )
+        .unwrap();
+        let inputs = e.0.lock().unwrap();
+        assert!(!inputs.is_empty());
+        for i in inputs.iter() {
+            assert!(i.starts_with("lease Termination\n"), "{i}");
         }
     }
 

@@ -1185,3 +1185,33 @@ Network use: none at runtime. At build time, `lindera-ko-dic`'s build script dow
 - Every library reindexes once after the update. Until a document is reindexed, the keyword path cannot find it. The vector path still can.
 - In both sets, KeywordOnly now beats Hybrid, so fusion costs quality. Fusion tuning (ranking doc, proposal 4) is the follow-up.
 - The Korean eval's file names are statute names that many queries repeat, so the title weight may look better here than on a real library (guess).
+
+## ADR-037. Embed each chunk with its title
+
+- Date: 2026-12-01
+- Status: Accepted
+
+### Context
+
+A chunk often never names the document or section it belongs to: an article of a statute says "the Minister" but not which act, and a clause of an agreement does not repeat the agreement's name. The vector path embedded the chunk text alone, so a query naming the document could not reach those chunks. ADR-036 gave the keyword path a `title` column for the same reason.
+
+### Decisions
+
+1. **The embedding input is the title, a newline, then the text.** `Chunk::title` (file stem and section path) is shared by `insert_chunks` (keyword `title` column) and `pipeline::embed`. Stored chunk text, offsets, and snippets do not change. Queries embed as before.
+2. **Migration 0005 clears every `documents.sha256`**, so the next scan re-embeds all files once.
+3. **The chunker does not budget the title.** Chunks target 400 tokens and stop at 512, the model's limit, so a near-full chunk with a long title loses its tail to truncation; the next chunk's overlap repeats it. In both eval sets no passage was truncated (0 of 126 English, 0 of 960 Korean, measured).
+
+| Set | Mode | Before | After | Worse / better (of answerable) |
+| --- | --- | --- | --- | --- |
+| en | VectorOnly | 0.719 | 0.824 | 1 / 9 of 41 |
+| en | Hybrid | 0.791 | 0.828 | 4 / 6 of 41 |
+| ko | VectorOnly | 0.495 | 0.680 | 4 / 17 of 51 |
+| ko | Hybrid | 0.669 | 0.756 | 2 / 10 of 51 |
+
+nDCG@10, measured with `examples/eval.rs` against the baselines of ADR-036. KeywordOnly is unchanged.
+
+### Consequences
+
+- Every library re-embeds once after the update, as with ADR-036. Both migrations run together on an install that skipped 0004's release, so that is one reindex.
+- As in ADR-036, the eval's file names are descriptive and often repeated in queries, so the gain may be smaller on a library of files named like "scan_0012.pdf" (guess).
+- Hybrid now beats KeywordOnly in Korean (0.756 vs 0.728) but not in English (0.828 vs 0.870). Fusion tuning remains the follow-up.
