@@ -4,9 +4,21 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
+### Added
+
+- Settings > Models marks the embedding model in use and can switch to another installed one. The app saves the choice and relaunches to reindex.
+
 ### Changed
 
+- Model downloads, update checks, and update installs now work with Air-Gap ON. Each one lifts Air-Gap in memory only while it runs, and nothing is saved. Overlapping lifts end together.
+- Cmd+Q closes every window and keeps the tray, indexing, and the shortcut running. The tray's Quit ends the app.
 - Release pipeline: one approval signs both the app and the updater archive. A second approval, given after checking the draft DMG, publishes the release and opens the Homebrew cask pull request.
+
+### Removed
+
+- The self-reported "I sponsored" switch and its badge. It was never verified, and "Don't show again" already dismisses the milestone banner.
 
 ## [0.1.0] - 2026-11-30
 
@@ -32,5 +44,6 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/skyoo2003/locite/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/skyoo2003/locite/releases/tag/v0.1.0
