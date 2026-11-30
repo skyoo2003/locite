@@ -118,6 +118,7 @@ jobs:
   ui:
     # The UI harness in WebKit: axe, keyboard, and pseudo-locale clipping on every state, then the
     # committed baselines. Runs on macOS 26, where the baselines were taken, so system fonts render the same.
+    # Screenshots block on main and in release.yml, and only warn on a PR (ADR-035).
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: macos-26
@@ -134,13 +135,28 @@ jobs:
       - run: pnpm exec playwright install webkit
       - run: pnpm ui:axe
       # On a difference: ui-snap-diff/ holds each shot, its baseline, and a diff image.
-      - run: pnpm ui:snap --check
-      - if: failure()
+      - id: snap
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: pnpm ui:snap --check
+      - if: always() && steps.snap.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-snap-diff
           path: ui-snap-diff/
           if-no-files-found: ignore
+      - if: always() && steps.snap.outcome == 'failure' && github.event_name == 'pull_request'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          echo "::warning::Screenshots differ from ui-baselines/. Merging this makes main fail until they are accepted."
+          {
+            echo "### Screenshots differ from ui-baselines/"
+            echo "The ui-snap-diff artifact holds each shot, its baseline, and a diff image."
+            echo "If the change is intended, accept CI's shots and push:"
+            echo '```sh'
+            echo "pnpm ui:snap:accept $PR"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deny:
     # cargo-deny-action runs in Docker, which macOS runners lack. It reads metadata only, so Linux is fine.
