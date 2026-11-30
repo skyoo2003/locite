@@ -44,6 +44,7 @@ bash scripts/check-workflows.sh    # secrets and environments only in release.ym
 node scripts/check-npm-licenses.mjs
 bash scripts/check-net-usage.sh    # networking APIs only in src-tauri/src/net; rewrites docs/network-deps.md
 node scripts/check-dist-urls.mjs   # no external URLs in dist/ outside its allow list
+node scripts/third-party-notices.mjs THIRD_PARTY_NOTICES  # after any crate, npm, model, or version change; commit the result
 pnpm exec playwright install webkit  # once
 pnpm ui:axe                        # axe, keyboard, and en-XA clipping on every UI harness state
 pnpm ui:snap --check               # key screens against ui-baselines/ (macOS 26; --update accepts a change)
