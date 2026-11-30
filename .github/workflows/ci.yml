@@ -157,6 +157,27 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  notices:
+    # release.yml fails when THIRD_PARTY_NOTICES differs from what it generates. Any crate, npm, model, or
+    # version bump changes it, so this runs on every change and fails the PR instead of the release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: rustup toolchain install
+      - run: cargo install --locked cargo-about@0.9.3 --features cli
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/fetch-pdfium.sh
+      - run: node scripts/third-party-notices.mjs THIRD_PARTY_NOTICES
+      - name: THIRD_PARTY_NOTICES is current
+        run: git diff --exit-code THIRD_PARTY_NOTICES || { echo "::error::run node scripts/third-party-notices.mjs THIRD_PARTY_NOTICES and commit it"; exit 1; }
+
   deny:
     # cargo-deny-action runs in Docker, which macOS runners lack. It reads metadata only, so Linux is fine.
     # Its entrypoint installs the toolchain from rust-toolchain.toml.
