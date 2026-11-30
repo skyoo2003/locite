@@ -2,7 +2,7 @@
 
 ## Product in one line
 
-A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in user-chosen local folders 100% on-device, and attaches the original source (file, page, location, excerpt) to every result. Tauri v2 + Rust + React/TS. Locite is free and open source. Every feature works the same for every user, and sponsorships pay for maintenance. Supporter is a self-reported setting that only unlocks a thank-you badge and theme.
+A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in user-chosen local folders 100% on-device, and attaches the original source (file, page, location, excerpt) to every result. Tauri v2 + Rust + React/TS. Locite is free and open source. Every feature works the same for every user, and sponsorships pay for maintenance. Sponsoring changes nothing in the app.
 
 ## Absolute rules (if a task would require breaking one, stop and report)
 
@@ -13,7 +13,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 5. Logs never contain document bodies, snippets, queries, file names, or keys. Use doc_id when identification is needed. Counters such as search counts may be logged, but query strings are never stored anywhere.
 6. Keys and tokens are handled only as `Zeroizing`/`SecretBox` and never implement Debug/Display.
 7. Sentences in an LLM answer that lack a citation are never shown to the user. When evidence is insufficient, return 「제공된 로컬 문서에서 확인되지 않음」 ("Not found in the provided local documents").
-8. Every feature works the same for every user. No feature locks, usage limits, upgrade prompts, payment code, or license checks. Sponsoring changes nothing but symbolic thanks (README list with consent, in-app badge and theme, roadmap votes).
+8. Every feature works the same for every user. No feature locks, usage limits, upgrade prompts, payment code, or license checks. Sponsoring changes nothing in the app. Thanks stay outside it (README list with consent, roadmap votes).
 9. Brand name, bundle ID, keychain service name, file extension, and domain are referenced only through constants in `brand.rs` (Rust) and `src/brand.ts` (generated at build time). Hardcoding these strings is forbidden.
 10. The public repository is the complete source of every official build. No private modules, obfuscation, or build-time code that is not in the repository.
 

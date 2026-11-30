@@ -45,7 +45,6 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_onboarding,
         commands::open_airgap_guide,
         commands::set_shortcut,
-        commands::set_supporter,
         commands::set_theme,
         commands::set_accent,
         commands::set_text_size,
@@ -394,7 +393,6 @@ mod tests {
             "set_schedule",
             "set_air_gap",
             "set_shortcut",
-            "set_supporter",
             "set_theme",
             "set_accent",
             "set_text_size",
@@ -438,7 +436,6 @@ mod tests {
             "set_exclude_patterns",
             "get_schedule",
             "set_schedule",
-            "set_supporter",
             "set_theme",
             "set_accent",
             "set_text_size",
@@ -985,19 +982,9 @@ mod tests {
         }
         assert_eq!(net.call_count(), 0);
 
-        // Themes are open without the supporter flag; the flag only adds the badge.
+        // Every theme is open to everyone.
         let s = call("set_theme", serde_json::json!({ "theme": "terminal" }));
-        assert_eq!(
-            (s["theme"].as_str(), s["supporter"].as_bool()),
-            (Some("terminal"), Some(false))
-        );
-        let s = call("set_supporter", serde_json::json!({ "on": true }));
-        assert_eq!(s["supporter"], true);
-        let s = call("set_supporter", serde_json::json!({ "on": false }));
-        assert_eq!(
-            (s["supporter"].as_bool(), s["theme"].as_str()),
-            (Some(false), Some("terminal"))
-        );
+        assert_eq!(s["theme"], "terminal");
 
         let s = call("set_accent", serde_json::json!({ "accent": "brand" }));
         assert_eq!(s["accent"], "brand");
@@ -1015,7 +1002,7 @@ mod tests {
     }
 
     #[test]
-    fn turning_supporter_on_hides_the_document_milestone_banner() {
+    fn a_hundred_documents_show_the_milestone_banner_until_dismissed() {
         let app = builder(mock_builder())
             .build(tauri::generate_context!(test = true))
             .unwrap();
@@ -1023,7 +1010,7 @@ mod tests {
         let guard = Arc::new(security::airgap::AirGapGuard::load(&db).unwrap());
         app.manage(net::Client::new(guard).unwrap());
         app.manage(Arc::new(db));
-        let main = window(&app, "settings");
+        let main = window(&app, "main");
         let banner = |cmd: &str, args: serde_json::Value| {
             invoke_with(&main, cmd, tauri::ipc::InvokeBody::Json(args))
                 .unwrap()
@@ -1040,12 +1027,9 @@ mod tests {
         }
         assert_eq!(banner("get_settings", serde_json::json!({})), true);
         assert_eq!(
-            banner("set_supporter", serde_json::json!({ "on": true })),
+            banner("dismiss_sponsor_banner", serde_json::json!({})),
             false
         );
-        assert_eq!(
-            banner("set_supporter", serde_json::json!({ "on": false })),
-            false
-        );
+        assert_eq!(banner("get_settings", serde_json::json!({})), false);
     }
 }

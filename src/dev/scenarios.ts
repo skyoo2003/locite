@@ -1000,12 +1000,6 @@ export const SCENARIOS: Scenario[] = [
 		},
 		steps: [{ wait: ".sheet .qr-link" }],
 	}),
-	pane("sponsor", "Supporter badge on", {
-		state: "sponsor-supporter",
-		setup: (f) => {
-			f.settings.supporter = true;
-		},
-	}),
 	pane("about", "About and license"),
 	pane("about", "License text expanded", {
 		state: "about-license-open",

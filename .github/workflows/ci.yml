@@ -47,7 +47,6 @@ jobs:
       - run: bash scripts/check-brand.sh
       # Landing page: fails on a script, a non-local resource, or an unknown brand key.
       - run: node site/build.mjs
-      - run: bash scripts/check-supporter.sh
       - run: bash scripts/check-spdx.sh
       # Signing secrets stay in release.yml, which runs on tags only (ADR-021).
       - run: bash scripts/check-workflows.sh

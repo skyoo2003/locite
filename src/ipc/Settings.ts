@@ -18,11 +18,6 @@ shortcutRegistered: boolean,
  */
 excludePatterns: string, 
 /**
- * Self-reported "I sponsored", never verified. Only the thank-you badge reads it
- * (`scripts/check-supporter.sh`). It unlocks nothing.
- */
-supporter: boolean, 
-/**
  * Every theme is selectable by everyone.
  */
 theme: Theme, accent: Accent, textSize: TextSize, 

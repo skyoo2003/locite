@@ -62,7 +62,6 @@ export type Commands = {
 	set_onboarding: (a: { step: OnboardingStep }) => null;
 	open_airgap_guide: () => SponsorLink | null;
 	set_shortcut: (a: { shortcut: string }) => Settings;
-	set_supporter: (a: { on: boolean }) => Settings;
 	set_theme: (a: { theme: Theme }) => Settings;
 	set_text_size: (a: { size: TextSize }) => Settings;
 	set_accent: (a: { accent: Accent }) => Settings;
@@ -227,11 +226,6 @@ function handlers(f: Fixture): Commands {
 		open_airgap_guide: () => (f.settings.airGap ? f.sponsorQr : { kind: "browser" }),
 		set_shortcut: ({ shortcut }) =>
 			settings({ shortcut, shortcutRegistered: true }),
-		set_supporter: ({ on }) =>
-			settings({
-				supporter: on,
-				sponsorBanner: on ? false : f.settings.sponsorBanner,
-			}),
 		set_theme: ({ theme }) => appearanceChanged(settings({ theme })),
 		set_accent: ({ accent }) => appearanceChanged(settings({ accent })),
 		set_text_size: ({ size }) => appearanceChanged(settings({ textSize: size })),

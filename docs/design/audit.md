@@ -45,7 +45,6 @@ The app has no visual design yet. Apart from two theme rules and one inline outl
 | | | export failed | `main/export-failed-*` |
 | | Sponsor | default | `main/sponsor-*` |
 | | | QR (Air-Gap on) | `main/sponsor-qr-*` |
-| | | supporter badge | `main/supporter-*` |
 | | Milestone banner (sticky bottom) | shown | `main/sponsor-banner-*` |
 | | About | default | `main/about-*` |
 | | | license text expanded | `main/about-license-open-*` |

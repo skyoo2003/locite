@@ -1104,6 +1104,27 @@ Three requests from the lead maintainer. With Air-Gap ON, only the first-run mod
 - The Dock icon's Quit (shown while a window is open) still ends the process, for the reason in decision 2.
 - Only embedding models can be picked. Reranker and LLM models are not loaded by this build yet.
 
+## ADR-034. Remove the self-reported supporter flag
+
+- Date: 2026-11-30
+- Status: Accepted by the lead maintainer, pending the GOVERNANCE.md step 2 comment period
+- Supersedes: the supporter parts of ADR-020
+
+### Context
+
+ADR-020 added an "I sponsored" switch in Settings › Sponsor. It was self-reported and never verified, and it did two things: show a thank-you badge, and dismiss the milestone banner for good. The "Don't show again" button (`dismiss_sponsor_banner`) already dismisses the banner. Keeping the flag cost a command and its ACL entry, a settings field, `scripts/check-supporter.sh` and its CI step, two strings per language, a UI harness state, and wording in absolute rule 8, for a badge only its owner sees.
+
+### Decision
+
+- Remove `set_supporter`, `Settings.supporter`, the switch and badge, `scripts/check-supporter.sh`, and its CI step.
+- Absolute rule 8 now reads "Sponsoring changes nothing in the app. Thanks stay outside it (README list with consent, roadmap votes)." CLAUDE.md's product line, README, docs/funding.md, the landing page, and the design docs drop the badge.
+- An existing `supporter` row in `settings` is left in place. Nothing reads it, and "Delete All Indexes" clears it with the rest.
+
+### Consequences
+
+- Nothing in the app can tell whether its user sponsored, so no future change can gate on it by accident.
+- Sponsors are thanked in the README list (with consent) and in roadmap votes only.
+
 ## ADR-035. UI checks: retry axe once, screenshots warn on PRs and block on main and releases
 
 - Date: 2026-11-30

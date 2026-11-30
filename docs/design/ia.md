@@ -95,18 +95,18 @@ Tabs in the toolbar, icon over label, in this order. Each pane reuses today's pa
 | Privacy & Air-Gap | Air-Gap switch with what it blocks, link to "How to verify Air-Gap" (`SecurityPanel` Air-Gap part). |
 | Shortcuts | Quick-search shortcut recorder and conflict state (`ShortcutSetting`), then a read-only list of the app's shortcuts (the same table as Help › Keyboard Shortcuts). |
 | Appearance | Theme, accent (`ThemeSetting`). |
-| Sponsor | Channels, QR when Air-Gap is on, supporter badge switch (`SponsorPanel`). |
+| Sponsor | Channels and QR when Air-Gap is on (`SponsorPanel`). |
 | About | Version, source link, license and notices (`AboutPanel`). |
 
 General carries Software Update and Data because neither has another home in the list, and both are what macOS apps put under General. The window opens on the last pane used. Every pane stays mounted and only the current one is shown, so events (a tray QR, model download progress) reach their pane and a pane keeps its state across tab switches. Air-Gap state is owned by the window and shared by Privacy, Models, and General.
 
 ### Capability split
 
-`settings-window.json` (window `settings`): `list_folders`, `add_watched_folder`, `remove_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `set_exclude_patterns`, `get_index_status`, `get_schedule`, `set_schedule`, `get_settings`, `set_air_gap`, `set_shortcut`, `set_supporter`, `set_theme`, `set_accent`, `get_appearance`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`, event listen/unlisten.
+`settings-window.json` (window `settings`): `list_folders`, `add_watched_folder`, `remove_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `set_exclude_patterns`, `get_index_status`, `get_schedule`, `set_schedule`, `get_settings`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `get_appearance`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`, event listen/unlisten.
 
 `main-window.json` keeps: `search`, `open_source`, `copy_citation`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `export_pack`, `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
 
-Main loses: `remove_watched_folder`, `set_exclude_patterns`, `set_schedule`, `set_air_gap`, `set_shortcut`, `set_supporter`, `set_theme`, `set_accent`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`. A compromised main webview can no longer turn Air-Gap off or delete the index.
+Main loses: `remove_watched_folder`, `set_exclude_patterns`, `set_schedule`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`. A compromised main webview can no longer turn Air-Gap off or delete the index.
 
 `main` gains `search`, `open_source`, `copy_citation` (they were quick-search only). That is the cost of search in the library (audit #14).
 

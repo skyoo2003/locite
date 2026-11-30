@@ -474,9 +474,6 @@ pub struct Settings {
     pub shortcut_registered: bool,
     /// gitignore lines, one per line, applied to every folder. Invalid lines are ignored.
     pub exclude_patterns: String,
-    /// Self-reported "I sponsored", never verified. Only the thank-you badge reads it
-    /// (`scripts/check-supporter.sh`). It unlocks nothing.
-    pub supporter: bool,
     /// Every theme is selectable by everyone.
     pub theme: Theme,
     pub accent: Accent,
@@ -487,7 +484,6 @@ pub struct Settings {
     pub onboarding: desktop::OnboardingStep,
 }
 
-const SUPPORTER_SETTING: &str = "supporter";
 const THEME_SETTING: &str = "theme";
 const ACCENT_SETTING: &str = "accent";
 const TEXT_SIZE_SETTING: &str = "text_size";
@@ -533,7 +529,6 @@ pub fn get_settings<R: Runtime>(
     });
     Settings {
         exclude_patterns: exclude_patterns.unwrap_or_default(),
-        supporter: flag(&db, SUPPORTER_SETTING),
         theme: saved(&db, THEME_SETTING),
         accent: saved(&db, ACCENT_SETTING),
         text_size: saved(&db, TEXT_SIZE_SETTING),
@@ -631,22 +626,6 @@ pub fn set_exclude_patterns<R: Runtime>(
 fn save(db: &Db, key: &str, value: &str) -> Result<(), AppError> {
     db.set_setting(key, value)
         .map_err(|_| AppError::internal("failed to save setting"))
-}
-
-/// Saves the self-reported supporter flag. Turning it on also dismisses the milestone banner
-/// for good, so the banner never needs to read the flag.
-#[tauri::command]
-pub fn set_supporter<R: Runtime>(
-    app: AppHandle<R>,
-    on: bool,
-    db: State<'_, Arc<Db>>,
-    net: State<'_, net::Client>,
-) -> Result<Settings, AppError> {
-    save(&db, SUPPORTER_SETTING, if on { "1" } else { "0" })?;
-    if on {
-        save(&db, BANNER_DISMISSED_SETTING, "1")?;
-    }
-    Ok(get_settings(app, db, net))
 }
 
 #[tauri::command]

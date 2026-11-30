@@ -31,7 +31,6 @@ const COMMANDS: &[&str] = &[
     "set_onboarding",
     "open_airgap_guide",
     "set_shortcut",
-    "set_supporter",
     "set_theme",
     "set_accent",
     "set_text_size",
