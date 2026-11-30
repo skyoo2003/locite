@@ -41,7 +41,6 @@ Each quarter adds one row. Totals only. No sponsor names, handles, or per-person
 Thanks are symbolic:
 
 - A name in the README thank-you list.
-- An in-app thank-you badge, turned on by the user with the "I sponsored" switch. It is self-reported and never verified. The OLED dark and Terminal themes it points to are selectable by everyone.
 - Votes on the roadmap.
 
 A sponsor is listed in the README only after they agree to it in writing (a reply on the platform, an issue, or an email). Listing shows the name or handle they choose, never an amount, a tier, or contact details. A sponsor can ask to be removed at any time, and the next commit removes them. One-time and monthly sponsors are listed the same way.

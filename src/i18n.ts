@@ -69,11 +69,6 @@ const en = {
     "Air-Gap is on, so nothing was opened. Scan this code with your phone, or type the address:",
   "link.qrAlt": "QR code for {url}",
   "link.qrTitle": "Open This Link on Another Device",
-  "sponsor.iSponsored": "I sponsored",
-  "sponsor.selfReported":
-    "Self-reported and never checked. It shows a thank-you badge and changes nothing else.",
-  "sponsor.badge": "Thank you for sponsoring {app}.",
-  "sponsor.badgeThemes": "The OLED dark and Terminal themes are under Appearance.",
   "banner.text":
     "{app} has served 100 searches or indexed 100 documents for you. If it helps, consider sponsoring its maintenance.",
   "banner.open": "Sponsor Options",
@@ -256,7 +251,7 @@ const en = {
   "delete.item.db": "The index database: every indexed passage, the search data built from it, and the change history",
   "delete.item.folders": "The list of watched folders and failed files",
   "delete.item.settings":
-    "Settings and counters: Air-Gap returns to On, and the shortcut, schedule, exclude patterns, theme, and thank-you badge reset",
+    "Settings and counters: Air-Gap returns to On, and the shortcut, schedule, exclude patterns, and theme reset",
   "delete.item.key": "The database key in your macOS keychain",
   "delete.kept":
     "Kept: your original files and folders, downloaded models, logs, and crash reports.",
@@ -485,11 +480,6 @@ const ko: Record<MessageKey, string> = {
     "에어갭 모드가 켜져 있어 아무것도 열지 않았습니다. 휴대폰으로 이 코드를 찍거나 주소를 직접 입력하세요:",
   "link.qrAlt": "{url} QR 코드",
   "link.qrTitle": "다른 기기에서 링크 열기",
-  "sponsor.iSponsored": "후원했습니다",
-  "sponsor.selfReported":
-    "직접 표시하며 확인하지 않습니다. 감사 배지만 보이고 다른 것은 바뀌지 않습니다.",
-  "sponsor.badge": "{app}을 후원해 주셔서 고맙습니다.",
-  "sponsor.badgeThemes": "OLED 다크와 터미널 테마는 화면 설정에 있습니다.",
   "banner.text":
     "{app}으로 검색 100번 또는 문서 100개 색인을 마쳤습니다. 도움이 되었다면 유지보수 후원을 생각해 주세요.",
   "banner.open": "후원 방법 보기",
@@ -680,7 +670,7 @@ const ko: Record<MessageKey, string> = {
   "delete.item.db": "색인 데이터베이스: 색인한 모든 구절, 그로부터 만든 검색 데이터, 변경 기록",
   "delete.item.folders": "감시 중인 폴더 목록과 실패한 파일 목록",
   "delete.item.settings":
-    "설정과 카운터: 에어갭은 다시 켜지고, 단축키·일정·제외 패턴·테마·감사 배지는 초기화됩니다",
+    "설정과 카운터: 에어갭은 다시 켜지고, 단축키·일정·제외 패턴·테마는 초기화됩니다",
   "delete.item.key": "macOS 키체인에 저장된 데이터베이스 키",
   "delete.kept":
     "유지되는 항목: 원본 파일과 폴더, 내려받은 모델, 로그, 크래시 보고서",

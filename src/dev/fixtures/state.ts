@@ -78,7 +78,6 @@ export function baseFixture(): Fixture {
 			shortcut: "alt+Space",
 			shortcutRegistered: true,
 			excludePatterns: "drafts/\n*.bak",
-			supporter: false,
 			theme: "system",
 			accent: "system",
 			textSize: "default",

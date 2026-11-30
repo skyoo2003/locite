@@ -9,7 +9,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - CSP: no external fonts, CDNs, images, or scripts. Use system fonts only, and never ship font files.
 - The quick-search window keeps its minimal capabilities. A new window gets its own capabilities file with the least permissions.
 - All UI strings go through i18n (en source, ko). Layouts must survive Korean text and English strings up to 1.5x longer than the placeholder.
-- No feature locks. Every theme is selectable by everyone. settings.supporter only toggles the badge and the banner.
+- No feature locks. Every theme is selectable by everyone. Nothing in the app reads whether you sponsored.
 - Sponsorship appears only in Settings > Sponsor, the tray menu, and the one-time milestone banner.
 - Design sessions do not change IPC contracts or Rust behavior unless the session says so. If a design needs a new IPC, propose it and stop.
 
