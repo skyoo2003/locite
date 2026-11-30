@@ -31,6 +31,8 @@ const STOPWORDS: &[&str] = &[
 pub enum SearchMode {
     /// KNN only; exists for eval comparison.
     VectorOnly,
+    /// bm25 only; exists for eval comparison.
+    KeywordOnly,
     #[default]
     Hybrid,
 }
@@ -62,7 +64,7 @@ pub struct SearchHit {
     /// `[start, end)` of query-term matches in `snippet`, in UTF-16 code units.
     pub highlights: Vec<(usize, usize)>,
     /// RRF score in Hybrid mode (rank-only, not comparable across queries); cosine
-    /// similarity in VectorOnly mode.
+    /// similarity in VectorOnly mode; negated bm25 in KeywordOnly mode.
     pub score: f32,
     pub match_kind: MatchKind,
     /// File mtime in milliseconds since the Unix epoch.
@@ -134,6 +136,11 @@ impl SearchService {
             SearchMode::VectorOnly => knn
                 .iter()
                 .map(|&(id, d)| (id, cosine(d), MatchKind::Vector))
+                .collect(),
+            SearchMode::KeywordOnly => db
+                .keyword(&terms.join(" "), POOL, filter)?
+                .into_iter()
+                .map(|(id, bm25)| (id, -bm25 as f32, MatchKind::Keyword))
                 .collect(),
             SearchMode::Hybrid => {
                 // Stopwords are dropped, because with ORed tokens "of" alone would match
@@ -543,6 +550,10 @@ mod tests {
         assert_eq!(rare.match_kind, MatchKind::Keyword);
         let vector = search(&s, &db, "rareword", SearchMode::VectorOnly, 50);
         assert!(vector.hits.iter().all(|h| h.rel_path != "rare.txt"));
+        let keyword = search(&s, &db, "rareword", SearchMode::KeywordOnly, 50);
+        let paths: Vec<_> = keyword.hits.iter().map(|h| h.rel_path.as_str()).collect();
+        assert_eq!(paths, ["rare.txt"]);
+        assert_eq!(keyword.hits[0].match_kind, MatchKind::Keyword);
     }
 
     #[test]

@@ -1,0 +1,57 @@
+{"id": "k01", "query": "개인정보 보호위원회는 어디 소속인가", "kind": "proper_noun", "relevant": [{"file": "개인정보 보호법.md", "anchor": "국무총리 소속으로 개인정보 보호위원회"}]}
+{"id": "k02", "query": "한국저작권위원회를 두는 목적", "kind": "proper_noun", "relevant": [{"file": "저작권법.md", "anchor": "권리자의 권익증진 및 저작물등의 공정한 이용에 필요한 사업을 수행하기 위하여 한국저작권위원회"}]}
+{"id": "k03", "query": "약관 분쟁조정협의회는 어디에 두나", "kind": "proper_noun", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "한국공정거래조정원(이하 \"조정원\"이라 한다)에 약관 분쟁조정협의회"}]}
+{"id": "k04", "query": "주택임대차분쟁조정위원회", "kind": "proper_noun", "relevant": [{"file": "주택임대차보호법.md", "anchor": "주택임대차분쟁조정위원회"}]}
+{"id": "k05", "query": "전자서명인증사업자의 손해배상", "kind": "proper_noun", "relevant": [{"file": "전자서명법.md", "anchor": "전자서명인증사업자가 전자서명인증업무의 수행과 관련하여 가입자 또는 이용자에게 손해를 입힌 경우"}]}
+{"id": "k06", "query": "근로자퇴직급여 보장법", "kind": "proper_noun", "relevant": [{"file": "근로기준법.md", "anchor": "「근로자퇴직급여 보장법」이 정하는 대로 따른다"}]}
+{"id": "k07", "query": "공정거래위원회 위원장이 협의회 위원을 위촉", "kind": "proper_noun", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "조정원의 장의 제청으로 공정거래위원회 위원장이 위촉한다"}]}
+{"id": "k08", "query": "GPL 저작권 고지 Free Software Foundation", "kind": "proper_noun", "relevant": [{"file": "gpl-3.0.txt", "anchor": "Copyright (C) 2007 Free Software Foundation"}]}
+{"id": "k09", "query": "Code.gov란 무엇인가", "kind": "proper_noun", "relevant": [{"file": "federal-source-code-policy.md", "anchor": "an online collection of tools, best practices, and schemas"}]}
+{"id": "k10", "query": "약관법 제7조 면책조항", "kind": "clause", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "고의 또는 중대한 과실로 인한 법률상의 책임을 배제하는 조항"}]}
+{"id": "k11", "query": "주택임대차보호법 제6조의3 계약갱신 요구", "kind": "clause", "relevant": [{"file": "주택임대차보호법.md", "anchor": "임차인이 제6조제1항 전단의 기간 이내에 계약갱신을 요구할 경우 정당한 사유 없이 거절하지 못한다"}]}
+{"id": "k12", "query": "근로기준법 제60조", "kind": "clause", "relevant": [{"file": "근로기준법.md", "anchor": "1년간 80퍼센트 이상 출근한 근로자에게 15일의 유급휴가를 주어야 한다"}]}
+{"id": "k13", "query": "저작권법 제35조의5", "kind": "clause", "relevant": [{"file": "저작권법.md", "anchor": "저작물의 일반적인 이용 방법과 충돌하지 아니하고 저작자의 정당한 이익을 부당하게 해치지 아니하는 경우"}]}
+{"id": "k14", "query": "개인정보 보호법 제15조 수집 이용", "kind": "clause", "relevant": [{"file": "개인정보 보호법.md", "anchor": "개인정보를 수집할 수 있으며 그 수집 목적의 범위에서 이용할 수 있다"}]}
+{"id": "k15", "query": "전자서명법 제18조 시점확인", "kind": "clause", "relevant": [{"file": "전자서명법.md", "anchor": "전자문서가 해당 전자서명인증사업자에게 제시된 시점을 전자서명하여 확인할 수 있다"}]}
+{"id": "k16", "query": "근로기준법 23조 해고 제한", "kind": "clause", "relevant": [{"file": "근로기준법.md", "anchor": "정당한 이유 없이 해고, 휴직, 정직, 전직, 감봉"}]}
+{"id": "k17", "query": "GPL 3조", "kind": "clause", "relevant": [{"file": "gpl-3.0.txt", "anchor": "Protecting Users' Legal Rights From Anti-Circumvention Law"}]}
+{"id": "k18", "query": "Apache 라이선스 3조 특허", "kind": "clause", "relevant": [{"file": "apache-2.0.txt", "anchor": "Grant of Patent License"}]}
+{"id": "k19", "query": "연차휴가 15일", "kind": "numeric", "relevant": [{"file": "근로기준법.md", "anchor": "15일의 유급휴가를 주어야 한다"}]}
+{"id": "k20", "query": "1주 40시간", "kind": "numeric", "relevant": [{"file": "근로기준법.md", "anchor": "1주 간의 근로시간은 휴게시간을 제외하고 40시간을 초과할 수 없다"}]}
+{"id": "k21", "query": "연장근로 12시간 한도", "kind": "numeric", "relevant": [{"file": "근로기준법.md", "anchor": "1주 간에 12시간을 한도로 제50조의 근로시간을 연장할 수 있다"}]}
+{"id": "k22", "query": "해고 30일 전 예고", "kind": "numeric", "relevant": [{"file": "근로기준법.md", "anchor": "적어도 30일 전에 예고를 하여야 하고"}]}
+{"id": "k23", "query": "저작재산권 사망 후 70년", "kind": "numeric", "relevant": [{"file": "저작권법.md", "anchor": "저작자가 생존하는 동안과 사망한 후 70년간 존속한다"}]}
+{"id": "k24", "query": "과징금 매출액 100분의 3", "kind": "numeric", "relevant": [{"file": "개인정보 보호법.md", "anchor": "전체 매출액의 100분의 3을 초과하지 아니하는 범위에서 과징금을 부과할 수 있다"}]}
+{"id": "k25", "query": "보증금 증액 20분의 1", "kind": "numeric", "relevant": [{"file": "주택임대차보호법.md", "anchor": "약정한 차임이나 보증금의 20분의 1의 금액을 초과하지 못한다"}]}
+{"id": "k26", "query": "임대차 최단 기간 2년", "kind": "numeric", "relevant": [{"file": "주택임대차보호법.md", "anchor": "2년 미만으로 정한 임대차는 그 기간을 2년으로 본다"}]}
+{"id": "k27", "query": "계약해지 통지 3개월", "kind": "numeric", "relevant": [{"file": "주택임대차보호법.md", "anchor": "통지를 받은 날부터 3개월이 지나면 그 효력이 발생한다"}]}
+{"id": "k28", "query": "회사가 고의로 낸 손해의 책임을 면제하는 약관도 효력이 있나", "kind": "concept", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "고의 또는 중대한 과실로 인한 법률상의 책임을 배제하는 조항"}]}
+{"id": "k29", "query": "집주인이 집을 팔면 세입자는 어떻게 되나", "kind": "concept", "relevant": [{"file": "주택임대차보호법.md", "anchor": "임차주택의 양수인(讓受人)(그 밖에 임대할 권리를 승계한 자를 포함한다)은 임대인(賃貸人)의 지위를 승계한 것으로 본다"}]}
+{"id": "k30", "query": "전입신고를 하면 언제부터 대항력이 생기나", "kind": "concept", "relevant": [{"file": "주택임대차보호법.md", "anchor": "주민등록을 마친 때에는 그 다음 날부터 제삼자에 대하여 효력이 생긴다"}]}
+{"id": "k31", "query": "남의 글을 인용해도 되나", "kind": "concept", "relevant": [{"file": "저작권법.md", "anchor": "정당한 범위 안에서 공정한 관행에 합치되게 이를 인용할 수 있다"}]}
+{"id": "k32", "query": "개인정보가 유출되면 알려야 하는 내용", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "유출등이 된 개인정보의 항목"}]}
+{"id": "k33", "query": "전자서명도 종이 서명처럼 효력이 있나", "kind": "concept", "relevant": [{"file": "전자서명법.md", "anchor": "전자서명은 전자적 형태라는 이유만으로 서명, 서명날인 또는 기명날인으로서의 효력이 부인되지 아니한다"}]}
+{"id": "k34", "query": "필요 없어진 개인정보를 지워야 하나", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "지체 없이 그 개인정보를 파기하여야 한다"}]}
+{"id": "k35", "query": "휴일에 일하면 수당을 얼마나 더 받나", "kind": "concept", "relevant": [{"file": "근로기준법.md", "anchor": "8시간 이내의 휴일근로: 통상임금의 100분의 50"}]}
+{"id": "k36", "query": "가명처리하면 동의 없이 연구에 써도 되나", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "정보주체의 동의 없이 가명정보를 처리할 수 있다"}]}
+{"id": "k37", "query": "약관을 고객에게 설명해야 하나", "kind": "concept", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "고객이 요구할 경우 그 약관의 사본을 고객에게 내주어"}]}
+{"id": "k38", "query": "SLA 가용성은 어떻게 계산하나", "kind": "concept", "relevant": [{"file": "commonpaper-sla.md", "anchor": "calculate availability of the Cloud Service as the total number of Available Minutes minus the number of Downtime Minutes"}]}
+{"id": "k39", "query": "DPA 하위처리자 지위", "kind": "concept", "relevant": [{"file": "commonpaper-dpa.md", "anchor": "will be deemed a Subprocessor of the Customer Personal Data"}]}
+{"id": "k40", "query": "MIT 라이선스 보증 책임", "kind": "concept", "relevant": [{"file": "mit.txt", "anchor": "WITHOUT WARRANTY OF ANY KIND"}]}
+{"id": "k41", "query": "CC0 권리 포기", "kind": "concept", "relevant": [{"file": "cc0-1.0.txt", "anchor": "irrevocably and unconditionally waives, abandons, and surrenders"}]}
+{"id": "k42", "query": "CCTV 설치 제한", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "공개된 장소에 고정형 영상정보처리기기를 설치ㆍ운영하여서는 아니 된다"}]}
+{"id": "k43", "query": "AI 학습에 개인정보를 써도 되나", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "인공지능기술 개발(성능 개선을 포함한다"}]}
+{"id": "k44", "query": "해고", "kind": "concept", "relevant": [{"file": "근로기준법.md", "anchor": "정당한 이유 없이 해고, 휴직, 정직, 전직, 감봉"}, {"file": "근로기준법.md", "anchor": "적어도 30일 전에 예고를 하여야 하고"}]}
+{"id": "k45", "query": "인용", "kind": "concept", "relevant": [{"file": "저작권법.md", "anchor": "정당한 범위 안에서 공정한 관행에 합치되게 이를 인용할 수 있다"}]}
+{"id": "k46", "query": "연차", "kind": "concept", "relevant": [{"file": "근로기준법.md", "anchor": "15일의 유급휴가를 주어야 한다"}]}
+{"id": "k47", "query": "휴일", "kind": "concept", "relevant": [{"file": "근로기준법.md", "anchor": "1주에 평균 1회 이상의 유급휴일을 보장하여야 한다"}]}
+{"id": "k48", "query": "면책", "kind": "concept", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "고의 또는 중대한 과실로 인한 법률상의 책임을 배제하는 조항"}]}
+{"id": "k49", "query": "해지", "kind": "concept", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "법률에 따른 고객의 해제권 또는 해지권을 배제하거나"}, {"file": "주택임대차보호법.md", "anchor": "임차인은 언제든지 임대인에게 계약해지(契約解止)를 통지할 수 있다"}]}
+{"id": "k50", "query": "가명", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "정보주체의 동의 없이 가명정보를 처리할 수 있다"}]}
+{"id": "k51", "query": "파기", "kind": "concept", "relevant": [{"file": "개인정보 보호법.md", "anchor": "지체 없이 그 개인정보를 파기하여야 한다"}]}
+{"id": "k52", "query": "부가가치세 신고 기한", "kind": "no_answer", "relevant": []}
+{"id": "k53", "query": "특허 출원 절차", "kind": "no_answer", "relevant": []}
+{"id": "k54", "query": "자동차 보험료 할인", "kind": "no_answer", "relevant": []}
+{"id": "k55", "query": "GDPR 과징금 4%", "kind": "no_answer", "relevant": []}
+{"id": "k56", "query": "반려동물 등록 의무", "kind": "no_answer", "relevant": []}
+{"id": "k57", "query": "주식 양도소득세 세율", "kind": "no_answer", "relevant": []}
