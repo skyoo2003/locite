@@ -6,6 +6,8 @@
 //             an open dialog but is never trapped anywhere else.
 //   clipping  en-XA (accented, 40% longer) at Default and Large text size: no UI text is cut off
 //             by an `overflow: hidden` box, an ellipsis, a line clamp, or the window edge.
+// A state with a finding is loaded again once, and only findings that come back count: one that
+// goes away on a fresh load is timing, not the UI. It is printed as a warning (ADR-035).
 // An argument keeps only names that start with it, for example `pnpm ui:axe main/search`.
 import { createRequire } from "node:module";
 import { listStates, openHarness, pool, settled, theme } from "./harness.mjs";
@@ -251,24 +253,38 @@ try {
 		...scenarios.map((s) => ({ ...s, kind: "scenario" })),
 		...pseudo.map((s) => ({ ...s, kind: "pseudo" })),
 	];
-	await pool(jobs, WORKERS, async (s, w) => {
-		const page = pages[w];
+	const check = async (page, s) => {
 		await page.setViewportSize({ width: s.width, height: s.height });
 		await page.emulateMedia({ colorScheme: theme(s.name) });
 		await page.goto(harness.base + s.app);
 		const status = await settled(page.locator("html[data-harness]"));
-		if (status !== "ready") {
-			problems.push(`${s.name}: ${status}`);
-			return;
-		}
-		if (s.kind === "pseudo") {
-			report(s.name, "clipping", await clipping(page));
-			return;
-		}
+		if (status !== "ready") return { status, results: [] };
+		if (s.kind === "pseudo") return { status, results: [["clipping", await clipping(page)]] };
+		const results = [];
 		// Keyboard first, because axe changes the accent and injects a script.
-		if (s.name.endsWith("-light-en")) report(s.name, "keyboard", await keyboard(page));
-		report(s.name, "axe", await axe(page));
+		if (s.name.endsWith("-light-en")) results.push(["keyboard", await keyboard(page)]);
+		results.push(["axe", await axe(page)]);
+		return { status, results };
+	};
+	const clean = (r) => r.status === "ready" && r.results.every(([, lines]) => lines.length === 0);
+	const again = [];
+	await pool(jobs, WORKERS, async (s, w) => {
+		const first = await check(pages[w], s);
+		if (!clean(first)) again.push({ s, first });
+		else for (const [kind, lines] of first.results) report(s.name, kind, lines);
 	});
+	const flaky = [];
+	await pool(again, WORKERS, async ({ s, first }, w) => {
+		const second = await check(pages[w], s);
+		if (second.status !== "ready") problems.push(`${s.name}: ${second.status}`);
+		else if (clean(second)) flaky.push({ name: s.name, first });
+		for (const [kind, lines] of second.results) report(s.name, kind, lines);
+	});
+	for (const { name, first } of flaky) {
+		const lines = first.status === "ready" ? first.results.flatMap(([kind, l]) => l.map((x) => `${kind}: ${x}`)) : [first.status];
+		const prefix = process.env.GITHUB_ACTIONS ? "::warning::" : "warning: ";
+		console.log(`${prefix}ui-axe: ${name} passed on the second load only (${lines.join("; ")})`);
+	}
 	const total = findings.axe + findings.keyboard + findings.clipping;
 	console.log(
 		`ui-axe: ${jobs.length - problems.length}/${jobs.length} states checked, ${findings.axe} axe, ${findings.keyboard} keyboard, ${findings.clipping} clipping findings`,

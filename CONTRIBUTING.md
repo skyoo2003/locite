@@ -47,6 +47,7 @@ node scripts/check-dist-urls.mjs   # no external URLs in dist/ outside its allow
 pnpm exec playwright install webkit  # once
 pnpm ui:axe                        # axe, keyboard, and en-XA clipping on every UI harness state
 pnpm ui:snap --check               # key screens against ui-baselines/ (macOS 26; --update accepts a change)
+pnpm ui:snap:accept <pr>           # accept the screenshots CI took for a PR as the new baselines
 cd src-tauri
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cargo deny check                   # licenses, advisories, bans, sources

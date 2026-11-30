@@ -12,6 +12,7 @@
     "test": "vitest run --passWithNoTests",
     "tauri": "tauri",
     "ui:snap": "node scripts/ui-snap.mjs",
+    "ui:snap:accept": "bash scripts/ui-snap-accept.sh",
     "ui:axe": "node scripts/ui-axe.mjs",
     "ui:perf": "node scripts/ui-perf.mjs",
     "ui:demo": "node scripts/ui-demo.mjs",

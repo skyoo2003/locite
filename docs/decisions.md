@@ -1103,3 +1103,24 @@ Three requests from the lead maintainer. With Air-Gap ON, only the first-run mod
 - Air-Gap ON now means "nothing leaves unless you click a download or update button", not "nothing leaves". README and the Models and Update panes say so.
 - The Dock icon's Quit (shown while a window is open) still ends the process, for the reason in decision 2.
 - Only embedding models can be picked. Reranker and LLM models are not loaded by this build yet.
+
+## ADR-035. UI checks: retry axe once, screenshots warn on PRs and block on main and releases
+
+- Date: 2026-11-30
+- Status: Accepted
+
+### Context
+
+Of the last 60 CI runs, 13 failed, and 11 of those failed in the `ui` job. Five were `ui:snap --check` on `settings/general`, after #71 changed its copy without new baselines, so every PR touching the frontend failed until someone on macOS 26 ran `--update`. Three were one keyboard finding on main that failed unrelated PRs. Three were `ui:axe` color-contrast findings read mid-transition (fixed in #82). Few contributors have macOS 26, which the baselines need, so a PR that changes the UI could not fix its own screenshot failure.
+
+### Decisions
+
+1. **`ui:axe` loads a state again before counting its findings.** A state with a finding, or one that did not reach `ready`, is checked once more on a fresh load. Only the second result counts. A state that comes back clean prints a warning (`::warning::` in Actions) with the first load's findings, so flaky states stay visible. A finding on both loads still fails the job.
+2. **Screenshots warn on a PR and block on main.** In `ci.yml` the `ui:snap --check` step has `continue-on-error` on `pull_request`. A difference uploads `ui-snap-diff`, adds a warning, and writes the accept command to the job summary. On a push to main the step fails the job as before. The required check is still `ui`, so branch protection needs no change.
+3. **Releases check both.** `release.yml` has a `ui` job on `macos-26` that runs `ui:axe` and `ui:snap --check` after `gate`, and `build` needs it. It has no environment and no secrets.
+4. **CI's shots become baselines with one command.** `pnpm ui:snap:accept <pr>` (`scripts/ui-snap-accept.sh`) finds the CI run for the PR's head commit, downloads its `ui-snap-diff` artifact, and copies the current shots into `ui-baselines/`. The contributor reviews and commits them. Nothing in CI pushes to a branch, so the workflow keeps `contents: read`, works for forks, and the contributor's push starts the next CI run. A push with `GITHUB_TOKEN` starts no workflow, so a bot commit would have left the PR's required checks pending.
+
+### Consequences
+
+- A PR can merge with a screenshot difference, and main then fails until someone runs `pnpm ui:snap:accept` and commits the shots. The PR's warning and job summary say so.
+- A finding that appears on one load in two is now reported as a warning, not a failure.
