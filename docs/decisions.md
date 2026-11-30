@@ -1215,3 +1215,35 @@ nDCG@10, measured with `examples/eval.rs` against the baselines of ADR-036. Keyw
 - Every library re-embeds once after the update, as with ADR-036. Both migrations run together on an install that skipped 0004's release, so that is one reindex.
 - As in ADR-036, the eval's file names are descriptive and often repeated in queries, so the gain may be smaller on a library of files named like "scan_0012.pdf" (guess).
 - Hybrid now beats KeywordOnly in Korean (0.756 vs 0.728) but not in English (0.828 vs 0.870). Fusion tuning remains the follow-up.
+
+## ADR-038. Stem Latin-script keywords with English Snowball
+
+- Date: 2026-12-01
+- Status: Accepted
+
+### Context
+
+The keyword analyzer (ADR-036) kept non-Korean words whole, so "terminated" never matched "termination" and "agreements" never matched "agreement". The ranking plan's multilingual step pairs a stemmer per document language (detected with `whatlang`) with Japanese and Chinese dictionaries. This ADR covers the Latin-script part. Japanese and Chinese follow separately.
+
+### Decisions
+
+1. **One English Snowball stemmer for every word of Latin letters**, on the index and the query side. A word with digits or another script stays lowercased as written. Matching stays symmetric whatever the document's language, because both sides use the same function. Per-language stemmers and `whatlang` wait for a non-English Latin eval set, since without one their gain cannot be measured.
+2. **Stopwords are checked against the query word as written**, because stems can collide with them ("does" stems to "doe").
+3. **Migration 0006 clears every `documents.sha256`**, so the next scan reindexes once. `chunks_fts` (`unicode61`, unstemmed) still serves quoted-phrase filters, so an exact identifier like "GPL-3.0" in quotes matches as written.
+
+| Set | Mode | Before | After | Worse / better |
+| --- | --- | --- | --- | --- |
+| en | KeywordOnly | 0.870 | 0.896 | 2 / 3 of 41 |
+| en | Hybrid | 0.828 | 0.836 | 2 / 3 of 41 |
+| ko | all modes | | unchanged | 0 / 0 of 51 |
+
+nDCG@10, measured with `examples/eval.rs` against the baselines of ADR-037. English Recall@5 rises from 0.927 to 0.951 (KeywordOnly) and from 0.915 to 0.939 (Hybrid). The losses are conflation: "protections" in q38 now also matches every "protect".
+
+### New crate
+
+`rust-stemmers` 1.2.0 (MIT / BSD-3-Clause; the Snowball algorithms are BSD). Pure Rust, no network use, no build script downloads. Dependencies: `serde`, `serde_derive`, already in the graph.
+
+### Consequences
+
+- Every library reindexes once after the update.
+- German, French, and other Latin-script text is stemmed with English rules. Its plurals and inflections conflate less than a matching stemmer would, but no worse than before stemming (guess).

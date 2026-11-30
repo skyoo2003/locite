@@ -2,7 +2,8 @@
 //! Turns text into keyword-index terms. A word with Hangul goes through Lindera with the
 //! embedded mecab-ko-dic, and its content morphemes become terms, so "계약서를" indexes as
 //! "계약서" plus its parts "계약" and "서". Any other word is one lowercased term, the same unit
-//! the unicode61 tokenizer makes. Pure and in-memory; the dictionary loads on first use.
+//! the unicode61 tokenizer makes, and a word of Latin letters is stemmed ("running" -> "run").
+//! Pure and in-memory; the dictionary loads on first use.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -11,6 +12,7 @@ use std::sync::LazyLock;
 use lindera::dictionary::load_dictionary;
 use lindera::mode::Mode;
 use lindera::segmenter::Segmenter;
+use rust_stemmers::{Algorithm, Stemmer};
 
 /// English words too common to help an ORed keyword query: with "of" alone nearly every chunk
 /// would match.
@@ -31,6 +33,10 @@ static SEGMENTER: LazyLock<Option<Segmenter>> = LazyLock::new(|| {
         .inspect_err(|_| tracing::error!("Korean dictionary failed to load"))
         .ok()
 });
+
+// shortcut: English Snowball for every Latin-script word, on both the index and the query side, so
+// matching stays symmetric; pick the stemmer per document language once a non-English Latin eval set exists.
+static STEMMER: LazyLock<Stemmer> = LazyLock::new(|| Stemmer::create(Algorithm::English));
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Term {
@@ -61,7 +67,7 @@ pub fn analyze(text: &str) -> Vec<Term> {
         let in_korean = korean_runs.binary_search(&(start, end)).is_ok();
         // A Korean word with digits ("제60조") stays findable as written, beside its morphemes.
         if !in_korean || !segmented || word.chars().any(|c| c.is_ascii_digit()) {
-            out.push(term(start, end, word, false));
+            out.push(latin(start, end, word));
         }
     }
     out.sort_by_key(|t| t.start);
@@ -86,13 +92,20 @@ pub fn query_terms(query: &str) -> Vec<String> {
     let alone = words(query)
         .into_iter()
         .filter(|&(a, b)| query[a..b].chars().any(is_hangul))
-        .flat_map(|(a, b)| analyze(&query[a..b]));
+        .flat_map(|(a, b)| {
+            analyze(&query[a..b]).into_iter().map(move |t| Term {
+                start: t.start + a,
+                end: t.end + a,
+                ..t
+            })
+        });
     analyze(query)
         .into_iter()
         .chain(alone)
-        .filter(|t| !t.part)
+        // Stopwords are checked as written: "does" stems to "doe".
+        .filter(|t| !t.part && !STOPWORDS.contains(&query[t.start..t.end].to_lowercase().as_str()))
         .map(|t| t.text)
-        .filter(|t| !STOPWORDS.contains(&t.as_str()) && seen.insert(t.clone()))
+        .filter(|t| seen.insert(t.clone()))
         .collect()
 }
 
@@ -150,6 +163,15 @@ fn korean(seg: &Segmenter, text: &str, runs: &[(usize, usize)], out: &mut Vec<Te
     true
 }
 
+/// A non-Korean word: stemmed when it is all Latin letters, else lowercased as written.
+fn latin(start: usize, end: usize, word: &str) -> Term {
+    let mut t = term(start, end, word, false);
+    if t.text.chars().all(|c| c.is_alphabetic() && c < '\u{0250}') {
+        t.text = STEMMER.stem(&t.text).into_owned();
+    }
+    t
+}
+
 fn term(start: usize, end: usize, text: &str, part: bool) -> Term {
     Term {
         start,
@@ -203,14 +225,24 @@ mod tests {
         assert!(q.contains(&"계약서".to_string()) && q.contains(&"해지".to_string()));
         assert!(!q.contains(&"서".to_string()));
         assert_eq!(query_terms("What is the GPL"), ["gpl"]);
+        // A word's own analysis keeps its place in the query.
+        assert!(query_terms("가 해지").contains(&"해지".to_string()));
     }
 
     #[test]
-    fn other_words_match_unicode61() {
+    fn other_words_split_like_unicode61() {
         assert_eq!(
             texts("GPL-3.0 Free Software"),
-            ["gpl", "3", "0", "free", "software"]
+            ["gpl", "3", "0", "free", "softwar"]
         );
+    }
+
+    #[test]
+    fn latin_words_are_stemmed_on_both_sides() {
+        assert_eq!(texts("Terminating agreements"), ["termin", "agreement"]);
+        assert_eq!(query_terms("terminated agreement"), ["termin", "agreement"]);
+        assert_eq!(query_terms("Does it apply"), ["appli"]);
+        assert_eq!(texts("v2 Ωmega"), ["v2", "ωmega"]);
     }
 
     #[test]

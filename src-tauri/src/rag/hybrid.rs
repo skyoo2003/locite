@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn snippet_picks_the_best_sentence() {
         let terms = query_terms("What is the apache license warranty?");
-        assert_eq!(terms, ["apache", "license", "warranty"]);
+        assert_eq!(terms, ["apach", "licens", "warranti"]);
         let text = "The license is short. Apache gives no warranty under this license. Bye.";
         let (s, h) = snippet(text, &terms);
         assert_eq!(s, text);
@@ -540,7 +540,11 @@ mod tests {
             .map(|&(a, b)| String::from_utf16(&s.encode_utf16().collect::<Vec<_>>()[a..b]).unwrap())
             .collect();
         assert!(marked.iter().any(|m| m == "Apache"));
-        assert!(marked.iter().all(|m| terms.contains(&m.to_lowercase())));
+        // Highlights mark words as written, not their stems.
+        let words = ["apache", "license", "warranty"];
+        assert!(marked
+            .iter()
+            .all(|m| words.contains(&m.to_lowercase().as_str())));
         assert!(!h.is_empty());
         // One huge sentence: the window centers on the first term.
         let huge = format!("{}needle{}", "x ".repeat(400), " y".repeat(400));
