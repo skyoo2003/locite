@@ -30,8 +30,14 @@ async function axe(page) {
 		// follows with a 3:1 floor (appearance.ts: macOS Blue with white is 4.0:1).
 		document.documentElement.style.removeProperty("--accent");
 		document.documentElement.style.removeProperty("--fg-on-accent");
-		// Colors fade even with reduced motion (base.css). Let the accent change settle.
-		await new Promise((r) => setTimeout(r, 400));
+		// Colors fade even with reduced motion (base.css). Wait for the fades to end, not a fixed
+		// time: a busy CI runner can still be mid-fade after any sleep and fail color contrast.
+		await Promise.all(
+			document
+				.getAnimations()
+				.filter((a) => a instanceof CSSTransition)
+				.map((a) => a.finished.catch(() => {})),
+		);
 		// A modal layer (sheet, alert, menu, select) hides the page from assistive tech and traps
 		// focus, so only what is still exposed is checked. Page-level rules then do not apply.
 		const modal = document.querySelector(
