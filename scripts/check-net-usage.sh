@@ -37,7 +37,8 @@ tree() { cargo tree -q --locked --color never -e normal --target aarch64-apple-d
 CRATES=(reqwest hyper hyper-util hyper-rustls h2 ureq curl isahc attohttpc surf hf-hub tungstenite tokio-tungstenite)
 present=()
 for c in "${CRATES[@]}"; do
-  tree -i "$c" >/dev/null 2>&1 && present+=("$c")
+  # A crate reached only through build scripts exits 0 with nothing printed.
+  [ -n "$(tree -i "$c" 2>/dev/null)" ] && present+=("$c")
 done
 for c in "${present[@]}"; do
   [ "$c" = reqwest ] && continue

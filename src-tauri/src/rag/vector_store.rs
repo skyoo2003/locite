@@ -10,6 +10,7 @@ use rusqlite::OptionalExtension;
 
 use super::error::RagError;
 use crate::ingest::chunker::Chunk;
+use crate::storage::analyzer::query_terms;
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::insert_chunks;
 
@@ -79,11 +80,13 @@ const KNN_SQL: &str = concat!(
     " ORDER BY knn.distance LIMIT :k"
 );
 
+/// bm25 weight of a file-name or section-path match against one in the chunk text.
+const TITLE_WEIGHT: f64 = 5.0;
 const KEYWORD_SQL: &str = concat!(
-    "SELECT chunks_fts.rowid, bm25(chunks_fts) AS s FROM chunks_fts
-     JOIN chunks c ON c.id = chunks_fts.rowid
+    "SELECT chunks_terms.rowid, bm25(chunks_terms, :title_weight, 1.0) AS s FROM chunks_terms
+     JOIN chunks c ON c.id = chunks_terms.rowid
      JOIN documents d ON d.id = c.doc_id
-     WHERE chunks_fts MATCH :q AND ",
+     WHERE chunks_terms MATCH :q AND ",
     filter_sql!(),
     " ORDER BY s LIMIT :k"
 );
@@ -161,9 +164,8 @@ fn sql_int(n: usize) -> i64 {
 /// Each whitespace token as a quoted FTS5 string, so operators and syntax match literally.
 /// Tokens are ORed so bm25 ranks partial matches (eval: Hybrid Recall@5 rose from 0.88 to 0.92). Tokens without an alphanumeric char are dropped.
 fn fts_query(query: &str) -> String {
-    query
-        .split_whitespace()
-        .filter(|t| t.chars().any(char::is_alphanumeric))
+    query_terms(query)
+        .iter()
         .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" OR ")
@@ -257,8 +259,9 @@ impl Db {
         })?)
     }
 
-    /// Up to `k` chunks matching any whitespace token of `query` literally, by bm25
-    /// (lower is better). FTS syntax in `query` is never interpreted.
+    /// Up to `k` chunks matching any analyzer term of `query` (stopwords dropped), by bm25
+    /// over the file name, section path, and text (lower is better). FTS syntax in `query` is
+    /// never interpreted.
     pub fn keyword(
         &self,
         query: &str,
@@ -273,7 +276,11 @@ impl Db {
         Ok(self.read(|c| {
             let fp = FilterParams::new(filter)?;
             let mut p = fp.named();
-            p.extend([(":q", &q as &dyn ToSql), (":k", &k_sql)]);
+            p.extend([
+                (":q", &q as &dyn ToSql),
+                (":k", &k_sql),
+                (":title_weight", &TITLE_WEIGHT),
+            ]);
             let mut stmt = c.prepare_cached(KEYWORD_SQL)?;
             let rows = stmt
                 .query_map(p.as_slice(), |r| Ok((ChunkId(r.get(0)?), r.get(1)?)))?
@@ -682,6 +689,46 @@ mod tests {
         assert_eq!(db.keyword("met list", 5, &all).unwrap().len(), 2);
         assert!(db.keyword("absent zzz", 5, &all).unwrap().is_empty());
         assert!(db.keyword("river", 0, &all).unwrap().is_empty());
+    }
+
+    #[test]
+    fn keyword_matches_korean_morphemes_and_file_names() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/f");
+        let d = doc(&db, f, "근로기준법.md", "md", 1);
+        upsert(&db, d, &["계약서를 해지할 수 있다", "무관한 문장"]);
+        let other = doc(&db, f, "other.md", "md", 1);
+        upsert(&db, other, &["계약 없음"]);
+        let all = SearchFilter::default();
+        let hit = db.keyword("계약서", 5, &all).unwrap();
+        assert_eq!(
+            hit.len(),
+            1,
+            "the particle in 계약서를 must not block a match"
+        );
+        // A file-name match ranks every chunk of that file above a text-only match elsewhere.
+        let by_title = db.keyword("근로기준법 계약", 5, &all).unwrap();
+        assert_eq!(by_title.len(), 3);
+        let ids: Vec<_> = by_title.iter().map(|h| h.0).collect();
+        let doc_of = |id: ChunkId| -> i64 {
+            db.read(|c| {
+                c.query_row("SELECT doc_id FROM chunks WHERE id = ?1", [id.0], |r| {
+                    r.get(0)
+                })
+            })
+            .unwrap()
+        };
+        assert_eq!(doc_of(ids[2]), other.0);
+        db.write(|c| c.execute("DELETE FROM documents WHERE id = ?1", [d.0]))
+            .unwrap();
+        assert!(db.keyword("근로기준법", 5, &all).unwrap().is_empty());
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM chunks_terms WHERE chunks_terms MATCH '해지'"
+            ),
+            0
+        );
     }
 
     #[test]
