@@ -197,6 +197,7 @@ const en = {
   "models.installedBadge": "Installed",
   "models.activeBadge": "In Use",
   "models.use": "Use This Model",
+  "models.rerank": "Rank results",
   "models.useTitle": "Use {id} for search?",
   "models.useBody":
     "{app} restarts and indexes every document again with this model. Search finds less until indexing finishes.",
@@ -614,6 +615,7 @@ const ko: Record<MessageKey, string> = {
   "models.installedBadge": "설치됨",
   "models.activeBadge": "사용 중",
   "models.use": "이 모델 사용",
+  "models.rerank": "결과 순위 매기기",
   "models.useTitle": "검색에 {id} 모델을 쓸까요?",
   "models.useBody":
     "{app}을(를) 다시 시작하고 이 모델로 모든 문서를 다시 색인합니다. 색인이 끝날 때까지는 검색 결과가 적을 수 있습니다.",

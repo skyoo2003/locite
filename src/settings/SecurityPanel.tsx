@@ -168,6 +168,28 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 		}
 	};
 
+	// Takes effect from the next search; no relaunch. Turning it on loads the model, which takes
+	// seconds, so the switch shows the new state at once and stays disabled until the load ends.
+	const [reranking, setReranking] = useState(false);
+	const rerank = async (model: string, on: boolean) => {
+		setError(null);
+		setNotice(null);
+		setReranking(true);
+		setModels((ms) =>
+			ms.map((m) =>
+				m.kind === "reranker" ? { ...m, active: on && m.id === model } : m,
+			),
+		);
+		try {
+			await invoke("set_reranker", { id: on ? model : null });
+		} catch (e) {
+			setError(modelErrorText(e));
+		} finally {
+			setReranking(false);
+			refresh();
+		}
+	};
+
 	const firstRun = missingEmbedding(models);
 
 	return (
@@ -237,7 +259,15 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 								</>
 							}
 						>
-							{m.active ? (
+							{m.kind === "reranker" && m.installed ? (
+								<Switch
+									label={t("models.rerank")}
+									size="small"
+									checked={m.active}
+									disabled={reranking}
+									onCheckedChange={(on) => void rerank(m.id, on)}
+								/>
+							) : m.active ? (
 								<Badge tone="success">{t("models.activeBadge")}</Badge>
 							) : m.installed ? (
 								<>

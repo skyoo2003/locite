@@ -55,6 +55,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::download_model,
         commands::cancel_model_download,
         commands::set_embedding_model,
+        commands::set_reranker,
         commands::import_model_file,
         commands::export_pack,
         commands::check_for_update,
@@ -142,6 +143,10 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
                     Box::new(rag::hybrid::NoopReranker),
                 ));
                 start_indexing(&app, db.inner().clone(), e);
+                // Search answers in fused order until the reranker is in; a failure keeps that order.
+                if let Err(e) = load_reranker(&app) {
+                    tracing::warn!(error = %e, "reranker not loaded; results keep the fused order");
+                }
             }
             Ok(Err(e)) => {
                 models.release_embedder_load();
@@ -155,6 +160,54 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
             }
         }
     });
+}
+
+/// The reranker the user picked in Settings › Models, or `off`; saved by `set_reranker`.
+pub(crate) const RERANKER_SETTING: &str = "reranker_choice";
+pub(crate) const RERANKER_OFF: &str = "off";
+
+/// The installed reranker search uses: the chosen one, else the first installed, unless the
+/// user turned reranking off.
+pub(crate) fn active_reranker(
+    models: &rag::models::ModelManager,
+    db: &storage::db::Db,
+) -> Option<&'static str> {
+    let chosen = db.setting(RERANKER_SETTING).ok().flatten();
+    if chosen.as_deref() == Some(RERANKER_OFF) {
+        return None;
+    }
+    let installed = || {
+        rag::reranker::RERANKERS
+            .iter()
+            .copied()
+            .filter(|id| models.is_installed(id))
+    };
+    installed()
+        .find(|id| Some(*id) == chosen.as_deref())
+        .or_else(|| installed().next())
+}
+
+/// Puts the active reranker, or none, into search. Blocks while the model loads; does nothing
+/// before search exists, since `load_model` calls it once search does.
+pub(crate) fn load_reranker<R: Runtime>(app: &AppHandle<R>) -> Result<(), rag::error::RagError> {
+    let (Some(models), Some(db), Some(search)) = (
+        app.try_state::<rag::models::ModelManager>(),
+        app.try_state::<Arc<storage::db::Db>>(),
+        app.try_state::<rag::hybrid::SearchService>(),
+    ) else {
+        return Ok(());
+    };
+    let Some(id) = active_reranker(&models, &db) else {
+        search.set_reranker(Box::new(rag::hybrid::NoopReranker));
+        return Ok(());
+    };
+    // A panic in candle must not take down the thread that loads it.
+    let loaded =
+        std::panic::catch_unwind(|| rag::reranker::CrossEncoderReranker::load(models.dir(), id))
+            .map_err(|_| rag::error::RagError::LoadPanicked)?;
+    search.set_reranker(Box::new(loaded?));
+    tracing::info!("reranker loaded");
+    Ok(())
 }
 
 /// The model the user picked in Settings › Models, saved by `set_embedding_model`.
@@ -401,6 +454,7 @@ mod tests {
             "download_model",
             "cancel_model_download",
             "set_embedding_model",
+            "set_reranker",
             "import_model_file",
             "check_for_update",
             "install_update",
@@ -469,6 +523,7 @@ mod tests {
             "download_model",
             "cancel_model_download",
             "set_embedding_model",
+            "set_reranker",
             "import_model_file",
             "check_for_update",
             "install_update",
@@ -493,6 +548,7 @@ mod tests {
             "check_for_update",
             "install_update",
             "set_embedding_model",
+            "set_reranker",
             "open_sponsor",
             "open_settings",
             "get_air_gap",
@@ -583,6 +639,34 @@ mod tests {
         assert_eq!(active(), Some(second));
         std::fs::remove_dir_all(models_dir.path().join(second)).unwrap();
         assert_eq!(active(), Some(first), "a removed pick falls back");
+    }
+
+    #[test]
+    fn an_installed_reranker_is_on_until_turned_off() {
+        let (_dir, db) = storage::db::tests::temp_db();
+        let models_dir = tempfile::tempdir().unwrap();
+        let models = rag::models::ModelManager::new(models_dir.path().into());
+        let active = || active_reranker(&models, &db);
+        assert_eq!(active(), None);
+        let install = |id: &str| {
+            for f in &rag::models::find(id).unwrap().files {
+                let path = models_dir.path().join(id).join(&f.name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::File::create(path)
+                    .unwrap()
+                    .set_len(f.size)
+                    .unwrap();
+            }
+        };
+        let [first, second] = [rag::reranker::RERANKERS[0], rag::reranker::RERANKERS[1]];
+        install(second);
+        assert_eq!(active(), Some(second));
+        install(first);
+        assert_eq!(active(), Some(first), "no pick: ADR-040 order");
+        db.set_setting(RERANKER_SETTING, second).unwrap();
+        assert_eq!(active(), Some(second));
+        db.set_setting(RERANKER_SETTING, RERANKER_OFF).unwrap();
+        assert_eq!(active(), None);
     }
 
     #[test]

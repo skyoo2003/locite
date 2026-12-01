@@ -64,12 +64,17 @@ impl Chunk {
     /// The file's name without its extension, then the section path: what the chunk is about
     /// before its text says so. `path` may be relative or absolute.
     pub fn title(&self, path: &str) -> String {
-        let file = path.rsplit('/').next().unwrap_or_default();
-        let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
-        match &self.section_path {
-            Some(section) => format!("{stem} {section}"),
-            None => stem.to_string(),
-        }
+        title(path, self.section_path.as_deref())
+    }
+}
+
+/// See [`Chunk::title`]; for a chunk read back from the DB.
+pub fn title(path: &str, section_path: Option<&str>) -> String {
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    match section_path {
+        Some(section) => format!("{stem} {section}"),
+        None => stem.to_string(),
     }
 }
 

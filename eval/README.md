@@ -18,26 +18,32 @@ cargo run --release --example eval -- --model multilingual-e5-small \
   ../eval/zh/queries.jsonl ../eval/ja/corpus ../eval/zh/corpus
 ```
 
+`--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Reranker weights go in `models/{id}/` like the embedding models.
+
 The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
 ## Baselines and Loss Rate
 
-`baselines/en.json` and `baselines/ko.json` hold per-query nDCG@10 for each mode on `main`. Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, and for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`. Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 | Set | Model | Mode | nDCG@10 | Recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- | --- |
 | en (41 answerable) | bge-small-en-v1.5 | VectorOnly | 0.824 | 0.890 | 0.809 |
 | | | KeywordOnly | 0.896 | 0.951 | 0.873 |
 | | | Hybrid | 0.836 | 0.939 | 0.810 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.913 | 0.976 | 0.890 |
 | ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
 | | | KeywordOnly | 0.728 | 0.794 | 0.708 |
 | | | Hybrid | 0.756 | 0.833 | 0.720 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.852 | 0.863 | 0.836 |
 | ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
 | | | KeywordOnly | 0.713 | 0.800 | 0.683 |
 | | | Hybrid | 0.782 | 0.850 | 0.758 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.863 | 0.900 | 0.850 |
 | zh (20 answerable) | multilingual-e5-small | VectorOnly | 0.801 | 0.900 | 0.767 |
 | | | KeywordOnly | 0.897 | 0.950 | 0.879 |
 | | | Hybrid | 0.907 | 0.950 | 0.892 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.932 | 0.950 | 0.925 |
 
 ## queries.jsonl
 

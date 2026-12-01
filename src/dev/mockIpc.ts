@@ -72,6 +72,7 @@ export type Commands = {
 	download_model: (a: { id: string }) => null;
 	cancel_model_download: (a: { id: string }) => boolean;
 	set_embedding_model: (a: { id: string }) => null;
+	set_reranker: (a: { id: string | null }) => null;
 	import_model_file: () => ImportedFile[] | null;
 	check_for_update: () => AvailableUpdate | null;
 	install_update: () => null;
@@ -240,7 +241,15 @@ function handlers(f: Fixture): Commands {
 		cancel_model_download: () => true,
 		// The real app relaunches; the mock just moves the active flag.
 		set_embedding_model: ({ id }) => {
-			for (const m of f.models) m.active = m.id === id;
+			for (const m of f.models) {
+				if (m.kind === "embedding") m.active = m.id === id;
+			}
+			return null;
+		},
+		set_reranker: ({ id }) => {
+			for (const m of f.models) {
+				if (m.kind === "reranker") m.active = m.id === id;
+			}
 			return null;
 		},
 		// The picker "picks" the models kit: every file of the first embedding model.

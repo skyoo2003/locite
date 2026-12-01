@@ -80,7 +80,11 @@ pub struct BertEmbedder {
     query_first: QueryFirst,
 }
 
-fn read_model_file(models_dir: &Path, id: &str, name: &str) -> Result<Vec<u8>, RagError> {
+pub(super) fn read_model_file(
+    models_dir: &Path,
+    id: &str,
+    name: &str,
+) -> Result<Vec<u8>, RagError> {
     let p = ScopedPath::new(models_dir, &Path::new(id).join(name))?;
     std::fs::read(p.as_path()).map_err(RagError::Io)
 }
@@ -230,7 +234,7 @@ fn build_model(weights: Vec<u8>, config: &Config) -> Result<BertModel, RagError>
 
 /// A value loaded on demand and dropped after `idle` without a `get`. One thread per slot
 /// waits on a condvar for the deadline; it never polls.
-struct IdleSlot<T> {
+pub(super) struct IdleSlot<T> {
     shared: Arc<SlotShared<T>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -248,7 +252,7 @@ struct SlotState<T> {
 }
 
 impl<T: Send + Sync + 'static> IdleSlot<T> {
-    fn new(idle: Duration) -> Self {
+    pub(super) fn new(idle: Duration) -> Self {
         let shared = Arc::new(SlotShared {
             state: Mutex::new(SlotState {
                 value: None,
@@ -268,7 +272,7 @@ impl<T: Send + Sync + 'static> IdleSlot<T> {
     }
 
     /// The value, loaded by `load` if it was dropped. Callers use the `Arc` without the lock.
-    fn get<E>(&self, load: impl FnOnce() -> Result<T, E>) -> Result<Arc<T>, E> {
+    pub(super) fn get<E>(&self, load: impl FnOnce() -> Result<T, E>) -> Result<Arc<T>, E> {
         let mut st = self.shared.lock();
         st.last_use = Instant::now();
         if let Some(v) = &st.value {

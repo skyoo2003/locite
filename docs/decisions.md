@@ -1288,3 +1288,67 @@ Network use: none at runtime. At build time the dictionaries download like ko-di
 - The first Japanese or Chinese text loads its dictionary in under 2 ms (measured), so the embedded dictionaries appear to be read in place (inferred). Analysis runs at 6.9 MB/s for Japanese and 5.8 MB/s for Chinese (measured), far faster than embedding.
 - Every library reindexes once after the update.
 - Han-only text in a Korean document goes to ko-dic, which reads Hanja as single characters. A mostly Korean library with Chinese passages that lack kana and Hangul still gets Jieba for those chunks.
+
+## ADR-040. Cross-encoder reranker (mmarco-mMiniLMv2, top 5)
+
+- Date: 2026-12-01
+- Status: Accepted
+
+### Context
+
+Search fuses vector and keyword candidates with RRF and shows them in that order. A cross-encoder reads the query and each passage together, so it can judge relevance where the two retrievers only compared them separately. The plan set a p95 budget of 300 ms for a reranked search and a ceiling of 500 ms.
+
+### Decisions
+
+1. **`CrossEncoderReranker`** (`rag::reranker`) implements the existing `Reranker` trait with candle's `XLMRobertaForSequenceClassification`. It reads `models_dir/{id}/` through `ScopedPath` and checks each file against its catalog sha256 before parsing, like `BertEmbedder`. The weights idle out after `MODEL_IDLE`. The tokenizer stays loaded.
+2. **The default model is `mmarco-mMiniLMv2-L12-H384-v1`.** `bge-reranker-v2-m3` is also in the catalog and loads, but takes 1.7 to 10 s per search on CPU.
+3. **Only the top 5 fused candidates are scored** (`TOP_N`); the rest keep their fused order after them. Each pair is the query and `"{title}\n{text}"` (the title the embedding sees, ADR-037), cut to 512 tokens together, the passage side first.
+4. **One pair per forward pass.** Batches of 4, 8, or 30 were no faster on CPU, and one pair needs no padding.
+5. **The tanh form of GELU.** candle computes exact GELU with scalar `erf`; `gelu_new` runs on Accelerate's vector `tanh`. It cut scoring time by about 30% (measured). The two differ by under 1e-3.
+6. **The reranker can be swapped at run time.** `SearchService` holds it behind an `RwLock`. An installed reranker is on by default; Settings › Models shows a "Rank results" switch on each installed reranker (`set_reranker`, setting `reranker_choice`: an id or `off`). No relaunch. A failing rerank leaves the fused order and logs the error, so search still answers.
+7. **Hits per document are capped after reranking**, as before. The plan's MaxP vs weighted-sum comparison was left out: with 5 reranked candidates, at most 5 chunks move.
+
+### Results
+
+Hybrid nDCG@10 with `examples/eval.rs --rerank <id>:<top n>:<max tokens>`, each set over its usual corpora, on an Apple M4 (10 cores, 16 GB). p95 is the whole search, reranking included; without a reranker it is 13 to 15 ms.
+
+| Model | Top n | Tokens | en | ko | ja | zh | p95 (ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none | | | 0.836 | 0.756 | 0.782 | 0.907 | 13–15 |
+| mMiniLM | **5** | **512** | **0.913** | **0.852** | **0.863** | **0.932** | **239–293** |
+| mMiniLM | 7 | 512 | 0.913 | 0.864 | 0.863 | 0.932 | 320–435 |
+| mMiniLM | 10 | 256 | 0.805 | 0.863 | 0.813 | 0.932 | 257–308 |
+| mMiniLM | 10 | 512 | 0.928 | 0.869 | 0.863 | 0.932 | 385–531 |
+| mMiniLM | 30 | 256 | 0.795 | 0.921 | 0.876 | 0.907 | 710–868 |
+| mMiniLM | 30 | 512 | 0.928 | 0.915 | 0.908 | 0.907 | 1,061–1,489 |
+| v2-m3 | 10 | 256 | 0.817 | 0.868 | 0.838 | 0.932 | 1,700–1,941 |
+| v2-m3 | 30 | 512 | 0.955 | 0.966 | 0.870 | 0.932 | 7,031–10,101 |
+
+At the default, Loss Rate is 0.049 for en (2 worse, 8 better of 41), 0.000 for ko (10 better of 51), 0.050 for ja (1 worse, 4 better of 20), and 0.050 for zh (1 worse, 2 better of 20). Scoring time grows with tokens per pair: in `examples/rerank_bench.rs`, 10 passages of 300 words took 428 ms and 10 of 50 words 100 ms. Cutting to 256 tokens lost the answer in long English chunks (en 0.805, below no reranker), so the cut stays at 512 and the depth went down instead.
+
+Measured and rejected:
+
+- **A vectorized softmax.** After the GELU change, attention softmax (`expf`) was the largest cost in a profile. A softmax built from candle tensor ops, whose `exp` runs on Accelerate, was no faster (491 vs 428 ms for 10 long passages), because of the extra passes. A fused one would need a fork of candle's XLM-R module and FFI to Accelerate.
+- **Metal.** candle 0.11.1 fails on Metal at layer norm for these models (ADR-013).
+- **Two-phase display** (fused results first, reordered when the reranker finishes). Not needed at 5: a reranked search fits the budget.
+
+### No-answer signal
+
+The top hit's reranker logit separates queries with no answer from the rest far better than cosine similarity. At top 10, 512 tokens, over all four sets: below -2.0 catches 17 of 19 no-answer queries and flags 9 of 132 answerable ones. Cosine top scores overlap completely (en no-answer 0.55–0.72, answerable 0.58–0.83). Nothing reads it yet. The answer synthesizer's insufficient-evidence check (rule 7) can use it when it lands.
+
+### Models
+
+Both are in `models/catalog.json` as `kind: reranker`, Apache-2.0 as declared in their model cards at the pinned revisions (neither repository has a license file), `redistributable: true`. The texts are in `models/licenses/`, and THIRD_PARTY_NOTICES now lists every catalog model, not only embedding models.
+
+| Model | Files | License | Network |
+| --- | --- | --- | --- |
+| `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` @ 1427fd6 | 488 MB (fp32 weights 471 MB) | Apache-2.0 | `ModelDownload` from huggingface.co, only on the user's click |
+| `BAAI/bge-reranker-v2-m3` @ 953dc6f | 2.29 GB | Apache-2.0 | Same |
+
+No new crate: `candle-transformers` already has the XLM-RoBERTa model. The models kit (`scripts/make-models-kit.sh`) still holds embedding models only; an Air-Gap user imports reranker files one by one.
+
+### Consequences
+
+- A search with a reranker installed takes about 0.2 to 0.3 s instead of 15 ms (measured). Each keystroke search pays it.
+- The reranker uses about 0.5 GB of memory while loaded, then idles out.
+- `SearchHit.score` is the reranker logit for the reranked hits and the fused score below them.

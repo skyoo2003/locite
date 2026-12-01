@@ -4,7 +4,7 @@
 //! `spawn_blocking` or a worker.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
@@ -59,7 +59,8 @@ pub struct SearchHit {
     /// `[start, end)` of query-term matches in `snippet`, in UTF-16 code units.
     pub highlights: Vec<(usize, usize)>,
     /// RRF score in Hybrid mode (rank-only, not comparable across queries); cosine
-    /// similarity in VectorOnly mode; negated bm25 in KeywordOnly mode.
+    /// similarity in VectorOnly mode; negated bm25 in KeywordOnly mode. With a reranker on,
+    /// the reranked top candidates carry its relevance logit instead.
     pub score: f32,
     pub match_kind: MatchKind,
     /// File mtime in milliseconds since the Unix epoch.
@@ -104,12 +105,24 @@ impl Reranker for NoopReranker {
 
 pub struct SearchService {
     embedder: Arc<dyn Embedder>,
-    reranker: Box<dyn Reranker>,
+    /// Swapped by the Settings switch without a relaunch.
+    reranker: RwLock<Arc<dyn Reranker>>,
 }
 
 impl SearchService {
     pub fn new(embedder: Arc<dyn Embedder>, reranker: Box<dyn Reranker>) -> Self {
-        Self { embedder, reranker }
+        Self {
+            embedder,
+            reranker: RwLock::new(Arc::from(reranker)),
+        }
+    }
+
+    /// Searches that start after this call use `reranker`.
+    pub fn set_reranker(&self, reranker: Box<dyn Reranker>) {
+        *self
+            .reranker
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::from(reranker);
     }
 
     pub fn search(
@@ -158,7 +171,15 @@ impl SearchService {
                 })
             })
             .collect();
-        self.reranker.rerank(query, &mut candidates)?;
+        let reranker = self
+            .reranker
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Err(e) = reranker.rerank(query, &mut candidates) {
+            // A failed reranker leaves the fused order, so search still answers.
+            tracing::warn!(error = %e, "rerank failed; keeping the fused order");
+        }
 
         let mut per_doc: HashMap<i64, usize> = HashMap::new();
         let hits = candidates
@@ -462,6 +483,40 @@ mod tests {
         assert!((v.hits[0].score - 1.0).abs() < 1e-4);
         let empty = search(&s, &db, "  ", SearchMode::Hybrid, 10);
         assert!(empty.hits.is_empty() && empty.scores.is_empty() && empty.top_score == 0.0);
+    }
+
+    /// Reverses the order, or fails.
+    struct Reverse(bool);
+
+    impl Reranker for Reverse {
+        fn rerank(&self, _: &str, c: &mut Vec<Candidate>) -> Result<(), RagError> {
+            if self.0 {
+                return Err(RagError::Tokenizer);
+            }
+            c.reverse();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_swapped_in_reranker_reorders_and_a_failing_one_keeps_the_fused_order() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        add_doc(&db, f, "a.txt", &["apple banana"], &FakeEmbedder);
+        add_doc(&db, f, "b.txt", &["engine piston"], &FakeEmbedder);
+        let s = service(FakeEmbedder);
+        let order = |s: &SearchService| {
+            search(s, &db, "apple banana", SearchMode::Hybrid, 10)
+                .hits
+                .into_iter()
+                .map(|h| h.rel_path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(&s), ["a.txt", "b.txt"]);
+        s.set_reranker(Box::new(Reverse(false)));
+        assert_eq!(order(&s), ["b.txt", "a.txt"]);
+        s.set_reranker(Box::new(Reverse(true)));
+        assert_eq!(order(&s), ["a.txt", "b.txt"]);
     }
 
     #[test]
