@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns a query into ranked, cited hits. Vector KNN and keyword search are fused with RRF,
+//! Turns a query into ranked, cited hits. Vector KNN and keyword search are fused (RRF by default),
 //! then reranked, capped per document, and given snippets. Calls block; run them in
 //! `spawn_blocking` or a worker.
 
@@ -18,7 +18,6 @@ use crate::storage::db::{ChunkId, Db};
 
 /// Candidates fetched from each retriever.
 const POOL: usize = 50;
-const RRF_K: f32 = 60.0;
 const PER_DOC: usize = 3;
 const SNIPPET_CHARS: usize = 300;
 
@@ -82,6 +81,27 @@ pub struct SearchResults {
     pub filters: Vec<QueryFilter>,
 }
 
+/// How Hybrid mode merges the vector and keyword lists (ADR-041). Each list is best first.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fusion {
+    /// Sum of `weight / (k + rank)` per list, rank 1-based; the keyword weight is 1.
+    Rrf { k: f32, vector_weight: f32 },
+    /// `alpha * vector + (1 - alpha) * keyword`, each min-max normalized within its list.
+    Convex { alpha: f32 },
+    /// Qdrant's distribution-based score fusion: each list scaled from mean - 3σ to mean + 3σ,
+    /// then summed.
+    Dbsf,
+}
+
+impl Default for Fusion {
+    fn default() -> Self {
+        Fusion::Rrf {
+            k: 60.0,
+            vector_weight: 1.0,
+        }
+    }
+}
+
 pub struct Candidate {
     pub chunk_id: ChunkId,
     pub score: f32,
@@ -107,6 +127,7 @@ pub struct SearchService {
     embedder: Arc<dyn Embedder>,
     /// Swapped by the Settings switch without a relaunch.
     reranker: RwLock<Arc<dyn Reranker>>,
+    fusion: Fusion,
 }
 
 impl SearchService {
@@ -114,7 +135,14 @@ impl SearchService {
         Self {
             embedder,
             reranker: RwLock::new(Arc::from(reranker)),
+            fusion: Fusion::default(),
         }
+    }
+
+    /// For the eval's comparisons.
+    pub fn with_fusion(mut self, fusion: Fusion) -> Self {
+        self.fusion = fusion;
+        self
     }
 
     /// Searches that start after this call use `reranker`.
@@ -151,11 +179,13 @@ impl SearchService {
                 .map(|(id, bm25)| (id, -bm25 as f32, MatchKind::Keyword))
                 .collect(),
             SearchMode::Hybrid => {
-                let keyword = db.keyword(query, POOL, filter)?;
-                rrf(
-                    &knn.iter().map(|c| c.0).collect::<Vec<_>>(),
-                    &keyword.iter().map(|c| c.0).collect::<Vec<_>>(),
-                )
+                let vector: Vec<_> = knn.iter().map(|&(id, d)| (id, cosine(d))).collect();
+                let keyword: Vec<_> = db
+                    .keyword(query, POOL, filter)?
+                    .into_iter()
+                    .map(|(id, bm25)| (id, -bm25 as f32))
+                    .collect();
+                fuse(self.fusion, &vector, &keyword)
             }
         };
         let ids: Vec<ChunkId> = ranked.iter().map(|r| r.0).collect();
@@ -206,19 +236,31 @@ fn cosine(l2: f32) -> f32 {
     1.0 - l2 * l2 / 2.0
 }
 
-/// Reciprocal rank fusion: score = sum of 1 / (60 + rank), rank 1-based. Best first; ties by id.
-fn rrf(vector: &[ChunkId], keyword: &[ChunkId]) -> Vec<(ChunkId, f32, MatchKind)> {
+/// Merges two best-first `(id, score)` lists, higher score better. A candidate missing from
+/// one list scores 0 there. Best first; ties by id.
+fn fuse(
+    fusion: Fusion,
+    vector: &[(ChunkId, f32)],
+    keyword: &[(ChunkId, f32)],
+) -> Vec<(ChunkId, f32, MatchKind)> {
+    let (v, k) = match fusion {
+        Fusion::Rrf { k, vector_weight } => (rrf(vector, k, vector_weight), rrf(keyword, k, 1.0)),
+        Fusion::Convex { alpha } => (
+            min_max(vector).map(|s| alpha * s).collect(),
+            min_max(keyword).map(|s| (1.0 - alpha) * s).collect(),
+        ),
+        Fusion::Dbsf => (dbsf(vector), dbsf(keyword)),
+    };
     let mut fused: HashMap<ChunkId, (f32, bool, bool)> = HashMap::new();
-    for (is_vector, list) in [(true, vector), (false, keyword)] {
-        for (rank, id) in list.iter().enumerate() {
-            let e = fused.entry(*id).or_default();
-            e.0 += 1.0 / (RRF_K + rank as f32 + 1.0);
-            if is_vector {
-                e.1 = true;
-            } else {
-                e.2 = true;
-            }
-        }
+    for (id, s) in vector.iter().map(|c| c.0).zip(v) {
+        let e = fused.entry(id).or_default();
+        e.0 += s;
+        e.1 = true;
+    }
+    for (id, s) in keyword.iter().map(|c| c.0).zip(k) {
+        let e = fused.entry(id).or_default();
+        e.0 += s;
+        e.2 = true;
     }
     let mut out: Vec<_> = fused
         .into_iter()
@@ -233,6 +275,38 @@ fn rrf(vector: &[ChunkId], keyword: &[ChunkId]) -> Vec<(ChunkId, f32, MatchKind)
         .collect();
     out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0 .0.cmp(&b.0 .0)));
     out
+}
+
+fn rrf(list: &[(ChunkId, f32)], k: f32, weight: f32) -> Vec<f32> {
+    (0..list.len())
+        .map(|rank| weight / (k + rank as f32 + 1.0))
+        .collect()
+}
+
+/// 1 for the best, 0 for the worst; all 1 when every score is equal.
+fn min_max(list: &[(ChunkId, f32)]) -> impl Iterator<Item = f32> + '_ {
+    let (lo, hi) = list
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| {
+            (lo.min(c.1), hi.max(c.1))
+        });
+    list.iter()
+        .map(move |c| if hi > lo { (c.1 - lo) / (hi - lo) } else { 1.0 })
+}
+
+fn dbsf(list: &[(ChunkId, f32)]) -> Vec<f32> {
+    let n = list.len().max(1) as f32;
+    let mean = list.iter().map(|c| c.1).sum::<f32>() / n;
+    let sd = (list.iter().map(|c| (c.1 - mean).powi(2)).sum::<f32>() / n).sqrt();
+    list.iter()
+        .map(|c| {
+            if sd > 0.0 {
+                ((c.1 - mean + 3.0 * sd) / (6.0 * sd)).clamp(0.0, 1.0)
+            } else {
+                0.5
+            }
+        })
+        .collect()
 }
 
 fn hit(c: Candidate, terms: &[String]) -> SearchHit {
@@ -449,8 +523,8 @@ mod tests {
 
     #[test]
     fn rrf_orders_by_fused_rank_and_tags_match_kind() {
-        let ids = |v: &[i64]| v.iter().map(|&i| ChunkId(i)).collect::<Vec<_>>();
-        let fused = rrf(&ids(&[1, 2, 3]), &ids(&[3, 4]));
+        let ids = |v: &[i64]| v.iter().map(|&i| (ChunkId(i), 0.0)).collect::<Vec<_>>();
+        let fused = fuse(Fusion::default(), &ids(&[1, 2, 3]), &ids(&[3, 4]));
         let order: Vec<(i64, MatchKind)> = fused.iter().map(|f| (f.0 .0, f.2)).collect();
         assert_eq!(
             order,
@@ -463,6 +537,22 @@ mod tests {
         );
         assert!((fused[0].1 - (1.0 / 63.0 + 1.0 / 61.0)).abs() < 1e-6);
         assert!((fused[1].1 - 1.0 / 61.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn score_fusions_weigh_how_far_ahead_a_hit_is_not_only_its_rank() {
+        let vector = [(ChunkId(1), 0.90), (ChunkId(2), 0.89), (ChunkId(3), 0.10)];
+        let keyword = [(ChunkId(3), 10.0), (ChunkId(4), 1.0)];
+        let order = |f| -> Vec<i64> { fuse(f, &vector, &keyword).iter().map(|c| c.0 .0).collect() };
+        assert_eq!(order(Fusion::default()), [3, 1, 2, 4]);
+        // Chunk 3 is far behind on vector similarity, so a vector-heavy mix drops it.
+        assert_eq!(order(Fusion::Convex { alpha: 0.7 }), [1, 2, 3, 4]);
+        assert_eq!(order(Fusion::Dbsf), [3, 1, 2, 4]);
+        let top = fuse(Fusion::Convex { alpha: 0.7 }, &vector, &keyword)[0].1;
+        assert!((top - 0.7).abs() < 1e-6);
+        // One candidate per list: every normalization still gives a finite score.
+        let one = fuse(Fusion::Dbsf, &vector[..1], &[]);
+        assert_eq!(one[0].1, 0.5);
     }
 
     #[test]
