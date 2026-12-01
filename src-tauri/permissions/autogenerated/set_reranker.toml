@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-reranker"
+description = "Enables the set_reranker command without any pre-configured scope."
+commands.allow = ["set_reranker"]
+
+[[permission]]
+identifier = "deny-set-reranker"
+description = "Denies the set_reranker command without any pre-configured scope."
+commands.deny = ["set_reranker"]

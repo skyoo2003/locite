@@ -41,6 +41,7 @@ const COMMANDS: &[&str] = &[
     "download_model",
     "cancel_model_download",
     "set_embedding_model",
+    "set_reranker",
     "import_model_file",
     "export_pack",
     "check_for_update",

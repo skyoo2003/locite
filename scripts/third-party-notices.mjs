@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Writes THIRD_PARTY_NOTICES for a release: every Rust crate in the built graph (cargo-about, offline,
 // src-tauri/about.toml), the npm packages bundled into dist/ (production dependencies), PDFium, and the
-// embedding models in the catalog (models/licenses/). The app compiles in the copy at the repository root.
+// models in the catalog (models/licenses/). The app compiles in the copy at the repository root.
 // Usage: node scripts/third-party-notices.mjs <out-file>. Needs scripts/fetch-pdfium.sh and fetched crates.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -87,9 +87,9 @@ for (const [crate, title] of [
   parts.push(`${read(join(pkg.manifest_path, "..", "NOTICE.txt"))}\n`);
 }
 
-parts.push(`\n${rule}Embedding models (downloaded or imported separately, not bundled)\n${rule}`);
+parts.push(`\n${rule}Models (downloaded or imported separately, not bundled)\n${rule}`);
 const catalog = JSON.parse(read(join(root, "models", "catalog.json")));
-for (const m of catalog.models.filter((m) => m.kind === "embedding").sort((a, b) => a.id.localeCompare(b.id))) {
+for (const m of [...catalog.models].sort((a, b) => a.id.localeCompare(b.id))) {
   parts.push(`${"-".repeat(80)}\n${read(join(root, "models", "licenses", `${m.id}.txt`))}\n`);
 }
 

@@ -168,6 +168,19 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 		}
 	};
 
+	// Takes effect from the next search; no relaunch.
+	const rerank = async (id: string | null) => {
+		setError(null);
+		setNotice(null);
+		try {
+			await invoke("set_reranker", { id });
+		} catch (e) {
+			setError(modelErrorText(e));
+		} finally {
+			refresh();
+		}
+	};
+
 	const firstRun = missingEmbedding(models);
 
 	return (
@@ -237,7 +250,14 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 								</>
 							}
 						>
-							{m.active ? (
+							{m.kind === "reranker" && m.installed ? (
+								<Switch
+									label={t("models.rerank")}
+									size="small"
+									checked={m.active}
+									onCheckedChange={(on) => void rerank(on ? m.id : null)}
+								/>
+							) : m.active ? (
 								<Badge tone="success">{t("models.activeBadge")}</Badge>
 							) : m.installed ? (
 								<>

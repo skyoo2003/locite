@@ -702,11 +702,52 @@ pub fn open_sponsor(channel: usize, net: State<'_, net::Client>) -> Result<Spons
 #[tauri::command]
 pub fn list_models(models: State<'_, ModelManager>, db: State<'_, Arc<Db>>) -> Vec<ModelInfo> {
     let active = crate::active_embedding(&models, &db).map(|s| s.id);
+    let reranker = crate::active_reranker(&models, &db);
     let mut list = models.list();
     for m in &mut list {
-        m.active = Some(m.id.as_str()) == active;
+        m.active = Some(m.id.as_str()) == active || Some(m.id.as_str()) == reranker;
     }
     list
+}
+
+fn is_reranker(id: &str) -> bool {
+    crate::rag::reranker::RERANKERS.contains(&id)
+}
+
+/// After a reranker install; a failure leaves search in fused order, which the log notes.
+fn reload_reranker<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(e) = crate::load_reranker(app) {
+        tracing::warn!(error = %e, "reranker not loaded; results keep the fused order");
+    }
+}
+
+/// Reranks search results with the installed reranker `id`, or turns reranking off with
+/// `None`. Takes effect from the next search, without a relaunch.
+#[tauri::command]
+pub async fn set_reranker<R: Runtime>(
+    app: AppHandle<R>,
+    id: Option<String>,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(db), Some(models)) =
+            (app.try_state::<Arc<Db>>(), app.try_state::<ModelManager>())
+        else {
+            return Err(AppError::internal("app is not ready"));
+        };
+        let value = match &id {
+            Some(id) if is_reranker(id) && models.is_installed(id) => id.as_str(),
+            Some(_) => return Err(model_error(ModelError::NotInCatalog)),
+            None => crate::RERANKER_OFF,
+        };
+        save(&db, crate::RERANKER_SETTING, value)?;
+        crate::load_reranker(&app).map_err(|e| {
+            // RagError messages carry no paths.
+            tracing::warn!(error = %e, "reranker not loaded");
+            AppError::internal("the ranking model could not be loaded")
+        })
+    })
+    .await
+    .map_err(|_| AppError::internal("reranker task failed"))?
 }
 
 /// Makes the installed embedding model `id` the one search uses, then relaunches the app,
@@ -784,6 +825,9 @@ pub async fn download_model<R: Runtime>(app: AppHandle<R>, id: String) -> Result
         })
         .map_err(model_error)?;
         crate::load_model(&app);
+        if is_reranker(&id) {
+            reload_reranker(&app);
+        }
         Ok(())
     })
     .await
@@ -816,6 +860,12 @@ pub async fn import_model_file<R: Runtime>(
         let imported = models.import(&path).map_err(model_error)?;
         if imported.iter().any(|f| f.model_installed) {
             crate::load_model(&app);
+        }
+        if imported
+            .iter()
+            .any(|f| f.model_installed && is_reranker(&f.id))
+        {
+            reload_reranker(&app);
         }
         Ok(Some(imported))
     })

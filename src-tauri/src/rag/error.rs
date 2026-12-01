@@ -19,6 +19,8 @@ pub enum RagError {
     // Fixed message: tokenizer errors can quote their input.
     #[error("tokenizer failed")]
     Tokenizer,
+    #[error("model load panicked")]
+    LoadPanicked,
     #[error("embedding count or dimension does not match")]
     EmbeddingShape,
     #[error(transparent)]

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Retrieval eval:
-//! `cargo run --example eval -- [--model <id>] [--save <out.json>] [--baseline <in.json>]
-//! [<queries.jsonl> <corpus_dir>...]`.
+//! `cargo run --example eval -- [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]...
+//! [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
 //! Defaults to `eval/queries.jsonl` over `eval/corpus` and the first catalog embedding model
 //! (run `scripts/fetch-models.sh` first). Indexes every corpus dir into a throwaway encrypted
 //! DB, then prints nDCG@10, Recall@5, MRR@10 and p50/p95 latency per search mode and the
 //! top_score split for no-answer queries. `--save` writes per-query nDCG@10; `--baseline`
 //! compares against such a file and prints the Loss Rate (share of queries that got worse).
+//! Each `--rerank` adds a Hybrid run through that cross-encoder over the same index, compared
+//! against the baseline's Hybrid run.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -19,6 +21,7 @@ use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{BertEmbedder, MODELS};
 use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchResults, SearchService};
+use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
 use locite_lib::storage::keychain::DbKey;
@@ -65,8 +68,16 @@ struct Saved {
     modes: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
+/// One `--rerank` run.
+struct Rerank {
+    id: String,
+    top_n: usize,
+    max_tokens: usize,
+}
+
 struct Args {
     model: String,
+    rerank: Vec<Rerank>,
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
     queries: PathBuf,
@@ -81,10 +92,11 @@ fn main() {
 }
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
-    const USAGE: &str = "usage: eval [--model <id>] [--save <out.json>] [--baseline <in.json>] \
-                         [<queries.jsonl> <corpus_dir>...]";
+    const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
+                         [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
+        rerank: Vec::new(),
         save: None,
         baseline: None,
         queries: Path::new(ROOT).join("eval/queries.jsonl"),
@@ -96,6 +108,18 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         let mut value = || it.next().ok_or(USAGE);
         match arg.as_str() {
             "--model" => a.model = value()?,
+            "--rerank" => {
+                let v = value()?;
+                let mut parts = v.split(':');
+                let id = parts.next().unwrap_or_default().to_string();
+                let top_n = parts.next().map_or(Ok(TOP_N), str::parse)?;
+                let max_tokens = parts.next().map_or(Ok(MAX_TOKENS), str::parse)?;
+                a.rerank.push(Rerank {
+                    id,
+                    top_n,
+                    max_tokens,
+                });
+            }
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
             _ if arg.starts_with("--") => return Err(USAGE.into()),
@@ -283,6 +307,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     check_anchors(&db, &queries)?;
     let service = SearchService::new(embedder, Box::new(NoopReranker));
+    let mut runs: Vec<(String, SearchMode, Option<&Rerank>)> =
+        MODES.iter().map(|m| (format!("{m:?}"), *m, None)).collect();
+    for r in &args.rerank {
+        let name = format!("Hybrid+{}:{}:{}", r.id, r.top_n, r.max_tokens);
+        runs.push((name, SearchMode::Hybrid, Some(r)));
+    }
     if let Some(b) = &baseline {
         println!("baseline model: {}", b.model);
     }
@@ -292,7 +322,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         model: args.model.clone(),
         modes: BTreeMap::new(),
     };
-    for mode in MODES {
+    for (name, mode, rerank) in runs {
+        if let Some(r) = rerank {
+            let r = CrossEncoderReranker::load(&Path::new(ROOT).join("models"), &r.id)?
+                .with_limits(r.top_n, r.max_tokens)?;
+            service.set_reranker(Box::new(r));
+        }
         let (mut recall, mut mrr, mut ndcg) = (0.0, 0.0, 0.0);
         let mut by_kind: BTreeMap<Kind, (f64, f64, usize)> = BTreeMap::new();
         let (mut top_none, mut top_ans) = (Vec::new(), Vec::new());
@@ -303,11 +338,16 @@ fn run() -> Result<(), Box<dyn Error>> {
             let t = Instant::now();
             let r = service.search(&db, &q.query, mode, &SearchFilter::default(), LIMIT)?;
             ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            // A reranked run shows the cross-encoder's top logit: the candidate no-answer signal.
+            let top = match rerank {
+                Some(_) => r.hits.first().map_or(f32::NEG_INFINITY, |h| h.score),
+                None => r.top_score,
+            };
             if q.kind == Kind::NoAnswer {
-                top_none.push(r.top_score);
+                top_none.push(top);
                 continue;
             }
-            top_ans.push(r.top_score);
+            top_ans.push(top);
             let s = score(&db, q, &r)?;
             recall += s.recall5;
             mrr += s.rr;
@@ -330,7 +370,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         }
         let n = answerable.max(1) as f64;
-        println!("\n== {mode:?} ==");
+        println!("\n== {name} ==");
         println!(
             "nDCG@10 {:.3}  Recall@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
             ndcg / n,
@@ -357,12 +397,23 @@ fn run() -> Result<(), Box<dyn Error>> {
             println!("misses:\n{}", misses.join("\n"));
         }
         if mode == SearchMode::Hybrid {
-            println!("top_score:");
+            println!(
+                "{}:",
+                if rerank.is_some() {
+                    "top hit score"
+                } else {
+                    "top_score"
+                }
+            );
             dist("no_answer", &mut top_none);
             dist("answerable", &mut top_ans);
         }
-        let name = format!("{mode:?}");
-        if let Some(old) = baseline.as_ref().and_then(|b| b.modes.get(&name)) {
+        let base = baseline.as_ref().and_then(|b| {
+            b.modes
+                .get(&name)
+                .or_else(|| b.modes.get("Hybrid").filter(|_| rerank.is_some()))
+        });
+        if let Some(old) = base {
             compare(old, &per_query);
         }
         saved.modes.insert(name, per_query);

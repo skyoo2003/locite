@@ -64,6 +64,31 @@ export function models(installed: boolean): ModelInfo[] {
 				file("BAAI/bge-small-en-v1.5", "model.safetensors", 133_466_304, false),
 			],
 		},
+		{
+			id: "mmarco-mMiniLMv2-L12-H384-v1",
+			kind: "reranker",
+			license: "Apache-2.0",
+			redistributable: true,
+			size: 487_676_249,
+			installed,
+			downloading: false,
+			active: installed,
+			files: [
+				file("cross-encoder/mmarco-mMiniLMv2-L12-H384-v1", "config.json", 891, installed),
+				file(
+					"cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+					"tokenizer.json",
+					17_082_660,
+					installed,
+				),
+				file(
+					"cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+					"model.safetensors",
+					470_592_698,
+					installed,
+				),
+			],
+		},
 	];
 }
 
