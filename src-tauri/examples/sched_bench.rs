@@ -15,7 +15,7 @@ use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::register_folder;
 use locite_lib::ingest::queue::{IndexQueue, QueueConfig, Services};
 use locite_lib::ingest::scheduler::{self, LowPowerPolicy, Plan, Reason};
-use locite_lib::rag::embedder::{BertEmbedder, MODELS};
+use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchService};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
@@ -88,7 +88,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     );
     let tmp = tempfile::tempdir()?;
     let db = Arc::new(Db::open(&tmp.path().join("bench.db"), &DbKey::generate()?)?);
-    let embedder = Arc::new(BertEmbedder::load(
+    let embedder = Arc::new(CandleEmbedder::load(
         &Path::new(ROOT).join("models"),
         MODELS[0].id,
     )?);

@@ -11,7 +11,7 @@ use locite_lib::ingest::image::{ImageParser, JPEG_MAGIC, PNG_MAGIC};
 use locite_lib::ingest::ocr::{self, OcrEngine};
 use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pdf::{PdfParser, PDF_MAGIC};
-use locite_lib::rag::embedder::{BertEmbedder, MODELS};
+use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::security::paths::ScopedPath;
 use locite_lib::storage::db::DocId;
 
@@ -44,7 +44,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let doc = registry.parse(&path)?;
-    let counter = BertEmbedder::load(Path::new(MODELS_DIR), MODELS[0].id)?;
+    let counter = CandleEmbedder::load(Path::new(MODELS_DIR), MODELS[0].id)?;
     let chunks = chunk(DocId(0), &doc, &ChunkerConfig::default(), &counter);
     let out: Vec<_> = chunks
         .iter()

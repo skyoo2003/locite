@@ -32,7 +32,7 @@ pub trait TokenCounter: Send + Sync {
 }
 
 /// `ceil(chars / 4)`. Tests only. The app counts with the embedding model's tokenizer
-/// (`rag::embedder::BertEmbedder`), and chars/4 undercounts Hangul and CJK.
+/// (`rag::embedder::CandleEmbedder`), and chars/4 undercounts Hangul and CJK.
 #[cfg(test)]
 pub struct CharApprox;
 

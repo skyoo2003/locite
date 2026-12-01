@@ -765,7 +765,7 @@ mod tests {
         let got = mgr.import(&kit).unwrap();
         let id = crate::rag::embedder::MODELS[0].id;
         assert!(mgr.is_installed(id), "{got:?}");
-        let e = crate::rag::embedder::BertEmbedder::load(models.path(), id).unwrap();
+        let e = crate::rag::embedder::CandleEmbedder::load(models.path(), id).unwrap();
 
         let (_db_dir, db) = temp_db();
         let dir = tempfile::tempdir().unwrap();

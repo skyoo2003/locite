@@ -22,7 +22,7 @@ use locite_lib::ingest::chunker::ChunkerConfig;
 use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::register_folder;
 use locite_lib::ingest::queue::{IndexQueue, QueueConfig, Services};
-use locite_lib::rag::embedder::{BertEmbedder, MODELS};
+use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchService};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
@@ -87,7 +87,7 @@ fn open(work: &Path, fresh: bool) -> R<Arc<Db>> {
     Ok(Arc::new(Db::open(&work.join("stress.db"), &key)?))
 }
 
-fn start(db: &Arc<Db>, embedder: &Arc<BertEmbedder>) -> R<IndexQueue> {
+fn start(db: &Arc<Db>, embedder: &Arc<CandleEmbedder>) -> R<IndexQueue> {
     Ok(IndexQueue::start(
         Services {
             db: db.clone(),
@@ -104,14 +104,14 @@ fn start(db: &Arc<Db>, embedder: &Arc<BertEmbedder>) -> R<IndexQueue> {
     )?)
 }
 
-fn embedder() -> R<Arc<BertEmbedder>> {
-    Ok(Arc::new(BertEmbedder::load(
+fn embedder() -> R<Arc<CandleEmbedder>> {
+    Ok(Arc::new(CandleEmbedder::load(
         &Path::new(ROOT).join("models"),
         MODELS[0].id,
     )?))
 }
 
-fn index(db: &Arc<Db>, emb: &Arc<BertEmbedder>, id: i64, root: &Path) -> R<f64> {
+fn index(db: &Arc<Db>, emb: &Arc<CandleEmbedder>, id: i64, root: &Path) -> R<f64> {
     let q = start(db, emb)?;
     let t = Instant::now();
     q.rescan(id, root)?;
@@ -190,7 +190,7 @@ fn unfinished(db: &Db) -> R<i64> {
     })?)
 }
 
-fn latency(db: &Db, emb: &Arc<BertEmbedder>) -> R<()> {
+fn latency(db: &Db, emb: &Arc<CandleEmbedder>) -> R<()> {
     let search = SearchService::new(emb.clone(), Box::new(NoopReranker));
     for q in &QUERIES[..3] {
         search.search(db, q, SearchMode::Hybrid, &SearchFilter::default(), 10)?;

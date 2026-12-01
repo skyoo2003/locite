@@ -9,7 +9,7 @@ From the same release on <https://github.com/skyoo2003/locite/releases>, on a co
 | File | What it is |
 | --- | --- |
 | `Locite_X.Y.Z_aarch64.dmg` | The app (Apple silicon only). |
-| `models-kit-X.Y.Z.zip` | The embedding models whose licenses allow redistribution, each with its license text, plus `manifest.json` and `SHA256SUMS`. About 620 MB. |
+| `models-kit-X.Y.Z.zip` | The embedding models whose licenses allow redistribution, each with its license text, plus `manifest.json` and `SHA256SUMS`. About 1.8 GB, 1.2 GB of it the optional Qwen3-Embedding-0.6B. |
 | `SHA256SUMS` | Checksums of every file in the release. |
 
 With the GitHub CLI:
