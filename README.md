@@ -6,6 +6,28 @@
 
 Locite indexes the folders you choose and searches them entirely on your device. Every result shows its source: the file, the page, the location, and the exact excerpt.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
+  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite main window: search results with a cited excerpt">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
+  <img src="site/assets/screens/quick-search-preview-light.webp" alt="Quick search panel opened with Cmd+Shift+Space">
+</picture>
+
+## Install
+
+```sh
+brew install --cask skyoo2003/tap/locite
+```
+
+You can also download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/releases). Releases are signed but not yet notarized, so the first time you open a downloaded DMG, macOS blocks it. Open **System Settings > Privacy & Security** and click **Open Anyway**. The Homebrew cask handles this for you.
+
+- Mac with no network: [docs/offline-install.md](docs/offline-install.md)
+- Build from source and check an official build: [docs/building.md](docs/building.md)
+- Supported macOS versions: [SUPPORT.md](SUPPORT.md)
+
 > **Status: early release (0.1.x).** Indexing, hybrid search, quick search, and the Air-Gap guard work today. Cited Q&A and summaries are not built yet. Locite runs on macOS with Apple Silicon only. Expect breaking changes before 1.0.
 
 ## Features
@@ -25,18 +47,6 @@ Locite indexes the folders you choose and searches them entirely on your device.
 - **Scoped reads.** Locite reads only inside folders you register, and rejects `..` paths and symlinks that lead outside them.
 - **Private logs.** Logs never contain document text, queries, file names, or keys.
 - **Verifiable.** This repository is the complete source of every official build. [Verify the Air-Gap yourself](docs/airgap-verification.md) in about 15 minutes.
-
-## Install
-
-```sh
-brew install --cask skyoo2003/tap/locite
-```
-
-You can also download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/releases). Releases are signed but not yet notarized, so the first time you open a downloaded DMG, macOS blocks it. Open **System Settings > Privacy & Security** and click **Open Anyway**. The Homebrew cask handles this for you.
-
-- Mac with no network: [docs/offline-install.md](docs/offline-install.md)
-- Build from source and check an official build: [docs/building.md](docs/building.md)
-- Supported macOS versions: [SUPPORT.md](SUPPORT.md)
 
 ## Documentation
 

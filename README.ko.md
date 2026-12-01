@@ -6,6 +6,28 @@
 
 Locite는 사용자가 고른 폴더를 색인하고, 모든 검색을 기기 안에서 처리합니다. 검색 결과마다 파일, 페이지, 위치, 원문 발췌가 출처로 붙습니다.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
+  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite 메인 창: 검색 결과와 출처가 달린 발췌">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
+  <img src="site/assets/screens/quick-search-preview-light.webp" alt="Cmd+Shift+Space로 여는 빠른 검색 패널">
+</picture>
+
+## 설치
+
+```sh
+brew install --cask skyoo2003/tap/locite
+```
+
+[GitHub Releases](https://github.com/skyoo2003/locite/releases)에서 DMG를 직접 내려받아도 됩니다. 릴리스는 서명되어 있지만 아직 공증(notarization)을 받지 않았기 때문에, 내려받은 DMG로 설치한 앱을 처음 열면 macOS가 실행을 막습니다. 이때 **시스템 설정 > 개인정보 보호 및 보안**에서 **그래도 열기**를 누르세요. Homebrew로 설치하면 이 과정이 필요 없습니다.
+
+- 네트워크가 없는 Mac: [docs/offline-install.md](docs/offline-install.md)
+- 소스에서 빌드하기, 공식 빌드 검증하기: [docs/building.md](docs/building.md)
+- 지원하는 macOS 버전: [SUPPORT.md](SUPPORT.md)
+
 > **상태: 초기 릴리스(0.1.x).** 색인, 하이브리드 검색, 빠른 검색, 에어갭 가드는 지금 동작합니다. 출처를 단 질의응답과 요약은 아직 만들지 않았습니다. Apple Silicon Mac에서만 동작하며, 1.0 전까지는 호환되지 않는 변경이 생길 수 있습니다.
 
 ## 기능
@@ -25,18 +47,6 @@ Locite는 사용자가 고른 폴더를 색인하고, 모든 검색을 기기 �
 - **허용된 경로만 읽기.** 사용자가 등록한 폴더 안의 파일만 읽습니다. `..` 경로나 폴더 밖을 가리키는 심볼릭 링크는 거부합니다.
 - **로그 보호.** 로그에는 문서 본문, 검색어, 파일 이름, 키가 남지 않습니다.
 - **직접 검증 가능.** 이 저장소가 모든 공식 빌드의 소스 전체입니다. 15분 정도면 [에어갭을 직접 검증](docs/airgap-verification.md)할 수 있습니다.
-
-## 설치
-
-```sh
-brew install --cask skyoo2003/tap/locite
-```
-
-[GitHub Releases](https://github.com/skyoo2003/locite/releases)에서 DMG를 직접 내려받아도 됩니다. 릴리스는 서명되어 있지만 아직 공증(notarization)을 받지 않았기 때문에, 내려받은 DMG로 설치한 앱을 처음 열면 macOS가 실행을 막습니다. 이때 **시스템 설정 > 개인정보 보호 및 보안**에서 **그래도 열기**를 누르세요. Homebrew로 설치하면 이 과정이 필요 없습니다.
-
-- 네트워크가 없는 Mac: [docs/offline-install.md](docs/offline-install.md)
-- 소스에서 빌드하기, 공식 빌드 검증하기: [docs/building.md](docs/building.md)
-- 지원하는 macOS 버전: [SUPPORT.md](SUPPORT.md)
 
 ## 문서
 

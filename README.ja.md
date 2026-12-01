@@ -6,6 +6,28 @@
 
 Locite は、指定したフォルダの文書をインデックス化し、検索をすべてデバイス上で処理します。検索結果には必ず出典として、ファイル、ページ、位置、原文の抜粋が付きます。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
+  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite のメインウィンドウ: 検索結果と出典付きの抜粋">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
+  <img src="site/assets/screens/quick-search-preview-light.webp" alt="Cmd+Shift+Space で開くクイック検索パネル">
+</picture>
+
+## インストール
+
+```sh
+brew install --cask skyoo2003/tap/locite
+```
+
+[GitHub Releases](https://github.com/skyoo2003/locite/releases) から DMG を直接ダウンロードすることもできます。リリースは署名済みですが、まだ公証（notarization）を受けていません。そのため、ダウンロードした DMG からインストールしたアプリを初めて開くと、macOS に起動をブロックされます。その場合は **システム設定 > プライバシーとセキュリティ** で **このまま開く** をクリックしてください。Homebrew でインストールすれば、この手順は不要です。
+
+- ネットワークのない Mac: [docs/offline-install.md](docs/offline-install.md)
+- ソースからのビルドと公式ビルドの検証: [docs/building.md](docs/building.md)
+- 対応する macOS のバージョン: [SUPPORT.md](SUPPORT.md)
+
 > **ステータス: 初期リリース（0.1.x）。** インデックス作成、ハイブリッド検索、クイック検索、エアギャップガードは動作します。出典付きの質疑応答と要約はまだ実装していません。Apple シリコン搭載の Mac にのみ対応しています。1.0 までは互換性のない変更が入る可能性があります。
 
 ## 機能
@@ -25,18 +47,6 @@ Locite は、指定したフォルダの文書をインデックス化し、検�
 - **許可したパスだけを読み取り。** 登録したフォルダ内のファイルだけを読み取ります。`..` を含むパスや、フォルダの外を指すシンボリックリンクは拒否します。
 - **ログの保護。** ログに文書の本文、検索クエリ、ファイル名、鍵が残ることはありません。
 - **自分で検証可能。** このリポジトリは、すべての公式ビルドの完全なソースコードです。15 分ほどで[エアギャップを自分で検証](docs/airgap-verification.md)できます。
-
-## インストール
-
-```sh
-brew install --cask skyoo2003/tap/locite
-```
-
-[GitHub Releases](https://github.com/skyoo2003/locite/releases) から DMG を直接ダウンロードすることもできます。リリースは署名済みですが、まだ公証（notarization）を受けていません。そのため、ダウンロードした DMG からインストールしたアプリを初めて開くと、macOS に起動をブロックされます。その場合は **システム設定 > プライバシーとセキュリティ** で **このまま開く** をクリックしてください。Homebrew でインストールすれば、この手順は不要です。
-
-- ネットワークのない Mac: [docs/offline-install.md](docs/offline-install.md)
-- ソースからのビルドと公式ビルドの検証: [docs/building.md](docs/building.md)
-- 対応する macOS のバージョン: [SUPPORT.md](SUPPORT.md)
 
 ## ドキュメント
 

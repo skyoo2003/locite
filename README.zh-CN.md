@@ -6,6 +6,28 @@
 
 Locite 为你选定的文件夹建立索引，所有搜索都在本机完成。每条结果都附有出处：文件、页码、位置和原文摘录。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
+  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite 主窗口：搜索结果与带出处的摘录">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
+  <img src="site/assets/screens/quick-search-preview-light.webp" alt="按 Cmd+Shift+Space 打开的快速搜索面板">
+</picture>
+
+## 安装
+
+```sh
+brew install --cask skyoo2003/tap/locite
+```
+
+也可以从 [GitHub Releases](https://github.com/skyoo2003/locite/releases) 直接下载 DMG。发布版已签名，但尚未经过公证（notarization），因此首次打开从 DMG 安装的应用时，macOS 会阻止其运行。请前往 **系统设置 > 隐私与安全性**，点击 **仍要打开**。通过 Homebrew 安装则无需这一步。
+
+- 无网络的 Mac：[docs/offline-install.md](docs/offline-install.md)
+- 从源代码构建、验证官方版本：[docs/building.md](docs/building.md)
+- 支持的 macOS 版本：[SUPPORT.md](SUPPORT.md)
+
 > **状态：早期版本（0.1.x）。** 索引、混合搜索、快速搜索和 Air-Gap 防护现已可用。带出处的问答和摘要尚未实现。仅支持搭载 Apple 芯片的 Mac。1.0 之前可能会有不兼容的改动。
 
 ## 功能
@@ -25,18 +47,6 @@ Locite 为你选定的文件夹建立索引，所有搜索都在本机完成。�
 - **只读取授权路径。** 只读取你登记的文件夹内的文件，拒绝含 `..` 的路径和指向文件夹之外的符号链接。
 - **日志不含隐私。** 日志中不会出现文档正文、搜索词、文件名或密钥。
 - **可自行验证。** 本仓库就是每个官方版本的完整源代码。大约 15 分钟即可[亲自验证 Air-Gap](docs/airgap-verification.md)。
-
-## 安装
-
-```sh
-brew install --cask skyoo2003/tap/locite
-```
-
-也可以从 [GitHub Releases](https://github.com/skyoo2003/locite/releases) 直接下载 DMG。发布版已签名，但尚未经过公证（notarization），因此首次打开从 DMG 安装的应用时，macOS 会阻止其运行。请前往 **系统设置 > 隐私与安全性**，点击 **仍要打开**。通过 Homebrew 安装则无需这一步。
-
-- 无网络的 Mac：[docs/offline-install.md](docs/offline-install.md)
-- 从源代码构建、验证官方版本：[docs/building.md](docs/building.md)
-- 支持的 macOS 版本：[SUPPORT.md](SUPPORT.md)
 
 ## 文档
 
