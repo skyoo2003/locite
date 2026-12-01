@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-**Search your own documents and get answers with sources, without anything leaving your Mac.**
+**Search your own documents and see answers with their sources. Your documents, images, and other files never go out to the internet.**
 
 Locite indexes the folders you choose and searches them entirely on your device. Every result shows its source: the file, the page, the location, and the exact excerpt.
 
