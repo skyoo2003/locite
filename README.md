@@ -28,7 +28,7 @@ You can also download the DMG from [GitHub Releases](https://github.com/skyoo200
 - Build from source and check an official build: [docs/building.md](docs/building.md)
 - Supported macOS versions: [SUPPORT.md](SUPPORT.md)
 
-> **Status: early release (0.1.x).** Indexing, hybrid search, quick search, and the Air-Gap guard work today. Cited Q&A and summaries are not built yet. Locite runs on macOS with Apple Silicon only. Expect breaking changes before 1.0.
+> **Status: early release (0.1.x).** Indexing, hybrid search, quick search, and the Air-Gap guard work today. Cited Q&A and summaries are not built yet. Locite runs on macOS with Apple Silicon only. No 1.0 is planned yet, so any release may bring breaking changes.
 
 ## Features
 
@@ -54,7 +54,7 @@ You can also download the DMG from [GitHub Releases](https://github.com/skyoo200
 | --- | --- |
 | Modules, data flow, and the network boundary | [docs/architecture.md](docs/architecture.md) |
 | Development setup, checks, and pull requests | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Plan to 1.0 and beyond | [docs/roadmap.md](docs/roadmap.md) |
+| What is next | [docs/roadmap.md](docs/roadmap.md) |
 | What changed in each release | [CHANGELOG.md](CHANGELOG.md) |
 | Architecture decisions (ADRs) | [docs/decisions.md](docs/decisions.md) |
 | Search quality and performance | [eval/README.md](eval/README.md), [docs/benchmarks.md](docs/benchmarks.md) |

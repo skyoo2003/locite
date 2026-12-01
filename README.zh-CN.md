@@ -28,7 +28,7 @@ brew install --cask skyoo2003/tap/locite
 - 从源代码构建、验证官方版本：[docs/building.md](docs/building.md)
 - 支持的 macOS 版本：[SUPPORT.md](SUPPORT.md)
 
-> **状态：早期版本（0.1.x）。** 索引、混合搜索、快速搜索和 Air-Gap 防护现已可用。带出处的问答和摘要尚未实现。仅支持搭载 Apple 芯片的 Mac。1.0 之前可能会有不兼容的改动。
+> **状态：早期版本（0.1.x）。** 索引、混合搜索、快速搜索和 Air-Gap 防护现已可用。带出处的问答和摘要尚未实现。仅支持搭载 Apple 芯片的 Mac。目前尚无 1.0 计划，任何版本都可能包含不兼容的改动。
 
 ## 功能
 
@@ -56,7 +56,7 @@ brew install --cask skyoo2003/tap/locite
 | --- | --- |
 | 模块结构、数据流和网络边界 | [docs/architecture.md](docs/architecture.md) |
 | 开发环境、检查和拉取请求 | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| 1.0 及之后的计划 | [docs/roadmap.md](docs/roadmap.md) |
+| 后续计划 | [docs/roadmap.md](docs/roadmap.md) |
 | 各版本的变更 | [CHANGELOG.md](CHANGELOG.md) |
 | 架构决策记录（ADR） | [docs/decisions.md](docs/decisions.md) |
 | 搜索质量与性能 | [eval/README.md](eval/README.md)、[docs/benchmarks.md](docs/benchmarks.md) |

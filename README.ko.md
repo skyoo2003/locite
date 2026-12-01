@@ -28,7 +28,7 @@ brew install --cask skyoo2003/tap/locite
 - 소스에서 빌드하기, 공식 빌드 검증하기: [docs/building.md](docs/building.md)
 - 지원하는 macOS 버전: [SUPPORT.md](SUPPORT.md)
 
-> **상태: 초기 릴리스(0.1.x).** 색인, 하이브리드 검색, 빠른 검색, 에어갭 가드는 지금 동작합니다. 출처를 단 질의응답과 요약은 아직 만들지 않았습니다. Apple Silicon Mac에서만 동작하며, 1.0 전까지는 호환되지 않는 변경이 생길 수 있습니다.
+> **상태: 초기 릴리스(0.1.x).** 색인, 하이브리드 검색, 빠른 검색, 에어갭 가드는 지금 동작합니다. 출처를 단 질의응답과 요약은 아직 만들지 않았습니다. Apple Silicon Mac에서만 동작하며, 1.0 계획은 아직 없으며, 어느 릴리스에서든 호환되지 않는 변경이 생길 수 있습니다.
 
 ## 기능
 
@@ -56,7 +56,7 @@ brew install --cask skyoo2003/tap/locite
 | --- | --- |
 | 모듈 구조, 데이터 흐름, 네트워크 경계 | [docs/architecture.md](docs/architecture.md) |
 | 개발 환경, 검사, 풀 리퀘스트 | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| 1.0까지의 계획과 그 이후 | [docs/roadmap.md](docs/roadmap.md) |
+| 앞으로의 계획 | [docs/roadmap.md](docs/roadmap.md) |
 | 릴리스별 변경 사항 | [CHANGELOG.md](CHANGELOG.md) |
 | 아키텍처 결정 기록(ADR) | [docs/decisions.md](docs/decisions.md) |
 | 검색 품질과 성능 | [eval/README.md](eval/README.md), [docs/benchmarks.md](docs/benchmarks.md) |

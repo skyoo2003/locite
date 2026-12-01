@@ -28,7 +28,7 @@ brew install --cask skyoo2003/tap/locite
 - ソースからのビルドと公式ビルドの検証: [docs/building.md](docs/building.md)
 - 対応する macOS のバージョン: [SUPPORT.md](SUPPORT.md)
 
-> **ステータス: 初期リリース（0.1.x）。** インデックス作成、ハイブリッド検索、クイック検索、エアギャップガードは動作します。出典付きの質疑応答と要約はまだ実装していません。Apple シリコン搭載の Mac にのみ対応しています。1.0 までは互換性のない変更が入る可能性があります。
+> **ステータス: 初期リリース（0.1.x）。** インデックス作成、ハイブリッド検索、クイック検索、エアギャップガードは動作します。出典付きの質疑応答と要約はまだ実装していません。Apple シリコン搭載の Mac にのみ対応しています。1.0 の予定はまだなく、どのリリースでも互換性のない変更が入る可能性があります。
 
 ## 機能
 
@@ -56,7 +56,7 @@ brew install --cask skyoo2003/tap/locite
 | --- | --- |
 | モジュール構成、データの流れ、ネットワーク境界 | [docs/architecture.md](docs/architecture.md) |
 | 開発環境、チェック、プルリクエスト | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| 1.0 までの計画とその先 | [docs/roadmap.md](docs/roadmap.md) |
+| 今後の計画 | [docs/roadmap.md](docs/roadmap.md) |
 | リリースごとの変更点 | [CHANGELOG.md](CHANGELOG.md) |
 | アーキテクチャ決定記録（ADR） | [docs/decisions.md](docs/decisions.md) |
 | 検索の品質と性能 | [eval/README.md](eval/README.md)、[docs/benchmarks.md](docs/benchmarks.md) |
