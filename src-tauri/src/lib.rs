@@ -134,7 +134,7 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
         };
         // A panic in candle must release the claim too, or every search would wait out MODEL_LOAD_WAIT.
         let loaded =
-            std::panic::catch_unwind(|| rag::embedder::BertEmbedder::load(models.dir(), spec.id));
+            std::panic::catch_unwind(|| rag::embedder::CandleEmbedder::load(models.dir(), spec.id));
         match loaded {
             Ok(Ok(e)) => {
                 let e = Arc::new(e);
@@ -235,7 +235,7 @@ pub(crate) fn active_embedding(
 fn start_indexing<R: Runtime>(
     app: &AppHandle<R>,
     db: Arc<storage::db::Db>,
-    embedder: Arc<rag::embedder::BertEmbedder>,
+    embedder: Arc<rag::embedder::CandleEmbedder>,
 ) {
     use ingest::queue::{IndexQueue, QueueConfig, Services, PROGRESS_EVENT};
     use rag::embedder::Embedder;

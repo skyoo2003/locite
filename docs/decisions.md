@@ -1392,3 +1392,58 @@ Fusion itself costs microseconds; p95 latency did not change.
 
 - No ranking change in the app.
 - The fusion code is in the tree but unused by the app, kept for the rerun after the embedding change.
+
+## ADR-042. Qwen3-Embedding-0.6B as an optional embedding model, cut to 384 dimensions
+
+- Date: 2026-12-02
+- Status: Accepted
+
+### Context
+
+The two embedding models are BERT encoders with 384 dimensions: bge-small-en-v1.5 (the default, English) and multilingual-e5-small. Qwen3-Embedding-0.6B is a multilingual decoder trained with Matryoshka Representation Learning (MRL), so its 1024-dimension vectors can be cut short and still work. The plan was to load it, cut it to 384 so the `vec_chunks float[384]` table stays as it is, and compare it with e5-small. If it made indexing more than 3 times slower, it would be offered as an option rather than become the default.
+
+### Decisions
+
+1. **`ModelSpec.arch` is `Bert(Pooling)` or `Qwen3`**, which pools from the last token, so no spec can pair an architecture with a pooling it cannot use. `dim` is the output size: a model whose hidden size is larger is cut to its first `dim` values, then L2-normalized. `BertEmbedder` is renamed `CandleEmbedder`, since it now loads both.
+2. **Qwen3 runs on candle's `qwen3::Model`**, from the same crate as before (no new dependency). Pooling reads the hidden state of the EOS token, which the tokenizer appends. Queries get the model card's instruction prefix ("Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"); passages get no prefix. The weights are stored without the `model.` prefix candle expects, so they are loaded through a rename.
+3. **One text per forward pass for Qwen3, and no padding.** candle's CPU attention has no padding mask, so a padded batch would change every shorter text. Right padding would also put a pad token where the EOS should be. That bug showed up in the first measurement as a collapse of the vector path (ko VectorOnly 0.313). The batch test now compares the shortest text of a batch with the same text embedded alone.
+4. **Each text runs on a clone of the loaded model.** `forward` takes `&mut self` for its KV cache; a clone shares the weights and starts with an empty cache.
+5. **It is an option, not the default.** It is in the catalog (`kind: embedding`, Apache-2.0, redistributable) and appears in Settings › Models next to the others. The default stays bge-small-en-v1.5 (ADR-013).
+6. **A model switch now deletes every stored vector** in the same transaction that clears the document hashes (`Db::sync_embedding_model`). Before, old vectors stayed until each document was reindexed, so a query vector from the new model was compared with vectors from the old one. Now the vector path matches only documents already reindexed with the new model. Keyword search still covers every chunk during the reindex.
+
+### Results
+
+`examples/eval.rs` on each set's usual corpora, Apple M4 (10 cores, 16 GB). nDCG@10. "Reranked" is Hybrid with the default reranker (mMiniLM, top 5, ADR-040). The en set compares with the default model, bge-small-en-v1.5; the other sets compare with multilingual-e5-small.
+
+| Set | Model | VectorOnly | Hybrid | Reranked | Index time | Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| en (41) | bge-small-en-v1.5 | 0.824 | 0.836 | 0.913 | 8.5 s | 2.0 GB |
+| | multilingual-e5-small | 0.838 | 0.900 | 0.924 | 9.6 s | 2.7 GB |
+| | Qwen3-0.6B @ 384 | 0.749 | 0.877 | 0.894 | 72.0 s | 4.5 GB |
+| ko (51) | multilingual-e5-small | 0.680 | 0.756 | 0.852 | 54 s | 2.9 GB |
+| | Qwen3-0.6B @ 384 | **0.808** | **0.839** | **0.893** | 509 s | 4.7 GB |
+| ja (20) | multilingual-e5-small | 0.757 | 0.782 | 0.863 | 58 s | 3.2 GB |
+| | Qwen3-0.6B @ 384 | **0.832** | **0.832** | 0.870 | 461 s | 4.6 GB |
+| zh (20) | multilingual-e5-small | 0.801 | 0.907 | 0.932 | 63 s | 3.2 GB |
+| | Qwen3-0.6B @ 384 | 0.834 | **0.945** | 0.938 | 452 s | 4.7 GB |
+
+- Qwen3 is better than e5-small for Korean, Japanese, and Chinese, most for Korean (+0.128 VectorOnly, +0.041 reranked, Loss Rate 0.039 reranked). For English it is worse than both small models.
+- Indexing is 7 to 9.4 times slower than e5-small: one text per pass on a 0.6B model, against batches of 8 on a 118M one. Peak memory is about 4.6 GB, because the bf16 weights are held as f32 (2.4 GB).
+- Embedding a query adds about 60 ms to every search, so a search without a reranker takes about 70 ms (p50) and a reranked one 290 to 380 ms (p95), over the 300 ms target on en.
+- KeywordOnly also moves (ko 0.728 to 0.693): the chunker counts tokens with the active model's tokenizer, so chunk boundaries differ (1,005 chunks against 960).
+
+Not measured: Qwen3 at 1024 dimensions. It needs a vector table of another width, and so a migration. The 384 results already beat e5-small where it matters (CJK), and the cost, not the quality, keeps it from being the default.
+
+### Model
+
+| Model | Files | License | Network |
+| --- | --- | --- | --- |
+| `Qwen/Qwen3-Embedding-0.6B` @ 97b0c61 | 1.20 GB (bf16 weights 1.19 GB) | Apache-2.0, as declared in the model card (the repository has no license file) | `ModelDownload` from huggingface.co, only on the user's click |
+
+It is redistributable, so `scripts/make-models-kit.sh` puts it in the offline kit, which grows from about 620 MB to about 1.8 GB.
+
+### Consequences
+
+- A user with Korean, Japanese, or Chinese documents can choose a better embedding model, at the cost of much slower indexing and more memory.
+- Switching models drops vector results until the reindex reaches each document; keyword results stay throughout.
+- Batching Qwen3 would need an attention mask in candle's CPU path. That would be the first thing to change if it is ever to become the default.

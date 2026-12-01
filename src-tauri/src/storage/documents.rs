@@ -317,14 +317,17 @@ impl Db {
     }
 
     /// Records `model_id` as the model behind the stored vectors. When it differs from the
-    /// stored one, every document's sha256 is cleared in the same transaction, so the next
-    /// scan reindexes it with the new model. Returns whether the model changed.
+    /// stored one, the same transaction deletes every vector and clears every document's
+    /// sha256, so the next scan reindexes it with the new model. Until then a query vector
+    /// meets only vectors from the same model; keyword search still covers every chunk.
+    /// Returns whether the model changed.
     pub fn sync_embedding_model(&self, model_id: &str) -> Result<bool, StorageError> {
         if self.setting(EMBEDDING_MODEL_KEY)?.as_deref() == Some(model_id) {
             return Ok(false);
         }
         self.write(|c| {
             let tx = c.transaction()?;
+            tx.execute("DELETE FROM vec_chunks", [])?;
             tx.execute("UPDATE documents SET sha256 = NULL", [])?;
             tx.execute(
                 "INSERT INTO settings(key, value) VALUES (?1, ?2)

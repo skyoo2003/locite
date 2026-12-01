@@ -37,7 +37,7 @@ pub struct CrossEncoderReranker {
 
 impl CrossEncoderReranker {
     /// Reads `models_dir/{id}/` and checks each file against `models/catalog.json`, like
-    /// `BertEmbedder::load`.
+    /// `CandleEmbedder::load`.
     pub fn load(models_dir: &Path, id: &str) -> Result<Self, RagError> {
         let id = *RERANKERS
             .iter()

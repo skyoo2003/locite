@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns text into L2-normalized vectors. Per ADR-013, the model is bge-small-en-v1.5 on candle
-//! CPU (Accelerate on macOS).
+//! Turns text into L2-normalized vectors with a BERT (ADR-013) or Qwen3 (ADR-042) model on
+//! candle CPU (Accelerate on macOS).
 //! Calls block; run them in `spawn_blocking` or a worker.
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use candle_core::{DType, Device, Tensor, D};
 use candle_nn::VarBuilder;
-use candle_transformers::models::bert::{BertModel, Config};
+use candle_transformers::models::{bert, qwen3};
 use sha2::{Digest, Sha256};
 use tokenizers::{PaddingParams, Tokenizer, TruncationParams};
 
@@ -36,6 +36,14 @@ pub trait Embedder: Send + Sync {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arch {
+    Bert(Pooling),
+    /// A decoder, pooled from the hidden state of the EOS the tokenizer appends. One text per
+    /// forward pass, since candle's CPU path has no padding mask.
+    Qwen3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pooling {
     Cls,
     Mean,
@@ -44,39 +52,60 @@ pub enum Pooling {
 #[derive(Debug)]
 pub struct ModelSpec {
     pub id: &'static str,
+    pub arch: Arch,
+    /// Output size. A model with a larger hidden size is cut to its first `dim` values and
+    /// renormalized (Matryoshka), so it fits the `float[384]` vector table.
     pub dim: usize,
-    pub pooling: Pooling,
     pub query_prefix: &'static str,
     pub passage_prefix: &'static str,
 }
 
-/// BERT-architecture models this build can load. ADR-013 picks the first.
+/// Embedding models this build can load. ADR-013 picks the first.
 pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: "bge-small-en-v1.5",
+        arch: Arch::Bert(Pooling::Cls),
         dim: 384,
-        pooling: Pooling::Cls,
         query_prefix: "Represent this sentence for searching relevant passages: ",
         passage_prefix: "",
     },
     ModelSpec {
         id: "multilingual-e5-small",
+        arch: Arch::Bert(Pooling::Mean),
         dim: 384,
-        pooling: Pooling::Mean,
         query_prefix: "query: ",
         passage_prefix: "passage: ",
     },
+    ModelSpec {
+        id: "Qwen3-Embedding-0.6B",
+        arch: Arch::Qwen3,
+        dim: 384,
+        query_prefix:
+            "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+        passage_prefix: "",
+    },
 ];
 
+enum Config {
+    Bert(bert::Config, Pooling),
+    Qwen3(qwen3::Config),
+}
+
+enum Net {
+    Bert(bert::BertModel, Pooling),
+    /// Never run itself: each text runs on a clone, whose KV cache starts empty.
+    Qwen3(qwen3::Model),
+}
+
 /// The tokenizer stays loaded (the chunker counts tokens with it); the model idles out.
-pub struct BertEmbedder {
+pub struct CandleEmbedder {
     spec: &'static ModelSpec,
     config: Config,
     tokenizer: Tokenizer,
     models_dir: PathBuf,
     /// From the catalog at load time; a reload must match it.
     weights_sha256: String,
-    model: IdleSlot<BertModel>,
+    model: IdleSlot<Net>,
     query_first: QueryFirst,
 }
 
@@ -89,7 +118,7 @@ pub(super) fn read_model_file(
     std::fs::read(p.as_path()).map_err(RagError::Io)
 }
 
-impl BertEmbedder {
+impl CandleEmbedder {
     /// Reads `models_dir/{id}/`, checks every file against its sha256 in `models/catalog.json`,
     /// then builds the model from the bytes that were hashed, so a file swapped after the check
     /// is never loaded.
@@ -127,11 +156,23 @@ impl BertEmbedder {
         let weights = verified(WEIGHTS)?;
         let weights_sha256 = hex(&Sha256::digest(&weights));
 
-        let config: Config = serde_json::from_slice(&config).map_err(RagError::Config)?;
+        let config = match spec.arch {
+            Arch::Bert(pooling) => Config::Bert(
+                serde_json::from_slice(&config).map_err(RagError::Config)?,
+                pooling,
+            ),
+            Arch::Qwen3 => {
+                Config::Qwen3(serde_json::from_slice(&config).map_err(RagError::Config)?)
+            }
+        };
         let mut tokenizer = Tokenizer::from_bytes(tokenizer).map_err(|_| RagError::Tokenizer)?;
         let model = IdleSlot::new(MODEL_IDLE);
         model.get(|| build_model(weights, &config))?;
-        tokenizer.with_padding(Some(PaddingParams::default()));
+        // Qwen3 runs one text per pass; padding would put a pad token where the EOS it pools
+        // should be.
+        if spec.arch != Arch::Qwen3 {
+            tokenizer.with_padding(Some(PaddingParams::default()));
+        }
         tokenizer
             .with_truncation(Some(TruncationParams {
                 max_length: MAX_TOKENS,
@@ -150,7 +191,7 @@ impl BertEmbedder {
     }
 
     /// Re-reads the weights through `ScopedPath` and checks them against the load-time hash.
-    fn reload_model(&self) -> Result<BertModel, RagError> {
+    fn reload_model(&self) -> Result<Net, RagError> {
         let data = read_model_file(&self.models_dir, self.spec.id, WEIGHTS)?;
         if hex(&Sha256::digest(&data)) != self.weights_sha256 {
             return Err(RagError::HashMismatch(WEIGHTS));
@@ -169,24 +210,40 @@ impl BertEmbedder {
                 .tokenizer
                 .encode_batch(batch.to_vec(), true)
                 .map_err(|_| RagError::Tokenizer)?;
-            let ids: Vec<Vec<u32>> = enc.iter().map(|e| e.get_ids().to_vec()).collect();
-            let mask: Vec<Vec<u32>> = enc
-                .iter()
-                .map(|e| e.get_attention_mask().to_vec())
-                .collect();
-            let ids = Tensor::new(ids, &Device::Cpu)?;
-            let mask = Tensor::new(mask, &Device::Cpu)?;
-            let hidden = model.forward(&ids, &ids.zeros_like()?, Some(&mask))?;
-            let pooled = match self.spec.pooling {
-                Pooling::Cls => hidden.narrow(1, 0, 1)?.squeeze(1)?,
-                Pooling::Mean => {
-                    let m = mask.to_dtype(DType::F32)?.unsqueeze(2)?;
-                    hidden
-                        .broadcast_mul(&m)?
-                        .sum(1)?
-                        .broadcast_div(&m.sum(1)?)?
+            let pooled = match &*model {
+                Net::Bert(model, pooling) => {
+                    let ids: Vec<Vec<u32>> = enc.iter().map(|e| e.get_ids().to_vec()).collect();
+                    let mask: Vec<Vec<u32>> = enc
+                        .iter()
+                        .map(|e| e.get_attention_mask().to_vec())
+                        .collect();
+                    let ids = Tensor::new(ids, &Device::Cpu)?;
+                    let mask = Tensor::new(mask, &Device::Cpu)?;
+                    let hidden = model.forward(&ids, &ids.zeros_like()?, Some(&mask))?;
+                    match pooling {
+                        Pooling::Cls => hidden.narrow(1, 0, 1)?.squeeze(1)?,
+                        Pooling::Mean => {
+                            let m = mask.to_dtype(DType::F32)?.unsqueeze(2)?;
+                            hidden
+                                .broadcast_mul(&m)?
+                                .sum(1)?
+                                .broadcast_div(&m.sum(1)?)?
+                        }
+                    }
+                }
+                Net::Qwen3(model) => {
+                    let rows = enc
+                        .iter()
+                        .map(|e| {
+                            let ids = Tensor::new(e.get_ids(), &Device::Cpu)?.unsqueeze(0)?;
+                            let hidden = model.clone().forward(&ids, 0)?;
+                            hidden.narrow(1, hidden.dim(1)? - 1, 1)?.squeeze(1)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Tensor::cat(&rows, 0)?
                 }
             };
+            let pooled = pooled.narrow(1, 0, self.spec.dim)?;
             let norm = pooled.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?;
             out.extend(pooled.broadcast_div(&norm)?.to_vec2::<f32>()?);
         }
@@ -194,7 +251,7 @@ impl BertEmbedder {
     }
 }
 
-impl Embedder for BertEmbedder {
+impl Embedder for CandleEmbedder {
     fn dim(&self) -> usize {
         self.spec.dim
     }
@@ -217,7 +274,7 @@ impl Embedder for BertEmbedder {
 
 /// Counts what `embed_passages` feeds the model: prefix, text, and special tokens. So a chunk
 /// within the chunker's `max_tokens` (512) is never truncated.
-impl TokenCounter for BertEmbedder {
+impl TokenCounter for CandleEmbedder {
     fn count(&self, text: &str) -> usize {
         let t = format!("{}{text}", self.spec.passage_prefix);
         // shortcut: a tokenizer error counts as over any limit, so the chunker splits further; surface it if one ever shows up.
@@ -227,9 +284,16 @@ impl TokenCounter for BertEmbedder {
     }
 }
 
-fn build_model(weights: Vec<u8>, config: &Config) -> Result<BertModel, RagError> {
+fn build_model(weights: Vec<u8>, config: &Config) -> Result<Net, RagError> {
     let vb = VarBuilder::from_buffered_safetensors(weights, DType::F32, &Device::Cpu)?;
-    Ok(BertModel::load(vb, config)?)
+    Ok(match config {
+        Config::Bert(c, pooling) => Net::Bert(bert::BertModel::load(vb, c)?, *pooling),
+        // The embedding repo saves the decoder without candle's `model.` prefix.
+        Config::Qwen3(c) => Net::Qwen3(qwen3::Model::new(
+            c,
+            vb.rename_f(|n| n.strip_prefix("model.").unwrap_or(n).to_string()),
+        )?),
+    })
 }
 
 /// A value loaded on demand and dropped after `idle` without a `get`. One thread per slot
@@ -536,7 +600,7 @@ mod tests {
     fn unknown_model_is_rejected() {
         let (d, pins) = model_dir("x", JUNK, |_| {});
         assert!(matches!(
-            BertEmbedder::load_pinned(d.path(), "x", &pins),
+            CandleEmbedder::load_pinned(d.path(), "x", &pins),
             Err(RagError::UnknownModel)
         ));
     }
@@ -548,13 +612,13 @@ mod tests {
             std::fs::write(m.join("model.safetensors"), b"swapped").unwrap()
         });
         assert!(matches!(
-            BertEmbedder::load_pinned(d.path(), id, &pins),
+            CandleEmbedder::load_pinned(d.path(), id, &pins),
             Err(RagError::HashMismatch("model.safetensors"))
         ));
         // Same junk with matching hashes gets past the check and fails in parsing instead.
         let (d, pins) = model_dir(id, JUNK, |_| {});
         assert!(!matches!(
-            BertEmbedder::load_pinned(d.path(), id, &pins),
+            CandleEmbedder::load_pinned(d.path(), id, &pins),
             Err(RagError::HashMismatch(_))
         ));
     }
@@ -566,17 +630,17 @@ mod tests {
             std::fs::write(m.join("model.safetensors"), b"x").unwrap()
         });
         assert!(matches!(
-            BertEmbedder::load_pinned(d.path(), id, &pins),
+            CandleEmbedder::load_pinned(d.path(), id, &pins),
             Err(RagError::HashMismatch("model.safetensors"))
         ));
     }
 
     /// `LOCITE_MODELS_DIR`, or `<repo>/models` when it is unset.
-    fn real(id: &str) -> BertEmbedder {
+    fn real(id: &str) -> CandleEmbedder {
         let dir = std::env::var_os("LOCITE_MODELS_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../models"));
-        BertEmbedder::load(&dir, id).unwrap()
+        CandleEmbedder::load(&dir, id).unwrap()
     }
 
     #[test]
@@ -595,14 +659,22 @@ mod tests {
     #[test]
     #[ignore = "needs model weights: scripts/fetch-models.sh"]
     fn real_batches_match_single_embeddings_and_counts_fit() {
-        let e = real(MODELS[0].id);
-        let texts: Vec<String> = (0..BATCH + 3).map(|i| format!("{UNRELATED} {i}")).collect();
+        // Lengths differ, so a batch pads all but the longest.
+        let texts: Vec<String> = (0..BATCH + 3)
+            .map(|i| format!("{UNRELATED} {}", "more ".repeat(i)))
+            .collect();
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let all = e.embed_passages(&refs).unwrap();
-        assert_eq!(all.len(), texts.len());
-        let last = e.embed_passages(&refs[BATCH + 2..]).unwrap();
-        assert!(dot(&all[BATCH + 2], &last[0]) > 0.9999);
+        for spec in MODELS {
+            let e = real(spec.id);
+            let all = e.embed_passages(&refs).unwrap();
+            assert_eq!(all.len(), texts.len());
+            // The shortest of its batch, so the batch padded it.
+            let alone = e.embed_passages(&refs[BATCH..BATCH + 1]).unwrap();
+            assert!(dot(&all[BATCH], &alone[0]) > 0.9999, "{}", spec.id);
+        }
         // [CLS], 2 words, and [SEP].
-        assert_eq!(e.count("hello world"), 4);
+        assert_eq!(real(MODELS[0].id).count("hello world"), 4);
+        // 2 words and the EOS that last-token pooling reads.
+        assert_eq!(real("Qwen3-Embedding-0.6B").count("hello world"), 3);
     }
 }

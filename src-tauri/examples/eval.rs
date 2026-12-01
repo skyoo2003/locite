@@ -21,7 +21,7 @@ use std::time::Instant;
 use locite_lib::ingest::chunker::ChunkerConfig;
 use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
-use locite_lib::rag::embedder::{BertEmbedder, MODELS};
+use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{Fusion, NoopReranker, SearchMode, SearchResults, SearchService};
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::vector_store::SearchFilter;
@@ -313,12 +313,13 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let tmp = tempfile::tempdir()?;
     let db = Db::open(&tmp.path().join("eval.db"), &DbKey::generate()?)?;
-    let embedder = Arc::new(BertEmbedder::load(
+    let embedder = Arc::new(CandleEmbedder::load(
         &Path::new(ROOT).join("models"),
         &args.model,
     )?);
     println!("model: {}", args.model);
     for corpus in &args.corpora {
+        let t = Instant::now();
         let report = index_folder_once(
             &db,
             &ParserRegistry::new(),
@@ -327,11 +328,17 @@ fn run() -> Result<(), Box<dyn Error>> {
             &*embedder,
             &*embedder,
         )?;
-        println!("indexed {}: {report:?}", corpus.display());
+        println!(
+            "indexed {} in {:.1} s: {report:?}",
+            corpus.display(),
+            t.elapsed().as_secs_f64()
+        );
         if report.failed > 0 {
             return Err("some corpus files failed to index".into());
         }
     }
+    let chunks: i64 = db.read(|c| c.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)))?;
+    println!("chunks: {chunks}");
     check_anchors(&db, &queries)?;
     let mut runs: Vec<Run> = MODES
         .iter()

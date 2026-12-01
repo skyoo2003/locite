@@ -648,8 +648,12 @@ mod tests {
         assert_eq!(run().new, 1);
         assert_eq!(run().skipped, 1);
 
+        let chunks = count(&db, "SELECT count(*) FROM chunks");
         assert!(db.sync_embedding_model("other-model").unwrap());
         assert!(!db.sync_embedding_model("other-model").unwrap());
+        // Old vectors go at once, so a new query vector never meets them; keywords stay.
+        assert_eq!(count(&db, "SELECT count(*) FROM vec_chunks"), 0);
+        assert_eq!(count(&db, "SELECT count(*) FROM chunks_fts"), chunks);
         let report = run();
         assert_eq!((report.new, report.skipped), (1, 0));
         assert_eq!(
