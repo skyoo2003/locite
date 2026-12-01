@@ -87,11 +87,16 @@ mod tests {
             "Rust crates",
             "npm packages bundled into the app's web UI",
             "PDFium (libpdfium.dylib)",
-            "Embedding models",
+            "Models (downloaded or imported separately, not bundled)",
         ] {
             assert!(n.contains(section), "missing section {section}");
         }
-        for name in ["rusqlite", "react", "bge-small-en-v1.5"] {
+        for name in [
+            "rusqlite",
+            "react",
+            "bge-small-en-v1.5",
+            "mmarco-mMiniLMv2-L12-H384-v1",
+        ] {
             assert!(n.contains(name), "missing {name}");
         }
     }
