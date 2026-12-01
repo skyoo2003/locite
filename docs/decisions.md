@@ -1352,3 +1352,43 @@ No new crate: `candle-transformers` already has the XLM-RoBERTa model. The model
 - A search with a reranker installed takes about 0.2 to 0.3 s instead of 15 ms (measured). Each keystroke search pays it.
 - The reranker uses about 0.5 GB of memory while loaded, then idles out.
 - `SearchHit.score` is the reranker logit for the reranked hits and the fused score below them.
+
+## ADR-041. Keep RRF (k = 60) for hybrid fusion
+
+- Date: 2026-12-02
+- Status: Accepted
+
+### Context
+
+Hybrid search fuses the vector and keyword lists with RRF, which uses ranks only. Bruch et al., *An Analysis of Fusion Functions for Hybrid Retrieval* (2023), found that a convex combination of normalized scores can beat RRF and that RRF's gain depends on the two retrievers being about equally good. The plan compared RRF, a convex combination, and DBSF with the reranker on (ADR-040), and set the bar for a change: mean nDCG@10 up by at least 0.02 under document-level leave-one-out, and no worse Loss Rate.
+
+### Decisions
+
+1. **RRF with k = 60 and equal weights stays the default.** No other fusion met the bar.
+2. **`hybrid::Fusion` holds the three fusions**, and `SearchService::with_fusion` selects one; the app always uses the default. Scores are prepared as the plan proposed: cosine similarity for vectors, negated bm25 for keywords, and 0 on the list a candidate is missing from. Convex normalizes each list min-max; DBSF scales each from mean − 3σ to mean + 3σ, clipped.
+3. **`examples/eval.rs --fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`** runs Hybrid with that fusion, without and with each `--rerank`, over one index. The comparison should be rerun when the embedding model changes (the MRL model is next), because the vector scores and the balance between the retrievers change with it.
+
+### Results
+
+The grid was 13 settings on all four sets (132 answerable queries): RRF with k ∈ {20, 60} and vector weight ∈ {0.5, 1, 2}, convex with α ∈ {0.3 … 0.8}, and DBSF. For leave-one-out, each of the 36 documents with a relevant query was held out in turn. The setting with the best mean on the other documents' queries scored the held-out queries.
+
+With the mMiniLM reranker (top 5, 512 tokens):
+
+| Fusion | en | ko | ja | zh | Pooled |
+| --- | --- | --- | --- | --- | --- |
+| **RRF k = 60** | **0.913** | **0.852** | **0.863** | **0.932** | **0.884** |
+| RRF k = 20 | 0.913 | 0.864 | 0.863 | 0.932 | 0.889 |
+| Convex α = 0.4 | 0.928 | 0.887 | 0.863 | 0.932 | 0.903 |
+| Convex α = 0.5 | 0.928 | 0.868 | 0.863 | 0.932 | 0.896 |
+| DBSF | 0.928 | 0.848 | 0.863 | 0.932 | 0.888 |
+
+Leave-one-out picked convex α = 0.4 in all 36 folds, for a pooled mean of 0.903, +0.019 over RRF, short of +0.02. It made one query worse (ko k46, 0.50 to 0.00) and five better, so the Loss Rate also rose from 0. Over ja and zh it changed nothing: with only 5 candidates reranked, the fusion matters only for which 5 they are and for the order below them.
+
+With no reranker (a user can turn it off), leave-one-out picked convex α = 0.3: pooled +0.011, but ko fell from 0.756 to 0.723, and convex α = 0.4 made 5 of 51 ko queries worse. The best α differs with the reranker on and off, and one α that helped English hurt Korean.
+
+Fusion itself costs microseconds; p95 latency did not change.
+
+### Consequences
+
+- No ranking change in the app.
+- The fusion code is in the tree but unused by the app, kept for the rerun after the embedding change.

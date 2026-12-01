@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Retrieval eval:
 //! `cargo run --example eval -- [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]...
-//! [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
+//! [--fusion <spec>]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
 //! Defaults to `eval/queries.jsonl` over `eval/corpus` and the first catalog embedding model
 //! (run `scripts/fetch-models.sh` first). Indexes every corpus dir into a throwaway encrypted
 //! DB, then prints nDCG@10, Recall@5, MRR@10 and p50/p95 latency per search mode and the
 //! top_score split for no-answer queries. `--save` writes per-query nDCG@10; `--baseline`
 //! compares against such a file and prints the Loss Rate (share of queries that got worse).
 //! Each `--rerank` adds a Hybrid run through that cross-encoder over the same index, compared
-//! against the baseline's Hybrid run.
+//! against the baseline's Hybrid run. Each `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`
+//! adds Hybrid runs with that fusion, without and with each `--rerank`, named `Hybrid@<spec>`
+//! and compared against the baseline's run of the same name without `@<spec>`.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -20,7 +22,7 @@ use locite_lib::ingest::chunker::ChunkerConfig;
 use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{BertEmbedder, MODELS};
-use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchResults, SearchService};
+use locite_lib::rag::hybrid::{Fusion, NoopReranker, SearchMode, SearchResults, SearchService};
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
@@ -68,6 +70,13 @@ struct Saved {
     modes: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
+struct Run<'a> {
+    name: String,
+    mode: SearchMode,
+    fusion: Fusion,
+    rerank: Option<&'a Rerank>,
+}
+
 /// One `--rerank` run.
 struct Rerank {
     id: String,
@@ -78,6 +87,7 @@ struct Rerank {
 struct Args {
     model: String,
     rerank: Vec<Rerank>,
+    fusion: Vec<(String, Fusion)>,
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
     queries: PathBuf,
@@ -93,10 +103,11 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
+        fusion: Vec::new(),
         save: None,
         baseline: None,
         queries: Path::new(ROOT).join("eval/queries.jsonl"),
@@ -119,6 +130,22 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
                     top_n,
                     max_tokens,
                 });
+            }
+            "--fusion" => {
+                let v = value()?;
+                let parts: Vec<&str> = v.split(':').collect();
+                let f = match parts[..] {
+                    ["rrf", k, w] => Fusion::Rrf {
+                        k: k.parse()?,
+                        vector_weight: w.parse()?,
+                    },
+                    ["convex", alpha] => Fusion::Convex {
+                        alpha: alpha.parse()?,
+                    },
+                    ["dbsf"] => Fusion::Dbsf,
+                    _ => return Err(USAGE.into()),
+                };
+                a.fusion.push((v, f));
             }
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
@@ -306,12 +333,35 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     check_anchors(&db, &queries)?;
-    let service = SearchService::new(embedder, Box::new(NoopReranker));
-    let mut runs: Vec<(String, SearchMode, Option<&Rerank>)> =
-        MODES.iter().map(|m| (format!("{m:?}"), *m, None)).collect();
-    for r in &args.rerank {
-        let name = format!("Hybrid+{}:{}:{}", r.id, r.top_n, r.max_tokens);
-        runs.push((name, SearchMode::Hybrid, Some(r)));
+    let mut runs: Vec<Run> = MODES
+        .iter()
+        .map(|m| Run {
+            name: format!("{m:?}"),
+            mode: *m,
+            fusion: Fusion::default(),
+            rerank: None,
+        })
+        .collect();
+    let fusions = std::iter::once((String::new(), Fusion::default()))
+        .chain(args.fusion.iter().map(|(spec, f)| (format!("@{spec}"), *f)));
+    for (i, (suffix, fusion)) in fusions.enumerate() {
+        let reranks = args.rerank.iter().map(Some);
+        let reranks: Vec<Option<&Rerank>> = if i == 0 {
+            reranks.collect()
+        } else {
+            std::iter::once(None).chain(reranks).collect()
+        };
+        for rerank in reranks {
+            let tail = rerank.map_or(String::new(), |r| {
+                format!("+{}:{}:{}", r.id, r.top_n, r.max_tokens)
+            });
+            runs.push(Run {
+                name: format!("Hybrid{suffix}{tail}"),
+                mode: SearchMode::Hybrid,
+                fusion,
+                rerank,
+            });
+        }
     }
     if let Some(b) = &baseline {
         println!("baseline model: {}", b.model);
@@ -322,7 +372,15 @@ fn run() -> Result<(), Box<dyn Error>> {
         model: args.model.clone(),
         modes: BTreeMap::new(),
     };
-    for (name, mode, rerank) in runs {
+    for Run {
+        name,
+        mode,
+        fusion,
+        rerank,
+    } in runs
+    {
+        let service =
+            SearchService::new(embedder.clone(), Box::new(NoopReranker)).with_fusion(fusion);
         if let Some(r) = rerank {
             let r = CrossEncoderReranker::load(&Path::new(ROOT).join("models"), &r.id)?
                 .with_limits(r.top_n, r.max_tokens)?;
@@ -408,9 +466,15 @@ fn run() -> Result<(), Box<dyn Error>> {
             dist("no_answer", &mut top_none);
             dist("answerable", &mut top_ans);
         }
+        // `Hybrid@spec+rerank` falls back to `Hybrid+rerank`, then to `Hybrid`.
+        let plain = match name.split_once('@') {
+            Some((head, rest)) => format!("{head}{}", rest.find('+').map_or("", |i| &rest[i..])),
+            None => name.clone(),
+        };
         let base = baseline.as_ref().and_then(|b| {
             b.modes
                 .get(&name)
+                .or_else(|| b.modes.get(&plain))
                 .or_else(|| b.modes.get("Hybrid").filter(|_| rerank.is_some()))
         });
         if let Some(old) = base {
