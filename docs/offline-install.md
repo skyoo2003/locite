@@ -1,6 +1,6 @@
 # Installing Locite with no network
 
-Locite needs no network to index and search. The only thing it ever downloads is the embedding model, and every release also ships that model as a separate file, the models kit. With the DMG and the kit on a USB drive, you can install Locite on a Mac that never goes online.
+Locite needs no network to index and search. The only things it ever downloads are models, and every release also ships the embedding models as a separate file, the models kit. With the DMG and the kit on a USB drive, you can install Locite on a Mac that never goes online.
 
 ## What to download
 
@@ -50,13 +50,13 @@ You do not need to unpack it to install it.
 1. Copy the three files from the USB drive to a folder on the offline Mac, for example `~/Downloads`, and run the checksum command above.
 2. Open the DMG and drag Locite to Applications.
 3. Open Locite. Releases are not notarized, so macOS blocks the first launch. Open **System Settings > Privacy & Security**, click **Open Anyway**, and confirm.
-4. Air-Gap mode is on by default, and the app reports that no embedding model is installed. In **Security > Models**, click **Import a model file or kit…** and pick `models-kit-X.Y.Z.zip`.
+4. Air-Gap mode is on by default, and the app reports that no embedding model is installed. In **Settings > Models**, click **Import Model File or Kit…** and pick `models-kit-X.Y.Z.zip`.
 5. Locite reads each model file in the kit, checks its SHA-256 against the values built into the app, and installs only the files that match. It does not trust the kit's own `manifest.json` or `SHA256SUMS`. When it finishes, it shows "bge-small-en-v1.5 is installed." for each model.
 6. Add a folder. Indexing and search start right away.
 
 If the import reports that the file does not match the expected checksum, the kit is damaged. Copy it again and recheck it. If it reports that the file is not one of the models Locite knows, the kit comes from a release whose model catalog differs from your app's. Use the kit from the same release as the DMG.
 
-Importing a kit twice is harmless. It checks and reinstalls the same files. You can still import single model files instead, as the Models section lists them.
+Importing a kit twice is harmless. It checks and reinstalls the same files. The kit holds embedding models only. To add a ranking model offline, import its files one by one, as **Files for a manual import** in the Models section lists them.
 
 ## Updating with no network
 

@@ -36,7 +36,7 @@ export LOCITE_DEV_SIGN_IDENTITY=<SHA-1 or name>      # e.g. in ~/.zshrc
 Run everything CI runs before you push. `pnpm build` comes before `cargo test` because the crate embeds the built frontend.
 
 ```sh
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm lint && pnpm contrast && pnpm typecheck && pnpm test && pnpm build
 bash scripts/check-brand.sh        # brand strings only via brand.rs (app and site/)
 node site/build.mjs                # landing page builds with no script or non-local resource
 bash scripts/check-spdx.sh         # SPDX header on every source file (--fix adds it)
@@ -63,15 +63,14 @@ Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`
 
 ## Bug reports
 
-Never paste real document content into bug reports. The same goes for queries, file names, paths, and keys. Reproduce the bug with a small sample file you made yourself, and attach that instead. Use the issue form, which asks for your macOS version and chip.
+Use the issue form, which asks for your macOS version and chip. Reproduce the bug with a small sample file you made yourself and attach that, never a real document.
 
 ## Pull requests
 
-1. For anything bigger than a bug fix, agree on the design in an issue first.
-2. Fork the repository and branch from `main`.
-3. Make the change with its tests, and run the checks above.
-4. Open a pull request and fill in the template. Say whether it touches network code or adds a dependency.
-5. A maintainer reviews it against the absolute rules in [CLAUDE.md](CLAUDE.md). One maintainer approval and green CI are enough to merge. Pull requests are squash-merged.
+1. Fork the repository and branch from `main`.
+2. Make the change with its tests, and run the checks above.
+3. Open a pull request and fill in the template. Say whether it touches network code or adds a dependency.
+4. A maintainer reviews it against the absolute rules in [CLAUDE.md](CLAUDE.md). One maintainer approval and green CI are enough to merge. Pull requests are squash-merged.
 
 Workflows run on `pull_request` only, never `pull_request_target`, so pull requests from forks get a read-only token and no secrets.
 
