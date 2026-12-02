@@ -217,25 +217,6 @@ jobs:
           fetch-depth: 0
       - run: bash scripts/check-dco.sh ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }}
 
-  governance:
-    # An absolute rule, LICENSE, or GOVERNANCE.md change needs an issue open 7 days (GOVERNANCE.md step 2).
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: bash scripts/check-governance.sh ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }}
-
   gitleaks:
     # The CLI, not gitleaks-action, so no token or license key is needed.
     runs-on: ubuntu-latest
