@@ -75,11 +75,17 @@ code {
 	padding: 0 var(--space-4);
 	overflow-wrap: anywhere;
 }
+/* Key glyphs (⌘ ⇧ ↩) are tiny in the mono font, so keys use the text font. */
 kbd {
+	display: inline-block;
+	min-width: 1.6em;
 	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-control);
 	padding: 0 var(--space-4);
 	margin-inline-end: 2px;
+	font-family: var(--font-text);
+	line-height: 1.4;
+	text-align: center;
 }
 a {
 	color: var(--accent-text);
@@ -262,9 +268,17 @@ main > section + section {
 	filter: brightness(1.08);
 }
 .install .label {
+	display: block;
 	color: var(--fg-secondary);
 	font-size: var(--text-callout-size);
-	margin-inline-end: var(--space-8);
+}
+/* A command must never break mid-way; on narrow screens it scrolls instead. */
+.install code {
+	display: inline-block;
+	max-width: 100%;
+	overflow-x: auto;
+	white-space: nowrap;
+	vertical-align: bottom;
 }
 .demo {
 	margin: 0;
@@ -496,6 +510,19 @@ mark {
 	white-space: pre-wrap;
 	line-height: var(--text-reading-line);
 }
+/* One block per line with a hanging indent, so a wrapped line stays under its own text. */
+.term .ln {
+	display: block;
+	padding-inline-start: 4ch;
+	text-indent: -4ch;
+}
+.term .ln.ex {
+	padding-inline-start: 5ch;
+	text-indent: -1ch;
+}
+.term .ln.q {
+	margin-bottom: 1lh;
+}
 .term code {
 	background: none;
 	padding: 0;
@@ -625,6 +652,14 @@ details p {
 	}
 }
 @media (max-width: 520px) {
+	/* Wordmark and language menu share the first row, the section links take the second. */
+	.top ul {
+		order: 3;
+		width: 100%;
+	}
+	.install code {
+		font-size: 0.82em;
+	}
 	.cards.four,
 	.steps {
 		grid-template-columns: minmax(0, 1fr);
