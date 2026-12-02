@@ -9,12 +9,11 @@ node site/build.mjs        # writes site/dist/
 cd site/dist && python3 -m http.server 8765
 ```
 
-`build.mjs` fills the `{{KEY}}` placeholders in `site/src/*.html` from three sources, read at build time:
+`build.mjs` fills the `{{KEY}}` placeholders in `site/src/*.html` from two sources, read at build time:
 
 | Source | Gives |
 | --- | --- |
 | `src-tauri/src/brand.rs` | Name, slug, pack extension, site, repository, and sponsor URLs. The site never hardcodes them, and `scripts/check-brand.sh` scans `site/src/` to enforce that. |
-| `docs/funding.md` | The `**Current goal:**` and `**Progress:** <raised> / <target or TODO> USD` lines. |
 | `src/ui/tokens.css` | Copied as is, so the site uses the app's colors, type, spacing, and radii. `site.css` raises `--text-scale` instead of setting its own sizes. |
 
 The build fails on an unknown placeholder, any `<script>`, or any image, video, or stylesheet not served by the site itself. Each page's Content Security Policy blocks the rest. CI runs the build on every pull request.

@@ -20,7 +20,7 @@ Locite is a free, GPL-3.0-or-later open source project funded by sponsors. This 
 ## How decisions are made
 
 1. Most changes are decided in the pull request. One maintainer approval and green CI are enough to merge.
-2. A change to an absolute rule in [CLAUDE.md](CLAUDE.md), the license, this file, or the funding model needs an issue first, with at least 7 days for comment, and approval from the lead maintainer.
+2. A change to an absolute rule in [CLAUDE.md](CLAUDE.md), the license, this file, or the funding model needs an issue first and approval from the lead maintainer.
 3. An architecture decision is recorded as an ADR in [docs/decisions.md](docs/decisions.md) in the same pull request that makes it.
 4. If maintainers cannot agree, the lead maintainer decides and writes down the reason in the issue or pull request.
 
@@ -50,7 +50,7 @@ Every release ships its full corresponding source under GPL-3.0-or-later. Releas
 
 - Locite is free. Sponsorship never changes what the app does (absolute rule 8 in [CLAUDE.md](CLAUDE.md)).
 - Channels: GitHub Sponsors (monthly) and Buy Me a Coffee (one-time), both listed in [`.github/FUNDING.yml`](.github/FUNDING.yml).
-- Goals are public and numeric. Totals and spending are published every quarter in [docs/funding.md](docs/funding.md), without sponsor personal data.
+- Sponsors who agree in writing are listed in the README thank-you list, by the name or handle they choose, never with an amount or contact details. Anyone listed can ask to be removed, and the next commit removes them.
 
 ## Maintenance time
 

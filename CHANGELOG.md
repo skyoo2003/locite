@@ -4,6 +4,18 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Reranking: a local cross-encoder reorders the top 5 hybrid hits. Install mmarco-mMiniLMv2-L12-H384-v1 or bge-reranker-v2-m3 in Settings > Models, and turn it off with **Rank results**.
+- Keyword search analyzes Korean, Japanese, and Chinese words with embedded dictionaries, and stems English words. File names weigh more than body text.
+- Qwen3-Embedding-0.6B as an optional embedding model, cut to 384 dimensions. bge-small-en-v1.5 stays the default.
+
+### Changed
+
+- Chunks are embedded with their file name and section path.
+- Switching the embedding model deletes every stored vector, so old and new vectors never mix.
+- The existing index is rebuilt once after updating, so keyword results may miss a document until it is reindexed.
+
 ## [0.1.1] - 2026-11-30
 
 ### Added

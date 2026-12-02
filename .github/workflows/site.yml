@@ -11,7 +11,6 @@ on:
       - src/ui/tokens.css
       - src-tauri/src/brand.rs
       - src-tauri/icons/128x128.png
-      - docs/funding.md
       - .github/workflows/site.yml
   workflow_dispatch:
 

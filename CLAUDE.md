@@ -40,7 +40,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 - Every dependency must be GPL-3.0-compatible (Apache-2.0, MIT, BSD, MPL-2.0 are fine; GPL-2.0-only, AGPL, and non-commercial licenses are not). `cargo deny check licenses` (`src-tauri/deny.toml`) enforces this for crates. Widening its allowlist needs an ADR in docs/decisions.md. Model weights are data, not program code; only models whose license allows redistribution go in the offline kit. Never copy third-party code without checking its license and keeping its notice.
 - Commits use Conventional Commits with a scope (`feat(storage): ...`) and a DCO sign-off (`git commit -s`). There is no CLA.
 - Distribution is GitHub Releases and Homebrew only (the Mac App Store terms conflict with the GPL). Every release uploads the source archive of its tag, and the About screen shows the license notice and a source link.
-- Forks use a different name and icon (`TRADEMARK.md`). Sponsorship runs through GitHub Sponsors and Buy Me a Coffee (`.github/FUNDING.yml`); totals and spending are published quarterly in `docs/funding.md`, with no sponsor personal data.
+- Forks use a different name and icon (`TRADEMARK.md`). Sponsorship runs through GitHub Sponsors and Buy Me a Coffee (`.github/FUNDING.yml`). Sponsors are thanked only in the README list, with their consent and no other personal data.
 - Keep `GOVERNANCE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `TRADEMARK.md`, `CODE_OF_CONDUCT.md`, and `.github/` (CODEOWNERS, issue forms, PR template, FUNDING.yml) in sync with these rules. A change to the absolute rules, the checks, or the maintainers updates them in the same change.
 - Issues, PRs, fixtures, and examples never contain real document content, queries, file paths, or keys. Vulnerabilities go through GitHub private vulnerability reporting, never public issues.
 - Do not add terms that restrict GPL rights.
@@ -51,6 +51,6 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 - Feature code and its unit tests go in the same change.
 - Before finishing, run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && pnpm lint && pnpm typecheck && pnpm test
 - When done, append the date, what was done, TODOs, and constraints to docs/progress.md.
-- Work follows the 12-week plan in `docs/roadmap.md`: one prompt per fresh session, commit when its DoD passes, a security review at the end of each week, and a PR review for every external PR. When a week runs late, drop items from its cut line first.
+- Work follows `docs/roadmap.md`: one prompt per fresh session, commit when its DoD passes, a security review at the end of each week, and a PR review for every external PR.
 - If a requirement is ambiguous or conflicts with an absolute rule, present 2–3 options and stop.
 - The project language is English: code, comments, docs, commit messages, and PRs.

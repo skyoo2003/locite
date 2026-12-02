@@ -75,7 +75,7 @@ Target: p95 at or below 300 ms while indexing. Every run met it, including the r
 - Interactive lowers p95 from 49 to 36 ms and p99 from 58 to 38 ms. With embedding held, a search shares the CPU only with one parser.
 - The limit on indexing speed is the single embed thread, not the parse workers. Normal (2 workers) indexed as many documents as OFF (5 workers). Normal costs no throughput on this corpus.
 - Interactive indexes nothing until search closes. That is the intended trade. In the app it lasts only while the quick-search window is open.
-- The query-first gate in `BertEmbedder` showed no measurable effect here. A second run with the gate removed (a throwaway patch, not committed) gave a p95 of 45 ms for OFF, 54 ms for Normal, and 37 ms for Interactive. That is within run-to-run noise of the table above. On 10 cores a query's forward pass runs beside a passage batch without waiting for it. The gate is kept for slower machines, where it is not yet measured.
+- The query-first gate in the embedder (then `BertEmbedder`, now `CandleEmbedder`) showed no measurable effect here. A second run with the gate removed (a throwaway patch, not committed) gave a p95 of 45 ms for OFF, 54 ms for Normal, and 37 ms for Interactive. That is within run-to-run noise of the table above. On 10 cores a query's forward pass runs beside a passage batch without waiting for it. The gate is kept for slower machines, where it is not yet measured.
 
 ### Not measured
 

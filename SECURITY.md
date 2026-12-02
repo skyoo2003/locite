@@ -18,7 +18,7 @@ Maintainers agree on a disclosure date with the reporter, publish a GitHub Secur
 
 ## Supported versions
 
-Locite has not had a stable release yet. Until 1.0, only the latest release and `main` receive security fixes. After 1.0, the latest release receives fixes on the macOS versions listed in [SUPPORT.md](SUPPORT.md).
+Only the latest release and `main` receive security fixes, on the macOS versions listed in [SUPPORT.md](SUPPORT.md).
 
 ## In scope
 

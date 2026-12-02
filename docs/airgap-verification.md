@@ -11,8 +11,8 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
 
 ## Procedure
 
-1. Install the embedding model first (Settings > Security > Download, or Import with Air-Gap ON). After that, Locite needs no network for anything below.
-2. Quit Locite. Turn Air-Gap ON in Settings > Security if it is off.
+1. Install the embedding model first (Settings > Models: **Download**, or **Import Model File or Kit…**). After that, Locite needs no network for anything below.
+2. Turn Air-Gap ON in Settings > Privacy & Air-Gap if it is off, then quit Locite.
 3. Turn off Wi-Fi and unplug Ethernet.
 4. Start Locite and find its process id: `pgrep -x locite`.
 5. In a terminal, start recording its network activity and leave it running:
@@ -26,7 +26,7 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
    - Press Cmd+Shift+Space and search. Try operators: `"exact phrase"`, `ext:txt`, `type:pdf`, `folder:<name>`, `after:2024`.
    - On a result: Enter (open), Cmd+Enter (show in Finder), Cmd+C (copy citation).
    - In Settings: disable and re-enable the folder, edit the exclude patterns, Retry a failed file, change the index schedule, Pause and Resume from the tray, and change the shortcut.
-   - In Settings > Security: Import a model file from disk. Try Download, which must stay disabled while Air-Gap is ON.
+   - In Settings > Models: import a model file from disk. Do not click **Download** or **Check for Updates**. Each lifts Air-Gap for that one action by design, so it would connect.
    - Remove the test folder.
 7. Turn Wi-Fi back on **with Air-Gap still ON** and repeat step 6. This is the case that matters. The network is there, and Locite still must not use it.
 8. Stop `nettop` (Ctrl+C) and quit Locite.
@@ -39,7 +39,7 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
 
 Any connection is a bug. Report it through [GitHub private vulnerability reporting](../SECURITY.md), not a public issue, with the remote host and the step you were on. Do not attach document content or file paths.
 
-The only connections Locite can make are a model download and an update check, and only with Air-Gap OFF after you choose to (absolute rule 2). macOS itself may make connections on Locite's behalf, for example code-signing checks at first launch, under `trustd` or `syspolicyd`. Those are not Locite and do not appear in its `nettop` output.
+The only connections Locite can make are a model download and an update check, and only after you click their button (absolute rule 2). macOS itself may make connections on Locite's behalf, for example code-signing checks at first launch, under `trustd` or `syspolicyd`. Those are not Locite and do not appear in its `nettop` output.
 
 ## Automated checks
 

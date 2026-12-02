@@ -10,7 +10,9 @@
 	<meta name="description" content="{{APP_NAME}} indexes and searches the documents in folders you choose, entirely on your Mac, and shows the source of every result. Free and open source under GPL-3.0.">
 	<meta name="color-scheme" content="light dark">
 	<link rel="canonical" href="{{SITE_URL}}/">
-	<link rel="icon" href="icon.png">
+	<link rel="icon" href="icon.svg" type="image/svg+xml">
+	<link rel="icon" href="icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="apple-touch-icon.png">
 	<link rel="stylesheet" href="tokens.css">
 	<link rel="stylesheet" href="site.css">
 </head>
@@ -40,7 +42,7 @@
 				<a class="button" href="{{REPO_URL}}">View source</a>
 			</div>
 			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask {{OWNER}}/tap/{{APP_SLUG}}</code></p>
-			<p class="fine">Requires Apple silicon and one of the two latest major macOS versions. Releases are signed with the project's own certificate and not yet notarized, so a DMG opened outside Homebrew needs <b>Open Anyway</b> in System Settings, Privacy &amp; Security, once. The app is pre-alpha, so expect changes.</p>
+			<p class="fine">Requires Apple silicon and one of the two latest major macOS versions. Releases are signed with the project's own certificate and not yet notarized, so a DMG opened outside Homebrew needs <b>Open Anyway</b> in System Settings, Privacy &amp; Security, once. The app is an early release, so expect changes.</p>
 		</div>
 		<figure class="demo">
 			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="Quick search demo: typing budget lists matching files with highlighted excerpts, and the preview shows the source chip, the file, and the passage.">
@@ -141,27 +143,18 @@
 
 	<section id="sponsor" aria-labelledby="sponsor-title">
 		<h2 id="sponsor-title">Sponsor</h2>
-		<p class="principle">{{APP_NAME}} is free. Sponsoring never unlocks features.</p>
-		<p class="section-lede">Every feature works the same for everyone. The app has no usage limits, upgrade prompts, payment code, or license checks. Thanks are symbolic: a name in the README if you agree to it, and votes on the roadmap.</p>
+		<p class="principle">{{APP_NAME}} is free and open source.</p>
+		<p class="section-lede">Sponsorships go to maintaining the project. Thank you for your support. Every feature is the same for everyone, whether or not you sponsor.</p>
 		<div class="split">
 			<div>
-				<h3>Where the money goes</h3>
-				<ul class="plain">
-					<li>Code signing and notarization (the Apple Developer Program fee), so the app opens without warnings.</li>
-					<li>The project domain.</li>
-					<li>Maintenance time.</li>
-				</ul>
-				<p>The project publishes totals and spending every quarter in <a href="{{REPO_URL}}/blob/main/docs/funding.md">docs/funding.md</a>, without sponsor names or amounts.</p>
 				<div class="actions">
 					<a class="button primary" href="{{SPONSOR_GITHUB}}">GitHub Sponsors</a>
 					<a class="button" href="{{SPONSOR_BMAC}}">Buy Me a Coffee</a>
 				</div>
 			</div>
-			<div class="card goal">
-				<h3>Current goal</h3>
-				<p>{{FUNDING_GOAL}}</p>
-				{{FUNDING_PROGRESS}}
-				<p class="fine">Updated when the site is built.</p>
+			<div class="card">
+				<h3>Thank you</h3>
+				<p>Sponsors who agree to it are listed in the README, by the name or handle they choose.</p>
 			</div>
 		</div>
 	</section>
@@ -182,7 +175,7 @@
 		<h2 id="faq-title">FAQ</h2>
 		<details>
 			<summary>Why is it free?</summary>
-			<p>Because you should be able to check a privacy tool instead of trusting it. {{APP_NAME}} is free and open source so anyone can read, build, and check it. Sponsors pay for signing, the domain, and maintenance time, and sponsoring changes nothing in the app.</p>
+			<p>Because you should be able to check a privacy tool instead of trusting it. {{APP_NAME}} is free and open source so anyone can read, build, and check it. Sponsorships go to maintaining the project, and every feature is the same whether or not you sponsor.</p>
 		</details>
 		<details>
 			<summary>Who builds it?</summary>

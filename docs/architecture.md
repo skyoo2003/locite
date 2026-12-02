@@ -7,8 +7,8 @@ Locite is a Tauri v2 app. A Rust backend (`src-tauri/`) does all the work, and a
 | Module | Job | Must not |
 | --- | --- | --- |
 | `ingest/` | Turns a file into a `ParsedDocument` and then `Vec<Chunk>`. Holds the scanner, the folder watcher, the index queue and its scheduler, the PDF and image parsers, OCR, and the chunker. | Touch the DB, except `ingest/pipeline.rs`, which calls `Db` methods. All SQL stays in `storage/`. |
-| `rag/` | Embeddings, the vector store, hybrid search (vector + keyword + RRF), and later answer synthesis and `.locitepack`. | Touch the file system. |
-| `storage/` | The SQLCipher connection, migrations, FTS5, sqlite-vec, change history, and the keychain key. | Write anything outside the one encrypted DB. |
+| `rag/` | The model catalog, embeddings (`CandleEmbedder`, BERT and Qwen3 on candle), the vector store, the search-operator parser, hybrid search (vector + keyword, fused by RRF), and the cross-encoder reranker. Answer synthesis and `.locitepack` come later. | Touch the file system. |
+| `storage/` | The SQLCipher connection, migrations, FTS5, sqlite-vec, the keyword analyzer (Lindera with ko-dic, IPADIC, and Jieba, plus English Snowball stemming), change history, and the keychain key. | Write anything outside the one encrypted DB. |
 | `security/` | `AirGapGuard`, `ScopedPath`, and the PII guard. | Depend on any other app module. |
 | `net.rs` | The only HTTP client. Every request passes `AirGapGuard::check(NetPurpose)` first. | Carry document content, chunks, embeddings, queries, or paths. |
 | `commands.rs` | IPC entry points. Each one calls a service and converts its error to `AppError`. | Hold business logic. |
@@ -34,7 +34,7 @@ flowchart LR
 
 - Rust modules are `foo.rs` with submodules in `foo/`, never `foo/mod.rs`. Clippy's `mod_module_files` lint (`src-tauri/Cargo.toml`) enforces it.
 - Each window has one folder in `src/`: `library/` (main), `onboarding/`, `settings/`, and `quick-search/`. `App.tsx` picks it by window label. Code that only one window uses lives in that window's folder.
-- `src/components/` holds app components that two or more windows share. `src/ui/` holds the design-system primitives. Top-level `src/*.ts` files are logic shared across windows, plus the generated `brand.ts` and `funding.ts`.
+- `src/components/` holds app components that two or more windows share. `src/ui/` holds the design-system primitives. Top-level `src/*.ts` files are logic shared across windows, plus the generated `brand.ts`.
 - A stylesheet for one component is named after it (`SearchResultCard.css`). A stylesheet for a whole window or page is kebab-case (`quick-search.css`, `library.css`).
 
 ## Data flow
@@ -48,21 +48,21 @@ flowchart TD
   W --> Q["IndexQueue<br/>dedup by path, retries"]
   S --> Q
   Q --> P["Parse threads<br/>ScopedPath read → PDF / image / OCR → chunker"]
-  P --> E["Embed thread<br/>BertEmbedder, local weights"]
+  P --> E["Embed thread<br/>CandleEmbedder, local weights"]
   E --> C["commit<br/>chunks + vectors + FTS in one transaction"]
   C --> DB[("SQLCipher DB")]
-  QY["Search query from the UI"] --> H["Hybrid search<br/>KNN + keyword, fused by RRF"]
+  QY["Search query from the UI"] --> H["Hybrid search<br/>KNN + keyword, fused by RRF,<br/>top hits reranked"]
   DB --> H
   H --> R["SearchHit<br/>file, page, location, excerpt"]
 ```
 
 1. The user picks a folder through the native picker. It is registered in the DB, and from then on `ScopedPath` allows reads only inside it, with no `..` and no symlink escapes.
 2. The scanner and the watcher submit index jobs. The queue parses, chunks, embeds, and commits each file, at the pace the scheduler sets from search focus, power, idle time, and the user's schedule. A file that changed or vanished during indexing is requeued or removed.
-3. Search embeds the query locally, runs KNN and keyword search, fuses them with RRF, and returns hits that each carry their source. Queries are never stored or logged.
+3. Search parses operators (`ext:`, `type:`, `folder:`, `after:`, `before:`, quoted phrases), embeds the query locally, runs KNN and keyword search, fuses them with RRF, reranks the top 5 with the cross-encoder when one is installed, and returns hits that each carry their source. Queries are never stored or logged.
 
 ## Network boundary
 
-The app makes outbound requests for two purposes only, each starting at exactly one host. A model download may follow a redirect to a Hugging Face CDN host (`*.hf.co`), and an update check or update download to `release-assets.githubusercontent.com`. Each hop passes the guard again. Updates run only on a click, and `update.rs` installs a package only after its minisign signature verifies against the key in `tauri.conf.json` (ADR-022). Air-Gap mode is on by default and blocks both. Sponsorship links open in the external browser, and the app itself sends no request for them.
+The app makes outbound requests for two purposes only, each starting at exactly one host. A model download may follow a redirect to a Hugging Face CDN host (`*.hf.co`), and an update check or update download to `release-assets.githubusercontent.com`. Each hop passes the guard again. Updates run only on a click, and `update.rs` installs a package only after its minisign signature verifies against the key in `tauri.conf.json` (ADR-022). Air-Gap mode is on by default and blocks both, except that clicking a download or update button lifts it in memory for that one action (`AirGapGuard::lift`). Nothing is saved, so a crash leaves it on. Sponsorship links open in the external browser, and the app itself sends no request for them.
 
 ```mermaid
 flowchart LR
@@ -72,8 +72,8 @@ flowchart LR
     APP -. "no network path" .-> X(("✕"))
     NETC["net::Client"] --> G{"AirGapGuard::check<br/>(NetPurpose)"}
   end
-  G -- "ModelDownload<br/>(Air-Gap off)" --> HF["huggingface.co"]
-  G -- "UpdateCheck<br/>(Air-Gap off)" --> GH["github.com<br/>(brand::UPDATE_MANIFEST_URL)"]
+  G -- "ModelDownload<br/>(Air-Gap off or lifted)" --> HF["huggingface.co"]
+  G -- "UpdateCheck<br/>(Air-Gap off or lifted)" --> GH["github.com<br/>(brand::UPDATE_MANIFEST_URL)"]
   G -- "Air-Gap on, other host,<br/>or other purpose" --> BLOCK["Rejected before sending"]
 ```
 

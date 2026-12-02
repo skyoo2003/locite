@@ -365,17 +365,6 @@ mark {
 	stroke-linecap: round;
 }
 
-/* Funding goal */
-.goal progress {
-	width: 100%;
-	height: var(--space-8);
-	accent-color: var(--accent);
-}
-.meter-label {
-	font-family: var(--font-mono);
-	font-size: var(--text-callout-size);
-}
-
 /* FAQ */
 details {
 	background: var(--bg-content);
