@@ -60,7 +60,7 @@ brew install --cask skyoo2003/tap/locite
 
 ## 후원
 
-Locite는 무료이며, 후원해도 앱에 추가되는 기능은 없습니다. 도움이 되었다면 [GitHub Sponsors](https://github.com/sponsors/skyoo2003)나 [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003)로 유지보수를 후원할 수 있습니다.
+Locite는 무료 오픈 소스입니다. 도움이 되었다면 [GitHub Sponsors](https://github.com/sponsors/skyoo2003)나 [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003)로 후원할 수 있습니다. 후원금은 프로젝트 유지보수에 사용되며, 보내 주신 후원에 감사드립니다. 후원 여부와 관계없이 모든 기능은 누구에게나 동일하게 제공됩니다.
 
 ### 감사한 분들
 

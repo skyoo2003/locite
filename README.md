@@ -58,7 +58,7 @@ You can also download the DMG from [GitHub Releases](https://github.com/skyoo200
 
 ## Sponsors
 
-Locite is free, and sponsoring adds nothing to the app. If it helps you, you can support its maintenance through [GitHub Sponsors](https://github.com/sponsors/skyoo2003) or [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003).
+Locite is free and open source. If it helps you, you can sponsor it through [GitHub Sponsors](https://github.com/sponsors/skyoo2003) or [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003). Sponsorships go to maintaining the project. Thank you for your support. Every feature is the same for everyone, whether or not you sponsor.
 
 ### Thank you
 
