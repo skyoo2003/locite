@@ -2,9 +2,9 @@
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-**Search your own documents and see answers with their sources. Your documents, images, and other files never go out to the internet.**
+**Search your own documents and check the source of every answer. Your documents and images never leave your Mac.**
 
-Locite indexes the folders you choose and searches them entirely on your device. Every result shows its source: the file, the page, the location, and the exact excerpt.
+Locite indexes the folders you pick and searches them only on your Mac. Every result shows where it came from: the file, the page, the spot on the page, and the original text.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
@@ -17,31 +17,31 @@ Locite indexes the folders you choose and searches them entirely on your device.
 brew install --cask skyoo2003/tap/locite
 ```
 
-You can also download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/releases). Releases are signed but not yet notarized, so the first time you open a downloaded DMG, macOS blocks it. Open **System Settings > Privacy & Security** and click **Open Anyway**. The Homebrew cask handles this for you.
+Or download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/releases). Releases are signed but not notarized yet, so macOS blocks the app the first time you open it from a DMG. Go to **System Settings > Privacy & Security** and click **Open Anyway**. Homebrew installs skip this step.
 
-- Mac with no network: [docs/offline-install.md](docs/offline-install.md)
-- Build from source and check an official build: [docs/building.md](docs/building.md)
+- Installing on a Mac with no internet: [docs/offline-install.md](docs/offline-install.md)
+- Building from source and checking an official build: [docs/building.md](docs/building.md)
 - Supported macOS versions: [SUPPORT.md](SUPPORT.md)
 
-> **Status: early release (0.1.x).** Indexing, hybrid search, quick search, and the Air-Gap guard work today. Cited Q&A and summaries are not built yet. Locite runs on macOS with Apple Silicon only. No 1.0 is planned yet, so any release may bring breaking changes.
+> **Locite is an early release (0.1.x).** Indexing, hybrid search, quick search, and Air-Gap work today. Cited Q&A and summaries are not there yet. It runs on Apple Silicon Macs only. There is no 1.0 plan yet, so any release may bring breaking changes.
 
 ## Features
 
-- **Indexing.** Text, Markdown, DOCX, PDF, and images (PNG, JPEG) with OCR through macOS Vision. A folder watcher keeps the index up to date as files change.
-- **Hybrid search.** Vector search and keyword search, fused by RRF and reranked by an optional local cross-encoder. Keywords are analyzed for English, Korean, Japanese, and Chinese.
-- **Quick search.** `Cmd+Shift+Space` opens a search panel from anywhere. Open the file, show it in Finder, or copy its citation from the keyboard.
-- **Search operators.** `"exact phrase"`, `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `before:2026`.
-- **Background indexing.** Indexing yields to search and slows on battery, in Low Power Mode, or when the Mac is hot. You can pause it or limit it to set hours.
-- **Offline install.** Each release ships a models kit, so a Mac that never goes online can still install and use Locite.
+- **Indexing**: Reads text, Markdown, DOCX, PDF, and images (PNG, JPEG). Images and scanned PDFs go through OCR with macOS Vision. When a file changes, the index follows right away.
+- **Hybrid search**: Merges semantic (vector) and keyword results with RRF. Install a local cross-encoder and it reorders the top hits once more. Keywords are split the right way for English, Korean, Japanese, and Chinese.
+- **Quick search**: Press `Cmd+Shift+Space` in any app to open a search panel. Open the file, show it in Finder, or copy the citation without touching the mouse.
+- **Search operators**: `"exact phrase"`, `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `before:2026`
+- **Background indexing**: Indexing waits while you search. It slows down on battery, in Low Power Mode, or when the Mac runs hot. Pause it, or let it run only during the hours you set.
+- **Offline install**: Every release comes with a models kit, so a Mac that has never been online installs and runs Locite just the same.
 
 ## Privacy
 
-- **Nothing about your documents leaves the device.** The app never sends document content, chunks, embeddings, queries, or file paths over the network, and there is no telemetry.
-- **Only two kinds of requests exist.** A model download from `huggingface.co` and an update check on `github.com`, each only when you click its button. Air-Gap mode is on by default and lifts for that one step only.
-- **Encrypted at rest.** The index is one SQLCipher database whose key is kept in the macOS Keychain. There are no plaintext caches or temp files.
-- **Scoped reads.** Locite reads only inside folders you register, and rejects `..` paths and symlinks that lead outside them.
-- **Private logs.** Logs never contain document text, queries, file names, or keys.
-- **Verifiable.** This repository is the complete source of every official build. [Verify the Air-Gap yourself](docs/airgap-verification.md) in about 15 minutes.
+- **Your documents stay on your Mac.** No document text, chunks, embeddings, queries, or file paths go over the network. There is no telemetry.
+- **Locite goes online for two things only.** Downloading a model from `huggingface.co` and checking for updates on `github.com`, and only when you click the button. Air-Gap mode is on by default and lifts only until that one task ends.
+- **The index is encrypted.** It lives in one SQLCipher database, and its key stays in the macOS Keychain. There are no unencrypted caches or temp files.
+- **Only registered folders are read.** Paths that climb out with `..` and symlinks that point outside the folder are not followed.
+- **Logs stay clean too.** Document text, queries, file names, and keys never go into the logs.
+- **Check it yourself.** Every official build comes from the code in this repository alone. The [Air-Gap check](docs/airgap-verification.md) takes about 15 minutes.
 
 ## Documentation
 
@@ -58,18 +58,18 @@ You can also download the DMG from [GitHub Releases](https://github.com/skyoo200
 
 ## Sponsors
 
-Locite is free and open source. If it helps you, you can sponsor it through [GitHub Sponsors](https://github.com/sponsors/skyoo2003) or [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003). Sponsorships go to maintaining the project. Thank you for your support. Every feature is the same for everyone, whether or not you sponsor.
+Locite is free and open source. If it helps you, please sponsor it through [GitHub Sponsors](https://github.com/sponsors/skyoo2003) or [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003). Sponsorships go to maintaining the project, and we are grateful for every one. Sponsor or not, every feature is the same for everyone.
 
 ### Thank you
 
-Sponsors who agree to it are listed here, by the name or handle they choose. You can ask to be removed at any time.
+Only sponsors who agree are listed here, under the name or handle they choose. Ask anytime and we will take your name off.
 
 No sponsors yet.
 
 ## Contributing
 
-Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Every change must follow the absolute rules in [CLAUDE.md](CLAUDE.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). If you find a way for data to leave the device, report it privately as described in [SECURITY.md](SECURITY.md).
+Contributions are always welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Every change must follow the absolute rules in [CLAUDE.md](CLAUDE.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). If you find a way for data to leak off the Mac, do not open a public issue. Report it privately as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). You may fork, modify, and redistribute Locite, even commercially, as long as you ship the complete source under the same license. A fork you distribute must use a different name and icon ([TRADEMARK.md](TRADEMARK.md)). Model weights are separate data files under their own licenses, recorded in `models/catalog.json`.
+[GPL-3.0-or-later](LICENSE). As long as you publish the complete source under the same license, you are free to fork, change, and redistribute Locite, commercially too. A fork you distribute needs its own name and icon ([TRADEMARK.md](TRADEMARK.md)). Model weights are data files separate from the program, and each model's license is recorded in `models/catalog.json`.

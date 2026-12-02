@@ -2,9 +2,9 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文**
 
-**搜索你自己的文档，查看带出处的答案。你的文档、图片等文件不会被发送到互联网。**
+**在自己的文档里搜索，每个答案的出处一目了然。文档和图片都不会离开你的 Mac。**
 
-Locite 为你选定的文件夹建立索引，所有搜索都在本机完成。每条结果都附有出处：文件、页码、位置和原文摘录。
+Locite 为你选定的文件夹建立索引，只在你的 Mac 上搜索。每条结果都会标明出处：哪个文件、第几页、什么位置，并附上原文。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
@@ -17,35 +17,35 @@ Locite 为你选定的文件夹建立索引，所有搜索都在本机完成。�
 brew install --cask skyoo2003/tap/locite
 ```
 
-也可以从 [GitHub Releases](https://github.com/skyoo2003/locite/releases) 直接下载 DMG。发布版已签名，但尚未经过公证（notarization），因此首次打开从 DMG 安装的应用时，macOS 会阻止其运行。请前往 **系统设置 > 隐私与安全性**，点击 **仍要打开**。通过 Homebrew 安装则无需这一步。
+也可以直接从 [GitHub Releases](https://github.com/skyoo2003/locite/releases) 下载 DMG。发布版已签名，但还没有经过公证（notarization），所以第一次打开从 DMG 安装的应用时会被 macOS 拦下。到 **系统设置 > 隐私与安全性** 里点 **仍要打开** 就行。用 Homebrew 安装则不用这一步。
 
-- 无网络的 Mac：[docs/offline-install.md](docs/offline-install.md)
+- 在不联网的 Mac 上安装：[docs/offline-install.md](docs/offline-install.md)
 - 从源代码构建、验证官方版本：[docs/building.md](docs/building.md)
 - 支持的 macOS 版本：[SUPPORT.md](SUPPORT.md)
 
-> **状态：早期版本（0.1.x）。** 索引、混合搜索、快速搜索和 Air-Gap 防护现已可用。带出处的问答和摘要尚未实现。仅支持搭载 Apple 芯片的 Mac。目前尚无 1.0 计划，任何版本都可能包含不兼容的改动。
+> **目前是早期版本（0.1.x）。** 现在能用的功能有索引、混合搜索、快速搜索和 Air-Gap。带出处的问答和摘要还没有做。只支持搭载 Apple 芯片的 Mac。暂时没有 1.0 计划，所以任何版本都可能带来不兼容的改动。
 
 ## 功能
 
-- **索引。** 支持纯文本、Markdown、DOCX、PDF 和图片（PNG、JPEG）。图片和扫描版 PDF 通过 macOS Vision 进行 OCR。文件一有变动，文件夹监视器就会更新索引。
-- **混合搜索。** 用 RRF 融合向量搜索和关键词搜索的结果，还可以选用本地交叉编码器重新排序。关键词分析支持英语、韩语、日语和中文。
-- **快速搜索。** 在任何地方按 `Cmd+Shift+Space` 即可打开搜索面板。只用键盘就能打开文件、在访达中显示，或复制引用。
-- **搜索运算符。** `"精确短语"`、`ext:pdf`、`type:image`、`folder:<名称>`、`after:2025-01`、`before:2026`。
-- **后台索引。** 搜索时索引会主动让出资源；使用电池、开启低电量模式或 Mac 发热时会放慢速度。你也可以暂停索引，或只在指定时段运行。
-- **离线安装。** 每个版本都附带模型包，从不联网的 Mac 也能安装和使用。
+- **索引**：读取纯文本、Markdown、DOCX、PDF 和图片（PNG、JPEG）。图片和扫描版 PDF 里的文字由 macOS Vision 识别。文件一改，索引马上跟着更新。
+- **混合搜索**：用 RRF 合并语义（向量）搜索和关键词搜索的结果。装上本地交叉编码器后，还会再调整一次靠前结果的顺序。关键词按英语、韩语、日语、中文各自的规则切分。
+- **快速搜索**：在任何应用里按 `Cmd+Shift+Space` 就能打开搜索面板。打开文件、在访达中显示、复制引用，全程用键盘就够了。
+- **搜索运算符**：`"精确短语"`、`ext:pdf`、`type:image`、`folder:<名称>`、`after:2025-01`、`before:2026`
+- **后台索引**：你在搜索时，索引会先等一等。用电池、开着低电量模式或 Mac 发热时，索引会放慢。也可以暂停，或者只在设定的时段运行。
+- **离线安装**：每个版本都附带模型包。从没联过网的 Mac 也能照常安装使用。
 
 ## 隐私
 
-- **与文档有关的任何信息都不会离开本机。** 应用从不通过网络发送文档内容、文本块、嵌入向量、搜索词或文件路径，也没有遥测。
-- **网络请求只有两种。** 从 `huggingface.co` 下载模型，以及在 `github.com` 检查更新，都只在你点击相应按钮时发出。Air-Gap 模式默认开启，仅在该操作进行期间临时解除。
-- **静态加密。** 索引存放在一个 SQLCipher 数据库中，密钥保存在 macOS 钥匙串里。不产生明文缓存或临时文件。
-- **只读取授权路径。** 只读取你登记的文件夹内的文件，拒绝含 `..` 的路径和指向文件夹之外的符号链接。
-- **日志不含隐私。** 日志中不会出现文档正文、搜索词、文件名或密钥。
-- **可自行验证。** 本仓库就是每个官方版本的完整源代码。大约 15 分钟即可[亲自验证 Air-Gap](docs/airgap-verification.md)。
+- **文档不会离开你的 Mac。** 文档内容、文本块、嵌入向量、搜索词、文件路径，一样都不会发到网上。也没有遥测。
+- **只有两种情况会联网。** 从 `huggingface.co` 下载模型，和在 `github.com` 检查更新，而且都要你点了按钮才会发生。Air-Gap 模式默认开启，只在这一项操作完成前临时解除。
+- **索引加密存储。** 索引放在一个 SQLCipher 数据库里，密钥存在 macOS 钥匙串中。不会留下未加密的缓存或临时文件。
+- **只读取登记过的文件夹。** 用 `..` 跳到上层的路径，以及指向文件夹外的符号链接，一律不跟随。
+- **日志里也不留痕迹。** 文档正文、搜索词、文件名和密钥都不会写进日志。
+- **欢迎亲自验证。** 每个官方版本都只用本仓库的代码构建。按照 [Air-Gap 验证步骤](docs/airgap-verification.md)操作，大约 15 分钟。
 
 ## 文档
 
-详细文档仅提供英文版。
+详细文档只有英文版。
 
 | 主题 | 文档 |
 | --- | --- |
@@ -60,18 +60,18 @@ brew install --cask skyoo2003/tap/locite
 
 ## 赞助
 
-Locite 是免费的开源软件。如果它对你有帮助，可以通过 [GitHub Sponsors](https://github.com/sponsors/skyoo2003) 或 [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003) 赞助。赞助将用于项目维护，感谢你的支持。无论是否赞助，所有人都能使用完全相同的功能。
+Locite 是免费的开源软件。如果它帮到了你，欢迎通过 [GitHub Sponsors](https://github.com/sponsors/skyoo2003) 或 [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003) 赞助。赞助会用在项目维护上，谢谢你的心意。赞不赞助，大家用到的功能都完全一样。
 
 ### 致谢
 
-经赞助者同意后，我们会以其选择的名称或账号在此列出。你可以随时要求移除。
+只有同意公开的赞助者才会列在这里，名称或账号由本人决定。想撤下随时告诉我们。
 
 暂无赞助者。
 
 ## 参与贡献
 
-欢迎参与贡献，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。所有改动都必须遵守 [CLAUDE.md](CLAUDE.md) 中的绝对规则和[行为准则](CODE_OF_CONDUCT.md)。如果发现数据可能离开本机的途径，请按 [SECURITY.md](SECURITY.md) 所述私下报告，不要提交公开 Issue。
+随时欢迎参与贡献，请先读 [CONTRIBUTING.md](CONTRIBUTING.md)。所有改动都要遵守 [CLAUDE.md](CLAUDE.md) 里的绝对规则和[行为准则](CODE_OF_CONDUCT.md)。如果发现数据可能流出 Mac 的途径，请不要提交公开 Issue，按 [SECURITY.md](SECURITY.md) 的说明私下报告。
 
 ## 许可证
 
-[GPL-3.0-or-later](LICENSE)。只要以同一许可证提供完整源代码，你就可以复刻、修改和再分发 Locite，包括用于商业用途。对外分发的复刻版必须使用不同的名称和图标（[TRADEMARK.md](TRADEMARK.md)）。模型权重是独立于程序的数据文件，各模型的许可证记录在 `models/catalog.json` 中。
+[GPL-3.0-or-later](LICENSE)。只要以同一许可证公开完整源代码，就可以自由复刻、修改和再分发 Locite，商业用途也不例外。不过，对外分发的复刻版要换上自己的名称和图标（[TRADEMARK.md](TRADEMARK.md)）。模型权重是独立于程序的数据文件，各模型的许可证记录在 `models/catalog.json` 中。
