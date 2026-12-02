@@ -9,12 +9,18 @@ node site/build.mjs        # writes site/dist/
 cd site/dist && python3 -m http.server 8765
 ```
 
-`build.mjs` fills the `{{KEY}}` placeholders in `site/src/*.html` from two sources, read at build time:
+`build.mjs` fills the `{{KEY}}` placeholders in `site/src/*.html` (and the shared `footer.html`) from two sources, read at build time:
 
 | Source | Gives |
 | --- | --- |
 | `src-tauri/src/brand.rs` | Name, slug, pack extension, site, repository, and sponsor URLs. The site never hardcodes them, and `scripts/check-brand.sh` scans `site/src/` to enforce that. |
 | `src/ui/tokens.css` | Copied as is, so the site uses the app's colors, type, spacing, and radii. `site.css` raises `--text-scale` instead of setting its own sizes. |
+
+## Languages
+
+English is served at the root, and Korean, Japanese, and Simplified Chinese at `/ko/`, `/ja/`, and `/zh/`. The templates hold no prose: every string is a `{{t.key}}` looked up in `site/src/i18n/<locale>.json`, and string values may use the brand keys too. The build fails when a locale is missing a key that `en.json` has or has one it doesn't, and when `en.json` has a key no page uses. To change copy, edit all four files in the same change. To add a language, add its JSON file and a row to `locales` in `build.mjs`. The language menu is a `<details>` element, so it needs no script, and each page lists every translation with `<link rel="alternate" hreflang>`. There is no automatic redirect by browser language, since that would need a script.
+
+Screenshots and the demo video are the English UI on every locale, because the app ships English and Korean only.
 
 The build fails on an unknown placeholder, any `<script>`, or any image, video, or stylesheet not served by the site itself. Each page's Content Security Policy blocks the rest. CI runs the build on every pull request.
 

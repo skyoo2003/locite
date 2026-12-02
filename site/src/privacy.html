@@ -1,63 +1,63 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<html lang="en">
+<html lang="{{LANG}}">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 	<meta name="referrer" content="no-referrer">
-	<title>Privacy: {{APP_NAME}}</title>
-	<meta name="description" content="{{APP_NAME}} and its website collect nothing. No telemetry, no analytics, no cookies.">
+	<title>{{t.p_title}}</title>
+	<meta name="description" content="{{t.p_description}}">
 	<meta name="color-scheme" content="light dark">
-	<link rel="canonical" href="{{SITE_URL}}/privacy.html">
-	<link rel="icon" href="icon.svg" type="image/svg+xml">
-	<link rel="icon" href="icon.png" sizes="128x128">
-	<link rel="apple-touch-icon" href="apple-touch-icon.png">
-	<link rel="stylesheet" href="tokens.css">
-	<link rel="stylesheet" href="site.css">
+	<link rel="canonical" href="{{SITE_URL}}/{{PATH}}privacy.html">
+{{ALTERNATES}}
+	<link rel="icon" href="{{ROOT}}icon.svg" type="image/svg+xml">
+	<link rel="icon" href="{{ROOT}}icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="{{ROOT}}apple-touch-icon.png">
+	<link rel="stylesheet" href="{{ROOT}}tokens.css">
+	<link rel="stylesheet" href="{{ROOT}}site.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">{{t.skip}}</a>
 <header class="top">
-	<nav aria-label="Site">
-		<a class="wordmark" href="./"><img src="icon.png" alt="" width="32" height="32">{{APP_NAME}}</a>
+	<nav aria-label="{{t.nav_label}}">
+		<a class="wordmark" href="./"><img src="{{ROOT}}icon.png" alt="" width="32" height="32">{{APP_NAME}}</a>
 		<ul>
-			<li><a href="./#privacy">How it stays private</a></li>
-			<li><a href="{{REPO_URL}}">Source</a></li>
+			<li><a href="./#privacy">{{t.privacy_title}}</a></li>
+			<li><a href="{{REPO_URL}}">{{t.nav_source}}</a></li>
 		</ul>
+{{LANG_MENU}}
 	</nav>
 </header>
 
 <main id="main" class="prose">
-	<h1>Privacy</h1>
-	<p class="lede">In short, neither the app nor this site collects anything about you.</p>
+	<h1>{{t.nav_privacy_page}}</h1>
+	<p class="lede">{{t.p_lede}}</p>
 
-	<h2>The app</h2>
+	<h2>{{t.p_app}}</h2>
 	<ul>
-		<li>Your documents, the text extracted from them, embeddings, search queries, and file paths stay on your Mac. They are never sent over the network.</li>
-		<li>The index is stored in one SQLCipher-encrypted database. Its key is kept in the macOS Keychain.</li>
-		<li>The app makes a network request in only two cases, and only with Air-Gap Mode off and after you choose to: downloading a model from <code>huggingface.co</code>, and checking for an update on <code>github.com</code>. Neither request carries anything about your documents.</li>
-		<li>There is no telemetry: no analytics, no crash reporting, no usage statistics, and no account.</li>
-		<li>Logs stay on your Mac and never contain document text, queries, file names, or keys.</li>
+		<li>{{t.p_app1}}</li>
+		<li>{{t.p_app2}}</li>
+		<li>{{t.p_app3}}</li>
+		<li>{{t.p_app4}}</li>
+		<li>{{t.p_app5}}</li>
 	</ul>
-	<p>To check all of this yourself, <a href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">verify the Air-Gap</a>.</p>
+	<p>{{t.p_app_verify}}</p>
 
-	<h2>This website</h2>
+	<h2>{{t.p_site}}</h2>
 	<ul>
-		<li>No scripts, cookies, analytics, tracking pixels, or third-party fonts. Everything the page loads comes from this site, and its Content Security Policy blocks anything else.</li>
-		<li>It is hosted on GitHub Pages. GitHub, as the host, may log technical data such as your IP address to run and secure the service, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>. The project has no access to those logs.</li>
-		<li>Links to GitHub, GitHub Sponsors, and Buy Me a Coffee take you to those services, whose own privacy policies apply. The site sends no referrer.</li>
+		<li>{{t.p_site1}}</li>
+		<li>{{t.p_site2}}</li>
+		<li>{{t.p_site3}}</li>
 	</ul>
 
-	<h2>Sponsors</h2>
-	<p>Sponsorship runs through GitHub Sponsors and Buy Me a Coffee. The project never publishes sponsor names or amounts, except a name in the README thank-you list when the sponsor agrees in writing. You can ask to be removed at any time.</p>
+	<h2>{{t.p_sponsors}}</h2>
+	<p>{{t.p_sponsors_body}}</p>
 
-	<h2>Questions</h2>
-	<p>Open a <a href="{{REPO_URL}}/discussions">discussion</a>. Report security issues through <a href="{{REPO_URL}}/security/advisories/new">private vulnerability reporting</a>.</p>
+	<h2>{{t.p_questions}}</h2>
+	<p>{{t.p_questions_body}}</p>
 </main>
 
-<footer class="foot">
-	<p>{{APP_NAME}} and this site are free software under <a href="{{REPO_URL}}/blob/main/LICENSE">GPL-3.0-or-later</a>. <a href="{{REPO_URL}}/tree/main/site">Site source</a> · <a href="./">Home</a></p>
-</footer>
+{{FOOTER}}
 </body>
 </html>

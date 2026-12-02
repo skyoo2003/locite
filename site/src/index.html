@@ -1,150 +1,226 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<html lang="en">
+<html lang="{{LANG}}">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 	<meta name="referrer" content="no-referrer">
-	<title>{{APP_NAME}}: search your documents on your Mac, with sources</title>
-	<meta name="description" content="{{APP_NAME}} indexes and searches the documents in folders you choose, entirely on your Mac, and shows the source of every result. Free and open source under GPL-3.0.">
+	<title>{{t.title}}</title>
+	<meta name="description" content="{{t.description}}">
 	<meta name="color-scheme" content="light dark">
-	<link rel="canonical" href="{{SITE_URL}}/">
-	<link rel="icon" href="icon.svg" type="image/svg+xml">
-	<link rel="icon" href="icon.png" sizes="128x128">
-	<link rel="apple-touch-icon" href="apple-touch-icon.png">
-	<link rel="stylesheet" href="tokens.css">
-	<link rel="stylesheet" href="site.css">
+	<link rel="canonical" href="{{SITE_URL}}/{{PATH}}">
+{{ALTERNATES}}
+	<link rel="icon" href="{{ROOT}}icon.svg" type="image/svg+xml">
+	<link rel="icon" href="{{ROOT}}icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="{{ROOT}}apple-touch-icon.png">
+	<link rel="stylesheet" href="{{ROOT}}tokens.css">
+	<link rel="stylesheet" href="{{ROOT}}site.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">{{t.skip}}</a>
 <header class="top">
-	<nav aria-label="Site">
-		<a class="wordmark" href="./"><img src="icon.png" alt="" width="32" height="32">{{APP_NAME}}</a>
+	<nav aria-label="{{t.nav_label}}">
+		<a class="wordmark" href="./"><img src="{{ROOT}}icon.png" alt="" width="32" height="32">{{APP_NAME}}</a>
 		<ul>
-			<li><a href="#privacy">Privacy</a></li>
-			<li><a href="#verify">Verify</a></li>
-			<li><a href="#sponsor">Sponsor</a></li>
-			<li><a href="#roadmap">Roadmap</a></li>
-			<li><a href="#faq">FAQ</a></li>
-			<li><a href="{{REPO_URL}}">Source</a></li>
+			<li><a href="#features">{{t.nav_features}}</a></li>
+			<li><a href="#privacy">{{t.nav_privacy}}</a></li>
+			<li><a href="#verify">{{t.nav_verify}}</a></li>
+			<li><a href="#roadmap">{{t.nav_roadmap}}</a></li>
+			<li><a href="#faq">{{t.nav_faq}}</a></li>
+			<li><a href="{{REPO_URL}}">{{t.nav_source}}</a></li>
 		</ul>
+{{LANG_MENU}}
 	</nav>
 </header>
 
 <main id="main">
 	<section class="hero" aria-labelledby="hero-title">
 		<div class="hero-text">
-			<h1 id="hero-title">Search your confidential documents with AI. Nothing leaves your Mac. Free and open source.</h1>
-			<p class="lede">{{APP_NAME}} indexes the folders you choose and finds passages by meaning and by keyword. Every result shows its file, page, location, and the exact excerpt.</p>
+			<a class="eyebrow" href="{{REPO_URL}}">{{t.eyebrow}}</a>
+			<h1 id="hero-title">{{t.hero_title}}</h1>
+			<p class="lede">{{t.hero_lede}}</p>
 			<div class="actions">
-				<a class="button primary" href="{{REPO_URL}}/releases/latest">Download for Mac</a>
-				<a class="button" href="{{REPO_URL}}">View source</a>
+				<a class="button primary" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
+				<a class="button" href="{{REPO_URL}}">{{t.view_source}}</a>
 			</div>
 			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask {{OWNER}}/tap/{{APP_SLUG}}</code></p>
-			<p class="fine">Requires Apple silicon and one of the two latest major macOS versions. Releases are signed with the project's own certificate and not yet notarized, so a DMG opened outside Homebrew needs <b>Open Anyway</b> in System Settings, Privacy &amp; Security, once. The app is an early release, so expect changes.</p>
+			<p class="fine">{{t.hero_fine}}</p>
 		</div>
 		<figure class="demo">
-			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="Quick search demo: typing budget lists matching files with highlighted excerpts, and the preview shows the source chip, the file, and the passage.">
-				<source src="assets/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
-				<source src="assets/demo-light.mp4" type="video/mp4">
+			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="{{t.demo_label}}">
+				<source src="{{ROOT}}assets/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+				<source src="{{ROOT}}assets/demo-light.mp4" type="video/mp4">
 			</video>
 			<picture class="demo-still">
-				<source srcset="assets/screens/quick-search-preview-dark.webp" media="(prefers-color-scheme: dark)">
-				<img src="assets/screens/quick-search-preview-light.webp" width="1360" height="1010" loading="lazy" alt="Quick search for budget: matching files with highlighted excerpts, and a preview with the source chip, the file, and the passage.">
+				<source srcset="{{ROOT}}assets/screens/quick-search-preview-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="{{ROOT}}assets/screens/quick-search-preview-light.webp" width="1360" height="1010" loading="lazy" alt="{{t.demo_still_alt}}">
 			</picture>
-			<figcaption>Quick search on <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>, with made-up sample files.</figcaption>
+			<figcaption>{{t.demo_caption}}</figcaption>
 		</figure>
 	</section>
 
+	<section class="stats" aria-label="{{t.stats_label}}">
+		<dl>
+			<div><dt>{{t.stat1_value}}</dt><dd>{{t.stat1}}</dd></div>
+			<div><dt>{{t.stat2_value}}</dt><dd>{{t.stat2}}</dd></div>
+			<div><dt>{{t.stat3_value}}</dt><dd>{{t.stat3}}</dd></div>
+			<div><dt>{{t.stat4_value}}</dt><dd>{{t.stat4}}</dd></div>
+		</dl>
+		<p class="fine">{{t.stats_fine}}</p>
+	</section>
+
+	<section id="how" aria-labelledby="how-title">
+		<h2 id="how-title">{{t.how_title}}</h2>
+		<ol class="steps">
+			<li><h3>{{t.step1_title}}</h3><p>{{t.step1}}</p></li>
+			<li><h3>{{t.step2_title}}</h3><p>{{t.step2}}</p></li>
+			<li><h3>{{t.step3_title}}</h3><p>{{t.step3}}</p></li>
+			<li><h3>{{t.step4_title}}</h3><p>{{t.step4}}</p></li>
+		</ol>
+	</section>
+
+	<section id="features" aria-labelledby="features-title">
+		<h2 id="features-title">{{t.features_title}}</h2>
+		<ul class="cards three">
+			<li class="card"><h3>{{t.f_index_title}}</h3><p>{{t.f_index}}</p></li>
+			<li class="card"><h3>{{t.f_hybrid_title}}</h3><p>{{t.f_hybrid}}</p></li>
+			<li class="card"><h3>{{t.f_quick_title}}</h3><p>{{t.f_quick}}</p></li>
+			<li class="card"><h3>{{t.f_ops_title}}</h3><p>{{t.f_ops}}</p></li>
+			<li class="card"><h3>{{t.f_bg_title}}</h3><p>{{t.f_bg}}</p></li>
+			<li class="card"><h3>{{t.f_offline_title}}</h3><p>{{t.f_offline}}</p></li>
+		</ul>
+	</section>
+
+	<section id="keyboard" aria-labelledby="keyboard-title">
+		<h2 id="keyboard-title">{{t.keyboard_title}}</h2>
+		<p class="section-lede">{{t.keyboard_lede}}</p>
+		<div class="split">
+			<div>
+				<p class="hotkey"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd></p>
+				<table class="keys">
+					<caption class="sr">{{t.keys_caption}}</caption>
+					<tbody>
+						<tr><th scope="row"><kbd>↩</kbd></th><td>{{t.key_open}}</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>↩</kbd></th><td>{{t.key_reveal}}</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>C</kbd></th><td>{{t.key_copy}}</td></tr>
+						<tr><th scope="row"><kbd>→</kbd></th><td>{{t.key_preview}}</td></tr>
+						<tr><th scope="row"><kbd>esc</kbd></th><td>{{t.key_close}}</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<figure class="term">
+				<pre><code><span class="prompt" aria-hidden="true">›</span> <span class="op">"</span>{{t.term_phrase}}<span class="op">"</span> <span class="op">ext:</span>pdf <span class="op">folder:</span>{{t.term_folder}} <span class="op">after:</span>2025-01
+
+<span class="dim">[1]</span> {{t.term_hit1}}
+    <span class="dim">…</span>{{t.term_hit1_excerpt}}
+<span class="dim">[2]</span> {{t.term_hit2}}
+    <span class="dim">…</span>{{t.term_hit2_excerpt}}</code></pre>
+				<figcaption>{{t.term_caption}}</figcaption>
+			</figure>
+		</div>
+	</section>
+
 	<section id="privacy" aria-labelledby="privacy-title">
-		<h2 id="privacy-title">How it stays private</h2>
+		<h2 id="privacy-title">{{t.privacy_title}}</h2>
 		<div class="cards three">
 			<article class="card">
-				<h3>On-device processing</h3>
-				<p>Parsing, text recognition in scans, embedding, and search run on your Mac. Document content, chunks, embeddings, queries, and file paths are never sent over the network.</p>
+				<h3>{{t.priv_device_title}}</h3>
+				<p>{{t.priv_device}}</p>
 			</article>
 			<article class="card">
-				<h3>SQLCipher and Keychain</h3>
-				<p>The index lives in one SQLCipher-encrypted database. Its key is kept in the macOS Keychain. There are no plaintext caches or temp files, and logs never hold document text, queries, or file names.</p>
+				<h3>{{t.priv_db_title}}</h3>
+				<p>{{t.priv_db}}</p>
 			</article>
 			<article class="card">
-				<h3>Air-Gap Mode</h3>
-				<p>Air-Gap Mode is on by default. While it is on, every outbound request is refused before it is sent. One client handles all HTTP, and a guard checks each request first.</p>
+				<h3>{{t.priv_airgap_title}}</h3>
+				<p>{{t.priv_airgap}}</p>
 			</article>
 		</div>
 		<div class="split">
 			<div>
-				<h3>The only two network requests</h3>
-				<p>With Air-Gap Mode off, and only when you choose to:</p>
+				<h3>{{t.requests_title}}</h3>
+				<p>{{t.requests_intro}}</p>
 				<ol class="plain">
-					<li><b>Model download.</b> Fetching an embedding model you asked for, from <code>huggingface.co</code>. Each file is checked against a SHA-256 pinned in the app. Offline Macs can import the files instead.</li>
-					<li><b>Update check.</b> When you click Check for Updates, from GitHub Releases on <code>github.com</code>. An update installs only if its signature matches the key built into the app.</li>
+					<li>{{t.request_model}}</li>
+					<li>{{t.request_update}}</li>
 				</ol>
-				<p><b>There is no telemetry.</b> No analytics, no crash reporting, no usage pings. Sponsor links open in your browser. With Air-Gap Mode on, the app opens nothing and shows the link as a QR code drawn locally.</p>
+				<p>{{t.no_telemetry}}</p>
 			</div>
 			<picture>
-				<source srcset="assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
-				<img src="assets/screens/settings-privacy-light.webp" width="1360" height="460" loading="lazy" decoding="async" alt="Settings, Privacy and Air-Gap: Air-Gap mode is switched on. On. Nothing leaves this computer.">
+				<source srcset="{{ROOT}}assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="{{ROOT}}assets/screens/settings-privacy-light.webp" width="1360" height="460" loading="lazy" decoding="async" alt="{{t.privacy_shot_alt}}">
 			</picture>
 		</div>
 	</section>
 
 	<section id="verify" aria-labelledby="verify-title">
-		<h2 id="verify-title">Verify it yourself</h2>
-		<p class="section-lede">Every official build comes from the public repository, with no private modules.</p>
+		<h2 id="verify-title">{{t.verify_title}}</h2>
+		<p class="section-lede">{{t.verify_lede}}</p>
 		<div class="cards two">
 			<article class="card">
-				<h3>Build from source</h3>
-				<p>You need a Mac with Apple silicon, Xcode Command Line Tools, Rust, Node.js, and pnpm. <a href="{{REPO_URL}}/blob/main/docs/building.md">docs/building.md</a> covers self-builds and checking an official build against its <code>SHA256SUMS</code> and attestation.</p>
+				<h3>{{t.v_build_title}}</h3>
+				<p>{{t.v_build}}</p>
 			</article>
 			<article class="card">
-				<h3>Read the network code</h3>
-				<p>All networking lives in one module, <a href="{{REPO_URL}}/blob/main/src-tauri/src/net.rs"><code>src-tauri/src/net.rs</code></a>. CI fails any change that uses a networking API anywhere else, and a test proves that indexing, search, and copying a citation make zero network calls with Air-Gap Mode on.</p>
+				<h3>{{t.v_net_title}}</h3>
+				<p>{{t.v_net}}</p>
 			</article>
 			<article class="card">
-				<h3>Watch it with a firewall</h3>
-				<p>Install <a href="https://objective-see.org/products/lulu.html">LuLu</a> (free, open source) or Little Snitch and set it to alert on every new connection. Turn Air-Gap Mode on, use every feature with Wi-Fi off and then on, and record with <code>nettop -p "$(pgrep -x {{APP_SLUG}})"</code>. A pass shows no connection attempt. The full 15-minute procedure is in <a href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">docs/airgap-verification.md</a>.</p>
+				<h3>{{t.v_firewall_title}}</h3>
+				<p>{{t.v_firewall}}</p>
 			</article>
 			<article class="card">
-				<h3>Install with no network</h3>
-				<p>Each release ships the app and a models kit with the embedding models and their licenses. Download both and <code>SHA256SUMS</code>, carry them on a USB drive, check them with <code>shasum -a 256 -c SHA256SUMS</code>, and import the kit. The steps are in <a href="{{REPO_URL}}/blob/main/docs/offline-install.md">docs/offline-install.md</a>.</p>
+				<h3>{{t.v_offline_title}}</h3>
+				<p>{{t.v_offline}}</p>
 			</article>
 		</div>
-		<p class="note">Found a connection? Report it through <a href="{{REPO_URL}}/security/advisories/new">private vulnerability reporting</a>, not a public issue, and leave out document content and file paths.</p>
+		<p class="note">{{t.verify_note}}</p>
 	</section>
 
 	<section id="citations" aria-labelledby="citations-title">
-		<h2 id="citations-title">Citation first</h2>
-		<p class="section-lede">Every result carries its source. Answers from the planned Q&amp;A show a sentence only if it cites one of your documents, and say so when the evidence isn't there.</p>
+		<h2 id="citations-title">{{t.citations_title}}</h2>
+		<p class="section-lede">{{t.citations_lede}}</p>
 		<div class="split">
-			<div class="mock" aria-label="Example search result with source chips">
-				<p class="mock-query"><span class="sr">Query:</span> exit costs in the vendor contract</p>
+			<div class="mock" aria-label="{{t.mock_label}}">
+				<p class="mock-query"><span class="sr">{{t.query_sr}}</span> {{t.mock_query}}</p>
 				<ul class="chips">
-					<li><span class="chip"><span class="chip-n">[1]</span> Vendor contract draft.docx · Section 7</span></li>
-					<li><span class="chip"><span class="chip-n">[2]</span> 2026 budget plan.pdf · p.4</span></li>
+					<li><span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip1}}</span></li>
+					<li><span class="chip"><span class="chip-n">[2]</span> {{t.mock_chip2}}</span></li>
 				</ul>
-				<blockquote class="excerpt">Either party may end this agreement with 60 days of written notice; the <mark>budget for exit costs</mark> is capped.</blockquote>
-				<p class="meta">Work · Modified May 25, 2026</p>
+				<blockquote class="excerpt">{{t.mock_excerpt}}</blockquote>
+				<p class="meta">{{t.mock_meta}}</p>
 			</div>
-			<div class="mock not-found" role="note" aria-label="Example answer when the evidence is missing">
-				<p class="mock-query"><span class="sr">Question:</span> What did we pay the auditors in 2023?</p>
-				<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> Not found in your local documents</p>
-				<p class="meta">None of your indexed files mention this. {{APP_NAME}} doesn't guess.</p>
+			<div class="mock not-found" role="note" aria-label="{{t.nf_label}}">
+				<p class="mock-query"><span class="sr">{{t.question_sr}}</span> {{t.nf_question}}</p>
+				<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> {{t.nf_title}}</p>
+				<p class="meta">{{t.nf_meta}}</p>
 			</div>
 		</div>
-		<p class="fine">Example with made-up files. Cited answers are on the roadmap. Search with source chips works today.</p>
+		<p class="fine">{{t.citations_fine}}</p>
 		<picture>
-			<source srcset="assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
-			<img class="shot" src="assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="The main window searching for budget: a result list with highlighted excerpts, and a detail pane with the source chip, Open, Show in Finder, and Copy Citation.">
+			<source srcset="{{ROOT}}assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
+			<img class="shot" src="{{ROOT}}assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="{{t.main_shot_alt}}">
 		</picture>
-		<p class="fine">On an M4 with 16 GB, a search over 12,135 chunks from 2,000 files takes 15 ms at the median and 19 ms at p95. The measurements are in <a href="{{REPO_URL}}/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>.</p>
+		<p class="fine">{{t.bench_fine}}</p>
+	</section>
+
+	<section id="roadmap" aria-labelledby="roadmap-title">
+		<h2 id="roadmap-title">{{t.roadmap_title}}</h2>
+		<p class="section-lede">{{t.roadmap_lede}}</p>
+		<ul class="cards four">
+			<li class="card"><h3>{{t.r_qa_title}}</h3><p>{{t.r_qa}}</p></li>
+			<li class="card"><h3>{{t.r_compare_title}}</h3><p>{{t.r_compare}}</p></li>
+			<li class="card"><h3>{{t.r_pii_title}}</h3><p>{{t.r_pii}}</p></li>
+			<li class="card"><h3><code>.{{PACK_EXT}}</code></h3><p>{{t.r_pack}}</p></li>
+		</ul>
+		<p>{{t.roadmap_ideas}}</p>
 	</section>
 
 	<section id="sponsor" aria-labelledby="sponsor-title">
-		<h2 id="sponsor-title">Sponsor</h2>
-		<p class="principle">{{APP_NAME}} is free and open source.</p>
-		<p class="section-lede">Sponsorships go to maintaining the project. Thank you for your support. Every feature is the same for everyone, whether or not you sponsor.</p>
+		<h2 id="sponsor-title">{{t.sponsor_title}}</h2>
+		<p class="principle">{{t.sponsor_principle}}</p>
+		<p class="section-lede">{{t.sponsor_lede}}</p>
 		<div class="split">
 			<div>
 				<div class="actions">
@@ -153,47 +229,46 @@
 				</div>
 			</div>
 			<div class="card">
-				<h3>Thank you</h3>
-				<p>Sponsors who agree to it are listed in the README, by the name or handle they choose.</p>
+				<h3>{{t.thanks_title}}</h3>
+				<p>{{t.thanks}}</p>
 			</div>
 		</div>
 	</section>
 
-	<section id="roadmap" aria-labelledby="roadmap-title">
-		<h2 id="roadmap-title">What's next</h2>
-		<p class="section-lede">These are planned, with no promised order or dates.</p>
-		<ul class="cards four">
-			<li class="card"><h3>Single-question Q&amp;A</h3><p>Ask one question and get an answer from a local model, with every sentence cited.</p></li>
-			<li class="card"><h3>Compare view</h3><p>Put documents side by side, each passage linked to its source.</p></li>
-			<li class="card"><h3>PII masking</h3><p>A warning when results hold personal data, and a masked copy to share.</p></li>
-			<li class="card"><h3><code>.{{PACK_EXT}}</code></h3><p>Export cited findings as one file that someone else opens in its own window.</p></li>
-		</ul>
-		<p>Ideas and votes go to <a href="{{REPO_URL}}/discussions">GitHub Discussions</a>. Bugs go to <a href="{{REPO_URL}}/issues">issues</a>.</p>
+	<section id="faq" aria-labelledby="faq-title">
+		<h2 id="faq-title">{{t.faq_title}}</h2>
+		<details>
+			<summary>{{t.faq_free_q}}</summary>
+			<p>{{t.faq_free_a}}</p>
+		</details>
+		<details>
+			<summary>{{t.faq_who_q}}</summary>
+			<p>{{t.faq_who_a}}</p>
+		</details>
+		<details>
+			<summary>{{t.faq_fork_q}}</summary>
+			<p>{{t.faq_fork_a}}</p>
+		</details>
+		<details>
+			<summary>{{t.faq_data_q}}</summary>
+			<p>{{t.faq_data_a}}</p>
+		</details>
+		<details>
+			<summary>{{t.faq_lang_q}}</summary>
+			<p>{{t.faq_lang_a}}</p>
+		</details>
 	</section>
 
-	<section id="faq" aria-labelledby="faq-title">
-		<h2 id="faq-title">FAQ</h2>
-		<details>
-			<summary>Why is it free?</summary>
-			<p>Because you should be able to check a privacy tool instead of trusting it. {{APP_NAME}} is free and open source so anyone can read, build, and check it. Sponsorships go to maintaining the project, and every feature is the same whether or not you sponsor.</p>
-		</details>
-		<details>
-			<summary>Who builds it?</summary>
-			<p>It is an independent open source project led by its maintainer, <a href="https://github.com/{{OWNER}}">@{{OWNER}}</a>, with contributions from anyone. <a href="{{REPO_URL}}/blob/main/GOVERNANCE.md">GOVERNANCE.md</a> describes how decisions are made.</p>
-		</details>
-		<details>
-			<summary>Can I fork it?</summary>
-			<p>Yes, under GPL-3.0-or-later. You may change, redistribute, and even sell it, as long as you publish your source. A fork you distribute needs a different name and icon, per <a href="{{REPO_URL}}/blob/main/TRADEMARK.md">TRADEMARK.md</a>. You may say it is based on {{APP_NAME}}.</p>
-		</details>
-		<details>
-			<summary>Do you collect data?</summary>
-			<p>No. The app has no telemetry, and this site has no analytics, cookies, or scripts. See the <a href="privacy.html">privacy page</a>.</p>
-		</details>
+	<section class="closing" aria-labelledby="closing-title">
+		<h2 id="closing-title">{{t.closing_title}}</h2>
+		<div class="actions">
+			<a class="button primary" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
+			<a class="button" href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">{{t.closing_verify}}</a>
+		</div>
+		<p class="install"><span class="label">Homebrew</span> <code>brew install --cask {{OWNER}}/tap/{{APP_SLUG}}</code></p>
 	</section>
 </main>
 
-<footer class="foot">
-	<p>{{APP_NAME}} and this site are free software under <a href="{{REPO_URL}}/blob/main/LICENSE">GPL-3.0-or-later</a>. <a href="{{REPO_URL}}/tree/main/site">Site source</a> · <a href="privacy.html">Privacy</a> · <a href="{{REPO_URL}}/blob/main/TRADEMARK.md">Trademark</a></p>
-</footer>
+{{FOOTER}}
 </body>
 </html>
