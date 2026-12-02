@@ -29,7 +29,7 @@ Already on `main`, listed under Unreleased in the changelog:
 | History and comparison | Change history (UC-05), compare view (UC-01) |
 | Trust and sharing | Evidence and conflicts (UC-06), `.locitepack` (UC-08) |
 | Document understanding | Layout OCR and jump to coordinates (UC-02), related documents (UC-07) |
-| Distribution | Notarization, once sponsorship covers the Apple Developer Program ([funding.md](funding.md)) |
+| Distribution | Notarization (needs the paid Apple Developer Program) |
 | Verification | A manual Air-Gap run by a person ([airgap-verification.md](airgap-verification.md)) |
 
 ## How the work runs
@@ -43,4 +43,3 @@ Already on `main`, listed under Unreleased in the changelog:
 
 - **Trademark search.** The project was renamed from Hush to Locite (ADR-012). A trademark search (KIPRIS, USPTO) is still to do. See [TRADEMARK.md](../TRADEMARK.md).
 - **Relicensing.** Contributions come in under the DCO with no CLA, so copyright stays with each contributor, and any later relicensing or dual licensing needs every contributor's consent. Today there is one contributor. If that option should stay open, decide on a CLA before accepting outside contributions.
-- **Funding goals.** The sponsorship channels are open (`.github/FUNDING.yml`). The stage amounts in [funding.md](funding.md) are still `TODO`. Check fees and Korean payout and tax conditions, then fill them in.

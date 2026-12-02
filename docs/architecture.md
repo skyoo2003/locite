@@ -34,7 +34,7 @@ flowchart LR
 
 - Rust modules are `foo.rs` with submodules in `foo/`, never `foo/mod.rs`. Clippy's `mod_module_files` lint (`src-tauri/Cargo.toml`) enforces it.
 - Each window has one folder in `src/`: `library/` (main), `onboarding/`, `settings/`, and `quick-search/`. `App.tsx` picks it by window label. Code that only one window uses lives in that window's folder.
-- `src/components/` holds app components that two or more windows share. `src/ui/` holds the design-system primitives. Top-level `src/*.ts` files are logic shared across windows, plus the generated `brand.ts` and `funding.ts`.
+- `src/components/` holds app components that two or more windows share. `src/ui/` holds the design-system primitives. Top-level `src/*.ts` files are logic shared across windows, plus the generated `brand.ts`.
 - A stylesheet for one component is named after it (`SearchResultCard.css`). A stylesheet for a whole window or page is kebab-case (`quick-search.css`, `library.css`).
 
 ## Data flow

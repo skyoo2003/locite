@@ -50,7 +50,7 @@ Every release ships its full corresponding source under GPL-3.0-or-later. Releas
 
 - Locite is free. Sponsorship never changes what the app does (absolute rule 8 in [CLAUDE.md](CLAUDE.md)).
 - Channels: GitHub Sponsors (monthly) and Buy Me a Coffee (one-time), both listed in [`.github/FUNDING.yml`](.github/FUNDING.yml).
-- Goals are public and numeric. Totals and spending are published every quarter in [docs/funding.md](docs/funding.md), without sponsor personal data.
+- Sponsors who agree in writing are listed in the README thank-you list, by the name or handle they choose, never with an amount or contact details. Anyone listed can ask to be removed, and the next commit removes them.
 
 ## Maintenance time
 

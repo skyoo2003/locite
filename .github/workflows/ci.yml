@@ -87,7 +87,7 @@ jobs:
         working-directory: src-tauri
       # cargo test regenerates src/ipc/ through ts-rs.
       - name: Generated file drift check
-        run: git diff --exit-code src/brand.ts src/funding.ts src/ui/shortcuts.ts src-tauri/tauri.conf.json src/ipc docs/network-deps.md
+        run: git diff --exit-code src/brand.ts src/ui/shortcuts.ts src-tauri/tauri.conf.json src/ipc docs/network-deps.md
 
   web:
     # Biome, stylelint, tsc, vitest, and vite run the same on Linux.

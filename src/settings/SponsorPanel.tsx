@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { APP_NAME, SPONSOR_URLS } from "../brand";
 import { type Qr, QrLink } from "../components/QrLink";
-import { FUNDING_GOAL } from "../funding";
 import { t } from "../i18n";
 import type { SponsorLink } from "../ipc/SponsorLink";
 import { Group, Row } from "../settings/Form";
@@ -34,12 +33,7 @@ export function SponsorPanel({ trayQr }: { trayQr: Qr | null }) {
 	return (
 		<Group
 			title={t("main.sponsor")}
-			description={
-				<>
-					<p>{t("sponsor.body", { app: APP_NAME })}</p>
-					<p>{t("sponsor.goal", { goal: FUNDING_GOAL })}</p>
-				</>
-			}
+			description={<p>{t("sponsor.body", { app: APP_NAME })}</p>}
 		>
 			<Row>
 				{SPONSOR_URLS.map((url, i) => (

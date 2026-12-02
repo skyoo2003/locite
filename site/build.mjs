@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Builds the static landing page into site/dist/ with no dependencies: `node site/build.mjs`.
-// Brand strings come from src-tauri/src/brand.rs (the single brand config), the funding goal and
-// progress from docs/funding.md, and the design tokens from src/ui/tokens.css, all at build time.
+// Brand strings come from src-tauri/src/brand.rs (the single brand config) and the design tokens
+// from src/ui/tokens.css, both at build time.
 // Templates in site/src/ use {{KEY}}. An unknown key, a script, or any non-local resource fails the build.
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
@@ -17,22 +17,6 @@ const brand = (name) => {
   return values;
 };
 
-const funding = read("docs/funding.md");
-const goal = funding.match(/^\*\*Current goal:\*\* (.+)$/m)?.[1];
-const progress = funding.match(/^\*\*Progress:\*\* ([\d,]+) \/ ([\d,]+|TODO) USD$/m);
-if (!goal || !progress) throw new Error("site: docs/funding.md needs **Current goal:** and **Progress:** <n> / <n|TODO> USD");
-
-const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const num = (s) => Number(s.replace(/,/g, ""));
-const raised = num(progress[1]);
-const target = progress[2] === "TODO" ? null : num(progress[2]);
-const usd = (n) => `${n.toLocaleString("en-US")} USD`;
-const progressHtml =
-  target === null
-    ? `<p class="meter-label">${usd(raised)} raised so far. The target amount is set before launch.</p>`
-    : `<p class="meter-label" id="goal-progress">${usd(raised)} of ${usd(target)}</p>
-          <progress max="${target}" value="${Math.min(raised, target)}" aria-labelledby="goal-progress"></progress>`;
-
 const [repoUrl] = brand("REPO_URL");
 const [githubSponsors, buyMeACoffee] = brand("SPONSOR_URLS");
 const keys = {
@@ -44,8 +28,6 @@ const keys = {
   OWNER: new URL(repoUrl).pathname.split("/")[1],
   SPONSOR_GITHUB: githubSponsors,
   SPONSOR_BMAC: buyMeACoffee,
-  FUNDING_GOAL: escape(goal),
-  FUNDING_PROGRESS: progressHtml,
 };
 
 rmSync(out, { recursive: true, force: true });

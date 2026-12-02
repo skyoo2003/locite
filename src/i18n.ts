@@ -60,7 +60,6 @@ const en = {
   "main.sponsor": "Sponsor",
   "sponsor.body":
     "{app} is free and open source. Sponsorships pay for code signing, notarization, and maintenance time. Sponsoring unlocks nothing. Every feature is the same for everyone.",
-  "sponsor.goal": "Current goal: {goal}",
   "sponsor.channel.0": "GitHub Sponsors (monthly)",
   "sponsor.channel.1": "Buy Me a Coffee (one-time)",
   "sponsor.opened": "Opened in your browser.",
@@ -472,7 +471,6 @@ const ko: Record<MessageKey, string> = {
   "main.sponsor": "후원",
   "sponsor.body":
     "{app}은 무료 오픈 소스입니다. 후원금은 코드 서명, 공증, 유지보수 시간에 쓰입니다. 후원해도 열리는 기능은 없고, 모든 기능은 누구에게나 같습니다.",
-  "sponsor.goal": "현재 목표: {goal}",
   "sponsor.channel.0": "GitHub Sponsors (매월)",
   "sponsor.channel.1": "Buy Me a Coffee (한 번)",
   "sponsor.opened": "브라우저에서 열었습니다.",
