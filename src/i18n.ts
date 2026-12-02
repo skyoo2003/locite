@@ -59,7 +59,7 @@ const en = {
   "error.generic": "That did not finish. Try again.",
   "main.sponsor": "Sponsor",
   "sponsor.body":
-    "{app} is free and open source. Sponsoring unlocks nothing. Every feature is the same for everyone.",
+    "{app} is free and open source. Sponsorships go to maintaining the project. Thank you for your support. Every feature is the same for everyone, whether or not you sponsor.",
   "sponsor.channel.0": "GitHub Sponsors (monthly)",
   "sponsor.channel.1": "Buy Me a Coffee (one-time)",
   "sponsor.opened": "Opened in your browser.",
@@ -470,7 +470,7 @@ const ko: Record<MessageKey, string> = {
   "error.generic": "끝내지 못했습니다. 다시 시도하세요.",
   "main.sponsor": "후원",
   "sponsor.body":
-    "{app}은 무료 오픈 소스입니다. 후원해도 열리는 기능은 없고, 모든 기능은 누구에게나 같습니다.",
+    "{app}은 무료 오픈 소스입니다. 후원금은 프로젝트 유지보수에 사용되며, 보내 주신 후원에 감사드립니다. 후원 여부와 관계없이 모든 기능은 누구에게나 동일하게 제공됩니다.",
   "sponsor.channel.0": "GitHub Sponsors (매월)",
   "sponsor.channel.1": "Buy Me a Coffee (한 번)",
   "sponsor.opened": "브라우저에서 열었습니다.",
