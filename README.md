@@ -7,13 +7,8 @@
 Locite indexes the folders you choose and searches them entirely on your device. Every result shows its source: the file, the page, the location, and the exact excerpt.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
-  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite main window: search results with a cited excerpt">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
-  <img src="site/assets/screens/quick-search-preview-light.webp" alt="Quick search panel opened with Cmd+Shift+Space">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="Locite: the main window and the quick-search panel finding cited excerpts on this Mac">
 </picture>
 
 ## Install
@@ -63,9 +58,11 @@ You can also download the DMG from [GitHub Releases](https://github.com/skyoo200
 
 ## Sponsors
 
-Locite is free. Every feature works the same for everyone, and the app has no feature locks, usage limits, upgrade prompts, or payment code. Sponsors pay for code signing and maintenance through [GitHub Sponsors](https://github.com/sponsors/skyoo2003) or [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003). Sponsoring adds nothing to the app. See [docs/funding.md](docs/funding.md) for goals and quarterly reports.
+Locite is free, and sponsoring adds nothing to the app. If it helps you, you can support its maintenance through [GitHub Sponsors](https://github.com/sponsors/skyoo2003) or [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003).
 
 ### Thank you
+
+Sponsors who agree to it are listed here, by the name or handle they choose. You can ask to be removed at any time.
 
 No sponsors yet.
 

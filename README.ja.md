@@ -7,13 +7,8 @@
 Locite は、指定したフォルダの文書をインデックス化し、検索をすべてデバイス上で処理します。検索結果には必ず出典として、ファイル、ページ、位置、原文の抜粋が付きます。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
-  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite のメインウィンドウ: 検索結果と出典付きの抜粋">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
-  <img src="site/assets/screens/quick-search-preview-light.webp" alt="Cmd+Shift+Space で開くクイック検索パネル">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="Locite: メインウィンドウとクイック検索パネルが、この Mac の中で出典付きの抜粋を見つける様子">
 </picture>
 
 ## インストール
@@ -65,9 +60,11 @@ brew install --cask skyoo2003/tap/locite
 
 ## スポンサー
 
-Locite は無料です。すべての機能が誰にとっても同じように動き、機能制限、利用回数の上限、アップグレードの案内、決済コードはありません。スポンサーからの支援は [GitHub Sponsors](https://github.com/sponsors/skyoo2003) と [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003) で受け付け、コード署名とメンテナンスに充てます。スポンサーになっても、アプリに追加される機能はありません。目標額と四半期ごとの報告は [docs/funding.md](docs/funding.md) にあります。
+Locite は無料で、スポンサーになってもアプリに機能が追加されることはありません。役に立った場合は、[GitHub Sponsors](https://github.com/sponsors/skyoo2003) または [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003) からメンテナンスを支援していただけます。
 
 ### 謝辞
+
+掲載に同意いただいたスポンサーを、ご本人が選んだ名前またはアカウント名でここに掲載します。削除はいつでもご依頼いただけます。
 
 スポンサーはまだいません。
 

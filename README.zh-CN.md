@@ -7,13 +7,8 @@
 Locite 为你选定的文件夹建立索引，所有搜索都在本机完成。每条结果都附有出处：文件、页码、位置和原文摘录。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/main-search-results-dark.webp">
-  <img src="site/assets/screens/main-search-results-light.webp" alt="Locite 主窗口：搜索结果与带出处的摘录">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/quick-search-preview-dark.webp">
-  <img src="site/assets/screens/quick-search-preview-light.webp" alt="按 Cmd+Shift+Space 打开的快速搜索面板">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="Locite：主窗口和快速搜索面板在本机中找到带出处的摘录">
 </picture>
 
 ## 安装
@@ -65,9 +60,11 @@ brew install --cask skyoo2003/tap/locite
 
 ## 赞助
 
-Locite 免费。所有功能对每个人都一样，没有功能锁、用量限制、升级提示或付款代码。我们通过 [GitHub Sponsors](https://github.com/sponsors/skyoo2003) 和 [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003) 接受赞助，所得用于代码签名和日常维护。赞助不会给应用增加任何功能。赞助目标和季度报告见 [docs/funding.md](docs/funding.md)。
+Locite 免费，赞助不会给应用增加任何功能。如果它对你有帮助，可以通过 [GitHub Sponsors](https://github.com/sponsors/skyoo2003) 或 [Buy Me a Coffee](https://buymeacoffee.com/skyoo2003) 支持项目维护。
 
 ### 致谢
+
+经赞助者同意后，我们会以其选择的名称或账号在此列出。你可以随时要求移除。
 
 暂无赞助者。
 
