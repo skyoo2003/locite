@@ -1,0 +1,37 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<footer class="foot">
+	<div class="foot-cols">
+		<nav aria-label="{{t.foot_product}}">
+			<h2>{{t.foot_product}}</h2>
+			<ul>
+				<li><a href="{{REPO_URL}}/releases/latest">{{t.download}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/CHANGELOG.md">{{t.foot_changelog}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/docs/roadmap.md">{{t.nav_roadmap}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/SUPPORT.md">{{t.foot_support}}</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="{{t.nav_verify}}">
+			<h2>{{t.nav_verify}}</h2>
+			<ul>
+				<li><a href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">{{t.foot_airgap}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/docs/building.md">{{t.foot_building}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/docs/benchmarks.md">{{t.foot_benchmarks}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/SECURITY.md">{{t.foot_security}}</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="{{t.foot_project}}">
+			<h2>{{t.foot_project}}</h2>
+			<ul>
+				<li><a href="{{REPO_URL}}">{{t.nav_source}}</a></li>
+				<li><a href="{{REPO_URL}}/discussions">{{t.foot_discussions}}</a></li>
+				<li><a href="{{REPO_URL}}/blob/main/GOVERNANCE.md">{{t.foot_governance}}</a></li>
+				<li><a href="{{ROOT}}{{PATH}}#sponsor">{{t.sponsor_title}}</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="{{t.language}}">
+			<h2>{{t.language}}</h2>
+{{LANG_LIST}}
+		</nav>
+	</div>
+	<p>{{t.foot_license}} <a href="{{REPO_URL}}/tree/main/site">{{t.foot_site_source}}</a> · <a href="privacy.html">{{t.nav_privacy_page}}</a> · <a href="{{REPO_URL}}/blob/main/TRADEMARK.md">{{t.foot_trademark}}</a></p>
+</footer>
