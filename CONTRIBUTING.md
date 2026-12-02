@@ -57,7 +57,7 @@ cargo audit                        # advisories for every Cargo.lock entry (carg
 
 Tests that need real model weights are `#[ignore]`d. Run `bash scripts/fetch-models.sh`, then `cargo test --release -- --ignored`.
 
-CI also checks DCO sign-off on every pull request commit (`scripts/check-dco.sh`) and scans the full history for secrets with [gitleaks](https://github.com/gitleaks/gitleaks).
+CI also checks DCO sign-off on every pull request commit (`scripts/check-dco.sh`), fails a pull request that changes an absolute rule, `LICENSE`, or `GOVERNANCE.md` until its body references an issue open for at least 7 days (`scripts/check-governance.sh`), and scans the full history for secrets with [gitleaks](https://github.com/gitleaks/gitleaks).
 
 Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later` (`#` in shell scripts, after the shebang).
 

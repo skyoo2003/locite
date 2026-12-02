@@ -145,6 +145,9 @@ main,
 	color: var(--fg-primary);
 }
 .wordmark {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-8);
 	font-weight: 700;
 	font-size: var(--text-title3-size);
 	color: var(--fg-primary);
