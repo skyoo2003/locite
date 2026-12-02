@@ -4,6 +4,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-03
+
 ### Added
 
 - Reranking: a local cross-encoder reorders the top 5 hybrid hits. Install mmarco-mMiniLMv2-L12-H384-v1 or bge-reranker-v2-m3 in Settings > Models, and turn it off with **Rank results**.
@@ -12,6 +14,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- A new app icon: one page with a highlighted excerpt and a [1] badge, like the source chip on every result.
 - Chunks are embedded with their file name and section path.
 - Switching the embedding model deletes every stored vector, so old and new vectors never mix.
 - The existing index is rebuilt once after updating, so keyword results may miss a document until it is reindexed.
@@ -56,6 +59,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/skyoo2003/locite/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/skyoo2003/locite/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/skyoo2003/locite/releases/tag/v0.1.0
