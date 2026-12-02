@@ -11,4 +11,4 @@ Locite is maintained by one person in limited time, so support has fixed limits.
 | Questions | GitHub issues. There is no email or chat support. |
 | Forks and self-built copies | Not supported. See [docs/building.md](docs/building.md) to build your own. |
 
-Sponsoring pays for maintenance time. It does not buy priority support or extra features.
+Sponsorships go to maintaining the project. Thank you for your support. Whether or not you sponsor, you get the same support and the same features as everyone else.
