@@ -51,7 +51,10 @@ for (const page of ["index.html", "privacy.html"]) {
 
 copyFileSync(new URL("src/ui/tokens.css", root), new URL("tokens.css", out));
 copyFileSync(new URL("site/src/site.css", root), new URL("site.css", out));
+// The app icon: SVG for sharp tabs, PNG for browsers without SVG favicons, 256px for iOS home screens.
+copyFileSync(new URL("src-tauri/icons/icon.svg", root), new URL("icon.svg", out));
 copyFileSync(new URL("src-tauri/icons/128x128.png", root), new URL("icon.png", out));
+copyFileSync(new URL("src-tauri/icons/128x128@2x.png", root), new URL("apple-touch-icon.png", out));
 for (const f of readdirSync(new URL("site/assets/", root))) {
   if (f.endsWith(".mp4")) copyFileSync(new URL(`site/assets/${f}`, root), new URL(`assets/${f}`, out));
 }
