@@ -78,7 +78,11 @@ export type Hint = { keys: ShortcutKeys; label: MessageKey };
 
 const TAB = { key: "Tab" };
 
-export function footerHints(body: Body, preview: boolean, asking = false): Hint[] {
+/** Neighboring chunks the preview shows on each side at most; `expand_context` caps at the same. */
+export const MAX_CONTEXT = 3;
+
+/** `preview`: chunks of context shown on each side, 0 while the preview is closed. */
+export function footerHints(body: Body, preview: number, asking = false): Hint[] {
 	if (body.kind === "modelMissing")
 		return [{ keys: accelKeys(SHORTCUTS.open.accel), label: "quick.keys.settings" }];
 	if (asking)
@@ -91,12 +95,40 @@ export function footerHints(body: Body, preview: boolean, asking = false): Hint[
 		{ keys: accelKeys(SHORTCUTS.open.accel), label: "search.keys.open" },
 		{ keys: accelKeys(SHORTCUTS.reveal.accel), label: "search.keys.reveal" },
 		{ keys: accelKeys(SHORTCUTS.copy.accel), label: "search.keys.copy" },
-		preview
-			? { keys: { key: "ArrowLeft" }, label: "quick.keys.hidePreview" }
-			: { keys: { key: "ArrowRight" }, label: "quick.keys.preview" },
+		...(preview === 0
+			? [{ keys: { key: "ArrowRight" }, label: "quick.keys.preview" } as const]
+			: preview < MAX_CONTEXT
+				? [{ keys: { key: "ArrowRight" }, label: "quick.keys.expand" } as const]
+				: []),
+		...(preview > 0
+			? [
+					{
+						keys: { key: "ArrowLeft" },
+						label: preview > 1 ? "quick.keys.lessContext" : "quick.keys.hidePreview",
+					} as const,
+				]
+			: []),
 		{ keys: TAB, label: "quick.keys.askMode" },
 	];
 }
+
+/** Every quick-search key, for the ⌘/ sheet. A row may list more than one key. */
+export const QUICK_KEYS: Array<{ keys: ShortcutKeys[]; label: MessageKey }> = [
+	{
+		keys: [{ key: "ArrowUp" }, { key: "ArrowDown" }],
+		label: "quick.keys.select",
+	},
+	{ keys: [accelKeys(SHORTCUTS.open.accel)], label: "search.keys.open" },
+	{ keys: [accelKeys(SHORTCUTS.reveal.accel)], label: "search.keys.reveal" },
+	{ keys: [accelKeys(SHORTCUTS.copy.accel)], label: "search.keys.copy" },
+	{ keys: [{ key: "ArrowRight" }, { key: " " }], label: "quick.keys.expand" },
+	{ keys: [{ key: "ArrowLeft" }], label: "quick.keys.less" },
+	{ keys: [TAB], label: "quick.keys.askMode" },
+	{ keys: [{ key: "/" }], label: "quick.keys.commands" },
+	{ keys: [{ key: "Backspace" }], label: "quick.keys.removeFilter" },
+	{ keys: [{ key: "Escape" }], label: "quick.keys.close" },
+	{ keys: [accelKeys(SHORTCUTS.help.accel)], label: "quick.shortcuts" },
+];
 
 /** The words the backend highlighted in a hit's snippet, each once. */
 export function matchedTerms(hit: SearchHit): string[] {

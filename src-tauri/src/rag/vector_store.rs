@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::types::ToSql;
-use rusqlite::OptionalExtension;
 
 use super::error::RagError;
 use crate::ingest::chunker::Chunk;
@@ -358,75 +357,137 @@ impl Db {
         Ok(Some(sum.into_iter().map(|s| s / n).collect()))
     }
 
-    /// The chunk's text with the text around it in the same document, for a preview. Chunks
-    /// overlap, so the neighbors keep only what the chunk itself does not hold. None if gone, or
-    /// if its folder is disabled, as search leaves those out.
-    pub fn chunk_context(&self, id: ChunkId) -> Result<Option<ChunkContext>, RagError> {
-        type Row = (
-            String,
-            i64,
-            i64,
-            Option<(String, i64)>,
-            Option<(String, i64)>,
-        );
-        let row: Option<Row> = self.read(|c| {
+    /// The chunk joined with up to `before` and `after` neighbors of its document (at most
+    /// [`MAX_CONTEXT_CHUNKS`] each), for a preview. None if gone, or if its folder is disabled,
+    /// as search leaves those out.
+    pub fn expand_context(
+        &self,
+        id: ChunkId,
+        before: u32,
+        after: u32,
+    ) -> Result<Option<ExpandedContext>, RagError> {
+        let rows: Vec<ContextChunk> = self.read(|c| {
             c.prepare_cached(
-                "SELECT c.text, c.start_offset, c.end_offset, p.text, p.start_offset,
-                        n.text, n.start_offset
+                "SELECT n.start_offset, n.end_offset, n.page, n.text, n.id = c.id
                  FROM chunks c
                  JOIN documents d ON d.id = c.doc_id
-                 LEFT JOIN chunks p ON p.doc_id = c.doc_id AND p.chunk_index = c.chunk_index - 1
-                 LEFT JOIN chunks n ON n.doc_id = c.doc_id AND n.chunk_index = c.chunk_index + 1
+                 JOIN chunks n ON n.doc_id = c.doc_id
+                  AND n.chunk_index BETWEEN c.chunk_index - ?2 AND c.chunk_index + ?3
                  WHERE c.id = ?1
-                   AND d.folder_id IN (SELECT id FROM folders WHERE enabled = 1)",
+                   AND d.folder_id IN (SELECT id FROM folders WHERE enabled = 1)
+                 ORDER BY n.chunk_index",
             )?
-            .query_row([id.0], |r| {
-                let prev: Option<String> = r.get(3)?;
-                let next: Option<String> = r.get(5)?;
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    prev.map(|t| (t, r.get(4).unwrap_or(0))),
-                    next.map(|t| (t, r.get(6).unwrap_or(0))),
-                ))
-            })
-            .optional()
+            .query_map(
+                rusqlite::params![
+                    id.0,
+                    before.min(MAX_CONTEXT_CHUNKS),
+                    after.min(MAX_CONTEXT_CHUNKS)
+                ],
+                |r| {
+                    Ok(ContextChunk {
+                        start: r.get(0)?,
+                        end: r.get(1)?,
+                        page: r.get(2)?,
+                        text: r.get(3)?,
+                        hit: r.get(4)?,
+                    })
+                },
+            )?
+            .collect()
         })?;
-        Ok(row.map(|(text, start, end, prev, next)| {
-            // Offsets count chars, and a chunk's text is the document's chars start..end.
-            let chars = |t: &str| t.chars().count() as i64;
-            let before = prev.and_then(|(t, ps)| {
-                let keep = (start - ps).clamp(0, chars(&t)) as usize;
-                non_empty(t.chars().take(keep).collect())
-            });
-            let after = next.and_then(|(t, ns)| {
-                let skip = (end - ns).clamp(0, chars(&t)) as usize;
-                non_empty(t.chars().skip(skip).collect())
-            });
-            ChunkContext {
-                before,
-                text,
-                after,
-            }
-        }))
+        Ok(join_chunks(&rows))
     }
 }
 
-fn non_empty(s: String) -> Option<String> {
-    (!s.trim().is_empty()).then_some(s)
+/// Neighbors `expand_context` joins on each side at most.
+pub const MAX_CONTEXT_CHUNKS: u32 = 3;
+
+struct ContextChunk {
+    /// `char` offsets into the document text, as the chunker set them.
+    start: i64,
+    end: i64,
+    page: Option<u32>,
+    text: String,
+    hit: bool,
 }
 
-/// A hit's chunk with its neighbors' text, for the quick-search preview.
+/// Joins chunks in document order. Each overlap is kept once, so the text reads as the
+/// document did; a gap between chunks (only whitespace, which no chunk holds) becomes one `\n`.
+fn join_chunks(parts: &[ContextChunk]) -> Option<ExpandedContext> {
+    let hit_at = parts.iter().position(|p| p.hit)?;
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let mut out = ExpandedContext {
+        text: String::new(),
+        hit: (0, 0),
+        start_page: parts[0].page,
+        page_breaks: Vec::new(),
+        before: hit_at as u32,
+        after: (parts.len() - hit_at - 1) as u32,
+    };
+    let mut len = 0;
+    let mut page = parts[0].page;
+    let mut emitted_to: Option<i64> = None;
+    for (i, p) in parts.iter().enumerate() {
+        let chars = p.text.chars().count();
+        let skip = match emitted_to {
+            Some(end) if p.start > end => {
+                out.text.push('\n');
+                len += 1;
+                0
+            }
+            Some(end) => (end - p.start).clamp(0, chars as i64) as usize,
+            None => 0,
+        };
+        if p.page != page {
+            out.page_breaks.push(PageBreak {
+                at: len,
+                page: p.page,
+            });
+            page = p.page;
+        }
+        let (overlap, rest) = p.text.split_at(
+            p.text
+                .char_indices()
+                .nth(skip)
+                .map_or(p.text.len(), |(b, _)| b),
+        );
+        if i == hit_at {
+            // The overlap is the end of the text already out, so the chunk starts there.
+            out.hit.0 = len - utf16(overlap);
+        }
+        out.text.push_str(rest);
+        len += utf16(rest);
+        if i == hit_at {
+            out.hit.1 = len;
+        }
+        emitted_to = Some(emitted_to.map_or(p.end, |e| e.max(p.end)));
+    }
+    Some(out)
+}
+
+/// A hit's chunk joined with its neighbors' text, for the preview and a copy with context.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ChunkContext {
-    /// The part of the previous chunk before this one starts.
-    pub before: Option<String>,
+pub struct ExpandedContext {
     pub text: String,
-    /// The part of the next chunk after this one ends.
-    pub after: Option<String>,
+    /// `[start, end)` of the hit's own chunk in `text`, in UTF-16 code units.
+    pub hit: (u32, u32),
+    /// The page `text` starts on; None for a document without pages.
+    pub start_page: Option<u32>,
+    /// Where `text` moves to another page, in order.
+    pub page_breaks: Vec<PageBreak>,
+    /// Neighbors joined on each side; fewer than asked at the document's start or end.
+    pub before: u32,
+    pub after: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PageBreak {
+    /// UTF-16 offset in `text` where the page starts.
+    pub at: u32,
+    pub page: Option<u32>,
 }
 
 #[cfg(test)]
@@ -528,46 +589,162 @@ mod tests {
         FakeEmbedder.embed_query(text).unwrap()
     }
 
+    fn part(start: i64, text: &str, page: Option<u32>, hit: bool) -> ContextChunk {
+        ContextChunk {
+            start,
+            end: start + text.chars().count() as i64,
+            page,
+            text: text.into(),
+            hit,
+        }
+    }
+
     #[test]
-    fn chunk_context_drops_the_overlap_with_its_neighbors() {
+    fn join_keeps_each_overlap_once_and_marks_the_hit_in_utf16() {
+        // Document "가나 😀다 라마 바사": chunks overlap by one word.
+        let parts = [
+            part(0, "가나 😀다", None, false),
+            part(3, "😀다 라마", None, true),
+            part(6, "라마 바사", None, false),
+        ];
+        let ctx = join_chunks(&parts).unwrap();
+        assert_eq!(ctx.text, "가나 😀다 라마 바사");
+        // "가나 " is 3 code units; "😀다 라마" is 6 (the emoji takes two).
+        assert_eq!(ctx.hit, (3, 9));
+        let units: Vec<u16> = ctx.text.encode_utf16().collect();
+        assert_eq!(String::from_utf16_lossy(&units[3..9]), "😀다 라마");
+        assert_eq!((ctx.before, ctx.after, ctx.page_breaks.len()), (1, 1, 0));
+    }
+
+    #[test]
+    fn join_at_the_documents_first_and_last_chunk() {
+        let first = join_chunks(&[
+            part(0, "aaaa bbbb", None, true),
+            part(5, "bbbb cccc", None, false),
+        ])
+        .unwrap();
+        assert_eq!((first.text.as_str(), first.hit), ("aaaa bbbb cccc", (0, 9)));
+        assert_eq!((first.before, first.after), (0, 1));
+        let last = join_chunks(&[
+            part(0, "aaaa bbbb", None, false),
+            part(5, "bbbb cccc", None, true),
+        ])
+        .unwrap();
+        assert_eq!((last.text.as_str(), last.hit), ("aaaa bbbb cccc", (5, 14)));
+        assert_eq!((last.before, last.after), (1, 0));
+        let alone = join_chunks(&[part(0, "only", Some(1), true)]).unwrap();
+        assert_eq!(
+            (alone.text.as_str(), alone.hit, alone.start_page),
+            ("only", (0, 4), Some(1))
+        );
+        assert_eq!(join_chunks(&[part(0, "no hit", None, false)]), None);
+    }
+
+    #[test]
+    fn a_page_change_is_a_break_after_the_gap() {
+        let ctx = join_chunks(&[
+            part(0, "end of one.", Some(1), false),
+            part(12, "start of two", Some(2), true),
+        ])
+        .unwrap();
+        assert_eq!(ctx.text, "end of one.\nstart of two");
+        assert_eq!(
+            ctx.page_breaks,
+            vec![PageBreak {
+                at: 12,
+                page: Some(2)
+            }]
+        );
+        assert_eq!((ctx.start_page, ctx.hit), (Some(1), (12, 24)));
+    }
+
+    /// A PDF-like document: two long pages and a short one, chunked as the app chunks it.
+    fn chunked_doc(db: &Db, d: DocId) -> (String, Vec<ChunkId>) {
+        use crate::ingest::chunker::{chunk, doc_text, CharApprox, ChunkerConfig};
+        use crate::ingest::parser::{DocKind, DocMeta, Locator, ParsedDocument, TextUnit};
+        let page = |n: u32, words: usize| TextUnit {
+            locator: Locator::Page(n),
+            text: (0..words)
+                .map(|i| format!("Clause {n}.{i} binds the 계약 parties."))
+                .collect::<Vec<_>>()
+                .join(" "),
+            spans: Vec::new(),
+        };
+        let parsed = ParsedDocument {
+            kind: DocKind::Pdf,
+            units: vec![page(1, 80), page(2, 80), page(3, 4)],
+            meta: DocMeta {
+                title: None,
+                created: None,
+                modified: None,
+            },
+            pages: Vec::new(),
+        };
+        let cs = chunk(d, &parsed, &ChunkerConfig::default(), &CharApprox);
+        let texts: Vec<&str> = cs.iter().map(|c| c.text.as_str()).collect();
+        db.upsert_document_chunks(d, &cs, &embed(&texts)).unwrap();
+        let ids = db
+            .read(|c| {
+                c.prepare("SELECT id FROM chunks WHERE doc_id = ?1 ORDER BY chunk_index")?
+                    .query_map([d.0], |r| r.get(0).map(ChunkId))?
+                    .collect()
+            })
+            .unwrap();
+        (doc_text(&parsed), ids)
+    }
+
+    #[test]
+    fn expanded_text_matches_the_original_document() {
         let (_dir, db) = temp_db();
         let f = folder(&db, "/f");
-        let d = doc(&db, f, "a.txt", "txt", 1);
-        // Document "aaaa bbbb cccc dddd": chunks overlap by one word.
-        let spans = [
-            (0, 9, "aaaa bbbb"),
-            (5, 14, "bbbb cccc"),
-            (10, 19, "cccc dddd"),
-        ];
-        let mut cs = chunks(d, &["x", "y", "z"]);
-        for (c, (a, b, t)) in cs.iter_mut().zip(spans) {
-            (c.start_offset, c.end_offset, c.text) = (a, b, t.to_string());
+        let d = doc(&db, f, "a.pdf", "pdf", 1);
+        let (original, ids) = chunked_doc(&db, d);
+        let n = ids.len();
+        assert!((5..=7).contains(&n), "{n} chunks");
+
+        // Three on each side of the middle chunk cover the whole document.
+        let mid = db.expand_context(ids[n / 2], 3, 3).unwrap().unwrap();
+        assert_eq!(mid.text, original);
+        assert_eq!(mid.start_page, Some(1));
+        let pages: Vec<Option<u32>> = mid.page_breaks.iter().map(|b| b.page).collect();
+        assert_eq!(pages, vec![Some(2), Some(3)]);
+        for b in &mid.page_breaks {
+            let units: Vec<u16> = mid.text.encode_utf16().collect();
+            let rest = String::from_utf16(&units[b.at as usize..]).unwrap();
+            assert!(rest.starts_with(&format!("Clause {}.0 ", b.page.unwrap())));
         }
-        let texts: Vec<&str> = spans.iter().map(|s| s.2).collect();
-        db.upsert_document_chunks(d, &cs, &embed(&texts)).unwrap();
-        let id = |i: i64| {
-            ChunkId(
-                db.read(|c| {
-                    c.query_row("SELECT id FROM chunks WHERE chunk_index = ?1", [i], |r| {
+
+        // Every chunk's own range is its exact text, and nothing reaches past the document.
+        for (i, &id) in ids.iter().enumerate() {
+            let ctx = db.expand_context(id, 9, 9).unwrap().unwrap();
+            let own: String = db
+                .read(|c| {
+                    c.query_row("SELECT text FROM chunks WHERE id = ?1", [id.0], |r| {
                         r.get(0)
                     })
                 })
-                .unwrap(),
-            )
-        };
-
-        let mid = db.chunk_context(id(1)).unwrap().unwrap();
-        assert_eq!(mid.before.as_deref(), Some("aaaa "));
-        assert_eq!(mid.text, "bbbb cccc");
-        assert_eq!(mid.after.as_deref(), Some(" dddd"));
-        let first = db.chunk_context(id(0)).unwrap().unwrap();
+                .unwrap();
+            let units: Vec<u16> = ctx.text.encode_utf16().collect();
+            assert_eq!(
+                String::from_utf16(&units[ctx.hit.0 as usize..ctx.hit.1 as usize]).unwrap(),
+                own
+            );
+            assert_eq!(ctx.before as usize, i.min(3), "chunk {i}");
+            assert_eq!(ctx.after as usize, (n - 1 - i).min(3), "chunk {i}");
+            assert!(original.contains(&ctx.text), "chunk {i}");
+        }
+        let first = db.expand_context(ids[0], 1, 1).unwrap().unwrap();
+        assert!(original.starts_with(&first.text));
+        let last = db.expand_context(ids[n - 1], 1, 1).unwrap().unwrap();
+        assert!(original.ends_with(&last.text));
         assert_eq!(
-            (first.before, first.after.as_deref()),
-            (None, Some(" cccc"))
+            (last.after, last.hit.1 as usize),
+            (0, last.text.encode_utf16().count())
         );
-        assert_eq!(db.chunk_context(ChunkId(9999)).unwrap(), None);
+
+        assert_eq!(db.expand_context(ChunkId(9999), 1, 1).unwrap(), None);
         db.set_folder_enabled(f, false).unwrap();
-        assert_eq!(db.chunk_context(id(1)).unwrap(), None);
+        assert_eq!(db.expand_context(ids[0], 1, 1).unwrap(), None);
     }
 
     #[test]

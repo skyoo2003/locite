@@ -86,28 +86,31 @@ describe("groupHits", () => {
 describe("footerHints", () => {
 	it("offers the hit actions only when there are hits", () => {
 		const hits = panelBody("x", done("x", [hit(1)]));
-		expect(footerHints(hits, false).map((h) => h.label)).toEqual([
+		expect(footerHints(hits, 0).map((h) => h.label)).toEqual([
 			"search.keys.open",
 			"search.keys.reveal",
 			"search.keys.copy",
 			"quick.keys.preview",
 			"quick.keys.askMode",
 		]);
-		expect(footerHints(hits, true)).toContainEqual({
-			keys: { key: "ArrowLeft" },
-			label: "quick.keys.hidePreview",
-		});
-		expect(footerHints({ kind: "tips" }, false).map((h) => h.label)).toEqual([
+		const arrows = (level: number) =>
+			footerHints(hits, level)
+				.filter((h) => h.keys.key.startsWith("Arrow"))
+				.map((h) => h.label);
+		expect(arrows(1)).toEqual(["quick.keys.expand", "quick.keys.hidePreview"]);
+		expect(arrows(2)).toEqual(["quick.keys.expand", "quick.keys.lessContext"]);
+		expect(arrows(3)).toEqual(["quick.keys.lessContext"]);
+		expect(footerHints({ kind: "tips" }, 0).map((h) => h.label)).toEqual([
 			"quick.keys.askMode",
 		]);
-		expect(footerHints({ kind: "modelMissing" }, false).map((h) => h.label)).toEqual([
+		expect(footerHints({ kind: "modelMissing" }, 0).map((h) => h.label)).toEqual([
 			"quick.keys.settings",
 		]);
 	});
 
 	it("offers asking and going back to search in Q&A", () => {
 		const hits = panelBody("x", done("x", [hit(1)]));
-		expect(footerHints(hits, false, true).map((h) => h.label)).toEqual([
+		expect(footerHints(hits, 0, true).map((h) => h.label)).toEqual([
 			"quick.keys.ask",
 			"quick.keys.search",
 		]);

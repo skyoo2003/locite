@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Keyboard, ListFilter, Search } from "lucide-react";
+import { Keyboard, ListFilter, Search, SquareSlash } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
 import {
 	type KeyboardEvent,
@@ -15,9 +15,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { t } from "../i18n";
+import { type MessageKey, t } from "../i18n";
 import type { Answer } from "../ipc/Answer";
 import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
+import type { FilterChip } from "../ipc/FilterChip";
+import type { FilterSuggestion } from "../ipc/FilterSuggestion";
 import type { IndexProgress } from "../ipc/IndexProgress";
 import type { IndexStatus } from "../ipc/IndexStatus";
 import type { QueryFilter } from "../ipc/QueryFilter";
@@ -28,7 +30,9 @@ import {
 	type Body,
 	footerHints,
 	groupHits,
+	MAX_CONTEXT,
 	panelBody,
+	QUICK_KEYS,
 	type Shown,
 } from "../quickSearch";
 import {
@@ -44,12 +48,21 @@ import { Button } from "../ui/Button";
 import { KeyboardShortcut } from "../ui/KeyboardShortcut";
 import { SearchField } from "../ui/SearchField";
 import { Skeleton } from "../ui/Skeleton";
-import { Tag } from "../ui/Tag";
 import { Toast, ToastProvider } from "../ui/Toast";
 import { QuickAnswer } from "./QuickAnswer";
 import { QuickPreview } from "./QuickPreview";
 import { LiveRegion } from "../ui/LiveRegion";
 import { SearchResultCard } from "../components/SearchResultCard";
+import { FilterChipTag } from "./FilterChipTag";
+import {
+	activeOperator,
+	chipQuery,
+	finishedToken,
+	matchSuggestions,
+	type PaletteItem,
+	paletteItems,
+	withChip,
+} from "./filterInput";
 import "./quick-search.css";
 
 // Must match `ingest::queue::PROGRESS_EVENT` and `desktop::AIR_GAP_EVENT`.
@@ -57,12 +70,29 @@ const PROGRESS_EVENT = "index://progress";
 const AIR_GAP_EVENT = "settings://air-gap";
 // Must match `rag::synthesizer::RESULTS_EVENT`.
 const RESULTS_EVENT = "answer://results";
+// Must match `desktop::QUICK_SHORTCUTS_EVENT`: Help › Keyboard Shortcuts (⌘/) while this has focus.
+const SHORTCUTS_EVENT = "quick://shortcuts";
 const COPIED_MS = 1500;
 
 const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
 
+const presetLabel = (s: FilterSuggestion) =>
+	s.preset
+		? t(`filter.preset.${s.chip.filter.key}.${s.preset}` as MessageKey)
+		: `${t(`filter.${s.chip.filter.key}`)}: ${s.chip.filter.value}`;
+
 export function QuickSearchModal() {
+	/** The field's free text; operators the user finished typing live in `chips`. */
 	const [query, setQuery] = useState("");
+	const [chips, setChips] = useState<FilterChip[]>([]);
+	const [suggestions, setSuggestions] = useState<FilterSuggestion[]>([]);
+	/** The highlighted row of whichever list is open: suggestions or "/" commands. */
+	const [option, setOption] = useState(0);
+	const [sheet, setSheet] = useState(false);
+	/** Chunks of context shown on each side of the previewed hit, and which hit that is. */
+	const [expansion, setExpansion] = useState({ chunkId: -1, level: 1 });
+	/** ⌘C on a preview asks whether to copy the expanded text too. */
+	const [copyChoice, setCopyChoice] = useState(false);
 	const [update, setUpdate] = useState<SearchUpdate<Shown>>({ kind: "idle" });
 	const [selected, setSelected] = useState(0);
 	const [preview, setPreview] = useState(false);
@@ -89,7 +119,9 @@ export function QuickSearchModal() {
 			),
 		[],
 	);
-	useEffect(() => searcher.set(query), [searcher, query]);
+	const palette = query.startsWith("/");
+	const fullQuery = palette ? "" : chipQuery(chips, query);
+	useEffect(() => searcher.set(fullQuery), [searcher, fullQuery]);
 
 	// The cards become the results the answer is built from, so each citation has its card.
 	useEffect(() => {
@@ -99,7 +131,9 @@ export function QuickSearchModal() {
 				kind: "done",
 				result: { query: askedQuery.current, results: payload.results },
 			});
-			setSelected((i) => Math.max(0, Math.min(i, payload.results.hits.length - 1)));
+			setSelected((i) =>
+				Math.max(0, Math.min(i, payload.results.hits.length - 1)),
+			);
 		});
 		return () => void un.then((f) => f());
 	}, []);
@@ -110,9 +144,10 @@ export function QuickSearchModal() {
 	};
 
 	const startAsking = () => {
-		if (!query.trim()) return;
+		if (!fullQuery.trim()) return;
 		stopAsking();
 		const id = askId.current;
+		const query = fullQuery;
 		askedQuery.current = query;
 		setAsk({ kind: "running" });
 		invoke<Answer>("ask", {
@@ -134,7 +169,13 @@ export function QuickSearchModal() {
 	// The window is created once and shown on each shortcut. Select the last query so typing
 	// replaces it, and replay the entrance.
 	useEffect(() => {
+		const loadSuggestions = () =>
+			void invoke<FilterSuggestion[]>("suggest_filters", {
+				utcOffsetMinutes: -new Date().getTimezoneOffset(),
+			}).then(setSuggestions, () => {});
+		loadSuggestions();
 		const onFocus = () => {
+			loadSuggestions();
 			input.current?.select();
 			const el = panel.current;
 			if (!el) return;
@@ -172,16 +213,26 @@ export function QuickSearchModal() {
 			setPending(count(e.payload)),
 		);
 		const air = listen<boolean>(AIR_GAP_EVENT, (e) => setAirGap(e.payload));
+		const keys = listen(SHORTCUTS_EVENT, () => setSheet((open) => !open));
 		return () => {
 			void progress.then((f) => f());
 			void air.then((f) => f());
+			void keys.then((f) => f());
 		};
 	}, []);
 
-	const body = panelBody(query, update);
+	const body = panelBody(fullQuery, update);
 	const hits = body.kind === "hits" ? body.shown.results.hits : [];
 	const current: SearchHit | undefined = hits[selected];
 	const showPreview = preview && current !== undefined;
+	const level = expansion.chunkId === current?.chunkId ? expansion.level : 1;
+	const setLevel = (n: number) =>
+		current && setExpansion({ chunkId: current.chunkId, level: n });
+	const op = palette ? null : activeOperator(query);
+	const suggested = op ? matchSuggestions(suggestions, op, chips) : [];
+	const commands = palette ? paletteItems(airGap, query.slice(1), t) : [];
+	const options = palette ? commands.length : suggested.length;
+	const active = Math.min(option, Math.max(options - 1, 0));
 	const filters =
 		body.kind === "hits" || body.kind === "noResults"
 			? body.shown.results.filters
@@ -204,14 +255,22 @@ export function QuickSearchModal() {
 		stopAsking();
 		setAsk(null);
 		setQuery("");
+		setChips([]);
+		setSheet(false);
+		setCopyChoice(false);
 		setPreview(false);
 		setActionError(null);
 		void invoke("hide_window");
 	};
 
-	const act = async (cmd: "open" | "reveal" | "copy", hit: SearchHit) => {
+	const act = async (
+		cmd: "open" | "reveal" | "copy",
+		hit: SearchHit,
+		context = 0,
+	) => {
+		setCopyChoice(false);
 		try {
-			await actOnHit(cmd, hit);
+			await actOnHit(cmd, hit, context);
 			setActionError(null);
 			if (cmd === "open") hide();
 			if (cmd === "copy") setCopied(true);
@@ -223,37 +282,127 @@ export function QuickSearchModal() {
 	// Settings takes focus, and the blur hides this panel (desktop.rs).
 	const openModels = () => void invoke("open_settings", { pane: "models" });
 
+	const acceptSuggestion = (s: FilterSuggestion) => {
+		setChips((c) => withChip(c, s.chip));
+		setQuery((q) => (op ? q.slice(0, op.start) : q));
+		setOption(0);
+	};
+
+	const runCommand = (item: PaletteItem) => {
+		setQuery("");
+		setOption(0);
+		if (item.command === "ask") return setAsk({ kind: "idle" });
+		// Add Folder and Compare bring the library forward, and this panel hides on the blur.
+		void invoke("run_palette_command", { command: item.command }).catch(() =>
+			setActionError(t("palette.failed")),
+		);
+	};
+
+	/** A typed operator followed by a space becomes a chip once Rust accepts it. */
+	const chipFinishedToken = (value: string) => {
+		const done = value.startsWith("/") ? null : finishedToken(value);
+		if (!done) return;
+		void invoke<FilterChip | null>("parse_filter", { token: done.token }).then(
+			(chip) => {
+				if (!chip) return;
+				const typed = done.before + done.token;
+				setChips((c) => withChip(c, chip));
+				setQuery((q) =>
+					q.startsWith(typed)
+						? done.before + q.slice(typed.length).trimStart()
+						: q,
+				);
+			},
+			() => {},
+		);
+	};
+
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
 		// Keys during IME composition (Korean, Japanese) belong to the IME.
 		if (e.nativeEvent.isComposing) return;
 		const el = e.currentTarget;
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+		if (sheet && e.key === "Escape") {
+			e.preventDefault();
+			e.stopPropagation();
+			setSheet(false);
+			return;
+		}
+		if (copyChoice && current) {
+			if (
+				e.key === "Escape" ||
+				(e.key === "Enter" && plain) ||
+				keyCommand(e, false) === "copy"
+			) {
+				e.preventDefault();
+				e.stopPropagation();
+				if (e.key === "Escape") setCopyChoice(false);
+				else void act("copy", current, e.key === "Enter" ? level : 0);
+				return;
+			}
+		}
+		if (options > 0 && plain && !e.shiftKey) {
+			if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+				e.preventDefault();
+				const step = e.key === "ArrowDown" ? 1 : -1;
+				setOption((active + step + options) % options);
+				return;
+			}
+			if (e.key === "Enter" || (e.key === "Tab" && !palette)) {
+				e.preventDefault();
+				const s = suggested[active];
+				const c = commands[active];
+				if (palette && c) runCommand(c);
+				else if (s) acceptSuggestion(s);
+				return;
+			}
+		}
+		if (
+			e.key === "Backspace" &&
+			chips.length > 0 &&
+			el.selectionStart === 0 &&
+			el.selectionEnd === 0
+		) {
+			e.preventDefault();
+			setChips((c) => c.slice(0, -1));
+			return;
+		}
 		if (e.key === "Tab" && plain && !e.shiftKey) {
 			e.preventDefault();
 			if (ask) stopAsking();
 			setAsk(ask ? null : { kind: "idle" });
 			return;
 		}
-		if (e.key === "Enter" && plain && !e.shiftKey && ask && body.kind !== "modelMissing") {
+		if (
+			e.key === "Enter" &&
+			plain &&
+			!e.shiftKey &&
+			ask &&
+			body.kind !== "modelMissing"
+		) {
 			e.preventDefault();
 			startAsking();
 			return;
 		}
-		// → opens the preview only once the caret is at the end, so it still moves the caret.
+		// → opens the preview only once the caret is at the end, so it still moves the caret; on
+		// an open preview it shows one more chunk on each side.
 		if (
 			e.key === "ArrowRight" &&
 			plain &&
 			current &&
-			!preview &&
-			el.selectionEnd === el.value.length
+			el.selectionEnd === el.value.length &&
+			(!preview || level < MAX_CONTEXT)
 		) {
 			e.preventDefault();
-			setPreview(true);
+			if (preview) setLevel(level + 1);
+			else setPreview(true);
 			return;
 		}
 		if (e.key === "ArrowLeft" && plain && preview) {
 			e.preventDefault();
-			setPreview(false);
+			setCopyChoice(false);
+			if (level > 1) setLevel(level - 1);
+			else setPreview(false);
 			return;
 		}
 		if (e.key === "Enter" && body.kind === "modelMissing") {
@@ -265,7 +414,7 @@ export function QuickSearchModal() {
 			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey },
 			el.selectionStart !== el.selectionEnd,
 		);
-		if (cmd === "close") return hide();
+		if (cmd === "close") return palette ? undefined : hide();
 		if (cmd === "up" || cmd === "down") {
 			e.preventDefault();
 			setSelected((i) => moveSelection(i, cmd, hits.length));
@@ -273,6 +422,8 @@ export function QuickSearchModal() {
 		}
 		if (!cmd || !current) return;
 		e.preventDefault();
+		// The preview shows more than the passage, so a copy asks which to take.
+		if (cmd === "copy" && showPreview) return setCopyChoice(true);
 		void act(cmd, current);
 	};
 
@@ -295,7 +446,9 @@ export function QuickSearchModal() {
 						value={query}
 						onChange={(v) => {
 							setQuery(v);
+							setOption(0);
 							setActionError(null);
+							chipFinishedToken(v);
 							// An answer belongs to the question it was asked for.
 							if (ask && ask.kind !== "idle" && ask.kind !== "llmMissing") {
 								stopAsking();
@@ -303,14 +456,32 @@ export function QuickSearchModal() {
 							}
 						}}
 						clearLabel={t("ui.clear")}
-						chips={filters.map((f) => (
-							<Tag key={`${f.key}:${f.value}`} label={filterLabel(f)} />
+						chips={chips.map((c) => (
+							<FilterChipTag
+								key={c.text}
+								chip={c}
+								removeLabel={t("search.removeFilter", { filter: c.text })}
+								onChange={(next) =>
+									setChips((all) =>
+										next
+											? all.map((x) => (x.text === c.text ? next : x))
+											: all.filter((x) => x.text !== c.text),
+									)
+								}
+								onDone={() => input.current?.focus()}
+							/>
 						))}
 						role="combobox"
-						aria-expanded={hits.length > 0}
+						aria-expanded={options > 0 || hits.length > 0}
 						aria-label={t("search.label")}
-						aria-controls="results"
-						aria-activedescendant={current ? `hit-${selected}` : undefined}
+						aria-controls={options > 0 ? "quick-options" : "results"}
+						aria-activedescendant={
+							options > 0
+								? `option-${active}`
+								: current
+									? `hit-${selected}`
+									: undefined
+						}
 						placeholder={t(ask ? "ask.placeholder" : "search.placeholder")}
 						autoFocus
 						onKeyDown={onKeyDown}
@@ -325,6 +496,63 @@ export function QuickSearchModal() {
 					)}
 				</div>
 				<div className="quick-body">
+					{sheet && (
+						<section className="quick-sheet" aria-label={t("quick.shortcuts")}>
+							<h2 className="quick-group">{t("quick.shortcuts")}</h2>
+							<dl>
+								{QUICK_KEYS.map((row) => (
+									<div key={row.label} className="quick-sheet-row">
+										<dt>{t(row.label)}</dt>
+										<dd>
+											{row.keys.map((k) => (
+												<KeyboardShortcut key={k.key} keys={k} />
+											))}
+										</dd>
+									</div>
+								))}
+							</dl>
+						</section>
+					)}
+					{!sheet && options > 0 && (
+						<div
+							id="quick-options"
+							role="listbox"
+							className="quick-options"
+							aria-label={t(palette ? "palette.label" : "filter.suggestions")}
+						>
+							{palette
+								? commands.map((c, i) => (
+										<QuickOption
+											key={c.id}
+											index={i}
+											selected={i === active}
+											onPick={() => runCommand(c)}
+										>
+											{t(c.label)}
+										</QuickOption>
+									))
+								: suggested.map((s, i) => (
+										<QuickOption
+											key={s.chip.text}
+											index={i}
+											selected={i === active}
+											onPick={() => acceptSuggestion(s)}
+										>
+											{presetLabel(s)}
+											<span className="quick-option-note">
+												{s.count !== null
+													? t("filter.files", { count: s.count })
+													: s.preset
+														? s.chip.text
+														: ""}
+											</span>
+										</QuickOption>
+									))}
+						</div>
+					)}
+					{!sheet && palette && commands.length === 0 && (
+						<p className="quick-line">{t("palette.none")}</p>
+					)}
 					{actionError && (
 						<Banner tone="error" className="quick-banner">
 							{actionError}
@@ -352,38 +580,44 @@ export function QuickSearchModal() {
 							onOpenModels={openModels}
 						/>
 					)}
-					<PanelBody
-						body={body}
-						airGap={airGap === true}
-						filters={filters}
-						selected={selected}
-						onSelect={setSelected}
-						onOpen={(hit) => void act("open", hit)}
-						onOpenModels={openModels}
-						listRef={list}
-						preview={
-							showPreview && current ? (
-								<QuickPreview
-									hit={current}
-									index={selected + 1}
-									onOpen={() => void act("open", current)}
-								/>
-							) : null
-						}
-					/>
+					{!sheet && !palette && (
+						<PanelBody
+							body={body}
+							airGap={airGap === true}
+							filters={filters}
+							selected={selected}
+							onSelect={setSelected}
+							onOpen={(hit) => void act("open", hit)}
+							onOpenModels={openModels}
+							listRef={list}
+							preview={
+								showPreview && current ? (
+									<QuickPreview
+										hit={current}
+										index={selected + 1}
+										level={level}
+										onLevel={setLevel}
+										copyChoice={copyChoice}
+										onCopy={(context) => void act("copy", current, context)}
+										onOpen={() => void act("open", current)}
+									/>
+								) : null
+							}
+						/>
+					)}
 				</div>
 				<LiveRegion
 					text={
 						body.kind === "hits" && !body.stale
 							? t("search.count", {
-									query: query.trim(),
+									query: fullQuery,
 									count: body.shown.results.hits.length,
 								})
 							: null
 					}
 				/>
 				<footer className="quick-footer">
-					{footerHints(body, showPreview, ask !== null).map((h) => (
+					{footerHints(body, showPreview ? level : 0, ask !== null).map((h) => (
 						<span key={h.label} className="quick-hint">
 							<KeyboardShortcut keys={h.keys} />
 							{t(h.label)}
@@ -404,6 +638,35 @@ export function QuickSearchModal() {
 				duration={COPIED_MS}
 			/>
 		</ToastProvider>
+	);
+}
+
+/** A row of the suggestion or command list. Keys stay in the search field, which points at the
+ * row with aria-activedescendant; a click must not take its focus. */
+function QuickOption({
+	index,
+	selected,
+	onPick,
+	children,
+}: {
+	index: number;
+	selected: boolean;
+	onPick(): void;
+	children: ReactNode;
+}) {
+	return (
+		// biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handled by the search input
+		<div
+			id={`option-${index}`}
+			role="option"
+			aria-selected={selected}
+			tabIndex={-1}
+			className="quick-option"
+			onMouseDown={(e) => e.preventDefault()}
+			onClick={onPick}
+		>
+			{children}
+		</div>
 	);
 }
 
@@ -446,6 +709,10 @@ function PanelBody({
 					<li>
 						<Keyboard size={14} strokeWidth={1.5} aria-hidden />
 						{t("quick.tipKeys")}
+					</li>
+					<li>
+						<SquareSlash size={14} strokeWidth={1.5} aria-hidden />
+						{t("quick.tipCommands")}
 					</li>
 				</ul>
 			);

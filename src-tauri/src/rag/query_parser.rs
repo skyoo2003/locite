@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 use super::vector_store::{KindFilter, SearchFilter};
 use crate::storage::documents::FolderInfo;
 
-/// A parsed operator, shown read-only as a chip under the search input.
+/// A parsed operator, shown as a chip in the search field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "key", content = "value", rename_all = "camelCase")]
@@ -86,6 +86,24 @@ fn quoted(s: &str) -> (&str, &str) {
     s.split_once(QUOTES).unwrap_or((s, ""))
 }
 
+/// An operator as a chip: `text` is the canonical token the query carries for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct FilterChip {
+    pub filter: QueryFilter,
+    pub text: String,
+}
+
+/// The chip for `token` when it is exactly one operator and nothing else; `None` for text, an
+/// invalid value, or a value that would not survive the round trip back to text.
+pub fn parse_filter(token: &str) -> Option<FilterChip> {
+    let q = parse(token);
+    let [filter] = <[QueryFilter; 1]>::try_from(q.filters).ok()?;
+    let text = filter.to_string();
+    (q.text.is_empty() && parse(&text).filters == [filter.clone()])
+        .then_some(FilterChip { filter, text })
+}
+
 fn operator(key: &str, value: &str) -> Option<QueryFilter> {
     let value = value.trim();
     let lower = value.to_lowercase();
@@ -107,6 +125,104 @@ fn operator(key: &str, value: &str) -> Option<QueryFilter> {
         "before" => DatePrefix::parse(value).map(QueryFilter::Before),
         _ => None,
     }
+}
+
+/// The token `parse` reads back as this filter; a value with whitespace is quoted.
+impl fmt::Display for QueryFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Type(k) => write!(f, "type:{}", kind_name(*k)),
+            Self::Ext(e) => write!(f, "ext:{e}"),
+            Self::Folder(v) if v.contains(char::is_whitespace) => write!(f, "folder:\"{v}\""),
+            Self::Folder(v) => write!(f, "folder:{v}"),
+            Self::After(d) => write!(f, "after:{d}"),
+            Self::Before(d) => write!(f, "before:{d}"),
+        }
+    }
+}
+
+fn kind_name(k: KindFilter) -> &'static str {
+    match k {
+        KindFilter::Pdf => "pdf",
+        KindFilter::Docx => "doc",
+        KindFilter::Text => "text",
+        KindFilter::Image => "image",
+    }
+}
+
+/// A date chip offered for `after:` or `before:`, named by the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub enum DatePreset {
+    PastWeek,
+    ThisMonth,
+    ThisYear,
+}
+
+/// An autocomplete candidate for the search field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct FilterSuggestion {
+    pub chip: FilterChip,
+    /// Indexed documents with this extension; set for `ext:` only.
+    pub count: Option<u32>,
+    pub preset: Option<DatePreset>,
+}
+
+/// Folder labels of enabled folders, `exts` (extension, document count) as given, then date
+/// presets for the local day of `now_secs` (Unix seconds), `utc_offset_minutes` east of UTC.
+pub fn suggestions(
+    folders: &[FolderInfo],
+    exts: &[(String, u32)],
+    now_secs: i64,
+    utc_offset_minutes: i32,
+) -> Vec<FilterSuggestion> {
+    let item = |token: String, count, preset| {
+        parse_filter(&token).map(|chip| FilterSuggestion {
+            chip,
+            count,
+            preset,
+        })
+    };
+    let mut out: Vec<FilterSuggestion> = Vec::new();
+    for info in folders.iter().filter(|f| f.enabled) {
+        // An unlabeled folder's label is its path; offer its name, which `folder:` also matches.
+        let name = match Path::new(&info.label).file_name() {
+            Some(n) if info.label == info.path => n.to_string_lossy().into_owned(),
+            _ => info.label.clone(),
+        };
+        let quoted = format!("folder:\"{name}\"");
+        if let Some(s) = item(quoted, None, None) {
+            if !out.iter().any(|o| o.chip == s.chip) {
+                out.push(s);
+            }
+        }
+    }
+    out.extend(
+        exts.iter()
+            .filter_map(|(e, n)| item(format!("ext:{e}"), Some(*n), None)),
+    );
+    let today = (now_secs + i64::from(utc_offset_minutes) * 60).div_euclid(86_400);
+    let (y, m, _) = civil_from_days(today);
+    let (wy, wm, wd) = civil_from_days(today - 7);
+    let dates = [
+        (
+            "after",
+            format!("{wy:04}-{wm:02}-{wd:02}"),
+            DatePreset::PastWeek,
+        ),
+        ("after", format!("{y:04}-{m:02}"), DatePreset::ThisMonth),
+        ("after", format!("{y:04}"), DatePreset::ThisYear),
+        ("before", format!("{y:04}-{m:02}"), DatePreset::ThisMonth),
+        ("before", format!("{y:04}"), DatePreset::ThisYear),
+    ];
+    out.extend(
+        dates
+            .into_iter()
+            .filter_map(|(k, v, p)| item(format!("{k}:{v}"), None, Some(p))),
+    );
+    out
 }
 
 impl ParsedQuery {
@@ -225,6 +341,19 @@ fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// (year, month, day) of a day count since 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 #[cfg(test)]
@@ -445,6 +574,106 @@ mod tests {
         );
         assert_eq!(f.exts, vec!["md"]);
         assert_eq!(f.kinds, vec![KindFilter::Text, KindFilter::Pdf]);
+    }
+
+    #[test]
+    fn every_chip_round_trips_through_its_text() {
+        for (token, text) in [
+            ("type:doc", "type:doc"),
+            ("TYPE:Image", "type:image"),
+            ("Ext:.MD", "ext:md"),
+            ("folder:Contracts", "folder:Contracts"),
+            ("folder:\"Tax Returns\"", "folder:\"Tax Returns\""),
+            (
+                "folder:\u{201C}Tax Returns\u{201D}",
+                "folder:\"Tax Returns\"",
+            ),
+            ("folder:\"Receipts\"", "folder:Receipts"),
+            ("after:2024-02-29", "after:2024-02-29"),
+            ("before:2025", "before:2025"),
+        ] {
+            let chip = parse_filter(token).unwrap_or_else(|| panic!("{token}"));
+            assert_eq!(chip.text, text, "{token}");
+            assert_eq!(parse(&chip.text).filters, vec![chip.filter.clone()]);
+            assert_eq!(parse(&chip.text).text, "");
+            assert_eq!(parse_filter(&chip.text), Some(chip));
+        }
+    }
+
+    #[test]
+    fn a_query_of_chip_texts_parses_back_to_the_same_chips() {
+        let q = parse("fee folder:\"Tax Returns\" ext:pdf after:2025-01 type:text");
+        let text: Vec<String> = q.filters.iter().map(ToString::to_string).collect();
+        let back = parse(&format!("{} {}", text.join(" "), q.text));
+        assert_eq!((back.filters, back.text), (q.filters, q.text));
+    }
+
+    #[test]
+    fn only_a_lone_valid_operator_becomes_a_chip() {
+        for token in [
+            "fee",
+            "ext:pdf fee",
+            "ext:pdf ext:md",
+            "\"ext:pdf\"",
+            "folder:\"a\"b\"",
+            "folder:\"\"",
+            "type:video",
+            "after:2025-13",
+            "after:2025-02-29",
+            "after:2025-04-31",
+            "before:2025-00",
+            "before:25-01",
+            "after:2025-1-5",
+            "after:tomorrow",
+        ] {
+            assert_eq!(parse_filter(token), None, "{token}");
+        }
+    }
+
+    #[test]
+    fn suggests_folders_extensions_and_dates() {
+        let mut off = folder(4, "/Users/u/Old", "Old");
+        off.enabled = false;
+        let folders = [
+            folder(1, "/Users/u/Work Contracts", "Work Contracts"),
+            folder(2, "/Users/u/tax-2024", "/Users/u/tax-2024"),
+            folder(3, "/Users/u/Other/Work Contracts", "Work Contracts"),
+            off,
+            folder(5, "/Users/u/q", "say \"hi\" there"),
+        ];
+        let exts = [("pdf".to_string(), 12), ("p*f".to_string(), 1)];
+        // 2024-12-31 20:00 UTC is already 2025-01-01 in Seoul.
+        let now = days_from_civil(2024, 12, 31) * 86_400 + 20 * 3600;
+        let got: Vec<(String, Option<u32>, Option<DatePreset>)> =
+            suggestions(&folders, &exts, now, 540)
+                .into_iter()
+                .map(|s| (s.chip.text, s.count, s.preset))
+                .collect();
+        let s = |t: &str| t.to_string();
+        assert_eq!(
+            got,
+            vec![
+                (s("folder:\"Work Contracts\""), None, None),
+                (s("folder:tax-2024"), None, None),
+                (s("ext:pdf"), Some(12), None),
+                (s("after:2024-12-25"), None, Some(DatePreset::PastWeek)),
+                (s("after:2025-01"), None, Some(DatePreset::ThisMonth)),
+                (s("after:2025"), None, Some(DatePreset::ThisYear)),
+                (s("before:2025-01"), None, Some(DatePreset::ThisMonth)),
+                (s("before:2025"), None, Some(DatePreset::ThisYear)),
+            ]
+        );
+        let utc = suggestions(&[], &[], now, 0);
+        assert_eq!(utc[0].chip.text, "after:2024-12-24");
+        assert_eq!(utc[2].chip.text, "after:2024");
+    }
+
+    #[test]
+    fn civil_from_days_inverts_days_from_civil() {
+        for z in (-800_000..800_000).step_by(997) {
+            let (y, m, d) = civil_from_days(z);
+            assert_eq!(days_from_civil(y as i32, m, d), z);
+        }
     }
 
     #[test]

@@ -28,8 +28,9 @@ use crate::rag::error::{ModelError, RagError};
 use crate::rag::hybrid::{self, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
+use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::synthesizer::{self, Answer};
-use crate::rag::vector_store::ChunkContext;
+use crate::rag::vector_store::ExpandedContext;
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
 use crate::security::pii_guard;
@@ -327,20 +328,36 @@ pub async fn open_source<R: Runtime>(
 }
 
 /// Puts `[file name, p.X] "excerpt"` for a hit on the clipboard, formatted here from the chunk.
+/// With `before` or `after` set, the excerpt is the hit with that much context, uncut.
 #[tauri::command]
-pub async fn copy_citation<R: Runtime>(app: AppHandle<R>, chunk_id: i64) -> Result<(), AppError> {
+pub async fn copy_citation<R: Runtime>(
+    app: AppHandle<R>,
+    chunk_id: i64,
+    before: Option<u32>,
+    after: Option<u32>,
+) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app
             .try_state::<Arc<Db>>()
             .ok_or_else(|| AppError::internal("storage is not open"))?;
         let id = ChunkId(chunk_id);
+        let read_failed = |_| AppError::internal("source could not be read");
         let detail = db
             .chunk_details(&[id])
-            .map_err(|_| AppError::internal("source could not be read"))?
+            .map_err(read_failed)?
             .remove(&id)
             .ok_or_else(source_not_found)?;
-        let text = pii_guard::before_copy(hybrid::citation(&detail));
-        pbcopy(&text).map_err(|_| AppError {
+        let (before, after) = (before.unwrap_or(0), after.unwrap_or(0));
+        let text = if before + after == 0 {
+            hybrid::citation(&detail)
+        } else {
+            let ctx = db
+                .expand_context(id, before, after)
+                .map_err(read_failed)?
+                .ok_or_else(source_not_found)?;
+            hybrid::context_citation(&detail, &ctx)
+        };
+        pbcopy(&pii_guard::before_copy(text)).map_err(|_| AppError {
             code: ErrorCode::ClipboardFailed,
             message: "citation could not be copied".into(),
         })
@@ -349,22 +366,86 @@ pub async fn copy_citation<R: Runtime>(app: AppHandle<R>, chunk_id: i64) -> Resu
     .map_err(|_| AppError::internal("copy citation task failed"))?
 }
 
-/// A hit's chunk with the text around it, for the quick-search preview.
+/// A hit's chunk joined with up to `before` and `after` neighbors (3 at most), for a preview.
 #[tauri::command]
 pub async fn expand_context<R: Runtime>(
     app: AppHandle<R>,
     chunk_id: i64,
-) -> Result<ChunkContext, AppError> {
+    before: u32,
+    after: u32,
+) -> Result<ExpandedContext, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app
             .try_state::<Arc<Db>>()
             .ok_or_else(|| AppError::internal("storage is not open"))?;
-        db.chunk_context(ChunkId(chunk_id))
+        db.expand_context(ChunkId(chunk_id), before, after)
             .map_err(|_| AppError::internal("source could not be read"))?
             .ok_or_else(source_not_found)
     })
     .await
     .map_err(|_| AppError::internal("expand context task failed"))?
+}
+
+/// The chip for a token the user typed or a chip value they edited; None when it is not one
+/// valid operator.
+#[tauri::command]
+pub fn parse_filter(token: String) -> Option<FilterChip> {
+    query_parser::parse_filter(&token)
+}
+
+/// Autocomplete for the search field's operators: folder labels, extensions with document
+/// counts, and date presets for today in the caller's time zone.
+#[tauri::command]
+pub fn suggest_filters(
+    utc_offset_minutes: Option<i32>,
+    db: State<'_, Arc<Db>>,
+) -> Result<Vec<FilterSuggestion>, AppError> {
+    let read_failed = |_| AppError::internal("filters could not be read");
+    let folders = db.folders().map_err(read_failed)?;
+    let exts = db.ext_counts().map_err(read_failed)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    Ok(query_parser::suggestions(
+        &folders,
+        &exts,
+        now,
+        utc_offset_minutes.unwrap_or(0),
+    ))
+}
+
+/// A quick-search "/" command. Each does what its menu, tray, or Settings control does, so the
+/// popup needs no wider permission than this one command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PaletteCommand {
+    AddFolder,
+    PauseIndexing,
+    AirGap { on: bool },
+    Compare,
+}
+
+#[tauri::command]
+pub fn run_palette_command<R: Runtime>(
+    app: AppHandle<R>,
+    command: PaletteCommand,
+    db: State<'_, Arc<Db>>,
+    net: State<'_, net::Client>,
+) -> Result<(), AppError> {
+    use desktop::menu::{emit_main, MenuAction, Section};
+    match command {
+        PaletteCommand::AddFolder => emit_main(&app, MenuAction::AddFolder),
+        PaletteCommand::PauseIndexing => desktop::toggle_pause(&app),
+        PaletteCommand::AirGap { on } => return apply_air_gap(&app, &db, &net, on),
+        PaletteCommand::Compare => emit_main(
+            &app,
+            MenuAction::Navigate {
+                section: Section::Compare,
+            },
+        ),
+    }
+    Ok(())
 }
 
 /// Air-Gap on or off, for windows that may not read the other settings.

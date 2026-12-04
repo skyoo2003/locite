@@ -246,6 +246,20 @@ impl Db {
         })
     }
 
+    /// (extension, document count) of indexed documents in enabled folders, most first.
+    pub fn ext_counts(&self) -> Result<Vec<(String, u32)>, StorageError> {
+        self.read(|c| {
+            c.prepare(
+                "SELECT lower(d.ext), count(*) FROM documents d
+                 JOIN folders f ON f.id = d.folder_id
+                 WHERE f.enabled = 1 AND d.status = 'indexed' AND d.ext <> ''
+                 GROUP BY 1 ORDER BY 2 DESC, 1",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
+        })
+    }
+
     pub fn folder(&self, id: i64) -> Result<Option<FolderInfo>, StorageError> {
         self.read(|c| {
             c.query_row(

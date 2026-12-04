@@ -14,8 +14,9 @@ const calls = (cmd: string) =>
 
 beforeEach(() => {
 	installMockIpc("quick-search", baseFixture());
-	const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
-		.__TAURI_INTERNALS__;
+	const internals = (
+		window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } }
+	).__TAURI_INTERNALS__;
 	invoke = vi.spyOn(internals, "invoke");
 });
 
@@ -37,8 +38,12 @@ it("searches, moves, previews, cites, and opens without a mouse", async () => {
 
 	await user.keyboard("{ArrowRight}");
 	const preview = await screen.findByRole("complementary", { name: "Preview" });
-	await waitFor(() => expect(preview.textContent).toContain("The section opens"));
-	expect(second).toContain(preview.querySelector(".source-chip-label")?.textContent);
+	await waitFor(() =>
+		expect(preview.textContent).toContain("The section opens"),
+	);
+	expect(second).toContain(
+		preview.querySelector(".source-chip-label")?.textContent,
+	);
 	await user.keyboard("{ArrowLeft}");
 	expect(screen.queryByRole("complementary")).toBeNull();
 
@@ -153,8 +158,149 @@ it("the cards follow the results the answer was built from", async () => {
 		return { ...r, hits };
 	};
 	await user.keyboard("{Tab}{Enter}");
-	const chip = await screen.findByRole("button", { name: /^\[1\] added-later\.md/ });
+	const chip = await screen.findByRole("button", {
+		name: /^\[1\] added-later\.md/,
+	});
 	await user.click(chip);
-	expect(screen.getByRole("combobox").getAttribute("aria-activedescendant")).toBe("hit-0");
-	expect(screen.getAllByRole("option")[0]?.textContent).toContain("added-later");
+	expect(
+		screen.getByRole("combobox").getAttribute("aria-activedescendant"),
+	).toBe("hit-0");
+	expect(screen.getAllByRole("option")[0]?.textContent).toContain(
+		"added-later",
+	);
+});
+
+it("a typed operator becomes a chip that Backspace removes and a click edits", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	const field = screen.getByRole("combobox") as HTMLInputElement;
+	await user.keyboard("budget ext:docx ");
+	const chip = await screen.findByRole("button", {
+		name: "Edit filter Extension: docx",
+	});
+	expect(field.value).toBe("budget ");
+	await waitFor(() =>
+		expect(calls("search")).toContainEqual(
+			expect.objectContaining({ query: "ext:docx budget" }),
+		),
+	);
+
+	await user.keyboard("after:2025-01 ");
+	await user.click(
+		await screen.findByRole("button", { name: "Edit filter After: 2025-01" }),
+	);
+	const editor = screen.getByRole("textbox", {
+		name: "Edit filter After: 2025-01",
+	});
+	await user.clear(editor);
+	await user.keyboard("2025-13{Enter}");
+	expect(editor.getAttribute("aria-invalid")).toBe("true");
+	await user.keyboard("{Escape}");
+	expect(
+		screen.getByRole("button", { name: "Edit filter After: 2025-01" }),
+	).toBeTruthy();
+	expect(document.activeElement).toBe(field);
+
+	await user.click(
+		screen.getByRole("button", { name: "Edit filter After: 2025-01" }),
+	);
+	await user.clear(
+		screen.getByRole("textbox", { name: "Edit filter After: 2025-01" }),
+	);
+	await user.keyboard("2024-02-29{Enter}");
+	await screen.findByRole("button", { name: "Edit filter After: 2024-02-29" });
+
+	field.setSelectionRange(0, 0);
+	await user.keyboard("{Backspace}");
+	expect(screen.queryByRole("button", { name: /After/ })).toBeNull();
+	expect(chip.isConnected).toBe(true);
+	await user.keyboard("{Backspace}");
+	expect(screen.queryByRole("button", { name: /Edit filter/ })).toBeNull();
+	expect(field.value).toBe("budget ");
+});
+
+it("suggests operator values and takes one with Enter", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("ext:");
+	const list = await screen.findByRole("listbox", {
+		name: "Filter suggestions",
+	});
+	expect(list.textContent).toContain("Extension: pdf");
+	await user.keyboard("{ArrowDown}{Enter}");
+	await screen.findByRole("button", { name: "Edit filter Extension: md" });
+	expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
+});
+
+it("/ opens the commands; Enter runs one and Q&A mode switches the field", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("/air");
+	const list = await screen.findByRole("listbox", { name: "Commands" });
+	expect(list.textContent).toBe("Turn Air-Gap Off");
+	expect(calls("search")).toEqual([]);
+	await user.keyboard("{Enter}");
+	expect(calls("run_palette_command")).toEqual([
+		{ command: { kind: "air_gap", on: false } },
+	]);
+	await user.keyboard("/q&a{Enter}");
+	expect(screen.getByRole("combobox").getAttribute("placeholder")).toBe(
+		"Ask about your documents",
+	);
+});
+
+it("→ widens the preview to three chunks a side, and ⌘C asks what to copy", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{ArrowRight}");
+	const preview = await screen.findByRole("complementary", { name: "Preview" });
+	await waitFor(() =>
+		expect(preview.textContent).toContain("The section opens"),
+	);
+	expect(preview.textContent).not.toContain("It then sets out");
+
+	await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+	await waitFor(() =>
+		expect(preview.textContent).toContain("An earlier draft"),
+	);
+	expect(calls("expand_context").at(-1)).toEqual({
+		chunkId: 10,
+		before: 3,
+		after: 3,
+	});
+	expect(screen.getByRole("separator").textContent).toBe("Page 5");
+
+	await user.keyboard("{Meta>}c{/Meta}");
+	expect(calls("copy_citation")).toEqual([]);
+	await user.keyboard("{Enter}");
+	expect(calls("copy_citation")).toEqual([
+		{ chunkId: 10, before: 3, after: 3 },
+	]);
+	await user.keyboard("{Meta>}c{/Meta}{Meta>}c{/Meta}");
+	expect(calls("copy_citation").at(-1)).toEqual({ chunkId: 10 });
+
+	await user.keyboard("{ArrowLeft}");
+	await waitFor(() =>
+		expect(preview.textContent).not.toContain("An earlier draft"),
+	);
+	await user.keyboard("{ArrowLeft}{ArrowLeft}");
+	expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+it("Help › Keyboard Shortcuts shows the quick-search keys, and Esc closes them", async () => {
+	const { emit } = await import("@tauri-apps/api/event");
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await emit("quick://shortcuts");
+	const sheet = await screen.findByRole("region", {
+		name: "Keyboard Shortcuts",
+	});
+	expect(sheet.textContent).toContain("More Context");
+	await user.keyboard("{Escape}");
+	expect(
+		screen.queryByRole("region", { name: "Keyboard Shortcuts" }),
+	).toBeNull();
+	expect(calls("hide_window")).toEqual([]);
 });
