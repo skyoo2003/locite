@@ -327,8 +327,8 @@ pub async fn open_source<R: Runtime>(
     .map_err(|_| AppError::internal("open source task failed"))?
 }
 
-/// What a copy puts on the clipboard. Rust builds the text from it, so the webview never hands
-/// over text to copy.
+/// What a copy puts on the clipboard. A citation is built from the chunk in Rust; an answer's
+/// sentences come from the webview (Rust keeps no answers), and only their citations are rebuilt.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(

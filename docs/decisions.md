@@ -1558,3 +1558,33 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - Speed and memory on an 8 GB Mac. The M4 numbers above put a base M1 or M2 at roughly 15–20 s to the first sentence (inferred from their GPU core counts, not measured).
 - A check that a cited sentence says what its source says. The citation guard checks only that a sentence cites a source that was given.
 - The library window's Ask page still says "not in this version yet".
+
+## ADR-044. PII guard: one scanner, one copy path, masked by default
+
+- Date: 2026-12-05
+- Status: Accepted
+- Amends: ADR-004 and the D2 menu decisions (Copy Masked is enabled; `copy_citation` is replaced by `preview_copy` and `commit_copy`)
+
+### Decision
+
+- `security::pii_guard` finds 11 kinds (`PiiKind`: email, phone, credit card, IBAN, bank account, API key, JWT, private key, IP address, Korean RRN, US SSN) with one table of `(kind, pattern, validator)` rules. All patterns compile once into a `RegexSet` plus one `Regex` each. `scan` runs the set and then `find_iter` only for the rules that matched. Overlaps resolve by start, then length, then a fixed kind order (private key first, email last). Validators: Luhn plus the network's IIN and issued lengths for cards, ISO 13616 mod-97 for IBANs, the 12-weight checksum for RRNs, area/group/serial rules for SSNs, a decodable JWT header with `alg`, PEM BEGIN…END for keys, an account keyword within 20 characters before a bank number, octet ≤ 255 for IPv4 and `Ipv6Addr` parsing for IPv6. API keys: AKIA, ghp_, github_pat_, sk- (with a digit), xoxb-/xoxp-, AIza, and generic tokens of 32+ characters with mixed case, a digit, Shannon entropy ≥ 4.0, and not pure hex (hashes) or a UUID.
+- `mask(text, matches, MaskStyle)`: `Label` writes `[REDACTED:EMAIL]`; `Partial` writes `****` plus the last four letters or digits, except for keys and JWTs, which always get the label. Copies use `Label`.
+- Every copy is `CopySource` (a citation by chunk id with context, or a Q&A answer's sentences with their chunk ids). `preview_copy(source) -> CopyPreview { text, matches (UTF-16), warn }` and `commit_copy(source, masked, keep) -> u32` both build the text in Rust. Only the excerpt or sentence text is scanned, so the `[file name, p.X]` head is never masked. `commit_copy` is stateless: it builds the text and scans again, and does not trust a preview. An answer's sentence text comes from the webview, since Rust keeps no answers. Only its citation heads are rebuilt from chunk ids.
+- The frontend has one caller of both commands, `src/copyGuard.ts`. ⌘C previews when there are matches and the warning is on. Every kind found has a toggle, all on (mask) by default. Return copies, Esc cancels. ⇧⌘C (and Edit › Copy Masked) masks everything at once with no preview. Settings › Privacy › "Warn before copying sensitive details" off makes ⌘C a plain copy; ⇧⌘C still masks. Compare's copy goes through the same module once that view exists.
+
+### Crate
+
+| Crate | Reason | License | Network |
+| --- | --- | --- | --- |
+| `regex` 1.13 (already in the lockfile through `tokenizers`) | `RegexSet` for the PII rules. | MIT OR Apache-2.0 | None |
+
+### Measured
+
+- Detection on the 110-sample synthetic table (5 positives and 5 negatives per kind; the negatives are order numbers, version strings, hex hashes, dates, ISBNs, UUIDs, and checksum-failing cards, IBANs, RRNs, and SSNs): 55/55 detected and 0/55 false positives, for every kind. `cargo test --lib pii_guard -- --nocapture` prints the table.
+- Speed (`cargo test --release --lib -- --ignored --nocapture pii_guard`, M4): median 40.75 µs per scan of 3,000 characters holding about 10 values, over 1,000 scans. The first call takes 2.8–5.7 ms to compile the patterns, so only the first copy after launch pays it.
+
+### Limits
+
+- RRNs issued since October 2020 have no checksum digit, so they are missed.
+- A long mixed-case identifier with a digit can pass the generic key rule. That fails safe: the cost is extra masking.
+- The false-positive rate is for this synthetic table, not for real documents.

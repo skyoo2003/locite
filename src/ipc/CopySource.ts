@@ -2,7 +2,7 @@
 import type { AnswerSentence } from "./AnswerSentence";
 
 /**
- * What a copy puts on the clipboard. Rust builds the text from it, so the webview never hands
- * over text to copy.
+ * What a copy puts on the clipboard. A citation is built from the chunk in Rust; an answer's
+ * sentences come from the webview (Rust keeps no answers), and only their citations are rebuilt.
  */
 export type CopySource = { "kind": "citation", chunkId: number, before: number, after: number, } | { "kind": "answer", sentences: Array<AnswerSentence>, };

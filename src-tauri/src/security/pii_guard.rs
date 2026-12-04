@@ -230,13 +230,6 @@ pub fn mask(text: &str, matches: &[PiiMatch], style: MaskStyle) -> String {
     out
 }
 
-/// Returns the text to put on the clipboard. Removed once every copy goes through `commit_copy`.
-pub fn before_copy(text: String) -> String {
-    text
-}
-
-// ---- validators ----
-
 fn always(_: &str, _: Range<usize>) -> bool {
     true
 }

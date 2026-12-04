@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The panel end to end, keyboard only, on the harness's mocked IPC and fixtures.
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { baseFixture, llm } from "../dev/fixtures/state";
@@ -377,6 +377,21 @@ it("a kind toggled off in the preview is copied as is", async () => {
 	const user = await searchBudget();
 	await user.keyboard("{Meta>}c{/Meta}");
 	await user.click(await screen.findByRole("checkbox", { name: "1 email" }));
+	expect(document.activeElement).toBe(screen.getByRole("combobox"));
+	await user.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(calls("commit_copy")).toEqual([commit(cite(10), false, ["email"])]),
+	);
+});
+
+it("a toggle pressed through accessibility gives focus back, so Return still copies", async () => {
+	withEmail();
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}");
+	const box = await screen.findByRole("checkbox", { name: "1 email" });
+	// VoiceOver's press focuses the control and clicks it, with no mousedown to cancel.
+	box.focus();
+	fireEvent.click(box);
 	expect(document.activeElement).toBe(screen.getByRole("combobox"));
 	await user.keyboard("{Enter}");
 	await waitFor(() =>

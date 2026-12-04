@@ -600,12 +600,23 @@ export function QuickSearchModal() {
 					)}
 					{guard.pending && (
 						<div className="quick-pii">
+							{/* An accessibility press takes focus despite the mousedown guard; give it
+							back so Return and Esc still reach the field. */}
 							<PiiPreview
 								inline
 								pending={guard.pending}
-								onToggle={guard.toggle}
-								onCopy={() => void guard.confirm()}
-								onCancel={guard.cancel}
+								onToggle={(kind, on) => {
+									guard.toggle(kind, on);
+									input.current?.focus();
+								}}
+								onCopy={() => {
+									void guard.confirm();
+									input.current?.focus();
+								}}
+								onCancel={() => {
+									guard.cancel();
+									input.current?.focus();
+								}}
 							/>
 						</div>
 					)}
