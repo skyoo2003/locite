@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build the debug binary (frontend embedded, no Vite port) and launch it on the user's real data.
-# Usage: launch.sh [--no-build]   Prints the run dir on success.
+# Usage: launch.sh [--no-build] [-- app args]   Prints the run dir on success.
+# App args go to the binary, e.g. `-- -AppleLanguages '(en)'` for an English UI.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -9,7 +10,10 @@ source "$(dirname "$0")/lib.sh"
 if pgrep -x "$APP_SLUG" >/dev/null; then
   die "refusing: $APP_SLUG already running (pid $(pgrep -x "$APP_SLUG" | tr '\n' ' ')). Ask the user to quit it."
 fi
-if [ "${1:-}" != "--no-build" ]; then
+build=1
+if [ "${1:-}" = "--no-build" ]; then build=0; shift; fi
+if [ "${1:-}" = "--" ]; then shift; fi
+if [ "$build" = 1 ]; then
   mkdir -p "$RUNS"
   (cd "$ROOT" && pnpm tauri build --debug --no-bundle) > "$RUNS/build.log" 2>&1 || die "build failed; see $RUNS/build.log"
 fi
@@ -21,7 +25,7 @@ ln -sfn "$dir" "$RUN"
 mkdir -p "$LOG_DIR"; touch "$LOG"
 wc -l < "$LOG" | tr -d ' ' > "$dir/log-start"
 # dev-sign.sh re-signs with $LOCITE_DEV_SIGN_IDENTITY (if set) so the keychain stops re-prompting, then execs.
-"$ROOT/scripts/dev-sign.sh" "$BIN" > "$dir/stdout.txt" 2>&1 &
+"$ROOT/scripts/dev-sign.sh" "$BIN" "$@" > "$dir/stdout.txt" 2>&1 &
 echo $! > "$dir/pid"
 
 for _ in $(seq 1 240); do

@@ -5,4 +5,5 @@ pub mod hybrid;
 pub mod models;
 pub mod query_parser;
 pub mod reranker;
+pub mod synthesizer;
 pub mod vector_store;

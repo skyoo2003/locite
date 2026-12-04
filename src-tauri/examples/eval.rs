@@ -11,6 +11,9 @@
 //! against the baseline's Hybrid run. Each `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`
 //! adds Hybrid runs with that fusion, without and with each `--rerank`, named `Hybrid@<spec>`
 //! and compared against the baseline's run of the same name without `@<spec>`.
+//! `--answer` also asks the local answer model (`models/Phi-4-mini-instruct/`) every query
+//! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
+//! answers, cites a relevant file, or refuses, with latency.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -24,6 +27,7 @@ use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{Fusion, NoopReranker, SearchMode, SearchResults, SearchService};
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
+use locite_lib::rag::synthesizer::{self, AnswerStatus, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
 use locite_lib::storage::keychain::DbKey;
@@ -90,6 +94,7 @@ struct Args {
     fusion: Vec<(String, Fusion)>,
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
+    answer: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
 }
@@ -103,13 +108,14 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
         fusion: Vec::new(),
         save: None,
         baseline: None,
+        answer: false,
         queries: Path::new(ROOT).join("eval/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("eval/corpus")],
     };
@@ -149,6 +155,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             }
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
+            "--answer" => a.answer = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
         }
@@ -489,6 +496,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         saved.modes.insert(name, per_query);
     }
+    if args.answer {
+        answer_eval(&db, &embedder, args.rerank.first(), &queries)?;
+    }
     if let Some(p) = &args.save {
         std::fs::write(p, serde_json::to_string_pretty(&saved)? + "\n")?;
         println!("\nsaved per-query nDCG@10 to {}", p.display());
@@ -515,4 +525,196 @@ fn compare(old: &BTreeMap<String, f64>, new: &BTreeMap<String, f64>) {
     for (id, o, n) in drops {
         println!("  {id}: {o:.3} -> {n:.3} ({:+.3})", n - o);
     }
+}
+
+/// `Llama` plus what the app does not keep: when the first token came and the raw reply. With
+/// `replay`, the reply is that text instead of the model's, so a guard change reruns in seconds.
+struct Recorded<'a> {
+    llm: &'a Llama,
+    replay: Option<&'a str>,
+    start: Instant,
+    first_token: std::sync::Mutex<Option<f64>>,
+    raw: std::sync::Mutex<String>,
+}
+
+impl Llm for Recorded<'_> {
+    fn count_tokens(&self, text: &str) -> Result<usize, locite_lib::rag::error::RagError> {
+        self.llm.count_tokens(text)
+    }
+    fn generate(
+        &self,
+        system: &str,
+        user: &str,
+        cancel: &tokio_util::sync::CancellationToken,
+        on_text: &mut dyn FnMut(&str) -> std::ops::ControlFlow<()>,
+    ) -> Result<(), locite_lib::rag::error::RagError> {
+        let mut record = |t: &str| {
+            let at = self.start.elapsed().as_secs_f64() * 1000.0;
+            self.first_token.lock().unwrap().get_or_insert(at);
+            self.raw.lock().unwrap().push_str(t);
+            on_text(t)
+        };
+        let Some(reply) = self.replay else {
+            return self.llm.generate(system, user, cancel, &mut record);
+        };
+        let chars: Vec<char> = reply.chars().collect();
+        for piece in chars.chunks(4) {
+            if record(&piece.iter().collect::<String>()).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Asks the answer model every query over the app's search and prints how it did. "Cites a
+/// relevant file" is a proxy for a correct answer: the eval knows which files answer a query,
+/// not what the answer says.
+fn answer_eval(
+    db: &Db,
+    embedder: &Arc<CandleEmbedder>,
+    rerank: Option<&Rerank>,
+    queries: &[Query],
+) -> Result<(), Box<dyn Error>> {
+    let models = Path::new(ROOT).join("models");
+    let service = SearchService::new(embedder.clone(), Box::new(NoopReranker));
+    if let Some(r) = rerank {
+        let r = CrossEncoderReranker::load(&models, &r.id)?.with_limits(r.top_n, r.max_tokens)?;
+        service.set_reranker(Box::new(r));
+    }
+    let llm = Llama::new(&models)?;
+    let t = Instant::now();
+    llm.count_tokens("warm up")?;
+    println!("\n== Answers ({}) ==", synthesizer::LLM_ID);
+    println!("model load: {:.1} s", t.elapsed().as_secs_f64());
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let (mut ok, mut gated, mut not_found, mut relevant_cited) = (0, 0, 0, 0);
+    let (mut refused_none, mut answered_none) = (0, Vec::new());
+    let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
+    let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
+    let (mut token_ms, mut decode_tok_s) = (Vec::new(), Vec::new());
+    let verbose = std::env::var_os("EVAL_ANSWERS").is_some();
+    // EVAL_REPLIES=<file>: replay the replies saved there, or save this run's replies to it.
+    let replies_path = std::env::var_os("EVAL_REPLIES").map(PathBuf::from);
+    let replayed: Option<BTreeMap<String, String>> = match &replies_path {
+        Some(p) if p.exists() => Some(serde_json::from_str(&std::fs::read_to_string(p)?)?),
+        _ => None,
+    };
+    let mut replies = BTreeMap::new();
+    let answerable = queries.iter().filter(|q| q.kind != Kind::NoAnswer).count();
+    for q in queries {
+        let t = Instant::now();
+        let r = service.search(
+            db,
+            &q.query,
+            SearchMode::Hybrid,
+            &SearchFilter::default(),
+            LIMIT,
+        )?;
+        let sources = synthesizer::sources(db, &r.hits)?;
+        let evidence = synthesizer::has_evidence(&r.hits, r.reranked);
+        let rec = Recorded {
+            llm: &llm,
+            replay: replayed
+                .as_ref()
+                .map(|r| r.get(&q.id).map_or("", String::as_str)),
+            start: t,
+            first_token: Default::default(),
+            raw: Default::default(),
+        };
+        let a = synthesizer::answer(&rec, &q.query, &sources, evidence, &cancel)?;
+        let total = t.elapsed();
+        let raw = rec.raw.into_inner().unwrap();
+        replies.insert(q.id.clone(), raw.clone());
+        if let Some(ft) = rec.first_token.into_inner().unwrap() {
+            token_ms.push(ft);
+            let n = llm.count_tokens(&raw)?;
+            let decode_s = total.as_secs_f64() - ft / 1000.0;
+            if n > 1 && decode_s > 0.0 {
+                decode_tok_s.push((n - 1) as f64 / decode_s);
+            }
+        }
+        if verbose {
+            println!(
+                "--- {} {:?} kept {} dropped {}\n{raw}",
+                q.id,
+                a.status,
+                a.sentences.len(),
+                a.dropped
+            );
+        }
+        total_ms.push(total.as_secs_f64() * 1000.0);
+        let text: String = a.sentences.iter().map(|s| s.text.as_str()).collect();
+        if !text.is_empty() {
+            tok_s.push(llm.count_tokens(&text)? as f64 / total.as_secs_f64());
+        }
+        dropped += a.dropped;
+        sentences += a.sentences.len();
+        if q.kind == Kind::NoAnswer {
+            if a.status == AnswerStatus::Ok {
+                answered_none.push(q.id.as_str());
+            } else {
+                refused_none += 1;
+            }
+            continue;
+        }
+        match a.status {
+            AnswerStatus::Ok => ok += 1,
+            AnswerStatus::NotFound => not_found += 1,
+            AnswerStatus::InsufficientEvidence => gated += 1,
+        }
+        let file = |id: i64| {
+            r.hits
+                .iter()
+                .find(|h| h.chunk_id == id)
+                .map(|h| &h.rel_path)
+        };
+        let relevant =
+            |id: i64| file(id).is_some_and(|f| q.relevant.iter().any(|rel| &rel.file == f));
+        let cited: Vec<i64> = a
+            .sentences
+            .iter()
+            .flat_map(|s| s.citations.iter().copied())
+            .collect();
+        citations += cited.len();
+        relevant_citations += cited.iter().filter(|&&id| relevant(id)).count();
+        if cited.iter().any(|&id| relevant(id)) {
+            relevant_cited += 1;
+        }
+    }
+    if let (Some(p), None) = (&replies_path, &replayed) {
+        std::fs::write(p, serde_json::to_string_pretty(&replies)?)?;
+    }
+    let none = queries.len() - answerable;
+    println!(
+        "answerable (n={answerable}): answered {ok}, cites a relevant file {relevant_cited}, \
+         NotFound {not_found}, gated {gated}"
+    );
+    println!(
+        "citations: {relevant_citations} of {citations} point to a relevant file; \
+         sentences kept {sentences}, dropped {dropped}"
+    );
+    println!("no_answer (n={none}): refused {refused_none}, answered {answered_none:?}");
+    println!(
+        "whole answer ms: p50 {:.0}  p95 {:.0}  (n={})",
+        percentile(&mut total_ms, 0.5),
+        percentile(&mut total_ms, 0.95),
+        total_ms.len()
+    );
+    if !token_ms.is_empty() {
+        println!(
+            "first token ms (search + prompt): p50 {:.0}  p95 {:.0}; decode tokens/s p50 {:.1}",
+            percentile(&mut token_ms, 0.5),
+            percentile(&mut token_ms, 0.95),
+            percentile(&mut decode_tok_s, 0.5)
+        );
+    }
+    if !tok_s.is_empty() {
+        println!(
+            "answer tokens/s incl. prompt: p50 {:.1}  (n={})",
+            percentile(&mut tok_s, 0.5),
+            tok_s.len()
+        );
+    }
+    Ok(())
 }

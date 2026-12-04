@@ -27,6 +27,7 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 ```sh
 .claude/skills/verify-locite/scripts/launch.sh            # pnpm tauri build --debug --no-bundle, then start
 .claude/skills/verify-locite/scripts/launch.sh --no-build # reuse src-tauri/target/debug/locite
+.claude/skills/verify-locite/scripts/launch.sh --no-build -- -AppleLanguages '(en)'  # English UI for this run only
 ```
 
 - The build embeds `dist/`, so no Vite server or port 1420 is involved. A cold build takes about 40s, and an incremental one a few seconds.

@@ -114,6 +114,7 @@
       "vendor/pdfium/licenses/": "licenses/pdfium/third_party/"
     },
     "macOS": {
+      "minimumSystemVersion": "11.0",
       "frameworks": [
         "vendor/pdfium/lib/libpdfium.dylib"
       ]

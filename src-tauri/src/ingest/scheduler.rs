@@ -158,6 +158,8 @@ pub trait IdleSource: Send {
 pub struct Signals {
     /// The quick-search window is open, or a search just ran.
     pub searching: bool,
+    /// The answer model is running; it needs the GPU and memory as much as a search does.
+    pub answering: bool,
     pub power: Power,
     pub idle: Duration,
     /// Local minutes since midnight.
@@ -183,7 +185,7 @@ pub fn decide(s: &Signals, settings: &ScheduleSettings) -> Reason {
         Reason::LowPowerMode
     } else if p.on_battery && p.charge_percent.is_some_and(|c| c <= LOW_BATTERY_PERCENT) {
         Reason::LowBattery
-    } else if s.searching {
+    } else if s.searching || s.answering {
         Reason::Searching
     } else if s.idle >= IDLE_AFTER {
         Reason::UserIdle
@@ -301,6 +303,7 @@ pub fn system_sources() -> Sources {
 
 enum Msg {
     Searching(bool),
+    Answering(bool),
     Settings(ScheduleSettings),
 }
 
@@ -348,6 +351,7 @@ impl Scheduler {
                 loop {
                     match rx.recv_timeout(POLL) {
                         Ok(Msg::Searching(on)) => signals.searching = on,
+                        Ok(Msg::Answering(on)) => signals.answering = on,
                         Ok(Msg::Settings(s)) => settings = s,
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => return,
@@ -378,6 +382,11 @@ impl Scheduler {
 
     pub fn set_searching(&self, on: bool) {
         self.send(Msg::Searching(on));
+    }
+
+    /// Holds Interactive while the answer model runs, even after the search window closes.
+    pub fn set_answering(&self, on: bool) {
+        self.send(Msg::Answering(on));
     }
 
     /// Saves the settings, then applies them.
@@ -432,6 +441,16 @@ mod tests {
             charge_percent: Some(pct),
             ..Power::default()
         }
+    }
+
+    #[test]
+    fn a_running_answer_keeps_indexing_interactive_after_the_window_closes() {
+        let s = Signals {
+            searching: false,
+            answering: true,
+            ..Signals::default()
+        };
+        assert_eq!(decide(&s, &ScheduleSettings::default()), Reason::Searching);
     }
 
     #[test]
@@ -490,6 +509,7 @@ mod tests {
         for (name, searching, power, idle, hour, settings, want) in table {
             let s = Signals {
                 searching: *searching,
+                answering: false,
                 power: *power,
                 idle: *idle,
                 minute_of_day: at(*hour),

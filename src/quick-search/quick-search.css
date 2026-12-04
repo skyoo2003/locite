@@ -239,3 +239,27 @@
 .quick-status {
 	margin-left: auto;
 }
+
+/* Q&A (Tab): the cited answer sits above the results it cites. */
+.quick-answer {
+	padding: var(--space-12) var(--space-16) var(--space-8);
+	border-bottom: 1px solid var(--border-subtle);
+}
+.quick-answer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-8);
+	margin-bottom: var(--space-8);
+}
+.quick-answer-text {
+	margin: 0;
+	max-height: calc(var(--hit-height) * 3);
+	overflow-y: auto;
+}
+.quick-answer-text .source-chip {
+	vertical-align: baseline;
+}
+.quick-not-found {
+	padding: var(--space-12) var(--space-16);
+}

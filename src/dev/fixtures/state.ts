@@ -89,7 +89,32 @@ export function models(installed: boolean): ModelInfo[] {
 				),
 			],
 		},
+		// The answer model is a separate opt-in download, so it starts uninstalled.
+		llm(false),
 	];
+}
+
+/** The answer model, as models/catalog.json lists it. */
+export function llm(installed: boolean): ModelInfo {
+	const size = 2_491_874_688;
+	return {
+		id: "Phi-4-mini-instruct",
+		kind: "llm",
+		license: "MIT",
+		redistributable: true,
+		size,
+		installed,
+		downloading: false,
+		active: false,
+		files: [
+			file(
+				"bartowski/microsoft_Phi-4-mini-instruct-GGUF",
+				"microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+				size,
+				installed,
+			),
+		],
+	};
 }
 
 // A fake QR: a few squares, enough to show where the real one goes.

@@ -51,6 +51,7 @@ qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 tauri-plugin-updater = { version = "2.14.1", default-features = false }
 tauri-plugin-window-state = "2"
 rust-stemmers = "1.2.0"
+llama-cpp-2 = { version = "0.1.161", default-features = false }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
@@ -66,6 +67,7 @@ candle-core = { version = "0.11.1", features = ["accelerate"] }
 candle-nn = { version = "0.11.1", features = ["accelerate"] }
 candle-transformers = { version = "0.11.1", features = ["accelerate"] }
 security-framework = "3"
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSAccessibility", "NSColor", "NSColorSpace", "NSWorkspace"] }

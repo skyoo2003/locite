@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the quick-search panel shows, as pure functions of its state (QuickSearchModal.tsx).
 import type { MessageKey } from "./i18n";
+import type { Answer } from "./ipc/Answer";
 import type { AppError } from "./ipc/AppError";
 import type { SearchHit } from "./ipc/SearchHit";
 import type { SearchResults } from "./ipc/SearchResults";
@@ -52,12 +53,40 @@ export function groupHits(hits: SearchHit[]): Group[] {
 	];
 }
 
+/** The Q&A view (Tab). The answer shows only once the model stops and it is checked. */
+export type AskState =
+	| { kind: "idle" }
+	| { kind: "running" }
+	| { kind: "done"; answer: Answer }
+	| { kind: "llmMissing" }
+	| { kind: "error" };
+
+/** What a finished or failed `ask` leaves on screen; a cancelled one changes nothing. */
+export function askOutcome(r: { answer: Answer } | { error: unknown }): AskState | null {
+	if ("answer" in r) return { kind: "done", answer: r.answer };
+	switch ((r.error as Partial<AppError>)?.code) {
+		case "answer_cancelled":
+			return null;
+		case "llm_missing":
+			return { kind: "llmMissing" };
+		default:
+			return { kind: "error" };
+	}
+}
+
 export type Hint = { keys: ShortcutKeys; label: MessageKey };
 
-export function footerHints(body: Body, preview: boolean): Hint[] {
+const TAB = { key: "Tab" };
+
+export function footerHints(body: Body, preview: boolean, asking = false): Hint[] {
 	if (body.kind === "modelMissing")
 		return [{ keys: accelKeys(SHORTCUTS.open.accel), label: "quick.keys.settings" }];
-	if (body.kind !== "hits") return [];
+	if (asking)
+		return [
+			{ keys: accelKeys(SHORTCUTS.open.accel), label: "quick.keys.ask" },
+			{ keys: TAB, label: "quick.keys.search" },
+		];
+	if (body.kind !== "hits") return [{ keys: TAB, label: "quick.keys.askMode" }];
 	return [
 		{ keys: accelKeys(SHORTCUTS.open.accel), label: "search.keys.open" },
 		{ keys: accelKeys(SHORTCUTS.reveal.accel), label: "search.keys.reveal" },
@@ -65,6 +94,7 @@ export function footerHints(body: Body, preview: boolean): Hint[] {
 		preview
 			? { keys: { key: "ArrowLeft" }, label: "quick.keys.hidePreview" }
 			: { keys: { key: "ArrowRight" }, label: "quick.keys.preview" },
+		{ keys: TAB, label: "quick.keys.askMode" },
 	];
 }
 

@@ -50,6 +50,11 @@ pub enum ErrorCode {
     DiagnosticsFailed,
     /// The index DB or its keychain key could not be deleted.
     DeleteFailed,
+    /// The answer model is not installed.
+    LlmMissing,
+    /// The question was cancelled, or replaced by a newer one.
+    AnswerCancelled,
+    AnswerFailed,
 }
 
 impl AppError {
@@ -64,6 +69,13 @@ impl AppError {
         Self {
             code: ErrorCode::ModelMissing,
             message: "embedding model is not available".into(),
+        }
+    }
+
+    pub fn llm_missing() -> Self {
+        Self {
+            code: ErrorCode::LlmMissing,
+            message: "answer model is not installed".into(),
         }
     }
 

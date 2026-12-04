@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import type { Answer } from "./ipc/Answer";
 import type { SearchHit } from "./ipc/SearchHit";
 import type { SearchResults } from "./ipc/SearchResults";
 import {
+	askOutcome,
 	footerHints,
 	groupHits,
 	matchedTerms,
@@ -89,15 +91,40 @@ describe("footerHints", () => {
 			"search.keys.reveal",
 			"search.keys.copy",
 			"quick.keys.preview",
+			"quick.keys.askMode",
 		]);
 		expect(footerHints(hits, true)).toContainEqual({
 			keys: { key: "ArrowLeft" },
 			label: "quick.keys.hidePreview",
 		});
-		expect(footerHints({ kind: "tips" }, false)).toEqual([]);
+		expect(footerHints({ kind: "tips" }, false).map((h) => h.label)).toEqual([
+			"quick.keys.askMode",
+		]);
 		expect(footerHints({ kind: "modelMissing" }, false).map((h) => h.label)).toEqual([
 			"quick.keys.settings",
 		]);
+	});
+
+	it("offers asking and going back to search in Q&A", () => {
+		const hits = panelBody("x", done("x", [hit(1)]));
+		expect(footerHints(hits, false, true).map((h) => h.label)).toEqual([
+			"quick.keys.ask",
+			"quick.keys.search",
+		]);
+	});
+});
+
+describe("askOutcome", () => {
+	const answer: Answer = { sentences: [], dropped: 0, status: "not_found" };
+	it("shows the answer, install guidance, or an error, and ignores a cancel", () => {
+		expect(askOutcome({ answer })).toEqual({ kind: "done", answer });
+		expect(askOutcome({ error: { code: "llm_missing", message: "" } })).toEqual({
+			kind: "llmMissing",
+		});
+		expect(askOutcome({ error: { code: "answer_cancelled", message: "" } })).toBeNull();
+		expect(askOutcome({ error: { code: "answer_failed", message: "" } })).toEqual({
+			kind: "error",
+		});
 	});
 });
 

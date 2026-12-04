@@ -25,6 +25,11 @@ pub enum RagError {
     EmbeddingShape,
     #[error(transparent)]
     Storage(#[from] crate::storage::error::StorageError),
+    // Fixed message: llama.cpp errors can quote paths or prompt text.
+    #[error("answer model failed")]
+    Llm,
+    #[error("answer cancelled")]
+    Cancelled,
 }
 
 /// Messages never carry paths, URLs, or hosts.

@@ -11,6 +11,8 @@ type Res<T> = Result<T, Box<dyn Error>>;
 
 const COMMANDS: &[&str] = &[
     "search",
+    "ask",
+    "cancel_ask",
     "open_source",
     "copy_citation",
     "expand_context",
