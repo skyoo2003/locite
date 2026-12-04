@@ -3,6 +3,6 @@ import type { DatePrefix } from "./DatePrefix";
 import type { KindFilter } from "./KindFilter";
 
 /**
- * A parsed operator, shown read-only as a chip under the search input.
+ * A parsed operator, shown as a chip in the search field.
  */
 export type QueryFilter = { "key": "type", "value": KindFilter } | { "key": "ext", "value": string } | { "key": "folder", "value": string } | { "key": "after", "value": DatePrefix } | { "key": "before", "value": DatePrefix };

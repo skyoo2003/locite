@@ -35,7 +35,11 @@ it("selects, shows versions, reads in context, and cites from the search field",
 	);
 	expect(options[0]?.textContent).toContain("Versions1");
 	await waitFor(() =>
-		expect(calls("expand_context")).toContainEqual({ chunkId: 10 }),
+		expect(calls("expand_context")).toContainEqual({
+			chunkId: 10,
+			before: 1,
+			after: 1,
+		}),
 	);
 
 	await user.keyboard("{ArrowRight}");

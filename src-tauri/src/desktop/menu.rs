@@ -379,7 +379,7 @@ pub fn set_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: &str, registered: 
     update(app, move |c| c.shortcut_registered = registered);
 }
 
-fn emit_main<R: Runtime>(app: &AppHandle<R>, action: MenuAction) {
+pub(crate) fn emit_main<R: Runtime>(app: &AppHandle<R>, action: MenuAction) {
     super::show_main(app);
     if let Err(e) = app.emit_to(super::MAIN, MENU_EVENT, action) {
         tracing::warn!(error = %e, "menu action not sent");
@@ -399,7 +399,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "copy_citation" => emit_main(app, MenuAction::CopyCitation),
         "find" => emit_main(app, MenuAction::Find),
         "toggle_sidebar" => emit_main(app, MenuAction::ToggleSidebar),
-        "shortcuts" => emit_main(app, MenuAction::ShowShortcuts),
+        "shortcuts" => super::show_shortcuts(app),
         "pause" => super::toggle_pause(app),
         "index_now" => set_mode(app, Mode::RunNow),
         "rescan" => rescan(app),

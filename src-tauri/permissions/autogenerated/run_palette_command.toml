@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-palette-command"
+description = "Enables the run_palette_command command without any pre-configured scope."
+commands.allow = ["run_palette_command"]
+
+[[permission]]
+identifier = "deny-run-palette-command"
+description = "Denies the run_palette_command command without any pre-configured scope."
+commands.deny = ["run_palette_command"]

@@ -30,6 +30,9 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::open_source,
         commands::copy_citation,
         commands::expand_context,
+        commands::parse_filter,
+        commands::suggest_filters,
+        commands::run_palette_command,
         commands::get_air_gap,
         commands::hide_window,
         commands::list_folders,
@@ -479,6 +482,17 @@ mod tests {
             assert_acl_denied(invoke(&settings, cmd));
         }
         assert_acl_denied(invoke(&quick, "set_menu_context"));
+        // Chips and "/" commands belong to quick search alone.
+        for cmd in ["parse_filter", "suggest_filters", "run_palette_command"] {
+            assert_acl_denied(invoke(&main, cmd));
+            assert_acl_denied(invoke(&settings, cmd));
+        }
+        let token = tauri::ipc::InvokeBody::Json(serde_json::json!({ "token": "Ext:.PDF" }));
+        let chip = invoke_with(&quick, "parse_filter", token).unwrap();
+        assert_eq!(
+            chip.deserialize::<serde_json::Value>().unwrap(),
+            serde_json::json!({ "filter": { "key": "ext", "value": "pdf" }, "text": "ext:pdf" })
+        );
         assert_acl_denied(invoke(&main, "get_air_gap"));
         assert_acl_denied(invoke(&settings, "expand_context"));
         for cmd in [
@@ -555,6 +569,9 @@ mod tests {
             "open_sponsor",
             "open_settings",
             "get_air_gap",
+            "parse_filter",
+            "suggest_filters",
+            "run_palette_command",
             "plugin:dialog|open",
         ] {
             assert_acl_denied(invoke(&onboarding, cmd));
@@ -594,7 +611,11 @@ mod tests {
         app.manage(net::Client::new(Arc::new(guard)).unwrap());
         let air_gap = invoke(&quick, "get_air_gap").unwrap();
         assert!(air_gap.deserialize::<bool>().unwrap());
-        let chunk = || tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": 1 }));
+        let chunk = || {
+            tauri::ipc::InvokeBody::Json(
+                serde_json::json!({ "chunkId": 1, "before": 1, "after": 1 }),
+            )
+        };
         for window in [&quick, &main] {
             let err = invoke_with(window, "expand_context", chunk()).expect_err("no chunk 1");
             assert_eq!(err["code"], "source_not_found", "got {err}");

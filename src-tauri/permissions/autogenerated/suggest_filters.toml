@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-suggest-filters"
+description = "Enables the suggest_filters command without any pre-configured scope."
+commands.allow = ["suggest_filters"]
+
+[[permission]]
+identifier = "deny-suggest-filters"
+description = "Denies the suggest_filters command without any pre-configured scope."
+commands.deny = ["suggest_filters"]

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // 30 synthetic documents for the UI harness. Invented text only: no real content, names, or paths.
-import type { ChunkContext } from "../../ipc/ChunkContext";
+import type { ExpandedContext } from "../../ipc/ExpandedContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
 import type { SearchHit } from "../../ipc/SearchHit";
 import type { SearchResults } from "../../ipc/SearchResults";
@@ -371,15 +371,41 @@ export function searchFixtures(query: string): SearchResults {
 	};
 }
 
-/** A stand-in for `expand_context`: the fixture's snippet with invented text on either side. */
-export function contextFixture(chunkId: number): ChunkContext | null {
+/** Nearest last: level 1 shows only the last one. */
+const NEAR = [
+	"An earlier draft named a different owner for the follow-up work.",
+	"It then sets out the terms both parties accepted, and the dates each one takes effect.",
+	"The section opens with the background for this decision and the figures from the previous period.",
+];
+const AFTER = [
+	"The next paragraph lists the open questions, who owns each one, and when the team will revisit them.",
+	"A table of the costs follows on the next page.",
+	"The document closes with the signatures and the date of the final review.",
+];
+
+/** A stand-in for `expand_context`: the fixture's snippet with `level` invented paragraphs on
+ * either side, the third after a page break. */
+export function contextFixture(
+	chunkId: number,
+	level = 1,
+): ExpandedContext | null {
 	const doc = DOCUMENTS.find((d) => d.docId * 10 === chunkId);
 	if (!doc) return null;
+	const head = `${NEAR.slice(-level).join(" ")} `;
+	const after = AFTER.slice(0, level);
+	const tail = after
+		.slice(0, 2)
+		.map((p) => ` ${p}`)
+		.join("");
+	const text = `${head}${doc.snippet}${tail}${after[2] ? `\n${after[2]}` : ""}`;
+	const at = head.length + doc.snippet.length + tail.length + 1;
 	return {
-		before:
-			"The section opens with the background for this decision and the figures from the previous period. ",
-		text: doc.snippet,
-		after:
-			" The next paragraph lists the open questions, who owns each one, and when the team will revisit them.",
+		text,
+		hit: [head.length, head.length + doc.snippet.length],
+		startPage: doc.page,
+		pageBreaks:
+			after[2] && doc.page !== null ? [{ at, page: doc.page + 1 }] : [],
+		before: level,
+		after: level,
 	};
 }

@@ -11,7 +11,10 @@ import type { Answer } from "../ipc/Answer";
 import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { AppError } from "../ipc/AppError";
 import type { Appearance } from "../ipc/Appearance";
-import type { ChunkContext } from "../ipc/ChunkContext";
+import type { ExpandedContext } from "../ipc/ExpandedContext";
+import type { FilterChip } from "../ipc/FilterChip";
+import type { FilterSuggestion } from "../ipc/FilterSuggestion";
+import type { PaletteCommand } from "../ipc/PaletteCommand";
 import type { AvailableUpdate } from "../ipc/AvailableUpdate";
 import type { Current } from "../ipc/Current";
 import type { DownloadProgress } from "../ipc/DownloadProgress";
@@ -45,8 +48,19 @@ export type Commands = {
 	ask: (a: { askId: number; query: string; utcOffsetMinutes: number }) => Answer;
 	cancel_ask: (a: { askId: number }) => boolean;
 	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
-	copy_citation: (a: { chunkId: number }) => null;
-	expand_context: (a: { chunkId: number }) => ChunkContext;
+	copy_citation: (a: {
+		chunkId: number;
+		before?: number;
+		after?: number;
+	}) => null;
+	expand_context: (a: {
+		chunkId: number;
+		before: number;
+		after: number;
+	}) => ExpandedContext;
+	parse_filter: (a: { token: string }) => FilterChip | null;
+	suggest_filters: (a: { utcOffsetMinutes: number }) => FilterSuggestion[];
+	run_palette_command: (a: { command: PaletteCommand }) => null;
 	get_air_gap: () => boolean;
 	hide_window: () => null;
 	/** `getCurrentWindow().setSize`. The harness frame takes the new height. */
@@ -124,7 +138,7 @@ export type Fixture = {
 	legal: string;
 	search: (query: string) => SearchResults;
 	/** `expand_context` for a chunk; null is a chunk that no longer exists. */
-	context: (chunkId: number) => ChunkContext | null;
+	context: (chunkId: number, level: number) => ExpandedContext | null;
 	sponsorQr: SponsorLink;
 	update: AvailableUpdate | null;
 	/** What the folder picker "picks"; null is a cancelled picker. */
@@ -197,10 +211,33 @@ function handlers(f: Fixture): Commands {
 		cancel_ask: () => false,
 		open_source: () => null,
 		copy_citation: () => null,
-		expand_context: ({ chunkId }) => {
-			const ctx = f.context(chunkId);
+		expand_context: ({ chunkId, before }) => {
+			const ctx = f.context(chunkId, before);
 			if (!ctx) throw { code: "source_not_found", message: "mock" } satisfies AppError;
 			return ctx;
+		},
+		parse_filter: ({ token }) => mockFilter(token),
+		suggest_filters: () =>
+			[
+				...f.folders.map((x) => mockFilter(`folder:"${x.label}"`)),
+				...["pdf", "md", "docx"].map((e) => mockFilter(`ext:${e}`)),
+			].flatMap((chip, i) =>
+				chip
+					? [
+							{
+								chip,
+								count: chip.filter.key === "ext" ? 12 - i : null,
+								preset: null,
+							},
+						]
+					: [],
+			),
+		run_palette_command: ({ command }) => {
+			if (command.kind === "air_gap") {
+				settings({ airGap: command.on });
+				void emit("settings://air-gap", command.on);
+			}
+			return null;
 		},
 		get_air_gap: () => f.settings.airGap,
 		hide_window: () => null,
@@ -323,4 +360,26 @@ export function installMockIpc(label: string, f: Fixture) {
 		},
 		idle: () => inFlight === 0,
 	};
+}
+
+/** A stand-in for Rust's `parse_filter`: one `key:value` with a plausible value, else null. */
+function mockFilter(token: string): FilterChip | null {
+	const m = /^(type|ext|folder|after|before):["“”]?([^"“”]+)["“”]?$/i.exec(
+		token,
+	);
+	if (!m?.[1] || !m[2]) return null;
+	const key = m[1].toLowerCase();
+	const value = key === "ext" ? m[2].toLowerCase().replace(/^\./, "") : m[2];
+	const valid =
+		key === "type"
+			? ["pdf", "doc", "text", "image"].includes(value.toLowerCase())
+			: key === "ext"
+				? /^[a-z0-9]+$/.test(value)
+				: key === "folder"
+					? value.trim() !== ""
+					: /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(value);
+	if (!valid) return null;
+	const v = key === "type" ? value.toLowerCase() : value;
+	const text = `${key}:${/\s/.test(v) ? `"${v}"` : v}`;
+	return { filter: { key, value: v }, text } as FilterChip;
 }

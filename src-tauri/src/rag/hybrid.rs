@@ -12,7 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::embedder::Embedder;
 use super::error::RagError;
 use super::query_parser::QueryFilter;
-use super::vector_store::{ChunkDetail, SearchFilter};
+use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::storage::analyzer::{analyze, query_terms};
 use crate::storage::db::{ChunkId, Db};
 
@@ -352,18 +352,37 @@ fn file_name(rel_path: &str) -> &str {
 /// `[file name, p.X] "excerpt"`, with the section path in place of a missing page. The excerpt is
 /// the chunk's start, whitespace collapsed, cut at `SNIPPET_CHARS` chars.
 pub fn citation(d: &ChunkDetail) -> String {
-    let name = file_name(&d.rel_path);
-    let head = match (d.page, &d.section_path) {
-        (Some(p), _) => format!("{name}, p.{p}"),
-        (None, Some(s)) => format!("{name}, {s}"),
-        (None, None) => name.to_string(),
-    };
-    let text = d.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = collapse(&d.text);
     let excerpt = match text.char_indices().nth(SNIPPET_CHARS) {
         Some((cut, _)) => format!("{}…", text[..cut].trim_end()),
         None => text,
     };
-    format!("[{head}] \"{excerpt}\"")
+    format!("[{}] \"{excerpt}\"", head(d, d.page, d.page))
+}
+
+/// As [`citation`] for the hit with its expanded context: the whole text, uncut, and the pages
+/// it spans (`p.3–4`).
+pub fn context_citation(d: &ChunkDetail, ctx: &ExpandedContext) -> String {
+    let last = ctx.page_breaks.last().map_or(ctx.start_page, |b| b.page);
+    format!(
+        "[{}] \"{}\"",
+        head(d, ctx.start_page, last),
+        collapse(&ctx.text)
+    )
+}
+
+fn head(d: &ChunkDetail, first: Option<u32>, last: Option<u32>) -> String {
+    let name = file_name(&d.rel_path);
+    match (first, last, &d.section_path) {
+        (Some(a), Some(b), _) if a != b => format!("{name}, p.{a}–{b}"),
+        (Some(p), _, _) => format!("{name}, p.{p}"),
+        (None, _, Some(s)) => format!("{name}, {s}"),
+        (None, _, None) => name.to_string(),
+    }
+}
+
+fn collapse(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Byte ranges in `s` of analyzer terms that are query terms, with the term.
@@ -430,7 +449,7 @@ mod tests {
     use crate::ingest::parser::ParserRegistry;
     use crate::ingest::pipeline::index_folder_once;
     use crate::rag::embedder::FakeEmbedder;
-    use crate::rag::vector_store::DIM;
+    use crate::rag::vector_store::{PageBreak, DIM};
     use crate::storage::db::tests::temp_db;
     use crate::storage::db::DocId;
 
@@ -460,6 +479,34 @@ mod tests {
         assert_eq!(
             citation(&detail(None, None, text)),
             "[terms.pdf] \"Either party may terminate.\""
+        );
+    }
+
+    #[test]
+    fn a_context_citation_keeps_the_whole_text_and_names_the_page_range() {
+        let long = "가".repeat(SNIPPET_CHARS + 5);
+        let ctx = |breaks: Vec<PageBreak>| ExpandedContext {
+            text: format!("{long}\n  next"),
+            hit: (0, 1),
+            start_page: Some(3),
+            page_breaks: breaks,
+            before: 0,
+            after: 1,
+        };
+        let d = detail(Some(3), None, "x");
+        assert_eq!(
+            context_citation(
+                &d,
+                &ctx(vec![PageBreak {
+                    at: 5,
+                    page: Some(4)
+                }])
+            ),
+            format!("[terms.pdf, p.3–4] \"{long} next\"")
+        );
+        assert_eq!(
+            context_citation(&d, &ctx(Vec::new())),
+            format!("[terms.pdf, p.3] \"{long} next\"")
         );
     }
 

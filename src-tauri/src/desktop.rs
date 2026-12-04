@@ -518,6 +518,22 @@ fn apply_tray_state<R: Runtime>(tray: &Tray<R>, change: impl FnOnce(&mut TraySta
     let _ = tray.icon.set_tooltip(Some(tooltip(glyph)));
 }
 
+/// Help › Keyboard Shortcuts (⌘/) asks quick search for its own key sheet while it has focus.
+pub const QUICK_SHORTCUTS_EVENT: &str = "quick://shortcuts";
+
+/// Shows the shortcut sheet of the quick-search popup when it has focus, else the library's.
+pub(crate) fn show_shortcuts<R: Runtime>(app: &AppHandle<R>) {
+    let quick = app
+        .get_webview_window(QUICK_SEARCH)
+        .filter(|w| w.is_focused().unwrap_or(false));
+    match quick {
+        Some(w) => {
+            let _ = w.emit_to(QUICK_SEARCH, QUICK_SHORTCUTS_EVENT, ());
+        }
+        None => menu::emit_main(app, menu::MenuAction::ShowShortcuts),
+    }
+}
+
 pub(crate) fn toggle_pause<R: Runtime>(app: &AppHandle<R>) {
     let Some(s) = app.try_state::<std::sync::Arc<crate::ingest::scheduler::Scheduler>>() else {
         return;
