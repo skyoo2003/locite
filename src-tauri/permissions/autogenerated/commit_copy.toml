@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-commit-copy"
+description = "Enables the commit_copy command without any pre-configured scope."
+commands.allow = ["commit_copy"]
+
+[[permission]]
+identifier = "deny-commit-copy"
+description = "Denies the commit_copy command without any pre-configured scope."
+commands.deny = ["commit_copy"]

@@ -28,7 +28,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::ask,
         commands::cancel_ask,
         commands::open_source,
-        commands::copy_citation,
+        commands::preview_copy,
+        commands::commit_copy,
         commands::expand_context,
         commands::parse_filter,
         commands::suggest_filters,
@@ -51,6 +52,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::open_airgap_guide,
         commands::set_shortcut,
         commands::set_theme,
+        commands::set_pii_warning,
         commands::set_accent,
         commands::set_text_size,
         commands::get_appearance,
@@ -453,6 +455,7 @@ mod tests {
             "set_air_gap",
             "set_shortcut",
             "set_theme",
+            "set_pii_warning",
             "set_accent",
             "set_text_size",
             "open_sponsor",
@@ -473,7 +476,8 @@ mod tests {
         }
         for cmd in [
             "open_source",
-            "copy_citation",
+            "preview_copy",
+            "commit_copy",
             "export_pack",
             "dismiss_sponsor_banner",
             "set_menu_context",
@@ -508,6 +512,7 @@ mod tests {
             "get_schedule",
             "set_schedule",
             "set_theme",
+            "set_pii_warning",
             "set_accent",
             "set_text_size",
             "dismiss_sponsor_banner",
@@ -560,7 +565,9 @@ mod tests {
             "delete_all_indexes",
             "export_diagnostics",
             "open_source",
-            "copy_citation",
+            "preview_copy",
+            "commit_copy",
+            "set_pii_warning",
             "expand_context",
             "check_for_update",
             "install_update",
@@ -616,9 +623,23 @@ mod tests {
                 serde_json::json!({ "chunkId": 1, "before": 1, "after": 1 }),
             )
         };
+        let source = |cmd: &str| {
+            let mut args = serde_json::json!({
+                "source": { "kind": "citation", "chunkId": 1, "before": 0, "after": 0 }
+            });
+            if cmd == "commit_copy" {
+                args["masked"] = true.into();
+                args["keep"] = serde_json::json!([]);
+            }
+            tauri::ipc::InvokeBody::Json(args)
+        };
         for window in [&quick, &main] {
             let err = invoke_with(window, "expand_context", chunk()).expect_err("no chunk 1");
             assert_eq!(err["code"], "source_not_found", "got {err}");
+            for cmd in ["preview_copy", "commit_copy"] {
+                let err = invoke_with(window, cmd, source(cmd)).expect_err("no chunk 1");
+                assert_eq!(err["code"], "source_not_found", "{cmd}: got {err}");
+            }
         }
         let list = invoke(&settings, "list_models").unwrap();
         let list = list.deserialize::<serde_json::Value>().unwrap();
@@ -815,14 +836,93 @@ mod tests {
             .deserialize::<serde_json::Value>()
             .unwrap();
         let chunk_id = res["hits"][0]["chunkId"].as_i64().expect("a hit");
-        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": chunk_id }));
-        invoke_with(&quick, "copy_citation", body).unwrap();
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "source": { "kind": "citation", "chunkId": chunk_id, "before": 0, "after": 0 },
+            "masked": false,
+            "keep": [],
+        }));
+        invoke_with(&quick, "commit_copy", body).unwrap();
         let clip = std::process::Command::new("/usr/bin/pbpaste")
             .output()
             .unwrap();
         assert!(String::from_utf8_lossy(&clip.stdout).contains("plan.txt"));
 
         assert_eq!(app.state::<net::Client>().call_count(), 0);
+    }
+
+    /// Quick search's window with `text` indexed as `plan.txt`, and the chunk id of its hit.
+    fn app_with_plan(text: &str) -> (tauri::App<MockRuntime>, tempfile::TempDir, i64) {
+        let app = builder(mock_builder())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let (db_dir, db) = storage::db::tests::temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("plan.txt"), text).unwrap();
+        ingest::pipeline::index_folder_once(
+            &db,
+            &ingest::parser::ParserRegistry::new(),
+            dir.path(),
+            &ingest::chunker::ChunkerConfig::default(),
+            &ingest::chunker::CharApprox,
+            &rag::embedder::FakeEmbedder,
+        )
+        .unwrap();
+        let chunk_id: i64 = db
+            .read(|c| c.query_row("SELECT id FROM chunks", [], |r| r.get(0)))
+            .unwrap();
+        app.manage(Arc::new(db));
+        (app, db_dir, chunk_id)
+    }
+
+    #[test]
+    fn preview_copy_finds_an_email_in_utf16_offsets() {
+        let (app, _db_dir, chunk_id) = app_with_plan("일정 😀 jane.doe@example.com 확인");
+        let quick = window(&app, "quick-search");
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "source": { "kind": "citation", "chunkId": chunk_id, "before": 0, "after": 0 }
+        }));
+        let p = invoke_with(&quick, "preview_copy", body)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        let text = p["text"].as_str().unwrap();
+        assert_eq!(text, "[plan.txt] \"일정 😀 jane.doe@example.com 확인\"");
+        assert_eq!(p["warn"], true);
+        assert_eq!(p["matches"].as_array().unwrap().len(), 1);
+        let m = &p["matches"][0];
+        assert_eq!(m["kind"], "email");
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let (a, b) = (m["start"].as_u64().unwrap(), m["end"].as_u64().unwrap());
+        assert_eq!(
+            String::from_utf16(&units[a as usize..b as usize]).unwrap(),
+            "jane.doe@example.com"
+        );
+    }
+
+    /// Overwrites the clipboard, so it runs only on request.
+    #[test]
+    #[ignore]
+    fn commit_copy_masks_what_reaches_the_clipboard() {
+        let (app, _db_dir, chunk_id) = app_with_plan("Send it to jane.doe@example.com today.");
+        let quick = window(&app, "quick-search");
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "source": { "kind": "citation", "chunkId": chunk_id, "before": 0, "after": 0 },
+            "masked": true,
+            "keep": [],
+        }));
+        let n = invoke_with(&quick, "commit_copy", body)
+            .unwrap()
+            .deserialize::<u32>()
+            .unwrap();
+        assert_eq!(n, 1);
+        let clip = std::process::Command::new("/usr/bin/pbpaste")
+            .env("LANG", "en_US.UTF-8")
+            .output()
+            .unwrap();
+        let clip = String::from_utf8(clip.stdout).unwrap();
+        assert!(!clip.contains("jane.doe@example.com"), "got {clip}");
+        assert!(clip.contains("[REDACTED:"), "got {clip}");
+        assert!(clip.starts_with("[plan.txt"), "got {clip}");
     }
 
     /// An indexed `<tmp>/Notes/plan.txt` next to `<tmp>/outside/secret.txt`, in a mock app.
@@ -1089,6 +1189,15 @@ mod tests {
             assert_eq!(link["url"], brand::SPONSOR_URLS[channel]);
         }
         assert_eq!(net.call_count(), 0);
+
+        assert_eq!(
+            call("get_settings", serde_json::json!({}))["piiWarning"],
+            true
+        );
+        let s = call("set_pii_warning", serde_json::json!({ "on": false }));
+        assert_eq!(s["piiWarning"], false);
+        let s = call("set_pii_warning", serde_json::json!({ "on": true }));
+        assert_eq!(s["piiWarning"], true);
 
         // Every theme is open to everyone.
         let s = call("set_theme", serde_json::json!({ "theme": "terminal" }));

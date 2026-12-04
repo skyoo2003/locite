@@ -25,4 +25,8 @@ theme: Theme, accent: Accent, textSize: TextSize,
  * Show the one-time milestone banner. True after 100 searches or 100 indexed documents,
  * until the user dismisses it.
  */
-sponsorBanner: boolean, onboarding: OnboardingStep, };
+sponsorBanner: boolean, onboarding: OnboardingStep, 
+/**
+ * Preview a copy that holds personal details or secrets, and ask what to mask.
+ */
+piiWarning: boolean, };

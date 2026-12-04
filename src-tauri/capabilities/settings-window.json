@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-window",
-  "description": "Settings window: folders, exclude patterns, schedule, Air-Gap, shortcut, theme, accent, and text size, sponsor, models, updates, diagnostics, delete all indexes, About.",
+  "description": "Settings window: folders, exclude patterns, schedule, Air-Gap, the copy warning, shortcut, theme, accent, and text size, sponsor, models, updates, diagnostics, delete all indexes, About.",
   "windows": [
     "settings"
   ],
@@ -20,6 +20,7 @@
     "allow-set-air-gap",
     "allow-set-shortcut",
     "allow-set-theme",
+    "allow-set-pii-warning",
     "allow-set-accent",
     "allow-set-text-size",
     "allow-get-appearance",

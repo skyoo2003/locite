@@ -52,6 +52,7 @@ pub enum MenuAction {
     Find,
     AddFolder,
     CopyCitation,
+    CopyMasked,
     ShowShortcuts,
 }
 
@@ -77,6 +78,7 @@ pub struct Enabled {
     /// Items that act on what the main window shows. Navigation and Find stay enabled from any
     /// window, because they bring the main window forward first.
     pub main_items: bool,
+    /// Copy Citation and Copy Masked.
     pub copy_citation: bool,
     pub pause: bool,
     pub index_now: bool,
@@ -107,6 +109,7 @@ const NAV: [(Section, S, &str); 4] = [
 struct Items<R: Runtime> {
     quick_search: MenuItem<R>,
     copy_citation: MenuItem<R>,
+    copy_masked: MenuItem<R>,
     sidebar: MenuItem<R>,
     nav: Vec<CheckMenuItem<R>>,
     pause: MenuItem<R>,
@@ -137,6 +140,12 @@ pub fn install<R: Runtime>(
         registered,
     )?;
     let copy_citation = item("copy_citation", S::CopyCitation, None, false)?;
+    let copy_masked = item(
+        "copy_masked",
+        S::CopyMasked,
+        Some(shortcuts::COPY_MASKED.accel),
+        false,
+    )?;
     let sidebar = item(
         "toggle_sidebar",
         S::HideSidebar,
@@ -218,14 +227,7 @@ pub fn install<R: Runtime>(
             &PredefinedMenuItem::select_all(app, Some(&t(S::SelectAll)))?,
             &sep()?,
             &copy_citation,
-            // Disabled until masking exists, because `pii_guard::before_copy` is a no-op
-            // (roadmap week 9).
-            &item(
-                "copy_masked",
-                S::CopyMasked,
-                Some(shortcuts::COPY_MASKED.accel),
-                false,
-            )?,
+            &copy_masked,
             &sep()?,
             &item("find", S::Find, Some(shortcuts::FIND.accel), true)?,
         ],
@@ -289,6 +291,7 @@ pub fn install<R: Runtime>(
         items: Items {
             quick_search,
             copy_citation,
+            copy_masked,
             sidebar,
             nav,
             pause,
@@ -341,6 +344,7 @@ fn apply<R: Runtime>(i: &Items<R>, c: &Ctx) {
     let l = lang();
     let _ = i.quick_search.set_enabled(e.quick_search);
     let _ = i.copy_citation.set_enabled(e.copy_citation);
+    let _ = i.copy_masked.set_enabled(e.copy_citation);
     let _ = i.sidebar.set_enabled(e.main_items);
     let visible = c.page.is_none_or(|p| p.sidebar_visible);
     let _ = i.sidebar.set_text(s(
@@ -397,6 +401,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "add_folder" => emit_main(app, MenuAction::AddFolder),
         "quick_search" => super::toggle_quick_search(app),
         "copy_citation" => emit_main(app, MenuAction::CopyCitation),
+        "copy_masked" => emit_main(app, MenuAction::CopyMasked),
         "find" => emit_main(app, MenuAction::Find),
         "toggle_sidebar" => emit_main(app, MenuAction::ToggleSidebar),
         "shortcuts" => super::show_shortcuts(app),

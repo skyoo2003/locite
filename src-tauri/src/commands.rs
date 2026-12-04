@@ -25,15 +25,15 @@ use crate::ingest::scheduler::{self, ScheduleSettings, ScheduleStatus, Scheduler
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
 use crate::rag::error::{ModelError, RagError};
-use crate::rag::hybrid::{self, SearchMode, SearchResults, SearchService};
+use crate::rag::hybrid::{self, CopyText, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
-use crate::rag::synthesizer::{self, Answer};
+use crate::rag::synthesizer::{self, Answer, AnswerSentence};
 use crate::rag::vector_store::ExpandedContext;
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
-use crate::security::pii_guard;
+use crate::security::pii_guard::{self, MaskStyle, PiiKind};
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::{FailedDocument, FolderInfo};
@@ -327,43 +327,139 @@ pub async fn open_source<R: Runtime>(
     .map_err(|_| AppError::internal("open source task failed"))?
 }
 
-/// Puts `[file name, p.X] "excerpt"` for a hit on the clipboard, formatted here from the chunk.
-/// With `before` or `after` set, the excerpt is the hit with that much context, uncut.
+/// What a copy puts on the clipboard. Rust builds the text from it, so the webview never hands
+/// over text to copy.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CopySource {
+    /// `[file name, p.X] "excerpt"`; with `before` or `after` set, the hit with that much
+    /// context, uncut.
+    Citation {
+        #[cfg_attr(test, ts(type = "number"))]
+        chunk_id: i64,
+        before: u32,
+        after: u32,
+    },
+    /// Each sentence followed by its citations.
+    Answer { sentences: Vec<AnswerSentence> },
+}
+
+/// One PII finding, as UTF-16 `[start, end)` in the preview's text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct PiiSpan {
+    pub kind: PiiKind,
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct CopyPreview {
+    pub text: String,
+    pub matches: Vec<PiiSpan>,
+    /// Settings › Privacy › Warn before copying sensitive details.
+    pub warn: bool,
+}
+
+fn copy_text(db: &Db, source: &CopySource) -> Result<CopyText, AppError> {
+    let read_failed = |_| AppError::internal("source could not be read");
+    match source {
+        CopySource::Citation {
+            chunk_id,
+            before,
+            after,
+        } => {
+            let id = ChunkId(*chunk_id);
+            let detail = db
+                .chunk_details(&[id])
+                .map_err(read_failed)?
+                .remove(&id)
+                .ok_or_else(source_not_found)?;
+            if before + after == 0 {
+                return Ok(hybrid::citation(&detail));
+            }
+            let ctx = db
+                .expand_context(id, *before, *after)
+                .map_err(read_failed)?
+                .ok_or_else(source_not_found)?;
+            Ok(hybrid::context_citation(&detail, &ctx))
+        }
+        CopySource::Answer { sentences } => {
+            let ids: Vec<ChunkId> = sentences
+                .iter()
+                .flat_map(|s| s.citations.iter().map(|&id| ChunkId(id)))
+                .collect();
+            let details = db.chunk_details(&ids).map_err(read_failed)?;
+            Ok(hybrid::answer_citation(sentences, &details))
+        }
+    }
+}
+
+/// The text a copy would put on the clipboard and the PII found in its excerpts, for the
+/// preview that asks what to mask.
 #[tauri::command]
-pub async fn copy_citation<R: Runtime>(
+pub async fn preview_copy<R: Runtime>(
     app: AppHandle<R>,
-    chunk_id: i64,
-    before: Option<u32>,
-    after: Option<u32>,
-) -> Result<(), AppError> {
+    source: CopySource,
+) -> Result<CopyPreview, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app
             .try_state::<Arc<Db>>()
             .ok_or_else(|| AppError::internal("storage is not open"))?;
-        let id = ChunkId(chunk_id);
-        let read_failed = |_| AppError::internal("source could not be read");
-        let detail = db
-            .chunk_details(&[id])
-            .map_err(read_failed)?
-            .remove(&id)
-            .ok_or_else(source_not_found)?;
-        let (before, after) = (before.unwrap_or(0), after.unwrap_or(0));
-        let text = if before + after == 0 {
-            hybrid::citation(&detail)
-        } else {
-            let ctx = db
-                .expand_context(id, before, after)
-                .map_err(read_failed)?
-                .ok_or_else(source_not_found)?;
-            hybrid::context_citation(&detail, &ctx)
-        };
-        pbcopy(&pii_guard::before_copy(text)).map_err(|_| AppError {
-            code: ErrorCode::ClipboardFailed,
-            message: "citation could not be copied".into(),
+        let copy = copy_text(&db, &source)?;
+        let utf16 = |byte: usize| copy.text[..byte].encode_utf16().count() as u32;
+        let matches = copy
+            .scan()
+            .into_iter()
+            .map(|m| PiiSpan {
+                kind: m.kind,
+                start: utf16(m.range.start),
+                end: utf16(m.range.end),
+            })
+            .collect();
+        Ok(CopyPreview {
+            matches,
+            warn: !flag(&db, PII_WARNING_OFF_SETTING),
+            text: copy.text,
         })
     })
     .await
-    .map_err(|_| AppError::internal("copy citation task failed"))?
+    .map_err(|_| AppError::internal("copy preview task failed"))?
+}
+
+/// Builds the text again from `source`, masks every PII kind not in `keep` when `masked`, and
+/// puts it on the clipboard. Returns how many details were masked.
+#[tauri::command]
+pub async fn commit_copy<R: Runtime>(
+    app: AppHandle<R>,
+    source: CopySource,
+    masked: bool,
+    keep: Vec<PiiKind>,
+) -> Result<u32, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        let copy = copy_text(&db, &source)?;
+        let mut found = copy.scan();
+        found.retain(|m| masked && !keep.contains(&m.kind));
+        let text = pii_guard::mask(&copy.text, &found, MaskStyle::Label);
+        pbcopy(&text).map_err(|_| AppError {
+            code: ErrorCode::ClipboardFailed,
+            message: "citation could not be copied".into(),
+        })?;
+        Ok(found.len() as u32)
+    })
+    .await
+    .map_err(|_| AppError::internal("copy task failed"))?
 }
 
 /// A hit's chunk joined with up to `before` and `after` neighbors (3 at most), for a preview.
@@ -715,12 +811,15 @@ pub struct Settings {
     /// until the user dismisses it.
     pub sponsor_banner: bool,
     pub onboarding: desktop::OnboardingStep,
+    /// Preview a copy that holds personal details or secrets, and ask what to mask.
+    pub pii_warning: bool,
 }
 
 const THEME_SETTING: &str = "theme";
 const ACCENT_SETTING: &str = "accent";
 const TEXT_SIZE_SETTING: &str = "text_size";
 const BANNER_DISMISSED_SETTING: &str = "sponsor_banner_dismissed";
+const PII_WARNING_OFF_SETTING: &str = "pii_warning_off";
 const MILESTONE: i64 = 100;
 
 fn flag(db: &Db, key: &str) -> bool {
@@ -768,6 +867,7 @@ pub fn get_settings<R: Runtime>(
         sponsor_banner: sponsor_banner(&db),
         air_gap: net.guard().is_enabled(),
         onboarding: desktop::onboarding_step(&db),
+        pii_warning: !flag(&db, PII_WARNING_OFF_SETTING),
         shortcut_registered: desktop::is_registered(&app, &shortcut),
         shortcut,
     }
@@ -873,6 +973,17 @@ pub fn set_theme<R: Runtime>(
     let s = get_settings(app.clone(), db, net);
     Appearance::new(s.theme, s.accent, s.text_size).emit(&app);
     Ok(s)
+}
+
+#[tauri::command]
+pub fn set_pii_warning<R: Runtime>(
+    app: AppHandle<R>,
+    on: bool,
+    db: State<'_, Arc<Db>>,
+    net: State<'_, net::Client>,
+) -> Result<Settings, AppError> {
+    save(&db, PII_WARNING_OFF_SETTING, if on { "0" } else { "1" })?;
+    Ok(get_settings(app, db, net))
 }
 
 #[tauri::command]
