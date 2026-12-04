@@ -1524,7 +1524,23 @@ Replaying the recorded replies (`EVAL_REPLIES`) through the old and new guard, a
 | ja | 14 / 20 | 14 / 20 |
 | zh | 9 / 20 | 8 / 20 |
 
-No-answer refusals are unchanged. All of the loss comes from the number check, and on en every sentence it dropped (9) cites a source that does not hold its number while another source does: the chip would have opened the wrong document. The old and new columns use the same replies. A live en run with the new guard gives the same 16 / 41 answered and 9 / 9 refused: generation is seeded, so the model wrote the same replies. The earlier tables in this ADR (35 / 41 on en) were measured before later prompt and guard changes and no longer describe the build; the ko, ja, and zh live runs and clean timings are to be re-measured.
+No-answer refusals are unchanged. All of the loss comes from the number check, and on en every sentence it dropped (9) cites a source that does not hold its number while another source does: the chip would have opened the wrong document. The old and new columns use the same replies. A live en run with the new guard gives the same 16 / 41 answered and 9 / 9 refused: generation is seeded, so the model wrote the same replies. The earlier tables in this ADR (35 / 41 on en) were measured before later prompt and guard changes and no longer describe the build.
+
+### Live runs with the hardened guard (2026-12-05)
+
+Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`, the commands of the answer eval with `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512`):
+
+| Set | Answerable: answered / cites a relevant file | No-answer: refused | Citations on a relevant file | First token p50 | Whole answer p50 | Decode p50 |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 16 / 15 of 41 | 9 of 9 | 22 of 25 | 9.5–11.7 s | 10.5–15.4 s | 22–28 t/s |
+| ko | 28 / 27 of 51 | 5 of 6 | 70 of 92 | 6.8–9.1 s | 10.3–13.2 s | 25–32 t/s |
+| ja | 14 / 14 of 20 | 2 of 2 | 28 of 30 | 8.1–9.8 s | 9.7–12.4 s | 25–30 t/s |
+| zh | 8 / 8 of 20 | 2 of 2 | 12 of 12 | 9.7–10.8 s | 11.2–13.1 s | 27–29 t/s |
+
+- The counts are exact. Both runs wrote byte-identical replies, and they match the replies the guard replay above used, except k17, whose identical first 233 characters run on further in the live run with the same outcome. So the answered counts equal the replay's new-guard column.
+- The fall from the 2026-12-03 table (ko 40, ja 16, zh 15) is not from the guard hardening: the old guard on these replies already gives ko 28, ja 14, zh 9. It came with the prompt and guard changes of 2026-12-03's follow-ups, which that table predates.
+- The timings move by up to a third between the two runs, so they are ranges, not a speed to compare against. The first token is still bounded by reading the prompt, as measured above; this run took no new profile.
+- The gate stopped no answerable query in any set, as expected from its −4.5 threshold. k56 is still answered from an unrelated statute, the failure described above.
 
 ### Build
 
