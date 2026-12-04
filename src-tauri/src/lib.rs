@@ -25,6 +25,8 @@ use tracing_subscriber::EnvFilter;
 fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
         commands::search,
+        commands::ask,
+        commands::cancel_ask,
         commands::open_source,
         commands::copy_citation,
         commands::expand_context,
@@ -102,6 +104,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         app.manage(rag::models::ModelManager::new(
             app.path().app_data_dir()?.join("models"),
         ));
+        app.manage(commands::Asks::default());
         load_model(app.handle());
         tracing::info!("app ready");
         Ok(())

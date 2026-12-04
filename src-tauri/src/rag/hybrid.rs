@@ -79,6 +79,10 @@ pub struct SearchResults {
     pub scores: Vec<f32>,
     /// Operators parsed from the query, for the read-only chips. Set by the `search` command.
     pub filters: Vec<QueryFilter>,
+    /// The top hits carry a reranker's relevance logit: a reranker that scores relevance ran
+    /// and did not fail. Otherwise their scores are fusion values.
+    #[serde(skip)]
+    pub reranked: bool,
 }
 
 /// How Hybrid mode merges the vector and keyword lists (ADR-041). Each list is best first.
@@ -112,6 +116,10 @@ pub struct Candidate {
 pub trait Reranker: Send + Sync {
     /// Reorders, rescores, or drops `candidates` in place; best first.
     fn rerank(&self, query: &str, candidates: &mut Vec<Candidate>) -> Result<(), RagError>;
+    /// The top hit's score is a relevance logit, comparable across queries.
+    fn scores_relevance(&self) -> bool {
+        true
+    }
 }
 
 /// Keeps the fused order.
@@ -120,6 +128,10 @@ pub struct NoopReranker;
 impl Reranker for NoopReranker {
     fn rerank(&self, _: &str, _: &mut Vec<Candidate>) -> Result<(), RagError> {
         Ok(())
+    }
+
+    fn scores_relevance(&self) -> bool {
+        false
     }
 }
 
@@ -206,10 +218,14 @@ impl SearchService {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        if let Err(e) = reranker.rerank(query, &mut candidates) {
-            // A failed reranker leaves the fused order, so search still answers.
-            tracing::warn!(error = %e, "rerank failed; keeping the fused order");
-        }
+        let reranked = match reranker.rerank(query, &mut candidates) {
+            Ok(()) => reranker.scores_relevance(),
+            Err(e) => {
+                // A failed reranker leaves the fused order, so search still answers.
+                tracing::warn!(error = %e, "rerank failed; keeping the fused order");
+                false
+            }
+        };
 
         let mut per_doc: HashMap<i64, usize> = HashMap::new();
         let hits = candidates
@@ -227,6 +243,7 @@ impl SearchService {
             top_score: scores.first().copied().unwrap_or(0.0),
             scores,
             filters: Vec::new(),
+            reranked,
         })
     }
 }
@@ -602,11 +619,19 @@ mod tests {
                 .map(|h| h.rel_path)
                 .collect::<Vec<_>>()
         };
+        let reranked =
+            |s: &SearchService| search(s, &db, "apple banana", SearchMode::Hybrid, 10).reranked;
         assert_eq!(order(&s), ["a.txt", "b.txt"]);
+        assert!(!reranked(&s), "the no-op reranker leaves fusion scores");
         s.set_reranker(Box::new(Reverse(false)));
         assert_eq!(order(&s), ["b.txt", "a.txt"]);
+        assert!(reranked(&s));
         s.set_reranker(Box::new(Reverse(true)));
         assert_eq!(order(&s), ["a.txt", "b.txt"]);
+        assert!(
+            !reranked(&s),
+            "a failed rerank leaves fusion scores, which the gate must not read"
+        );
     }
 
     #[test]

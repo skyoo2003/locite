@@ -16,11 +16,15 @@ import {
 	useState,
 } from "react";
 import { t } from "../i18n";
+import type { Answer } from "../ipc/Answer";
+import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { IndexProgress } from "../ipc/IndexProgress";
 import type { IndexStatus } from "../ipc/IndexStatus";
 import type { QueryFilter } from "../ipc/QueryFilter";
 import type { SearchHit } from "../ipc/SearchHit";
 import {
+	type AskState,
+	askOutcome,
 	type Body,
 	footerHints,
 	groupHits,
@@ -42,6 +46,7 @@ import { SearchField } from "../ui/SearchField";
 import { Skeleton } from "../ui/Skeleton";
 import { Tag } from "../ui/Tag";
 import { Toast, ToastProvider } from "../ui/Toast";
+import { QuickAnswer } from "./QuickAnswer";
 import { QuickPreview } from "./QuickPreview";
 import { LiveRegion } from "../ui/LiveRegion";
 import { SearchResultCard } from "../components/SearchResultCard";
@@ -50,6 +55,8 @@ import "./quick-search.css";
 // Must match `ingest::queue::PROGRESS_EVENT` and `desktop::AIR_GAP_EVENT`.
 const PROGRESS_EVENT = "index://progress";
 const AIR_GAP_EVENT = "settings://air-gap";
+// Must match `rag::synthesizer::RESULTS_EVENT`.
+const RESULTS_EVENT = "answer://results";
 const COPIED_MS = 1500;
 
 const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
@@ -63,6 +70,10 @@ export function QuickSearchModal() {
 	const [airGap, setAirGap] = useState<boolean | null>(null);
 	const [copied, setCopied] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
+	/** Null in search mode; Tab switches to Q&A and back. */
+	const [ask, setAsk] = useState<AskState | null>(null);
+	const askId = useRef(0);
+	const askedQuery = useRef("");
 	const input = useRef<HTMLInputElement>(null);
 	const panel = useRef<HTMLElement>(null);
 	const list = useRef<HTMLDivElement>(null);
@@ -79,6 +90,45 @@ export function QuickSearchModal() {
 		[],
 	);
 	useEffect(() => searcher.set(query), [searcher, query]);
+
+	// The cards become the results the answer is built from, so each citation has its card.
+	useEffect(() => {
+		const un = listen<AnswerResultsEvent>(RESULTS_EVENT, ({ payload }) => {
+			if (payload.askId !== askId.current) return;
+			setUpdate({
+				kind: "done",
+				result: { query: askedQuery.current, results: payload.results },
+			});
+			setSelected((i) => Math.max(0, Math.min(i, payload.results.hits.length - 1)));
+		});
+		return () => void un.then((f) => f());
+	}, []);
+
+	const stopAsking = () => {
+		void invoke("cancel_ask", { askId: askId.current }).catch(() => {});
+		askId.current++;
+	};
+
+	const startAsking = () => {
+		if (!query.trim()) return;
+		stopAsking();
+		const id = askId.current;
+		askedQuery.current = query;
+		setAsk({ kind: "running" });
+		invoke<Answer>("ask", {
+			askId: id,
+			query,
+			utcOffsetMinutes: -new Date().getTimezoneOffset(),
+		}).then(
+			(answer) => {
+				if (askId.current === id) setAsk(askOutcome({ answer }));
+			},
+			(error) => {
+				const next = askOutcome({ error });
+				if (askId.current === id && next) setAsk(next);
+			},
+		);
+	};
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
 	// The window is created once and shown on each shortcut. Select the last query so typing
@@ -151,6 +201,8 @@ export function QuickSearchModal() {
 	}, [selected]);
 
 	const hide = () => {
+		stopAsking();
+		setAsk(null);
 		setQuery("");
 		setPreview(false);
 		setActionError(null);
@@ -176,6 +228,17 @@ export function QuickSearchModal() {
 		if (e.nativeEvent.isComposing) return;
 		const el = e.currentTarget;
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+		if (e.key === "Tab" && plain && !e.shiftKey) {
+			e.preventDefault();
+			if (ask) stopAsking();
+			setAsk(ask ? null : { kind: "idle" });
+			return;
+		}
+		if (e.key === "Enter" && plain && !e.shiftKey && ask && body.kind !== "modelMissing") {
+			e.preventDefault();
+			startAsking();
+			return;
+		}
 		// → opens the preview only once the caret is at the end, so it still moves the caret.
 		if (
 			e.key === "ArrowRight" &&
@@ -233,6 +296,11 @@ export function QuickSearchModal() {
 						onChange={(v) => {
 							setQuery(v);
 							setActionError(null);
+							// An answer belongs to the question it was asked for.
+							if (ask && ask.kind !== "idle" && ask.kind !== "llmMissing") {
+								stopAsking();
+								setAsk({ kind: "idle" });
+							}
 						}}
 						clearLabel={t("ui.clear")}
 						chips={filters.map((f) => (
@@ -243,7 +311,7 @@ export function QuickSearchModal() {
 						aria-label={t("search.label")}
 						aria-controls="results"
 						aria-activedescendant={current ? `hit-${selected}` : undefined}
-						placeholder={t("search.placeholder")}
+						placeholder={t(ask ? "ask.placeholder" : "search.placeholder")}
 						autoFocus
 						onKeyDown={onKeyDown}
 					/>
@@ -266,6 +334,23 @@ export function QuickSearchModal() {
 						<Banner tone="info" className="quick-banner">
 							{t("search.indexing", { count: pending })}
 						</Banner>
+					)}
+					{ask && body.kind !== "tips" && body.kind !== "modelMissing" && (
+						<QuickAnswer
+							ask={ask}
+							hits={hits}
+							// A clicked chip or Stop takes focus from the field; give it back for typing.
+							onCite={(card) => {
+								setSelected(card);
+								input.current?.focus();
+							}}
+							onStop={() => {
+								stopAsking();
+								setAsk({ kind: "idle" });
+								input.current?.focus();
+							}}
+							onOpenModels={openModels}
+						/>
 					)}
 					<PanelBody
 						body={body}
@@ -298,7 +383,7 @@ export function QuickSearchModal() {
 					}
 				/>
 				<footer className="quick-footer">
-					{footerHints(body, showPreview).map((h) => (
+					{footerHints(body, showPreview, ask !== null).map((h) => (
 						<span key={h.label} className="quick-hint">
 							<KeyboardShortcut keys={h.keys} />
 							{t(h.label)}

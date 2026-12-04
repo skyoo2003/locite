@@ -11,9 +11,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { openHarness } from "./harness.mjs";
 
-/** Key screens, light and dark, en. Ask and Compare join when they exist (ADR-028, ADR-029). */
+/** Key screens, light and dark, en. Compare joins when it exists (ADR-029). */
 const BASELINES = [
   "quick-search/results",
+  "quick-search/ask-answer",
   "quick-search/empty",
   "main/search-results",
   "settings/general",

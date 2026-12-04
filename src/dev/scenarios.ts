@@ -2,7 +2,7 @@
 // Every screen × state the harness can show. A state is the backend fixture plus the user steps
 // that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
 import { DOCUMENTS } from "./fixtures/documents";
-import { models } from "./fixtures/state";
+import { llm, models } from "./fixtures/state";
 import type { Accent } from "../ipc/Accent";
 import type { MenuAction } from "../ipc/MenuAction";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
@@ -64,6 +64,15 @@ const SEARCH = "input[type=search]";
 const query = (text: Text): Step[] => [{ fill: SEARCH, text }];
 const results: Step = { wait: "[role=listbox]" };
 const BUDGET = { en: "budget", ko: "예산" };
+const ask = (text: Text, found = true): Step[] => [
+	...query(text),
+	{ wait: found ? "[role=listbox]" : ".quick-line" },
+	{ key: "Tab" },
+	{ key: "Enter" },
+];
+const withAnswerModel = (f: Fixture) => {
+	f.models = f.models.map((m) => (m.kind === "llm" ? llm(true) : m));
+};
 
 // Main window: folder rows in the sidebar's Folders group (fixture order), the toolbar's "+".
 const folderRow = (n: number) =>
@@ -518,6 +527,35 @@ export const SCENARIOS: Scenario[] = [
 		state: "filters-no-results",
 		note: "Nothing matches with filters: suggest removing one",
 		steps: [...query("zebra type:pdf after:2026-01"), { wait: ".quick-line" }],
+	},
+	{
+		screen: "quick-search",
+		state: "ask",
+		note: "Tab: Q&A mode, results kept below the hint",
+		steps: [...query(BUDGET), results, { key: "Tab" }, { wait: ".quick-line" }],
+	},
+	{
+		screen: "quick-search",
+		state: "ask-answer",
+		note: "Return in Q&A: cited sentences with source chips above their cards",
+		setup: withAnswerModel,
+		steps: [...ask(BUDGET), { wait: ".quick-answer .source-chip" }],
+	},
+	{
+		screen: "quick-search",
+		state: "ask-llm-missing",
+		note: "No answer model: install guidance, the results stay",
+		steps: [...ask(BUDGET), { wait: ".quick-banner" }],
+	},
+	{
+		screen: "quick-search",
+		state: "ask-not-found",
+		note: "Nothing to answer from: the not-found message, no model call",
+		setup: withAnswerModel,
+		steps: [
+			...ask({ en: "zebra", ko: "zebra" }, false),
+			{ wait: ".quick-not-found" },
+		],
 	},
 	{
 		screen: "quick-search",

@@ -7,6 +7,8 @@ import { emit } from "@tauri-apps/api/event";
 import type { About } from "../ipc/About";
 import type { Accent } from "../ipc/Accent";
 import type { AddedFolder } from "../ipc/AddedFolder";
+import type { Answer } from "../ipc/Answer";
+import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { AppError } from "../ipc/AppError";
 import type { Appearance } from "../ipc/Appearance";
 import type { ChunkContext } from "../ipc/ChunkContext";
@@ -40,6 +42,8 @@ export const MOCK_MARKER = "__LOCITE_MOCK_IPC__";
 /** Every command the frontend invokes: arguments as the frontend sends them, results as Rust returns them. */
 export type Commands = {
 	search: (a: { query: string; utcOffsetMinutes: number }) => SearchResults;
+	ask: (a: { askId: number; query: string; utcOffsetMinutes: number }) => Answer;
+	cancel_ask: (a: { askId: number }) => boolean;
 	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
 	copy_citation: (a: { chunkId: number }) => null;
 	expand_context: (a: { chunkId: number }) => ChunkContext;
@@ -88,6 +92,7 @@ export type Command = keyof Commands;
 /** Events Rust emits that the frontend listens to, with their payloads. */
 export type Events = {
 	"index://progress": IndexProgress;
+	"answer://results": AnswerResultsEvent;
 	"index://schedule": Current;
 	"models://progress": DownloadProgress;
 	"sponsor://qr": SponsorLink;
@@ -178,6 +183,18 @@ function handlers(f: Fixture): Commands {
 				throw { code: "model_missing", message: "mock" } satisfies AppError;
 			return f.search(query);
 		},
+		// As commands.rs `ask`: no answer model is an error; otherwise one sentence citing the top hit.
+		ask: ({ askId, query }) => {
+			if (!f.models.some((m) => m.kind === "llm" && m.installed))
+				throw { code: "llm_missing", message: "mock" } satisfies AppError;
+			const results = f.search(query);
+			void emit("answer://results", { askId, results });
+			const top = results.hits[0];
+			if (!top) return { sentences: [], dropped: 0, status: "insufficient_evidence" };
+			const sentence = { text: top.snippet, citations: [top.chunkId] };
+			return { sentences: [sentence], dropped: 0, status: "ok" };
+		},
+		cancel_ask: () => false,
 		open_source: () => null,
 		copy_citation: () => null,
 		expand_context: ({ chunkId }) => {

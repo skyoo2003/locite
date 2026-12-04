@@ -24,6 +24,8 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
+`--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. Each answer takes about 10 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
+
 ## Baselines and Loss Rate
 
 `baselines/{en,ko,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, and for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`. Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.

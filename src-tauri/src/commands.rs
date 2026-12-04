@@ -5,13 +5,14 @@
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use tauri_plugin_dialog::DialogExt;
+use tokio_util::sync::CancellationToken;
 
 use crate::appearance::{Accent, Appearance, TextSize, Theme};
 use crate::brand;
@@ -23,10 +24,11 @@ use crate::ingest::scanner::EXCLUDES_SETTING;
 use crate::ingest::scheduler::{self, ScheduleSettings, ScheduleStatus, Scheduler};
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
-use crate::rag::error::ModelError;
+use crate::rag::error::{ModelError, RagError};
 use crate::rag::hybrid::{self, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
+use crate::rag::synthesizer::{self, Answer};
 use crate::rag::vector_store::ChunkContext;
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
@@ -73,44 +75,194 @@ pub async fn search<R: Runtime>(
     // Each search means the user is typing; the indexer yields while they do.
     let _ = app.emit(desktop::FOCUS_EVENT, true);
     tauri::async_runtime::spawn_blocking(move || {
-        let loading = || {
-            app.try_state::<ModelManager>()
-                .is_some_and(|m| m.embedder_load_claimed())
-        };
-        let service = wait_while(loading, MODEL_LOAD_WAIT, || {
-            app.try_state::<SearchService>()
-        })
-        .ok_or_else(AppError::model_missing)?;
-        let db = app
-            .try_state::<Arc<Db>>()
-            .ok_or_else(|| AppError::internal("storage is not open"))?;
-        let parsed = query_parser::parse(&query);
-        let folders = db
-            .folders()
-            .map_err(|_| AppError::internal("folders could not be read"))?;
-        let mut results = match parsed.filter(&folders, utc_offset_minutes.unwrap_or(0)) {
-            Some(filter) => service
-                .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
-                .map_err(|e| {
-                    // RagError messages are fixed and carry no query text.
-                    tracing::warn!(error = %e, "search failed");
-                    AppError {
-                        code: ErrorCode::SearchFailed,
-                        message: "search failed".into(),
-                    }
-                })?,
-            None => SearchResults::default(),
-        };
-        if !parsed.text.trim().is_empty() {
-            if let Err(e) = db.increment_search_count() {
-                tracing::warn!(error = %e, "search count not saved");
+        let (results, text) = run_search(&app, &query, limit, utc_offset_minutes)?;
+        if !text.trim().is_empty() {
+            if let Some(db) = app.try_state::<Arc<Db>>() {
+                if let Err(e) = db.increment_search_count() {
+                    tracing::warn!(error = %e, "search count not saved");
+                }
             }
         }
-        results.filters = parsed.filters;
         Ok(results)
     })
     .await
     .map_err(|_| AppError::internal("search task failed"))?
+}
+
+/// Hybrid search with the query's operators applied; also returns the query without them.
+/// Blocks: waits for an embedding model that is still loading.
+fn run_search<R: Runtime>(
+    app: &AppHandle<R>,
+    query: &str,
+    limit: usize,
+    utc_offset_minutes: Option<i32>,
+) -> Result<(SearchResults, String), AppError> {
+    let loading = || {
+        app.try_state::<ModelManager>()
+            .is_some_and(|m| m.embedder_load_claimed())
+    };
+    let service = wait_while(loading, MODEL_LOAD_WAIT, || {
+        app.try_state::<SearchService>()
+    })
+    .ok_or_else(AppError::model_missing)?;
+    let db = app
+        .try_state::<Arc<Db>>()
+        .ok_or_else(|| AppError::internal("storage is not open"))?;
+    let parsed = query_parser::parse(query);
+    let folders = db
+        .folders()
+        .map_err(|_| AppError::internal("folders could not be read"))?;
+    let mut results = match parsed.filter(&folders, utc_offset_minutes.unwrap_or(0)) {
+        Some(filter) => service
+            .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
+            .map_err(|e| {
+                // RagError messages are fixed and carry no query text.
+                tracing::warn!(error = %e, "search failed");
+                AppError {
+                    code: ErrorCode::SearchFailed,
+                    message: "search failed".into(),
+                }
+            })?,
+        None => SearchResults::default(),
+    };
+    results.filters = parsed.filters;
+    Ok((results, parsed.text))
+}
+
+/// The answer model, created on the first question after it is installed, and the running
+/// question. One question runs at a time; a new one cancels the last.
+#[derive(Default)]
+pub struct Asks {
+    llm: Mutex<Option<Arc<synthesizer::Llama>>>,
+    running: Mutex<Option<(u32, CancellationToken)>>,
+}
+
+impl Asks {
+    fn llm(&self, models: &ModelManager) -> Result<Arc<synthesizer::Llama>, AppError> {
+        let mut llm = self.llm.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(l) = llm.as_ref() {
+            return Ok(l.clone());
+        }
+        let l = synthesizer::Llama::new(models.dir())
+            .map(Arc::new)
+            .map_err(|_| AppError::llm_missing())?;
+        *llm = Some(l.clone());
+        Ok(l)
+    }
+
+    /// Registers question `id` and cancels the one running. Two questions' threads can start in
+    /// either order, so a question older than the running one is cancelled instead.
+    fn start(&self, id: u32) -> CancellationToken {
+        let token = CancellationToken::new();
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        match running.as_ref() {
+            Some((r, _)) if *r > id => token.cancel(),
+            _ => {
+                if let Some((_, old)) = running.replace((id, token.clone())) {
+                    old.cancel();
+                }
+            }
+        }
+        token
+    }
+
+    /// True when no newer question took over, so nothing is running now.
+    fn end(&self, id: u32) -> bool {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = running.as_ref().is_some_and(|(r, _)| *r == id);
+        if last {
+            *running = None;
+        }
+        last
+    }
+}
+
+/// The search results question `ask_id` is answered from, on `synthesizer::RESULTS_EVENT`, sent
+/// before the model runs. Quick search shows them, so every cited chunk has a card.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerResultsEvent {
+    pub ask_id: u32,
+    pub results: SearchResults,
+}
+
+/// Answers `query` from its top search hits with the local answer model. The results go out on
+/// `answer://results` first; the checked answer is returned once the model stops, so nothing it
+/// later withdraws is ever shown. The question is never stored or logged.
+#[tauri::command]
+pub async fn ask<R: Runtime>(
+    app: AppHandle<R>,
+    ask_id: u32,
+    query: String,
+    utc_offset_minutes: Option<i32>,
+) -> Result<Answer, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(models), Some(asks), Some(db)) = (
+            app.try_state::<ModelManager>(),
+            app.try_state::<Asks>(),
+            app.try_state::<Arc<Db>>(),
+        ) else {
+            return Err(AppError::internal("app is not ready"));
+        };
+        if !models.is_installed(synthesizer::LLM_ID) {
+            return Err(AppError::llm_missing());
+        }
+        let llm = asks.llm(&models)?;
+        let cancel = asks.start(ask_id);
+        let scheduler = app.try_state::<Arc<Scheduler>>();
+        if let Some(s) = &scheduler {
+            s.set_answering(true);
+        }
+        let r = (|| {
+            let (results, text) =
+                run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
+            let evidence = synthesizer::has_evidence(&results.hits, results.reranked);
+            let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
+            let _ = app.emit(
+                synthesizer::RESULTS_EVENT,
+                AnswerResultsEvent { ask_id, results },
+            );
+            synthesizer::answer(llm.as_ref(), &text, &sources, evidence, &cancel)
+                .map_err(answer_error)
+        })();
+        if asks.end(ask_id) {
+            if let Some(s) = &scheduler {
+                s.set_answering(false);
+            }
+        }
+        r
+    })
+    .await
+    .map_err(|_| AppError::internal("answer task failed"))?
+}
+
+fn answer_error(e: RagError) -> AppError {
+    let code = match e {
+        RagError::Cancelled => ErrorCode::AnswerCancelled,
+        _ => {
+            // RagError messages are fixed and carry no query or document text.
+            tracing::warn!(error = %e, "answer failed");
+            ErrorCode::AnswerFailed
+        }
+    };
+    AppError {
+        code,
+        message: e.to_string(),
+    }
+}
+
+/// True if question `ask_id` was running.
+#[tauri::command]
+pub fn cancel_ask(ask_id: u32, asks: State<'_, Asks>) -> bool {
+    let running = asks.running.lock().unwrap_or_else(PoisonError::into_inner);
+    match running.as_ref() {
+        Some((id, token)) if *id == ask_id => {
+            token.cancel();
+            true
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -1087,5 +1239,20 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8(out.stdout).unwrap(), text);
+    }
+
+    #[test]
+    fn a_new_question_cancels_the_last_and_an_older_one_never_cancels_a_newer() {
+        let asks = Asks::default();
+        let first = asks.start(1);
+        let second = asks.start(2);
+        assert!(first.is_cancelled() && !second.is_cancelled());
+        // Question 1's thread registering after question 2's.
+        let late = asks.start(1);
+        assert!(late.is_cancelled() && !second.is_cancelled());
+        assert!(!asks.end(1));
+        assert!(asks.end(2));
+        // Nothing running: an id below the last one (the panel's counter restarted) still runs.
+        assert!(!asks.start(0).is_cancelled());
     }
 }

@@ -4,6 +4,14 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Questions in quick search: press Tab, type a question, and press Return. A local model (Phi-4-mini-instruct, installed from Settings > Models) answers from the top results, and every sentence cites them. Uncited sentences are never shown, and a weak match answers "Not found in your local documents" without running the model.
+
+### Changed
+
+- Locite now declares macOS 11 as its minimum, the first version that runs on Apple Silicon. Releases were already Apple Silicon only.
+
 ## [0.1.2] - 2026-12-03
 
 ### Added
