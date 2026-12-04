@@ -10,6 +10,7 @@ import type { AvailableUpdate } from "../ipc/AvailableUpdate";
 import type { DownloadProgress } from "../ipc/DownloadProgress";
 import type { ImportedFile } from "../ipc/ImportedFile";
 import type { ModelInfo } from "../ipc/ModelInfo";
+import type { Settings } from "../ipc/Settings";
 import {
 	formatBytes,
 	importText,
@@ -97,7 +98,43 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 			{(error ?? airGap.error) && (
 				<Banner tone="error">{error ?? airGap.error}</Banner>
 			)}
+			<PiiWarningRow />
 		</Group>
+	);
+}
+
+/** Whether ⌘C previews a copy that holds sensitive details. */
+function PiiWarningRow() {
+	const [on, setOn] = useState<boolean | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	useEffect(() => {
+		invoke<Settings>("get_settings").then(
+			(s) => setOn(s.piiWarning),
+			() => {},
+		);
+	}, []);
+	const toggle = async (next: boolean) => {
+		setError(null);
+		try {
+			setOn(
+				(await invoke<Settings>("set_pii_warning", { on: next })).piiWarning,
+			);
+		} catch {
+			setError(t("pii.saveFailed"));
+		}
+	};
+	return (
+		<>
+			<Row note={t("pii.warningNote")}>
+				<Switch
+					label={t("pii.warningLabel")}
+					checked={on ?? true}
+					disabled={on === null}
+					onCheckedChange={(v) => void toggle(v)}
+				/>
+			</Row>
+			{error && <Banner tone="error">{error}</Banner>}
+		</>
 	);
 }
 

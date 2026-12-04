@@ -42,6 +42,9 @@ import {
 	type SearchUpdate,
 } from "../search";
 import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import { citationSource, useCopyGuard } from "../copyGuard";
+import type { CopySource } from "../ipc/CopySource";
+import { PiiPreview } from "../components/PiiPreview";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -98,8 +101,16 @@ export function QuickSearchModal() {
 	const [preview, setPreview] = useState(false);
 	const [pending, setPending] = useState(0);
 	const [airGap, setAirGap] = useState<boolean | null>(null);
-	const [copied, setCopied] = useState(false);
+	/** The status toast's text after a copy. */
+	const [copied, setCopied] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
+	const guard = useCopyGuard(
+		(status) => {
+			setActionError(null);
+			setCopied(status);
+		},
+		(e) => setActionError(t(searchErrorKey(e))),
+	);
 	/** Null in search mode; Tab switches to Q&A and back. */
 	const [ask, setAsk] = useState<AskState | null>(null);
 	const askId = useRef(0);
@@ -258,26 +269,33 @@ export function QuickSearchModal() {
 		setChips([]);
 		setSheet(false);
 		setCopyChoice(false);
+		guard.cancel();
 		setPreview(false);
 		setActionError(null);
 		void invoke("hide_window");
 	};
 
-	const act = async (
-		cmd: "open" | "reveal" | "copy",
-		hit: SearchHit,
-		context = 0,
-	) => {
+	const act = async (cmd: "open" | "reveal", hit: SearchHit) => {
 		setCopyChoice(false);
 		try {
-			await actOnHit(cmd, hit, context);
+			await actOnHit(cmd, hit);
 			setActionError(null);
 			if (cmd === "open") hide();
-			if (cmd === "copy") setCopied(true);
 		} catch (e) {
 			setActionError(t(searchErrorKey(e)));
 		}
 	};
+
+	/** `context`: chunks on each side to copy too. */
+	const copyHit = (hit: SearchHit, context = 0) => {
+		setCopyChoice(false);
+		void guard.copy(citationSource(hit, context));
+	};
+	// A shown answer is what ⌘C and ⇧⌘C copy, in place of the selected card.
+	const answer: CopySource | null =
+		ask?.kind === "done" && ask.answer.status === "ok"
+			? { kind: "answer", sentences: ask.answer.sentences }
+			: null;
 
 	// Settings takes focus, and the blur hides this panel (desktop.rs).
 	const openModels = () => void invoke("open_settings", { pane: "models" });
@@ -328,6 +346,16 @@ export function QuickSearchModal() {
 			setSheet(false);
 			return;
 		}
+		if (
+			guard.pending &&
+			(e.key === "Escape" || (e.key === "Enter" && plain && !e.shiftKey))
+		) {
+			e.preventDefault();
+			e.stopPropagation();
+			if (e.key === "Escape") guard.cancel();
+			else void guard.confirm();
+			return;
+		}
 		if (copyChoice && current) {
 			if (
 				e.key === "Escape" ||
@@ -337,7 +365,7 @@ export function QuickSearchModal() {
 				e.preventDefault();
 				e.stopPropagation();
 				if (e.key === "Escape") setCopyChoice(false);
-				else void act("copy", current, e.key === "Enter" ? level : 0);
+				else copyHit(current, e.key === "Enter" ? level : 0);
 				return;
 			}
 		}
@@ -420,10 +448,21 @@ export function QuickSearchModal() {
 			setSelected((i) => moveSelection(i, cmd, hits.length));
 			return;
 		}
+		if ((cmd === "copy" || cmd === "copyMasked") && answer) {
+			e.preventDefault();
+			void (cmd === "copy" ? guard.copy(answer) : guard.copyMasked(answer));
+			return;
+		}
 		if (!cmd || !current) return;
 		e.preventDefault();
+		if (cmd === "copyMasked") {
+			setCopyChoice(false);
+			void guard.copyMasked(citationSource(current));
+			return;
+		}
 		// The preview shows more than the passage, so a copy asks which to take.
-		if (cmd === "copy" && showPreview) return setCopyChoice(true);
+		if (cmd === "copy")
+			return showPreview ? setCopyChoice(true) : copyHit(current);
 		void act(cmd, current);
 	};
 
@@ -448,6 +487,7 @@ export function QuickSearchModal() {
 							setQuery(v);
 							setOption(0);
 							setActionError(null);
+							guard.cancel();
 							chipFinishedToken(v);
 							// An answer belongs to the question it was asked for.
 							if (ask && ask.kind !== "idle" && ask.kind !== "llmMissing") {
@@ -558,6 +598,17 @@ export function QuickSearchModal() {
 							{actionError}
 						</Banner>
 					)}
+					{guard.pending && (
+						<div className="quick-pii">
+							<PiiPreview
+								inline
+								pending={guard.pending}
+								onToggle={guard.toggle}
+								onCopy={() => void guard.confirm()}
+								onCancel={guard.cancel}
+							/>
+						</div>
+					)}
 					{partial && (
 						<Banner tone="info" className="quick-banner">
 							{t("search.indexing", { count: pending })}
@@ -578,6 +629,14 @@ export function QuickSearchModal() {
 								input.current?.focus();
 							}}
 							onOpenModels={openModels}
+							onCopy={
+								answer
+									? () => {
+											void guard.copy(answer);
+											input.current?.focus();
+										}
+									: undefined
+							}
 						/>
 					)}
 					{!sheet && !palette && (
@@ -598,7 +657,7 @@ export function QuickSearchModal() {
 										level={level}
 										onLevel={setLevel}
 										copyChoice={copyChoice}
-										onCopy={(context) => void act("copy", current, context)}
+										onCopy={(context) => copyHit(current, context)}
 										onOpen={() => void act("open", current)}
 									/>
 								) : null
@@ -631,9 +690,9 @@ export function QuickSearchModal() {
 				</footer>
 			</main>
 			<Toast
-				open={copied}
-				onOpenChange={setCopied}
-				title={t("search.copied")}
+				open={copied !== null}
+				onOpenChange={(open) => !open && setCopied(null)}
+				title={copied ?? ""}
 				closeLabel={t("ui.close")}
 				duration={COPIED_MS}
 			/>

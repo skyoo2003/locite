@@ -202,9 +202,12 @@ export function MainWindow() {
 				case "add_folder":
 					void addFolder();
 					break;
-				case "copy_citation": {
+				case "copy_citation":
+				case "copy_masked": {
 					const s = searchRef.current;
-					if (s.current) void s.act("copy", s.current);
+					if (!s.current) break;
+					if (a.kind === "copy_masked") void s.copyMasked(s.current);
+					else void s.copy(s.current);
 					break;
 				}
 				case "show_shortcuts":

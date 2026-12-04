@@ -12,6 +12,18 @@ let invoke: MockInstance;
 const calls = (cmd: string) =>
 	invoke.mock.calls.filter(([c]) => c === cmd).map(([, args]) => args);
 
+const cite = (chunkId: number, context = 0) => ({
+	kind: "citation",
+	chunkId,
+	before: context,
+	after: context,
+});
+const commit = (source: object, masked = false, keep: string[] = []) => ({
+	source,
+	masked,
+	keep,
+});
+
 beforeEach(() => {
 	installMockIpc("quick-search", baseFixture());
 	const internals = (
@@ -49,8 +61,13 @@ it("searches, moves, previews, cites, and opens without a mouse", async () => {
 
 	await user.keyboard("{Meta>}c{/Meta}");
 	await screen.findByText("Citation copied");
+	// Nothing sensitive in it, so no preview.
+	expect(calls("commit_copy")).toEqual([commit(cite(30))]);
 	await user.keyboard("{Shift>}{Meta>}c{/Meta}{/Shift}");
-	expect(calls("copy_citation")).toEqual([{ chunkId: 30 }]);
+	await waitFor(() =>
+		expect(calls("commit_copy").at(-1)).toEqual(commit(cite(30), true)),
+	);
+	expect(calls("preview_copy")).toHaveLength(1);
 
 	await user.keyboard("{Enter}");
 	await waitFor(() => expect(calls("hide_window")).toHaveLength(1));
@@ -273,13 +290,15 @@ it("→ widens the preview to three chunks a side, and ⌘C asks what to copy", 
 	expect(screen.getByRole("separator").textContent).toBe("Page 5");
 
 	await user.keyboard("{Meta>}c{/Meta}");
-	expect(calls("copy_citation")).toEqual([]);
+	expect(calls("preview_copy")).toEqual([]);
 	await user.keyboard("{Enter}");
-	expect(calls("copy_citation")).toEqual([
-		{ chunkId: 10, before: 3, after: 3 },
-	]);
+	await waitFor(() =>
+		expect(calls("commit_copy")).toEqual([commit(cite(10, 3))]),
+	);
 	await user.keyboard("{Meta>}c{/Meta}{Meta>}c{/Meta}");
-	expect(calls("copy_citation").at(-1)).toEqual({ chunkId: 10 });
+	await waitFor(() =>
+		expect(calls("commit_copy").at(-1)).toEqual(commit(cite(10))),
+	);
 
 	await user.keyboard("{ArrowLeft}");
 	await waitFor(() =>
@@ -303,4 +322,111 @@ it("Help › Keyboard Shortcuts shows the quick-search keys, and Esc closes them
 		screen.queryByRole("region", { name: "Keyboard Shortcuts" }),
 	).toBeNull();
 	expect(calls("hide_window")).toEqual([]);
+});
+
+/** The fixture with a synthetic email in the first "budget" hit, installed. */
+function withEmail(f = baseFixture()) {
+	const search = f.search;
+	f.search = (q) => {
+		const r = search(q);
+		return {
+			...r,
+			hits: r.hits.map((h, i) =>
+				i === 0
+					? { ...h, snippet: `${h.snippet} Mail jane.doe@example.com.` }
+					: h,
+			),
+		};
+	};
+	installMockIpc("quick-search", f);
+	invoke = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	return f;
+}
+
+async function searchBudget() {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	return user;
+}
+
+it("⌘C on a hit with an email previews it, and Return copies it masked", async () => {
+	withEmail();
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}");
+	const preview = await screen.findByRole("region", { name: "Copy preview" });
+	expect(preview.textContent).toContain("1 sensitive item (1 email)");
+	const mark = preview.querySelector("mark");
+	expect(mark?.textContent).toBe("jane.doe@example.com");
+	expect(mark?.getAttribute("data-kind")).toBe("email");
+	expect(calls("commit_copy")).toEqual([]);
+	await user.keyboard("{Enter}");
+	await screen.findByText("1 personal detail masked");
+	expect(calls("commit_copy")).toEqual([commit(cite(10), true)]);
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+	expect(document.activeElement).toBe(screen.getByRole("combobox"));
+});
+
+it("a kind toggled off in the preview is copied as is", async () => {
+	withEmail();
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}");
+	await user.click(await screen.findByRole("checkbox", { name: "1 email" }));
+	expect(document.activeElement).toBe(screen.getByRole("combobox"));
+	await user.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(calls("commit_copy")).toEqual([commit(cite(10), false, ["email"])]),
+	);
+});
+
+it("Esc on the preview copies nothing and keeps the panel", async () => {
+	withEmail();
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}");
+	await screen.findByRole("region", { name: "Copy preview" });
+	await user.keyboard("{Escape}");
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+	expect(calls("commit_copy")).toEqual([]);
+	expect(calls("hide_window")).toEqual([]);
+});
+
+it("with the warning off, ⌘C copies as is and ⇧⌘C still masks", async () => {
+	const f = baseFixture();
+	f.settings.piiWarning = false;
+	withEmail(f);
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}");
+	await waitFor(() => expect(calls("commit_copy")).toEqual([commit(cite(10))]));
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+	await user.keyboard("{Shift>}{Meta>}c{/Meta}{/Shift}");
+	await screen.findByText("1 personal detail masked");
+	expect(calls("commit_copy").at(-1)).toEqual(commit(cite(10), true));
+	expect(calls("preview_copy")).toHaveLength(1);
+});
+
+it("⌘C, ⇧⌘C, and Copy take the shown answer instead of the selected card", async () => {
+	withLlm();
+	const user = await searchBudget();
+	await user.keyboard("{Tab}{Enter}");
+	await screen.findByText("AI-generated summary — check the sources.");
+	await user.keyboard("{Meta>}c{/Meta}");
+	await screen.findByText("Answer copied");
+	const [{ source }] = calls("commit_copy") as [{ source: object }];
+	expect(source).toMatchObject({
+		kind: "answer",
+		sentences: [{ citations: [10] }],
+	});
+	await user.keyboard("{Shift>}{Meta>}c{/Meta}{/Shift}");
+	await waitFor(() =>
+		expect(calls("commit_copy").at(-1)).toEqual(commit(source, true)),
+	);
+	await user.click(screen.getByRole("button", { name: "Copy" }));
+	await waitFor(() => expect(calls("commit_copy")).toHaveLength(3));
+	expect(calls("commit_copy").at(-1)).toEqual(commit(source));
+	expect(document.activeElement).toBe(screen.getByRole("combobox"));
 });

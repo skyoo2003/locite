@@ -18,6 +18,7 @@ Screenshots are at `ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`. To 
 | Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
 | Blocked by Air-Gap | No model and Air-Gap on. The line says to import the file instead, with ↵ to Settings › Models. | `quick.modelMissingAirGap`, `quick.openModels` | `quick-search/airgap-blocked` |
 | Model missing | Line with ↵ to Settings › Models. | `search.modelMissing`, `quick.openModels` | `quick-search/model-missing` |
+| Copy preview | ⌘C on a hit or answer with sensitive details: the text with each detail marked, a count by kind, one Mask checkbox per kind, ↵ to copy and Esc to cancel. The field keeps focus. ⇧⌘C copies masked with no preview. | `pii.summary`, `pii.kind.*`, `pii.mask`, `pii.count` | — |
 
 ## Main window
 
@@ -37,6 +38,7 @@ Screenshots are at `ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`. To 
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
 | Model missing | Banner after a query. | `search.modelMissing` | `main/search-model-missing` |
+| Copy preview | As quick search's, in a popover on the detail's **Copy Citation** button. | `pii.summary`, `pii.kind.*`, `pii.mask`, `pii.count` | — |
 
 The first-indexing states show only for a library with no indexed documents when the window first read it. A later rescan never brings them back. `src/library/firstIndex.ts` holds the rule. The time left appears after 3 files and 5 seconds, measured from when indexing was first seen.
 

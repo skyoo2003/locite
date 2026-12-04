@@ -20,6 +20,18 @@ const install = (f = baseFixture()) => {
 };
 beforeEach(() => install());
 
+const cite = (chunkId: number) => ({
+	kind: "citation",
+	chunkId,
+	before: 0,
+	after: 0,
+});
+const commit = (source: object, masked = false, keep: string[] = []) => ({
+	source,
+	masked,
+	keep,
+});
+
 const detail = () => screen.getByRole("region", { name: "Selected result" });
 const field = () => screen.getByRole("combobox");
 
@@ -54,9 +66,12 @@ it("selects, shows versions, reads in context, and cites from the search field",
 	expect(field().getAttribute("aria-activedescendant")).toBe("hit-0");
 
 	await user.keyboard("{Meta>}c{/Meta}");
-	await waitFor(() => expect(calls("copy_citation")).toEqual([{ chunkId: 10 }]));
+	await waitFor(() => expect(calls("commit_copy")).toEqual([commit(cite(10))]));
 	await user.keyboard("{Meta>}{Shift>}c{/Shift}{/Meta}");
-	expect(calls("copy_citation")).toHaveLength(1);
+	await waitFor(() =>
+		expect(calls("commit_copy").at(-1)).toEqual(commit(cite(10), true)),
+	);
+	expect(calls("preview_copy")).toHaveLength(1);
 
 	// Only actions that work are shown.
 	expect(
@@ -133,4 +148,52 @@ it("invites adding a folder on first run, and only then", async () => {
 	expect(
 		within(screen.getByRole("main")).queryByRole("button", { name: "Add Folder…" }),
 	).toBeNull();
+});
+
+it("previews a copy with an email from the Copy button, and the menu copies masked", async () => {
+	const f = baseFixture();
+	const search = f.search;
+	f.search = (q) => {
+		const r = search(q);
+		return {
+			...r,
+			hits: r.hits.map((h, i) =>
+				i === 0
+					? { ...h, snippet: `${h.snippet} Mail jane.doe@example.com.` }
+					: h,
+			),
+		};
+	};
+	install(f);
+	const user = userEvent.setup();
+	render(<MainWindow />);
+	field().focus();
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+
+	field().focus();
+	await user.keyboard("{Meta>}c{/Meta}");
+	let preview = await screen.findByRole("region", { name: "Copy preview" });
+	expect(preview.textContent).toContain("1 sensitive item (1 email)");
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull(),
+	);
+	expect(calls("commit_copy")).toEqual([]);
+
+	await user.click(
+		within(detail()).getByRole("button", { name: "Copy Citation" }),
+	);
+	preview = await screen.findByRole("region", { name: "Copy preview" });
+	await user.keyboard("{Enter}");
+	await screen.findByText("1 personal detail masked");
+	expect(calls("commit_copy")).toEqual([commit(cite(10), true)]);
+
+	const { emit } = await import("@tauri-apps/api/event");
+	await emit("menu://action", { kind: "copy_masked" });
+	await waitFor(() => expect(calls("commit_copy")).toHaveLength(2));
+	expect(calls("commit_copy").at(-1)).toEqual(commit(cite(10), true));
+	await emit("menu://action", { kind: "copy_citation" });
+	await screen.findByRole("region", { name: "Copy preview" });
+	expect(calls("preview_copy")).toHaveLength(3);
 });

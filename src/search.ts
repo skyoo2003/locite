@@ -63,7 +63,14 @@ export function createSearcher<R>(
   };
 }
 
-export type KeyCommand = "up" | "down" | "open" | "reveal" | "copy" | "close";
+export type KeyCommand =
+  | "up"
+  | "down"
+  | "open"
+  | "reveal"
+  | "copy"
+  | "copyMasked"
+  | "close";
 
 type Key = {
   key: string;
@@ -81,8 +88,9 @@ export function keyCommand(e: Key, textSelected: boolean): KeyCommand | null {
   // Enter opens and ⌘Enter reveals whatever else is held, as before the shortcut table.
   if (e.key === accelKeys(SHORTCUTS.open.accel).key)
     return e.metaKey ? "reveal" : "open";
-  // Exact match: Shift+Cmd+C is Copy Masked (roadmap week 9) and never falls back to this copy.
+  // Exact matches, so Shift+Cmd+C never falls back to the unmasked copy.
   if (matchesAccel(e, SHORTCUTS.copy.accel)) return textSelected ? null : "copy";
+  if (matchesAccel(e, SHORTCUTS.copyMasked.accel)) return "copyMasked";
   switch (e.key) {
     case "ArrowUp":
       return "up";
