@@ -20,6 +20,7 @@ import { SponsorBanner } from "./SponsorBanner";
 import { addError } from "../folders";
 import { t } from "../i18n";
 import type { AddedFolder } from "../ipc/AddedFolder";
+import type { CompareRequest } from "../ipc/CompareRequest";
 import type { FolderInfo } from "../ipc/FolderInfo";
 import type { IndexProgress } from "../ipc/IndexProgress";
 import type { IndexStatus } from "../ipc/IndexStatus";
@@ -53,6 +54,7 @@ import {
 } from "./history";
 import { IndexFooter } from "./IndexFooter";
 import { ChangesPage } from "./ChangesPage";
+import { ComparePage } from "./ComparePage";
 import { PlannedPage } from "./PlannedPage";
 import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "./ShortcutTable";
@@ -66,6 +68,8 @@ import "./library.css";
 const PROGRESS_EVENT = "index://progress";
 const MENU_EVENT = "menu://action";
 const AIR_GAP_EVENT = "settings://air-gap";
+// Must match `commands::COMPARE_EVENT`: quick search's marked results or `/compare <question>`.
+const COMPARE_EVENT = "compare://request";
 
 const SECTIONS: SidebarItem[] = [
 	{ id: "search", label: t("nav.search"), icon: Search },
@@ -98,6 +102,9 @@ export function MainWindow() {
 	const [query, setQuery] = useState("");
 	const search = useLibrarySearch(query);
 	const [shortcutsOpen, setShortcutsOpen] = useState(false);
+	const [compareRequest, setCompareRequest] = useState<CompareRequest | null>(
+		null,
+	);
 	const [notice, setNotice] = useState<{
 		tone: "info" | "error";
 		text: string;
@@ -145,7 +152,12 @@ export function MainWindow() {
 		const airGap = listen<boolean>(AIR_GAP_EVENT, (e) =>
 			setSettings((s) => (s ? { ...s, airGap: e.payload } : s)),
 		);
+		// The navigate action that comes with it opens the page.
+		const compare = listen<CompareRequest>(COMPARE_EVENT, (e) =>
+			setCompareRequest(e.payload),
+		);
 		return () => {
+			void compare.then((f) => f());
 			window.removeEventListener("focus", onFocus);
 			void progress.then((f) => f());
 			void airGap.then((f) => f());
@@ -401,8 +413,12 @@ export function MainWindow() {
 						firstIndex={first}
 					/>
 				)}
-				{(route.kind === "ask" || route.kind === "compare") && (
-					<PlannedPage kind={route.kind} />
+				{route.kind === "ask" && <PlannedPage kind="ask" />}
+				{/* Kept mounted once used, so back and forward return to the same result. */}
+				{(route.kind === "compare" || compareRequest) && (
+					<div className="compare-route" hidden={route.kind !== "compare"}>
+						<ComparePage request={compareRequest} />
+					</div>
 				)}
 				{route.kind === "changes" && <ChangesPage folders={folders ?? []} />}
 				{route.kind === "folder" && (

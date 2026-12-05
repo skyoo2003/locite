@@ -166,6 +166,27 @@ const broadPath = (f: Fixture) => {
 };
 
 // A main-window state reached through the native menu bar, which sends `menu://action`.
+/** The library after quick search sent a compare: the navigate action, then the request. */
+const compareScenario = (
+	state: string,
+	note: string,
+	docIds: number[] | null,
+): Scenario => ({
+	screen: "main",
+	state,
+	note,
+	setup: (f) => {
+		f.events.push(
+			{ event: "menu://action", payload: { kind: "navigate", section: "compare" } },
+			{
+				event: "compare://request",
+				payload: { query: "termination notice period", filter: "", docIds },
+			},
+		);
+	},
+	steps: [{ wait: ".compare-column[data-status]" }],
+});
+
 const menu = (
 	state: string,
 	note: string,
@@ -429,6 +450,18 @@ export const SCENARIOS: Scenario[] = [
 		state: "results",
 		note: "Hits with highlights; first selected; group headers when there are more than four",
 		steps: [...query(BUDGET), results],
+	},
+	{
+		screen: "quick-search",
+		state: "marked",
+		note: "Two results marked for Compare with ⌘X; the footer offers Compare",
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "x", meta: true },
+			{ key: "ArrowDown" },
+			{ key: "x", meta: true },
+		],
 	},
 	{
 		screen: "quick-search",
@@ -698,10 +731,20 @@ export const SCENARIOS: Scenario[] = [
 		kind: "navigate",
 		section: "ask",
 	}),
-	menu("compare", "Compare: not in this version yet", {
+	menu("compare-empty", "Compare with no question yet", {
 		kind: "navigate",
 		section: "compare",
 	}),
+	compareScenario(
+		"compare",
+		"Compare: “termination notice period” across three contracts, a source in each column",
+		null,
+	),
+	compareScenario(
+		"compare-not-found",
+		"Compare: one of the three marked documents says nothing on the question",
+		[101, 102, 104],
+	),
 	menu(
 		"changes",
 		"Changes: the past week, with a deleted and a renamed file",

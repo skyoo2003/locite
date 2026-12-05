@@ -455,6 +455,11 @@ pub enum CopySource {
     },
     /// Each sentence followed by its citations.
     Answer { sentences: Vec<AnswerSentence> },
+    /// Each hit's citation on its own line, numbered `[1]`.. in this order (Compare's copy).
+    Citations {
+        #[cfg_attr(test, ts(type = "number[]"))]
+        chunk_ids: Vec<i64>,
+    },
 }
 
 /// One PII finding, as UTF-16 `[start, end)` in the preview's text.
@@ -517,6 +522,18 @@ fn copy_text(db: &Db, source: &CopySource) -> Result<CopyText, AppError> {
                 return Err(source_not_found());
             }
             Ok(hybrid::answer_citation(sentences, &details))
+        }
+        CopySource::Citations { chunk_ids } => {
+            let ids: Vec<ChunkId> = chunk_ids.iter().map(|&id| ChunkId(id)).collect();
+            let details = db.chunk_details(&ids).map_err(read_failed)?;
+            // Every citation or none, so the numbers never shift against the ones on screen.
+            let shown = ids
+                .iter()
+                .map(|id| details.get(id))
+                .collect::<Option<Vec<_>>>()
+                .filter(|d| !d.is_empty())
+                .ok_or_else(source_not_found)?;
+            Ok(hybrid::numbered_citations(&shown))
         }
     }
 }
@@ -679,7 +696,7 @@ pub fn suggest_filters(
 /// A quick-search "/" command. Each does what its menu, tray, or Settings control does, so the
 /// popup needs no wider permission than this one command. The popup renders document text, so
 /// it can turn Air-Gap on but not off; turning it off happens in Settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PaletteCommand {
@@ -688,8 +705,25 @@ pub enum PaletteCommand {
     AirGapOn,
     /// Settings › Privacy, where the Air-Gap switch is.
     AirGapSettings,
-    Compare,
+    /// Opens the library's Compare view and runs `request` there; an empty request only opens it.
+    Compare(CompareRequest),
 }
+
+/// A compare for the library to run: quick search's marked documents, or `/compare <question>`.
+/// The library passes it to [`compare`], which checks `doc_ids`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct CompareRequest {
+    pub query: String,
+    /// The filter chips' tokens, as `compare`'s `filter`.
+    pub filter: String,
+    #[cfg_attr(test, ts(type = "number[] | null"))]
+    pub doc_ids: Option<Vec<i64>>,
+}
+
+/// Must match `COMPARE_EVENT` in src/library/MainWindow.tsx.
+const COMPARE_EVENT: &str = "compare://request";
 
 #[tauri::command]
 pub fn run_palette_command<R: Runtime>(
@@ -706,12 +740,17 @@ pub fn run_palette_command<R: Runtime>(
         PaletteCommand::AirGapSettings => {
             desktop::show_settings(&app, Some(desktop::SettingsPane::Privacy))
         }
-        PaletteCommand::Compare => emit_main(
-            &app,
-            MenuAction::Navigate {
-                section: Section::Compare,
-            },
-        ),
+        PaletteCommand::Compare(request) => {
+            emit_main(
+                &app,
+                MenuAction::Navigate {
+                    section: Section::Compare,
+                },
+            );
+            if let Err(e) = app.emit_to(desktop::MAIN, COMPARE_EVENT, request) {
+                tracing::warn!(error = %e, "compare request not sent");
+            }
+        }
     }
     Ok(())
 }
@@ -1596,6 +1635,30 @@ mod tests {
     use super::*;
 
     /// Overwrites the clipboard, so it runs only on request.
+    #[test]
+    fn a_palette_compare_carries_its_request() {
+        let c: PaletteCommand = serde_json::from_value(serde_json::json!({
+            "kind": "compare",
+            "query": "termination notice period",
+            "filter": "ext:txt",
+            "docIds": [1, 2],
+        }))
+        .unwrap();
+        assert_eq!(
+            c,
+            PaletteCommand::Compare(CompareRequest {
+                query: "termination notice period".into(),
+                filter: "ext:txt".into(),
+                doc_ids: Some(vec![1, 2]),
+            })
+        );
+        let empty: PaletteCommand = serde_json::from_value(
+            serde_json::json!({"kind": "compare", "query": "", "filter": "", "docIds": null}),
+        )
+        .unwrap();
+        assert!(matches!(empty, PaletteCommand::Compare(r) if r.doc_ids.is_none()));
+    }
+
     #[test]
     #[ignore]
     fn pbcopy_round_trips_utf8() {

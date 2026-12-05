@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The one path to the clipboard. Every copy (quick search, the library, the Q&A answer, and
-// Compare's copy once that view exists) goes through this module; nothing else may invoke
-// `preview_copy` or `commit_copy`.
+// Compare's citations) goes through this module; nothing else may invoke `preview_copy` or
+// `commit_copy`.
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
-import { t } from "./i18n";
+import { type MessageKey, t } from "./i18n";
 import type { CopyPreview } from "./ipc/CopyPreview";
 import type { CopySource } from "./ipc/CopySource";
 import type { PiiKind } from "./ipc/PiiKind";
@@ -33,11 +33,19 @@ export type PendingCopy = {
 	mask: PiiKind[];
 };
 
+/** The status line after a copy, by what was copied. */
+const COPIED = {
+	citation: "search.copied",
+	answer: "answer.copied",
+	citations: "compare.copied",
+} as const satisfies Record<CopySource["kind"], MessageKey>;
+
 /** The status line after a copy. */
 export const copiedText = (masked: number, source: CopySource) =>
 	masked > 0
 		? t("pii.count", { count: masked })
-		: t(source.kind === "answer" ? "answer.copied" : "search.copied");
+		: t(COPIED[source.kind]);
+
 
 /** `onCopied` gets the status line for the copy; `onError` the AppError. */
 export function useCopyGuard(

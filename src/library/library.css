@@ -398,3 +398,114 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+/* Compare: the question, a summary of differences, then one column a document. */
+.compare-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+}
+
+.compare-header {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+}
+
+.compare-header h1 {
+	margin: 0;
+}
+
+.compare-question {
+	display: flex;
+	gap: var(--space-8);
+}
+
+.compare-question .searchfield {
+	flex: 1 1 auto;
+}
+
+.compare-summary {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+}
+
+.compare-notes {
+	margin: 0;
+}
+
+.compare-sentence .source-chip {
+	margin-left: var(--space-4);
+}
+
+.compare-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-8);
+}
+
+/* Two to five columns; past what fits, the row scrolls sideways and each keeps its width. */
+.compare-columns {
+	display: grid;
+	grid-auto-columns: minmax(260px, 1fr);
+	grid-auto-flow: column;
+	gap: var(--space-12);
+	overflow-x: auto;
+	padding-bottom: var(--space-4);
+}
+
+.compare-column {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+	min-width: 0;
+	padding: var(--space-12);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-card);
+	background: var(--bg-content);
+}
+
+.compare-column-header {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	padding-bottom: var(--space-8);
+	border-bottom: 1px solid var(--border-subtle);
+}
+
+/* The stem gives way to an ellipsis, the extension never does. */
+.compare-file {
+	display: flex;
+	min-width: 0;
+	margin: 0;
+	white-space: nowrap;
+}
+
+.compare-file-stem {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.compare-hits {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.compare-snippet {
+	margin: var(--space-4) 0 0;
+}
+
+.compare-snippet mark {
+	background: var(--highlight-mark);
+	color: inherit;
+}
+
+.compare-column .not-found {
+	flex: 1;
+	justify-content: center;
+}

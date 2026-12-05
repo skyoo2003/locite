@@ -70,16 +70,36 @@ export const withChip = (chips: FilterChip[], chip: FilterChip) =>
 export type PaletteItem = {
 	id: string;
 	label: MessageKey;
+	/** Values for `label`'s placeholders. */
+	params?: Record<string, string>;
 	/** Sent to `run_palette_command`; Q&A mode is the popup's own. */
 	command: PaletteCommand | "ask";
 };
 
-/** The "/" commands matching `filter`. Air-Gap is left out until its state is known. */
+const compare = (query: string): PaletteCommand => ({
+	kind: "compare",
+	query,
+	filter: "",
+	docIds: null,
+});
+
+/** The "/" commands matching `filter`. Air-Gap is left out until its state is known.
+ * `compare <question>` is the one command that takes text: it runs Compare on the question. */
 export function paletteItems(
 	airGap: boolean | null,
 	filter: string,
 	label: (k: MessageKey) => string,
 ): PaletteItem[] {
+	const question = /^compare\s+(\S.*)$/iu.exec(filter.trim())?.[1];
+	if (question)
+		return [
+			{
+				id: "compare",
+				label: "palette.compareQuestion",
+				params: { query: question },
+				command: compare(question),
+			},
+		];
 	const items: PaletteItem[] = [
 		{
 			id: "addFolder",
@@ -101,7 +121,7 @@ export function paletteItems(
 					} satisfies PaletteItem,
 				]),
 		{ id: "ask", label: "palette.ask", command: "ask" },
-		{ id: "compare", label: "palette.compare", command: { kind: "compare" } },
+		{ id: "compare", label: "palette.compare", command: compare("") },
 	];
 	const f = filter.trim().toLocaleLowerCase();
 	return items.filter((i) => label(i.label).toLocaleLowerCase().includes(f));

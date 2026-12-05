@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Compare (UC-01): what 2–5 documents each say about one question, one column a document. The
+// request comes from quick search (marked results or `/compare <question>`) or the field here.
+import { invoke } from "@tauri-apps/api/core";
+import { Columns2, Copy, PackageOpen } from "lucide-react";
+import { VisuallyHidden } from "radix-ui";
+import {
+	type KeyboardEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { PACK_EXT } from "../brand";
+import { PiiPreview } from "../components/PiiPreview";
+import {
+	fileDate,
+	hitPlace,
+	Marked,
+	splitExtension,
+} from "../components/SearchResultCard";
+import { useCopyGuard } from "../copyGuard";
+import { t } from "../i18n";
+import type { AnswerSentence } from "../ipc/AnswerSentence";
+import type { AppError } from "../ipc/AppError";
+import type { CitedHit } from "../ipc/CitedHit";
+import type { CompareColumn } from "../ipc/CompareColumn";
+import type { CompareRequest } from "../ipc/CompareRequest";
+import type { CompareResult } from "../ipc/CompareResult";
+import type { SearchHit } from "../ipc/SearchHit";
+import { splitHighlights } from "../search";
+import { actOnHit, searchErrorKey } from "../searchCommands";
+import { AiLabel } from "../ui/AiLabel";
+import { Badge } from "../ui/Badge";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { EmptyState } from "../ui/EmptyState";
+import { KeyboardShortcut, accelKeys } from "../ui/KeyboardShortcut";
+import { NotFoundState } from "../ui/NotFoundState";
+import { Popover } from "../ui/Popover";
+import { SearchField } from "../ui/SearchField";
+import { SHORTCUTS } from "../ui/shortcuts";
+import { Skeleton } from "../ui/Skeleton";
+import { SourceChip } from "../ui/SourceChip";
+import { Text } from "../ui/Text";
+import { Toast } from "../ui/Toast";
+
+type Run =
+	| { kind: "idle" }
+	| { kind: "running" }
+	| { kind: "done"; result: CompareResult }
+	| { kind: "error"; error: unknown };
+
+const errorText = (e: unknown) =>
+	(e as Partial<AppError>)?.code === "compare_docs_invalid"
+		? t("compare.docsInvalid")
+		: t(searchErrorKey(e));
+
+/** Every cited hit, by chunk id, so a sentence's citations show the numbers the columns use. */
+const byChunk = (r: CompareResult) =>
+	new Map(r.columns.flatMap((c) => c.hits.map((h) => [h.hit.chunkId, h])));
+
+/** Each run of the same request (a new event) runs again; `request` is a new object each time. */
+export function ComparePage({ request }: { request: CompareRequest | null }) {
+	const [question, setQuestion] = useState(request?.query ?? "");
+	const [run, setRun] = useState<Run>({ kind: "idle" });
+	const [status, setStatus] = useState<string | null>(null);
+	const [actionError, setActionError] = useState<string | null>(null);
+	const [active, setActive] = useState(0);
+	const gen = useRef(0);
+	const field = useRef<HTMLInputElement>(null);
+	const columns = useRef<Array<HTMLElement | null>>([]);
+	const focusColumns = useRef(false);
+	const guard = useCopyGuard(
+		(s) => {
+			setActionError(null);
+			setStatus(s);
+		},
+		(e) => setActionError(t(searchErrorKey(e))),
+	);
+
+	const compare = useCallback(async (r: CompareRequest) => {
+		const id = ++gen.current;
+		setRun({ kind: "running" });
+		setActive(0);
+		setActionError(null);
+		try {
+			const result = await invoke<CompareResult>("compare", {
+				query: r.query,
+				docIds: r.docIds,
+				filter: r.filter || null,
+				utcOffsetMinutes: -new Date().getTimezoneOffset(),
+			});
+			if (gen.current !== id) return;
+			// From quick search, ←→ work at once; typing a new question keeps the field.
+			focusColumns.current = document.activeElement !== field.current;
+			setRun({ kind: "done", result });
+		} catch (error) {
+			if (gen.current === id) setRun({ kind: "error", error });
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!request) return;
+		setQuestion(request.query);
+		if (request.query.trim()) void compare(request);
+	}, [request, compare]);
+	useEffect(() => {
+		if (run.kind !== "done" || !focusColumns.current) return;
+		focusColumns.current = false;
+		columns.current[0]?.focus();
+	}, [run]);
+	// A late reply after leaving the page is dropped.
+	useEffect(() => () => void gen.current++, []);
+
+	const open = (hit: SearchHit) =>
+		actOnHit("open", hit).then(
+			() => setActionError(null),
+			(e) => setActionError(t(searchErrorKey(e))),
+		);
+
+	const submit = () => {
+		const query = question.trim();
+		if (!query) return;
+		// The same documents and filters as the request, asked again with new words.
+		void compare({
+			query,
+			filter: request?.filter ?? "",
+			docIds: request?.docIds ?? null,
+		});
+	};
+
+	const onColumnKey = (
+		e: KeyboardEvent<HTMLElement>,
+		i: number,
+		col: CompareColumn,
+	) => {
+		if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+			e.preventDefault();
+			const next = Math.max(
+				0,
+				Math.min(
+					i + (e.key === "ArrowLeft" ? -1 : 1),
+					columns.current.length - 1,
+				),
+			);
+			setActive(next);
+			columns.current[next]?.focus();
+		} else if (e.key === "Enter" && e.target === e.currentTarget) {
+			e.preventDefault();
+			const top = col.hits[0];
+			if (top) void open(top.hit);
+		}
+	};
+
+	const result = run.kind === "done" ? run.result : null;
+	const cited = result ? byChunk(result) : new Map<number, CitedHit>();
+	const allHits = result?.columns.flatMap((c) => c.hits) ?? [];
+	columns.current.length = result?.columns.length ?? 0;
+
+	/** `[n] file · place`, or `[n] place` inside the file's own column. */
+	const chip = (c: CitedHit, inColumn: boolean) => (
+		<SourceChip
+			key={c.hit.chunkId}
+			index={c.citation}
+			label={(inColumn && hitPlace(c.hit)) || c.hit.fileName}
+			location={inColumn ? undefined : hitPlace(c.hit)}
+			tabIndex={inColumn ? -1 : undefined}
+			onOpen={() => void open(c.hit)}
+		/>
+	);
+
+	/** A checked sentence, then a chip per citation, numbered as in the columns (rule 7). */
+	const sentences = (all: AnswerSentence[], inColumn = false) =>
+		all
+			.filter((s) => s.citations.some((id) => cited.has(id)))
+			.map((s, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: sentences are static per result
+				<span key={i} className="compare-sentence">
+					{s.text}
+					{s.citations.map((id) => {
+						const c = cited.get(id);
+						return c && chip(c, inColumn);
+					})}{" "}
+				</span>
+			));
+	const notes = result ? sentences(result.diffNotes) : [];
+	const conflicts = result ? sentences(result.conflicts) : [];
+
+	return (
+		<div className="compare-page">
+			<header className="compare-header">
+				<Text as="h1" variant="title2">
+					{t("compare.title")}
+				</Text>
+				<form
+					className="compare-question"
+					onSubmit={(e) => {
+						e.preventDefault();
+						submit();
+					}}
+				>
+					<SearchField
+						ref={field}
+						aria-label={t("compare.question")}
+						placeholder={t("compare.placeholder")}
+						clearLabel={t("ui.clear")}
+						value={question}
+						onChange={setQuestion}
+					/>
+					<Button
+						type="submit"
+						variant="primary"
+						disabled={!question.trim() || run.kind === "running"}
+					>
+						{t("compare.run")}
+					</Button>
+				</form>
+			</header>
+			{actionError && <Banner tone="error">{actionError}</Banner>}
+			{run.kind === "idle" && (
+				<EmptyState
+					icon={Columns2}
+					title={t("compare.emptyTitle")}
+					description={t("compare.emptyBody")}
+				/>
+			)}
+			{run.kind === "error" && (
+				<Banner tone="error">{errorText(run.error)}</Banner>
+			)}
+			{run.kind === "running" && (
+				<div className="compare-columns" aria-busy>
+					<VisuallyHidden.Root role="status">
+						{t("compare.running")}
+					</VisuallyHidden.Root>
+					{[0, 1, 2].map((i) => (
+						<div key={i} className="compare-column">
+							<Skeleton />
+							<Skeleton />
+						</div>
+					))}
+				</div>
+			)}
+			{result && (
+				<>
+					<section
+						className="compare-summary"
+						aria-label={t("compare.summary")}
+					>
+						<Text>
+							{t("compare.foundIn", {
+								found: result.columns.filter((c) => c.status === "found")
+									.length,
+								count: result.columns.length,
+							})}
+						</Text>
+						{notes.length > 0 && (
+							<p className="compare-notes">
+								<AiLabel label={t("compare.aiNotes")} />{" "}
+								{notes}
+							</p>
+						)}
+						{conflicts.length > 0 && (
+							<p className="compare-notes">
+								<Badge tone="warning">{t("compare.conflicts")}</Badge>{" "}
+								{conflicts}
+							</p>
+						)}
+						<div
+							className="compare-actions"
+							role="toolbar"
+							aria-label={t("compare.actions")}
+						>
+							<Popover
+								open={guard.pending !== null}
+								onOpenChange={(o) => !o && guard.cancel()}
+								className="search-pii"
+								align="start"
+								trigger={
+									<Button
+										size="small"
+										icon={Copy}
+										disabled={allHits.length === 0}
+										onClick={() =>
+											guard.pending === null &&
+											void guard.copy({
+												kind: "citations",
+												chunkIds: allHits.map((c) => c.hit.chunkId),
+											})
+										}
+									>
+										{t("compare.copyAll")}
+									</Button>
+								}
+							>
+								{guard.pending && (
+									<PiiPreview
+										pending={guard.pending}
+										onToggle={guard.toggle}
+										onCopy={() => void guard.confirm()}
+										onCancel={guard.cancel}
+									/>
+								)}
+							</Popover>
+							{/* shortcut: disabled until pack export exists (roadmap week 11), like the menu item. */}
+							<Button
+								size="small"
+								icon={PackageOpen}
+								disabled
+								title={t("compare.packLater")}
+							>
+								{t("compare.exportPack", { ext: PACK_EXT })}
+								<KeyboardShortcut
+									keys={accelKeys(SHORTCUTS.exportPack.accel)}
+								/>
+							</Button>
+						</div>
+					</section>
+					{/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls */}
+					<div
+						className="compare-columns"
+						aria-label={t("compare.columns")}
+						role="group"
+					>
+						{result.columns.map((col, i) => {
+							const [stem, ext] = splitExtension(col.doc.fileName);
+							const date = fileDate(col.doc.modified);
+							const summary = sentences(col.summary ? [col.summary] : [], true);
+							return (
+								<section
+									key={col.doc.docId}
+									ref={(el) => {
+										columns.current[i] = el;
+									}}
+									className="compare-column"
+									data-status={col.status}
+									aria-label={col.doc.fileName}
+									// One tab stop for all columns; ←→ move between them.
+									tabIndex={i === active ? 0 : -1}
+									onFocus={() => setActive(i)}
+									onKeyDown={(e) => onColumnKey(e, i, col)}
+								>
+									<header className="compare-column-header">
+										<h2
+											className="text text-headline compare-file"
+											title={col.doc.relPath}
+										>
+											<span className="compare-file-stem">{stem}</span>
+											{ext}
+										</h2>
+										{date && (
+											<Text variant="callout" tone="secondary">
+												{t("card.modified", { date })}
+											</Text>
+										)}
+									</header>
+									{col.status === "not_found" ? (
+										<NotFoundState title={t("answer.notFound")} />
+									) : (
+										<>
+											{summary.length > 0 && (
+												<p className="compare-notes">
+													<AiLabel label={t("compare.aiSummary")} />{" "}
+													{summary}
+												</p>
+											)}
+											<ol className="compare-hits">
+												{col.hits.map((c) => (
+													<li key={c.hit.chunkId}>
+														{chip(c, true)}
+														<p className="compare-snippet" data-selectable>
+															<Marked
+																segments={splitHighlights(
+																	c.hit.snippet,
+																	c.hit.highlights,
+																)}
+																as="mark"
+															/>
+														</p>
+													</li>
+												))}
+											</ol>
+										</>
+									)}
+								</section>
+							);
+						})}
+					</div>
+				</>
+			)}
+			<Toast
+				open={status !== null}
+				onOpenChange={(o) => !o && setStatus(null)}
+				title={status ?? ""}
+				closeLabel={t("ui.close")}
+			/>
+		</div>
+	);
+}

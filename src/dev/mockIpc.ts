@@ -40,6 +40,8 @@ import type { OpenMode } from "../ipc/OpenMode";
 import type { ScheduleSettings } from "../ipc/ScheduleSettings";
 import type { ScheduleStatus } from "../ipc/ScheduleStatus";
 import type { SearchResults } from "../ipc/SearchResults";
+import type { CompareRequest } from "../ipc/CompareRequest";
+import type { CompareResult } from "../ipc/CompareResult";
 import type { Settings } from "../ipc/Settings";
 import type { SettingsPane } from "../ipc/SettingsPane";
 import type { SponsorLink } from "../ipc/SponsorLink";
@@ -51,6 +53,12 @@ export const MOCK_MARKER = "__LOCITE_MOCK_IPC__";
 /** Every command the frontend invokes: arguments as the frontend sends them, results as Rust returns them. */
 export type Commands = {
 	search: (a: { query: string; utcOffsetMinutes: number }) => SearchResults;
+	compare: (a: {
+		query: string;
+		docIds: number[] | null;
+		filter: string | null;
+		utcOffsetMinutes: number;
+	}) => CompareResult;
 	ask: (a: { askId: number; query: string; utcOffsetMinutes: number }) => Answer;
 	cancel_ask: (a: { askId: number }) => boolean;
 	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
@@ -124,6 +132,7 @@ export type Events = {
 	"ui://accent": string;
 	"ui://appearance": Appearance;
 	"menu://action": MenuAction;
+	"compare://request": CompareRequest;
 	"settings://pane": SettingsPane;
 	"settings://air-gap": boolean;
 	"settings://link-qr": SponsorLink;
@@ -148,6 +157,7 @@ export type Fixture = {
 	about: About;
 	legal: string;
 	search: (query: string) => SearchResults;
+	compare: (query: string, docIds: number[] | null) => CompareResult;
 	/** The change history `changes_since` filters, newest first. */
 	changes: DocChange[];
 	snapshots: Snapshot[];
@@ -200,7 +210,14 @@ function copyPreview(
 		add(`[${head(h)}] "`);
 		add((ctx?.text ?? h.snippet).split(/\s+/).join(" "), true);
 		add('"');
-	} else
+	} else if (source.kind === "citations")
+		source.chunkIds.forEach((id, i) => {
+			const h = hit(id);
+			add(`${i ? "\n" : ""}[${i + 1}] [${head(h)}] "`);
+			add(h.snippet.split(/\s+/).join(" "), true);
+			add('"');
+		});
+	else
 		for (const s of source.sentences) {
 			if (text) add(" ");
 			add(s.text, true);
@@ -270,6 +287,12 @@ function handlers(f: Fixture): Commands {
 			if (!f.models.some((m) => m.kind === "embedding" && m.installed))
 				throw { code: "model_missing", message: "mock" } satisfies AppError;
 			return remember(f.search(query));
+		},
+		compare: ({ query, docIds }) => {
+			const r = f.compare(query, docIds);
+			for (const c of r.columns)
+				for (const h of c.hits) shown.set(h.hit.chunkId, h.hit);
+			return r;
 		},
 		// As commands.rs `ask`: no answer model is an error; otherwise one sentence citing the top hit.
 		ask: ({ askId, query }) => {

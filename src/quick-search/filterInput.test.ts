@@ -133,4 +133,26 @@ describe("paletteItems", () => {
 			"compare",
 		]);
 	});
+
+	it("runs Compare on the question after /compare", () => {
+		expect(paletteItems(true, "compare  termination notice ", label)).toEqual([
+			{
+				id: "compare",
+				label: "palette.compareQuestion",
+				params: { query: "termination notice" },
+				command: {
+					kind: "compare",
+					query: "termination notice",
+					filter: "",
+					docIds: null,
+				},
+			},
+		]);
+		expect(paletteItems(true, "compare", label)[0]?.command).toEqual({
+			kind: "compare",
+			query: "",
+			filter: "",
+			docIds: null,
+		});
+	});
 });
