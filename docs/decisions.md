@@ -564,7 +564,7 @@ Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml
 ## ADR-017. Model manager, built-in catalog, and Hugging Face CDN redirects
 
 - Date: 2026-11-24
-- Status: Accepted (changes absolute rule 2; needs the GOVERNANCE.md issue and comment period before merge)
+- Status: Accepted (changes absolute rule 2 under GOVERNANCE.md step 2)
 - Amends: ADR-003 (no redirects), ADR-009 (body reads were not covered)
 
 ### Context
@@ -700,7 +700,7 @@ None. New features on existing crates: `objc2-foundation` (`NSCalendar`, `NSDate
 ## ADR-022. Signed updates through net::Client
 
 - Date: 2026-11-25
-- Status: Accepted by the lead maintainer (changes absolute rule 2; needs the GOVERNANCE.md issue and comment period before merge)
+- Status: Accepted by the lead maintainer (changes absolute rule 2 under GOVERNANCE.md step 2)
 - Amends: ADR-003 (UpdateCheck host), ADR-017 (UpdateCheck gets no redirect host)
 - Number: ADR-021 is taken by the release pipeline on a parallel branch.
 
@@ -1107,7 +1107,7 @@ Three requests from the lead maintainer. With Air-Gap ON, only the first-run mod
 ## ADR-034. Remove the self-reported supporter flag
 
 - Date: 2026-11-30
-- Status: Accepted by the lead maintainer, pending the GOVERNANCE.md step 2 comment period
+- Status: Accepted by the lead maintainer (issue #84)
 - Supersedes: the supporter parts of ADR-020
 
 ### Context
@@ -1592,3 +1592,25 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - Retrying shorter IBAN spans and accepting lowercase each add about a 1-in-97 chance that a lucky string passes mod-97, for example a lowercase 32-character hex hash that happens to start with two letters and two digits. That masks more, not less.
 - A long mixed-case identifier with a digit can pass the generic key rule. That fails safe: the cost is extra masking.
 - The false-positive rate is for this synthetic table, not for real documents.
+
+## ADR-045. Governance changes need an approved issue, with no waiting period
+
+- Date: 2026-12-05
+- Status: Accepted by the lead maintainer
+- Supersedes: the 7-day comment period of GOVERNANCE.md step 2, and `scripts/check-governance.sh` (#100)
+
+### Context
+
+GOVERNANCE.md step 2 used to ask for an issue open for comment for at least 7 days before a change to an absolute rule, `LICENSE`, `GOVERNANCE.md`, or the funding model could merge. #85 changed absolute rule 8 two hours after its issue #84 opened. #100 then added a CI job that failed such a pull request until it referenced an issue at least 7 days old. Eleven hours later, #101 removed that job and the 7-day period, inside a docs pull request that referenced no issue. The project has one maintainer, so nobody else was waiting to comment, and the wait only delayed merges the lead maintainer had already decided.
+
+### Decision
+
+- A change to an absolute rule, `LICENSE`, `GOVERNANCE.md`, or the funding model still needs an issue and the lead maintainer's approval. There is no waiting period. The pull request can merge once its issue is approved.
+- The pull request template has a governance checkbox. Its **Why** section links the approved issue.
+- No CI job checks this. The issue and approval are a review step, like the rest of the absolute-rule review.
+- ADR-017, ADR-022, and ADR-034 no longer say they wait for a comment period.
+
+### Consequences
+
+- A governance change can land the day it is approved, and the issue still records why it was made.
+- Nothing stops a pull request that skips the issue except review. Revisit a CI check if the project gains maintainers who need time to comment.
