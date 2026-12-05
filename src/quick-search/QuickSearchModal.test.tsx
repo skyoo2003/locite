@@ -410,6 +410,47 @@ it("Esc on the preview copies nothing and keeps the panel", async () => {
 	expect(calls("hide_window")).toEqual([]);
 });
 
+/** `preview_copy` answers 50 ms late, as a real `spawn_blocking` round trip can. */
+function latePreview() {
+	const internals = (
+		window as unknown as {
+			__TAURI_INTERNALS__: { invoke(...a: unknown[]): unknown };
+		}
+	).__TAURI_INTERNALS__;
+	const real = internals.invoke.bind(internals);
+	internals.invoke = (...a: unknown[]) =>
+		a[0] === "preview_copy"
+			? new Promise((r) => setTimeout(() => r(real(...a)), 50))
+			: real(...a);
+	invoke = vi.spyOn(internals, "invoke");
+}
+const settled = () => new Promise((r) => setTimeout(r, 120));
+
+// Skipped until the fix in the next commit.
+it.skip("a preview that arrives after Esc hid the panel stays away, and Return copies nothing", async () => {
+	withEmail();
+	latePreview();
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}{Escape}");
+	await waitFor(() => expect(calls("hide_window")).toHaveLength(1));
+	await settled();
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+	await user.keyboard("{Enter}");
+	expect(calls("commit_copy")).toEqual([]);
+});
+
+// Skipped until the fix in the next commit.
+it.skip("a preview that arrives after the query changed stays away, and Return copies nothing", async () => {
+	withEmail();
+	latePreview();
+	const user = await searchBudget();
+	await user.keyboard("{Meta>}c{/Meta}x");
+	await settled();
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+	await user.keyboard("{Enter}");
+	expect(calls("commit_copy")).toEqual([]);
+});
+
 it("with the warning off, ⌘C copies as is and ⇧⌘C still masks", async () => {
 	const f = baseFixture();
 	f.settings.piiWarning = false;

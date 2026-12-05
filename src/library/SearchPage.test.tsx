@@ -197,3 +197,48 @@ it("previews a copy with an email from the Copy button, and the menu copies mask
 	await screen.findByRole("region", { name: "Copy preview" });
 	expect(calls("preview_copy")).toHaveLength(3);
 });
+
+// Skipped until the fix in the next commit.
+it.skip("a preview that arrives after the selection or the query changed stays away", async () => {
+	const f = baseFixture();
+	const search = f.search;
+	f.search = (q) => {
+		const r = search(q);
+		return {
+			...r,
+			hits: r.hits.map((h) => ({
+				...h,
+				snippet: `${h.snippet} Mail jane.doe@example.com.`,
+			})),
+		};
+	};
+	install(f);
+	// `preview_copy` answers 50 ms late, as a real `spawn_blocking` round trip can.
+	const internals = (
+		window as unknown as {
+			__TAURI_INTERNALS__: { invoke(...a: unknown[]): unknown };
+		}
+	).__TAURI_INTERNALS__;
+	const real = internals.invoke.bind(internals);
+	internals.invoke = (...a: unknown[]) =>
+		a[0] === "preview_copy"
+			? new Promise((r) => setTimeout(() => r(real(...a)), 50))
+			: real(...a);
+	invoke = vi.spyOn(internals, "invoke");
+	const settled = () => new Promise((r) => setTimeout(r, 120));
+	const user = userEvent.setup();
+	render(<MainWindow />);
+	field().focus();
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+
+	await user.keyboard("{Meta>}c{/Meta}{ArrowDown}");
+	await settled();
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+
+	await user.keyboard("{Meta>}c{/Meta}x");
+	await settled();
+	expect(screen.queryByRole("region", { name: "Copy preview" })).toBeNull();
+	await user.keyboard("{Enter}");
+	expect(calls("commit_copy")).toEqual([]);
+});
