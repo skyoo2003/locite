@@ -34,7 +34,7 @@ use strings::{index_label, lang, s, schedule_label, S};
 
 pub(crate) const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
-const QUICK_SEARCH: &str = "quick-search";
+pub(crate) const QUICK_SEARCH: &str = "quick-search";
 const ONBOARDING: &str = "onboarding";
 const ONBOARDING_SETTING: &str = "onboarding_step";
 /// Payload `bool`, Air-Gap on or off, to every window after it changes.
