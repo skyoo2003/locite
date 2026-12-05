@@ -2,7 +2,7 @@
 //! Finds personal details and secrets in text before it leaves the app through the clipboard,
 //! and masks them. Local regexes and validation functions only.
 
-use std::net::Ipv6Addr;
+use core::net::Ipv6Addr;
 use std::ops::Range;
 use std::str::FromStr;
 use std::sync::LazyLock;
