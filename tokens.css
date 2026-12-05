@@ -1,0 +1,306 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Design tokens (docs/design/DESIGN.md). Three layers:
+ *   primitives  --prim-*   raw values; only this file may use them
+ *   semantic    --bg-* --fg-* --border-* --accent ...   what components use for color
+ *   non-color   --font-* --text-* --space-* --radius-* --shadow-* --duration-* --ease-*
+ * A theme is a `data-theme` on <html> that overrides semantic tokens only. "system" (or no
+ * attribute) is light or dark by prefers-color-scheme. src/ui/appearance.ts sets data-theme and,
+ * for the system accent, --accent and --fg-on-accent inline. scripts/check-contrast.ts checks it. */
+
+:root {
+	/* Primitives: warm-neutral grays, light */
+	--prim-gray-l1: #fdfdfc;
+	--prim-gray-l2: #f8f7f5;
+	--prim-gray-l3: #f1f0ee;
+	--prim-gray-l4: #e9e8e5;
+	--prim-gray-l5: #e1e0dc;
+	--prim-gray-l6: #d8d6d2;
+	--prim-gray-l7: #cbc9c4;
+	--prim-gray-l8: #b5b3ac;
+	--prim-gray-l9: #8c8a83;
+	--prim-gray-l10: #6b6963;
+	--prim-gray-l11: #57554f;
+	--prim-gray-l12: #1f1e1b;
+	/* Primitives: warm-neutral grays, dark */
+	--prim-gray-d1: #121211;
+	--prim-gray-d2: #1a1918;
+	--prim-gray-d3: #232220;
+	--prim-gray-d4: #2b2a27;
+	--prim-gray-d5: #33322f;
+	--prim-gray-d6: #3d3c38;
+	--prim-gray-d7: #4b4a45;
+	--prim-gray-d8: #63615b;
+	--prim-gray-d9: #75736c;
+	--prim-gray-d10: #9a988f;
+	--prim-gray-d11: #bcbab3;
+	--prim-gray-d12: #eeede9;
+	--prim-black: #000000;
+	--prim-white: #ffffff;
+	/* Primitives: the app's own accent, muted indigo */
+	--prim-indigo-1: #fbfbfe;
+	--prim-indigo-2: #f5f6fc;
+	--prim-indigo-3: #eceefa;
+	--prim-indigo-4: #dfe2f6;
+	--prim-indigo-5: #d0d4f0;
+	--prim-indigo-6: #bcc1e6;
+	--prim-indigo-7: #a1a7d8;
+	--prim-indigo-8: #7d84c4;
+	--prim-indigo-9: #5b62ad;
+	--prim-indigo-10: #4f5599;
+	--prim-indigo-11: #454b86;
+	--prim-indigo-12: #23264a;
+	/* Primitives: status, a light-theme and a dark-theme value each */
+	--prim-green-l: #1e7a3c;
+	--prim-green-d: #5cc97f;
+	--prim-amber-l: #8a5800;
+	--prim-amber-d: #e9a73d;
+	--prim-red-l: #c22f2a;
+	--prim-red-d: #ff6f66;
+	--prim-blue-l: #1f62c9;
+	--prim-blue-d: #6aa7ff;
+	--prim-yellow-l: #fbe38e;
+	--prim-yellow-d: #6b5714;
+	/* Primitives: Terminal theme */
+	--prim-term-bg: #0a0f0a;
+	--prim-term-bg-raised: #111a11;
+	--prim-term-bg-hover: #182618;
+	--prim-term-line: #1f3a24;
+	--prim-term-green: #39ff7a;
+	--prim-term-green-dim: #2bc75f;
+	--prim-term-green-faint: #24a650;
+	--prim-term-amber: #ffc23d;
+	--prim-term-red: #ff6b5e;
+
+	/* Non-color */
+	--font-text:
+		-apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo",
+		sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+	/* Settings › General › Text size: data-text-size (appearance.ts) sets the scale. */
+	--text-scale: 1;
+	--text-large-title-size: calc(26px * var(--text-scale));
+	--text-large-title-line: calc(32px * var(--text-scale));
+	--text-large-title-weight: 400;
+	--text-title1-size: calc(22px * var(--text-scale));
+	--text-title1-line: calc(26px * var(--text-scale));
+	--text-title1-weight: 400;
+	--text-title2-size: calc(17px * var(--text-scale));
+	--text-title2-line: calc(22px * var(--text-scale));
+	--text-title2-weight: 400;
+	--text-title3-size: calc(15px * var(--text-scale));
+	--text-title3-line: calc(20px * var(--text-scale));
+	--text-title3-weight: 400;
+	--text-headline-size: calc(13px * var(--text-scale));
+	--text-headline-line: calc(16px * var(--text-scale));
+	--text-headline-weight: 600;
+	--text-body-size: calc(13px * var(--text-scale));
+	--text-body-line: calc(16px * var(--text-scale));
+	--text-body-weight: 400;
+	--text-callout-size: calc(12px * var(--text-scale));
+	--text-callout-line: calc(15px * var(--text-scale));
+	--text-callout-weight: 400;
+	--text-subheadline-size: calc(11px * var(--text-scale));
+	--text-subheadline-line: calc(14px * var(--text-scale));
+	--text-subheadline-weight: 400;
+	--text-footnote-size: calc(10px * var(--text-scale));
+	--text-footnote-line: calc(13px * var(--text-scale));
+	--text-footnote-weight: 400;
+	/* The quick-search field only, sized like Spotlight's; not a text style for anything else. */
+	--text-quick-input-size: calc(20px * var(--text-scale));
+	--text-quick-input-line: calc(24px * var(--text-scale));
+	/* Reading: answers and expanded context only, where users read for minutes, not scan. */
+	--text-reading-size: calc(15px * var(--text-scale));
+	--text-reading-line: 1.55;
+	--text-reading-weight: 400;
+	--measure-reading: 72ch;
+	--space-4: 4px;
+	--space-8: 8px;
+	--space-12: 12px;
+	--space-16: 16px;
+	--space-20: 20px;
+	--space-24: 24px;
+	--space-32: 32px;
+	--radius-control: 6px;
+	--radius-card: 10px;
+	--radius-panel: 12px;
+	--radius-pill: 999px;
+	--toolbar-height: 52px;
+	/* Quick-search panel: 680 wide, 56 with the input alone, never taller than 520. */
+	--quick-width: 680px;
+	--quick-input-height: 56px;
+	--quick-max-height: 520px;
+	--quick-footer-height: 24px;
+	/* A search hit: a 16px title line and two 14px snippet lines, fixed so arriving results never
+	 * shift the rows around them. */
+	--hit-height: calc(52px * var(--text-scale));
+	--result-list-width: 360px;
+	--delay-skeleton: 150ms;
+	--shadow-popover: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.14);
+	--shadow-panel: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 12px 32px rgb(0 0 0 / 0.22);
+	--duration-fast: 120ms;
+	--duration-normal: 180ms;
+	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--focus-ring-width: 3px;
+
+	/* Semantic: light (the default) */
+	color-scheme: light;
+	--bg-window: var(--prim-gray-l2);
+	--bg-content: var(--prim-white);
+	--bg-elevated: var(--prim-white);
+	--bg-sidebar: transparent;
+	--bg-hover: var(--prim-gray-l3);
+	--bg-selected: var(--accent);
+	--bg-selected-inactive: var(--prim-gray-l5);
+	--fg-primary: var(--prim-gray-l12);
+	--fg-secondary: var(--prim-gray-l11);
+	--fg-tertiary: var(--prim-gray-l10);
+	--fg-on-accent: var(--prim-white);
+	--border-subtle: var(--prim-gray-l6);
+	--border-strong: var(--prim-gray-l8);
+	--accent: var(--prim-indigo-9);
+	--accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg-content));
+	/* Accent as small text (chip numbers, text buttons): pulled toward the text color so it reads
+	 * at 4.5:1 in every theme and with the system accents, which are tuned for fills. */
+	--accent-text: color-mix(in srgb, var(--accent) 65%, var(--fg-primary));
+	/* Opaque and text-tuned: a 55% accent ring measured 2.2:1 (light) and 1.8:1 (dark); a ring
+	 * needs 3:1 against the surface (WCAG 1.4.11). check-contrast.ts checks it. */
+	--focus-ring: var(--accent-text);
+	--success: var(--prim-green-l);
+	--warning: var(--prim-amber-l);
+	--danger: var(--prim-red-l);
+	--highlight-mark: var(--prim-yellow-l);
+	--bg-scrim: color-mix(in srgb, var(--bg-window) 50%, transparent);
+	/* The quick-search panel over native vibrancy. The material takes the color of whatever is behind
+	 * the window, so text on it alone measured 2.0:1 over a dark desktop. With 85% of the theme's
+	 * surface, primary and secondary text keep 4.5:1 over a black or a white desktop in every theme
+	 * (82% is the least; check-contrast.ts). Tertiary would need 94%, so the panel uses secondary. */
+	--bg-vibrant-panel: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+	--overlay-bbox: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	/* Black shadows vanish on dark surfaces; a light hairline keeps floating surfaces apart. */
+	--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
+	--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
+	color-scheme: dark;
+	--bg-window: var(--prim-gray-d2);
+	--bg-content: var(--prim-gray-d1);
+	--bg-elevated: var(--prim-gray-d3);
+	--bg-hover: var(--prim-gray-d4);
+	--bg-selected-inactive: var(--prim-gray-d6);
+	--fg-primary: var(--prim-gray-d12);
+	--fg-secondary: var(--prim-gray-d11);
+	--fg-tertiary: var(--prim-gray-d10);
+	--border-subtle: var(--prim-gray-d6);
+	--border-strong: var(--prim-gray-d8);
+	--accent: var(--prim-indigo-9);
+	--success: var(--prim-green-d);
+	--warning: var(--prim-amber-d);
+	--danger: var(--prim-red-d);
+	--highlight-mark: var(--prim-yellow-d);
+}
+
+/* Same declarations as [data-theme="dark"]; check-contrast.ts fails if they drift apart. */
+@media (prefers-color-scheme: dark) {
+	:root:is([data-theme="system"], :not([data-theme])) {
+		--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
+		--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
+		color-scheme: dark;
+		--bg-window: var(--prim-gray-d2);
+		--bg-content: var(--prim-gray-d1);
+		--bg-elevated: var(--prim-gray-d3);
+		--bg-hover: var(--prim-gray-d4);
+		--bg-selected-inactive: var(--prim-gray-d6);
+		--fg-primary: var(--prim-gray-d12);
+		--fg-secondary: var(--prim-gray-d11);
+		--fg-tertiary: var(--prim-gray-d10);
+		--border-subtle: var(--prim-gray-d6);
+		--border-strong: var(--prim-gray-d8);
+		--accent: var(--prim-indigo-9);
+		--success: var(--prim-green-d);
+		--warning: var(--prim-amber-d);
+		--danger: var(--prim-red-d);
+		--highlight-mark: var(--prim-yellow-d);
+	}
+}
+
+:root[data-theme="oled_dark"] {
+	--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
+	--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
+	color-scheme: dark;
+	--bg-window: var(--prim-black);
+	--bg-content: var(--prim-black);
+	--bg-elevated: var(--prim-gray-d2);
+	--bg-hover: var(--prim-gray-d3);
+	--bg-selected-inactive: var(--prim-gray-d5);
+	--fg-primary: var(--prim-gray-d12);
+	--fg-secondary: var(--prim-gray-d11);
+	--fg-tertiary: var(--prim-gray-d10);
+	--border-subtle: var(--prim-gray-d5);
+	--border-strong: var(--prim-gray-d8);
+	--accent: var(--prim-indigo-9);
+	--success: var(--prim-green-d);
+	--warning: var(--prim-amber-d);
+	--danger: var(--prim-red-d);
+	--highlight-mark: var(--prim-yellow-d);
+}
+
+:root[data-theme="terminal"] {
+	--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
+	--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
+	color-scheme: dark;
+	--font-text: var(--font-mono);
+	--bg-window: var(--prim-term-bg);
+	--bg-content: var(--prim-term-bg);
+	--bg-elevated: var(--prim-term-bg-raised);
+	--bg-hover: var(--prim-term-bg-hover);
+	--bg-selected-inactive: var(--prim-term-line);
+	--fg-primary: var(--prim-term-green);
+	--fg-secondary: var(--prim-term-green-dim);
+	--fg-tertiary: var(--prim-term-green-faint);
+	--fg-on-accent: var(--prim-term-bg);
+	--border-subtle: var(--prim-term-line);
+	--border-strong: var(--prim-term-green-faint);
+	--accent: var(--prim-term-green);
+	--success: var(--prim-term-green);
+	--warning: var(--prim-term-amber);
+	--danger: var(--prim-term-red);
+	--highlight-mark: var(--prim-term-line);
+}
+
+/* Text size Small and Large: Body 13px becomes 12px or 15px; every text style and the rows that
+ * hold text scale with it. */
+:root[data-text-size="small"] {
+	--text-scale: calc(12 / 13);
+}
+
+:root[data-text-size="large"] {
+	--text-scale: calc(15 / 13);
+}
+
+/* Increase Contrast: secondary text and borders move toward the primary text color. `:is(*, …)`
+ * lifts the specificity to that of the theme rules above, so this wins in every theme. */
+@media (prefers-contrast: more) {
+	:root:is(*, [data-theme]) {
+		--fg-secondary: color-mix(
+			in srgb,
+			var(--fg-primary) 85%,
+			var(--bg-content)
+		);
+		--fg-tertiary: color-mix(in srgb, var(--fg-primary) 75%, var(--bg-content));
+		--border-subtle: color-mix(
+			in srgb,
+			var(--fg-primary) 45%,
+			var(--bg-content)
+		);
+		--border-strong: color-mix(
+			in srgb,
+			var(--fg-primary) 70%,
+			var(--bg-content)
+		);
+	}
+}

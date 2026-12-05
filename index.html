@@ -1,0 +1,310 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+	<meta name="referrer" content="no-referrer">
+	<title>Locite: search your documents on your Mac, with sources</title>
+	<meta name="description" content="Locite indexes and searches documents in the folders you choose, entirely on your Mac, and shows the source of every result. It is free and open source under GPL-3.0.">
+	<meta name="color-scheme" content="light dark">
+	<link rel="canonical" href="https://skyoo2003.github.io/locite/">
+	<link rel="alternate" hreflang="en" href="https://skyoo2003.github.io/locite/">
+	<link rel="alternate" hreflang="ko" href="https://skyoo2003.github.io/locite/ko/">
+	<link rel="alternate" hreflang="ja" href="https://skyoo2003.github.io/locite/ja/">
+	<link rel="alternate" hreflang="zh-CN" href="https://skyoo2003.github.io/locite/zh/">
+	<link rel="alternate" hreflang="x-default" href="https://skyoo2003.github.io/locite/">
+	<link rel="icon" href="icon.svg" type="image/svg+xml">
+	<link rel="icon" href="icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="apple-touch-icon.png">
+	<link rel="stylesheet" href="tokens.css">
+	<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+	<nav aria-label="Site">
+		<a class="wordmark" href="./"><img src="icon.png" alt="" width="32" height="32">Locite</a>
+		<ul>
+			<li><a href="#features">Features</a></li>
+			<li><a href="#privacy">Privacy</a></li>
+			<li><a href="#verify">Verify</a></li>
+			<li><a href="#roadmap">Roadmap</a></li>
+			<li><a href="#faq">FAQ</a></li>
+			<li><a href="https://github.com/skyoo2003/locite">Source</a></li>
+		</ul>
+		<details class="lang"><summary aria-label="Language">English</summary><ul><li><a href="./" hreflang="en" lang="en" aria-current="page">English</a></li><li><a href="ko/" hreflang="ko" lang="ko">한국어</a></li><li><a href="ja/" hreflang="ja" lang="ja">日本語</a></li><li><a href="zh/" hreflang="zh-CN" lang="zh-CN">简体中文</a></li></ul></details>
+	</nav>
+</header>
+
+<main id="main">
+	<section class="hero" aria-labelledby="hero-title">
+		<div class="hero-text">
+			<a class="eyebrow" href="https://github.com/skyoo2003/locite">Free and open source · GPL-3.0</a>
+			<h1 id="hero-title">Search your confidential documents with AI. Nothing leaves your Mac.</h1>
+			<p class="lede">Locite indexes the folders you choose and finds passages by meaning and by keyword. Each result shows the file, page, location, and exact excerpt it came from.</p>
+			<div class="actions">
+				<a class="button primary" href="https://github.com/skyoo2003/locite/releases/latest">Download for Mac</a>
+				<a class="button" href="https://github.com/skyoo2003/locite">View source</a>
+			</div>
+			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask skyoo2003/tap/locite</code></p>
+			<p class="fine">Requires a Mac with Apple silicon and one of the two latest major versions of macOS. Releases are signed with the project's own certificate but not yet notarized. If you install from the DMG instead of Homebrew, click <b>Open Anyway</b> in System Settings, Privacy &amp; Security, the first time you open the app. This is an early release, and later versions may change how things work.</p>
+		</div>
+		<figure class="demo">
+			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="Quick search demo: typing budget lists matching files with highlighted excerpts, and the preview shows the source chip, the file, and the passage.">
+				<source src="assets/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+				<source src="assets/demo-light.mp4" type="video/mp4">
+			</video>
+			<picture class="demo-still">
+				<source srcset="assets/screens/quick-search-preview-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="assets/screens/quick-search-preview-light.webp" width="1360" height="1010" loading="lazy" alt="Quick search for budget: matching files with highlighted excerpts, and a preview with the source chip, the file, and the passage.">
+			</picture>
+			<figcaption>Quick search opens with <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>. The files are made up. The app's interface is available in English and Korean.</figcaption>
+		</figure>
+	</section>
+
+	<section class="stats" aria-label="At a glance">
+		<dl>
+			<div><dt>15 ms</dt><dd>median search time over 12,135 chunks from 2,000 files</dd></div>
+			<div><dt>0</dt><dd>network requests while Air-Gap Mode is on</dd></div>
+			<div><dt>2</dt><dd>kinds of network request, each sent only when you ask</dd></div>
+			<div><dt>4</dt><dd>languages with their own keyword rules: English, Korean, Japanese, and Chinese</dd></div>
+		</dl>
+		<p class="fine">Measured on an M4 Mac with 16 GB of memory. The numbers are in <a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>. To check the network numbers, follow <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">the Air-Gap procedure</a>.</p>
+	</section>
+
+	<section id="how" aria-labelledby="how-title">
+		<h2 id="how-title">How it works</h2>
+		<ol class="steps">
+			<li><h3>Add a model</h3><p>Download an embedding model from Hugging Face once, or import the offline kit from a USB drive.</p></li>
+			<li><h3>Choose folders</h3><p>Locite reads only the folders you add and updates the index when a file changes.</p></li>
+			<li><h3>Search from any app</h3><p>Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>. Search by meaning, by keyword, or both.</p></li>
+			<li><h3>Check the source</h3><p>Each result names the file, page, and location, and shows the exact excerpt. Open the file or copy the citation.</p></li>
+		</ol>
+	</section>
+
+	<section id="features" aria-labelledby="features-title">
+		<h2 id="features-title">What it does today</h2>
+		<ul class="cards three">
+			<li class="card"><h3>Indexing</h3><p>Reads plain text, Markdown, DOCX, PDF, and images (PNG, JPEG). Text in images and scanned PDFs is recognized with macOS Vision.</p></li>
+			<li class="card"><h3>Hybrid search</h3><p>Combines semantic (vector) and keyword results with reciprocal rank fusion. If you install the optional local cross-encoder, it reorders the top results.</p></li>
+			<li class="card"><h3>Quick search</h3><p>A search panel that opens over any app. Open a file, show it in Finder, or copy a citation from the keyboard.</p></li>
+			<li class="card"><h3>Search operators</h3><p><code>"exact phrase"</code>, <code>ext:pdf</code>, <code>type:image</code>, <code>folder:&lt;name&gt;</code>, <code>after:2025-01</code>, <code>before:2026</code></p></li>
+			<li class="card"><h3>Background indexing</h3><p>Indexing pauses while you search. It slows down on battery power, in Low Power Mode, or when the Mac is hot. You can pause it or limit it to set hours.</p></li>
+			<li class="card"><h3>Offline install</h3><p>Each release includes a models kit, so you can install and use Locite on a Mac that has never been online.</p></li>
+		</ul>
+	</section>
+
+	<section id="keyboard" aria-labelledby="keyboard-title">
+		<h2 id="keyboard-title">Keyboard shortcuts</h2>
+		<p class="section-lede"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd> opens quick search over any app. These keys act on the selected result.</p>
+		<div class="split">
+			<div>
+				<p class="hotkey"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd></p>
+				<table class="keys">
+					<caption class="sr">Quick search shortcuts</caption>
+					<tbody>
+						<tr><th scope="row"><kbd>↩</kbd></th><td>Open the file</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>↩</kbd></th><td>Show in Finder</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>C</kbd></th><td>Copy the citation</td></tr>
+						<tr><th scope="row"><kbd>→</kbd></th><td>Preview the passage</td></tr>
+						<tr><th scope="row"><kbd>esc</kbd></th><td>Close quick search</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<figure class="term">
+				<pre><code><span class="ln q"><span class="prompt" aria-hidden="true">›</span> <span class="op">"</span>exit costs<span class="op">"</span> <span class="op">ext:</span>pdf <span class="op">folder:</span>Work <span class="op">after:</span>2025-01</span><span class="ln"><span class="dim">[1]</span> 2026 budget plan.pdf · p.4</span><span class="ln ex"><span class="dim">…</span>the budget for <mark>exit costs</mark> is capped at the amount in Annex B.</span><span class="ln"><span class="dim">[2]</span> Vendor review.pdf · p.12</span><span class="ln ex"><span class="dim">…</span><mark>exit costs</mark> fall to the party that ends the agreement.</span></code></pre>
+				<figcaption>Operators narrow a search. The files are made up.</figcaption>
+			</figure>
+		</div>
+	</section>
+
+	<section id="privacy" aria-labelledby="privacy-title">
+		<h2 id="privacy-title">How it stays private</h2>
+		<div class="cards three">
+			<article class="card">
+				<h3>On-device processing</h3>
+				<p>Parsing, text recognition in scans, embedding, and search all run on your Mac. Document content, chunks, embeddings, queries, and file paths are never sent over the network.</p>
+			</article>
+			<article class="card">
+				<h3>SQLCipher and Keychain</h3>
+				<p>The index is stored in one database encrypted with SQLCipher, and its key is kept in the macOS Keychain. The app writes no plaintext caches or temp files. Logs never contain document text, queries, or file names.</p>
+			</article>
+			<article class="card">
+				<h3>Air-Gap Mode</h3>
+				<p>Air-Gap Mode is on by default. While it is on, the app refuses every outbound request before sending it. All HTTP goes through one client, which checks each request first.</p>
+			</article>
+		</div>
+		<div class="split">
+			<div>
+				<h3>The only two network requests</h3>
+				<p>The app sends these only when Air-Gap Mode is off and you start the request:</p>
+				<ol class="plain">
+					<li><b>Model download.</b> Downloads the embedding model you chose from <code>huggingface.co</code>. Each file must match a SHA-256 hash pinned in the app. On an offline Mac, you can import the files instead.</li>
+					<li><b>Update check.</b> Runs when you click Check for Updates, and reads GitHub Releases on <code>github.com</code>. An update installs only if its signature matches the key built into the app.</li>
+				</ol>
+				<p><b>There is no telemetry.</b> The app sends no analytics, crash reports, or usage pings. Sponsor links open in your browser. With Air-Gap Mode on, the app opens nothing and shows the link as a QR code it draws itself.</p>
+			</div>
+			<picture>
+				<source srcset="assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="assets/screens/settings-privacy-light.webp" width="1360" height="460" loading="lazy" decoding="async" alt="Settings, Privacy and Air-Gap: Air-Gap mode is switched on. On. Nothing leaves this computer.">
+			</picture>
+		</div>
+	</section>
+
+	<section id="verify" aria-labelledby="verify-title">
+		<h2 id="verify-title">Verify it yourself</h2>
+		<p class="section-lede">Every official build is made from the public repository. There are no private modules.</p>
+		<div class="cards two">
+			<article class="card">
+				<h3>Build from source</h3>
+				<p>You need a Mac with Apple silicon, the Xcode Command Line Tools, Rust, Node.js, and pnpm. <a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">docs/building.md</a> explains how to build the app and how to check an official build against its <code>SHA256SUMS</code> and attestation.</p>
+			</article>
+			<article class="card">
+				<h3>Read the network code</h3>
+				<p>All network code is in one module, <a href="https://github.com/skyoo2003/locite/blob/main/src-tauri/src/net.rs"><code>src-tauri/src/net.rs</code></a>. CI rejects any change that calls a network API anywhere else. A test checks that indexing, search, and copying a citation make no network calls while Air-Gap Mode is on.</p>
+			</article>
+			<article class="card">
+				<h3>Watch it with a firewall</h3>
+				<p>Install <a href="https://objective-see.org/products/lulu.html">LuLu</a> (free and open source) or Little Snitch, and set it to alert on every new connection. Turn on Air-Gap Mode. Use every feature with Wi-Fi off, then again with Wi-Fi on, and record traffic with <code>nettop -p "$(pgrep -x locite)"</code>. The test passes if the app makes no connection attempt. The full procedure takes about 15 minutes and is in <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">docs/airgap-verification.md</a>.</p>
+			</article>
+			<article class="card">
+				<h3>Install with no network</h3>
+				<p>Each release includes the app and a models kit with the embedding models and their licenses. Download both files and <code>SHA256SUMS</code>, and copy them to a USB drive. On the offline Mac, check them with <code>shasum -a 256 -c SHA256SUMS</code>, then import the kit. <a href="https://github.com/skyoo2003/locite/blob/main/docs/offline-install.md">docs/offline-install.md</a> has the steps.</p>
+			</article>
+		</div>
+		<p class="note">If you find a connection, report it through <a href="https://github.com/skyoo2003/locite/security/advisories/new">private vulnerability reporting</a>, not a public issue. Leave out document content and file paths.</p>
+	</section>
+
+	<section id="citations" aria-labelledby="citations-title">
+		<h2 id="citations-title">Sources on every result</h2>
+		<p class="section-lede">Every search result shows where it came from. The planned Q&amp;A will show only sentences that cite one of your documents. When your documents don't answer the question, it will say so.</p>
+		<div class="split">
+			<div class="mock" aria-label="Example search result with source chips">
+				<p class="mock-query"><span class="sr">Query:</span> exit costs in the vendor contract</p>
+				<ul class="chips">
+					<li><span class="chip"><span class="chip-n">[1]</span> Vendor contract draft.docx · Section 7</span></li>
+					<li><span class="chip"><span class="chip-n">[2]</span> 2026 budget plan.pdf · p.4</span></li>
+				</ul>
+				<blockquote class="excerpt">Either party may end this agreement with 60 days of written notice; the <mark>budget for exit costs</mark> is capped.</blockquote>
+				<p class="meta">Work · Modified May 25, 2026</p>
+			</div>
+			<div class="mock not-found" role="note" aria-label="Example answer when the evidence is missing">
+				<p class="mock-query"><span class="sr">Question:</span> What did we pay the auditors in 2023?</p>
+				<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> Not found in the provided local documents</p>
+				<p class="meta">None of your indexed files mention this, so no answer is shown.</p>
+			</div>
+		</div>
+		<p class="fine">The files are made up. Cited answers are planned. Search results with source chips work today.</p>
+		<picture>
+			<source srcset="assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
+			<img class="shot" src="assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="The main window searching for budget: a result list with highlighted excerpts, and a detail pane with the source chip, Open, Show in Finder, and Copy Citation.">
+		</picture>
+		<p class="fine">On an M4 Mac with 16 GB of memory, searching 12,135 chunks from 2,000 files takes 15 ms at the median and 19 ms at the 95th percentile. The measurements are in <a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>.</p>
+	</section>
+
+	<section id="roadmap" aria-labelledby="roadmap-title">
+		<h2 id="roadmap-title">What's next</h2>
+		<p class="section-lede">These features are planned. Their order and dates are not set.</p>
+		<ul class="cards four">
+			<li class="card"><h3>Single-question Q&amp;A</h3><p>Ask one question and a local model answers it. Every sentence in the answer cites a source.</p></li>
+			<li class="card"><h3>Compare view</h3><p>Shows documents side by side, with each passage linked to its source.</p></li>
+			<li class="card"><h3>PII masking</h3><p>Warns you when results contain personal data, and makes a masked copy you can share.</p></li>
+			<li class="card"><h3><code>.locitepack</code></h3><p>Exports cited results as one file that another person opens in its own window.</p></li>
+		</ul>
+		<p>Post ideas and votes in <a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a>. Report bugs in <a href="https://github.com/skyoo2003/locite/issues">issues</a>.</p>
+	</section>
+
+	<section id="sponsor" aria-labelledby="sponsor-title">
+		<h2 id="sponsor-title">Sponsor</h2>
+		<p class="principle">Locite is free and open source.</p>
+		<p class="section-lede">Sponsorship money pays for maintaining the project. Every feature is the same for everyone, whether or not they sponsor.</p>
+		<div class="split">
+			<div>
+				<div class="actions">
+					<a class="button primary" href="https://github.com/sponsors/skyoo2003">GitHub Sponsors</a>
+					<a class="button" href="https://buymeacoffee.com/skyoo2003">Buy Me a Coffee</a>
+				</div>
+			</div>
+			<div class="card">
+				<h3>Thank you</h3>
+				<p>With their consent, sponsors are listed in the README under the name or handle they choose.</p>
+			</div>
+		</div>
+	</section>
+
+	<section id="faq" aria-labelledby="faq-title">
+		<h2 id="faq-title">FAQ</h2>
+		<details>
+			<summary>Why is it free?</summary>
+			<p>A privacy tool should be something you can check, not something you have to trust. Locite is free and open source so that anyone can read the code, build it, and check it. Sponsorship pays for maintenance, and every feature is the same whether or not you sponsor.</p>
+		</details>
+		<details>
+			<summary>Who builds it?</summary>
+			<p>It is an independent open source project led by its maintainer, <a href="https://github.com/skyoo2003">@skyoo2003</a>. Anyone can contribute. <a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">GOVERNANCE.md</a> describes how decisions are made.</p>
+		</details>
+		<details>
+			<summary>Can I fork it?</summary>
+			<p>Yes, under GPL-3.0-or-later. You may change it, redistribute it, and sell it, as long as you publish your source code. A fork you distribute needs a different name and icon, as <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">TRADEMARK.md</a> explains. You may say that it is based on Locite.</p>
+		</details>
+		<details>
+			<summary>Do you collect data?</summary>
+			<p>No. The app has no telemetry, and this site has no analytics, cookies, or scripts. See the <a href="privacy.html">privacy page</a>.</p>
+		</details>
+		<details>
+			<summary>Does it work with documents in my language?</summary>
+			<p>Keyword search splits English, Korean, Japanese, and Chinese text by each language's rules. How well semantic search works depends on the embedding model you choose. The app's interface is available in English and Korean.</p>
+		</details>
+	</section>
+
+	<section class="closing" aria-labelledby="closing-title">
+		<h2 id="closing-title">Try it on your own folders</h2>
+		<div class="actions">
+			<a class="button primary" href="https://github.com/skyoo2003/locite/releases/latest">Download for Mac</a>
+			<a class="button" href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">Check the Air-Gap first</a>
+		</div>
+		<p class="install"><span class="label">Homebrew</span> <code>brew install --cask skyoo2003/tap/locite</code></p>
+	</section>
+</main>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<footer class="foot">
+	<div class="foot-cols">
+		<nav aria-label="Product">
+			<h2>Product</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/releases/latest">Download for Mac</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/CHANGELOG.md">Changelog</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/roadmap.md">Roadmap</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SUPPORT.md">Supported macOS versions</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="Verify">
+			<h2>Verify</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">Air-Gap verification</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">Build from source</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">Benchmarks</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SECURITY.md">Security policy</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="Project">
+			<h2>Project</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite">Source</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/discussions">Discussions</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">Governance</a></li>
+				<li><a href="#sponsor">Sponsor</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="Language">
+			<h2>Language</h2>
+			<ul><li><a href="./" hreflang="en" lang="en" aria-current="page">English</a></li><li><a href="ko/" hreflang="ko" lang="ko">한국어</a></li><li><a href="ja/" hreflang="ja" lang="ja">日本語</a></li><li><a href="zh/" hreflang="zh-CN" lang="zh-CN">简体中文</a></li></ul>
+		</nav>
+	</div>
+	<p>Locite and this site are free software under <a href="https://github.com/skyoo2003/locite/blob/main/LICENSE">GPL-3.0-or-later</a>. <a href="https://github.com/skyoo2003/locite/tree/main/site">Site source</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">Trademark</a></p>
+</footer>
+
+</body>
+</html>

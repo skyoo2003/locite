@@ -1,0 +1,310 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="ko">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+	<meta name="referrer" content="no-referrer">
+	<title>Locite: Mac에서 문서를 검색하고 출처를 확인하세요</title>
+	<meta name="description" content="Locite는 직접 고른 폴더의 문서를 Mac 안에서만 색인하고 검색합니다. 결과마다 출처를 보여 줍니다. GPL-3.0을 따르는 무료 오픈 소스입니다.">
+	<meta name="color-scheme" content="light dark">
+	<link rel="canonical" href="https://skyoo2003.github.io/locite/ko/">
+	<link rel="alternate" hreflang="en" href="https://skyoo2003.github.io/locite/">
+	<link rel="alternate" hreflang="ko" href="https://skyoo2003.github.io/locite/ko/">
+	<link rel="alternate" hreflang="ja" href="https://skyoo2003.github.io/locite/ja/">
+	<link rel="alternate" hreflang="zh-CN" href="https://skyoo2003.github.io/locite/zh/">
+	<link rel="alternate" hreflang="x-default" href="https://skyoo2003.github.io/locite/">
+	<link rel="icon" href="../icon.svg" type="image/svg+xml">
+	<link rel="icon" href="../icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+	<link rel="stylesheet" href="../tokens.css">
+	<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<header class="top">
+	<nav aria-label="사이트">
+		<a class="wordmark" href="./"><img src="../icon.png" alt="" width="32" height="32">Locite</a>
+		<ul>
+			<li><a href="#features">기능</a></li>
+			<li><a href="#privacy">개인정보</a></li>
+			<li><a href="#verify">검증</a></li>
+			<li><a href="#roadmap">로드맵</a></li>
+			<li><a href="#faq">FAQ</a></li>
+			<li><a href="https://github.com/skyoo2003/locite">소스 코드</a></li>
+		</ul>
+		<details class="lang"><summary aria-label="언어">한국어</summary><ul><li><a href="../" hreflang="en" lang="en">English</a></li><li><a href="../ko/" hreflang="ko" lang="ko" aria-current="page">한국어</a></li><li><a href="../ja/" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/" hreflang="zh-CN" lang="zh-CN">简体中文</a></li></ul></details>
+	</nav>
+</header>
+
+<main id="main">
+	<section class="hero" aria-labelledby="hero-title">
+		<div class="hero-text">
+			<a class="eyebrow" href="https://github.com/skyoo2003/locite">무료 오픈 소스 · GPL-3.0</a>
+			<h1 id="hero-title">기밀 문서를 AI로 검색하세요. Mac 밖으로는 아무것도 나가지 않습니다.</h1>
+			<p class="lede">Locite는 직접 고른 폴더를 색인하고 의미와 키워드로 구절을 찾습니다. 결과마다 어느 파일 몇 쪽, 어느 위치에서 나왔는지 원문 발췌와 함께 보여 줍니다.</p>
+			<div class="actions">
+				<a class="button primary" href="https://github.com/skyoo2003/locite/releases/latest">Mac용 다운로드</a>
+				<a class="button" href="https://github.com/skyoo2003/locite">소스 코드 보기</a>
+			</div>
+			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask skyoo2003/tap/locite</code></p>
+			<p class="fine">Apple Silicon Mac이 필요하고, macOS는 최신 메이저 버전 두 개 중 하나여야 합니다. 릴리스는 프로젝트 자체 인증서로 서명했지만 아직 공증을 받지 않았습니다. Homebrew 대신 DMG로 설치했다면 앱을 처음 열 때 시스템 설정의 개인정보 보호 및 보안에서 <b>그래도 열기</b>를 누르세요. 초기 릴리스라서 이후 버전에서 동작 방식이 바뀔 수 있습니다.</p>
+		</div>
+		<figure class="demo">
+			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="빠른 검색 시연: budget을 입력하면 일치하는 파일이 강조 표시된 발췌와 함께 나오고, 미리 보기에는 출처 칩과 파일, 해당 구절이 보입니다.">
+				<source src="../assets/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+				<source src="../assets/demo-light.mp4" type="video/mp4">
+			</video>
+			<picture class="demo-still">
+				<source srcset="../assets/screens/quick-search-preview-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="../assets/screens/quick-search-preview-light.webp" width="1360" height="1010" loading="lazy" alt="빠른 검색에서 budget을 찾은 화면: 강조 표시된 발췌가 달린 파일 목록과 출처 칩, 파일, 구절을 보여 주는 미리 보기.">
+			</picture>
+			<figcaption>빠른 검색은 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>로 엽니다. 예시 파일은 지어낸 것입니다. 앱 화면은 영어와 한국어를 지원합니다.</figcaption>
+		</figure>
+	</section>
+
+	<section class="stats" aria-label="한눈에 보기">
+		<dl>
+			<div><dt>15 ms</dt><dd>파일 2,000개에서 나온 청크 12,135개를 검색하는 데 걸린 시간의 중앙값</dd></div>
+			<div><dt>0</dt><dd>에어갭 모드가 켜져 있을 때 나가는 네트워크 요청</dd></div>
+			<div><dt>2</dt><dd>앱이 보내는 네트워크 요청 종류. 둘 다 사용자가 직접 실행할 때만 보냅니다.</dd></div>
+			<div><dt>4</dt><dd>키워드 검색 규칙이 따로 있는 언어: 영어, 한국어, 일본어, 중국어</dd></div>
+		</dl>
+		<p class="fine">메모리 16 GB M4 Mac에서 측정했습니다. 수치는 <a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>에 있습니다. 네트워크 수치는 <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">에어갭 검증 절차</a>를 따라 직접 확인할 수 있습니다.</p>
+	</section>
+
+	<section id="how" aria-labelledby="how-title">
+		<h2 id="how-title">사용 방법</h2>
+		<ol class="steps">
+			<li><h3>모델 추가하기</h3><p>Hugging Face에서 임베딩 모델을 한 번 내려받거나 USB 드라이브에 담아 온 모델 키트를 가져옵니다.</p></li>
+			<li><h3>폴더 고르기</h3><p>Locite는 추가한 폴더만 읽습니다. 파일이 바뀌면 색인에 반영합니다.</p></li>
+			<li><h3>어느 앱에서든 검색하기</h3><p><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>를 누르세요. 의미나 키워드로 찾거나 둘을 함께 쓸 수 있습니다.</p></li>
+			<li><h3>출처 확인하기</h3><p>결과마다 파일과 쪽, 위치를 밝히고 원문 발췌를 보여 줍니다. 파일을 열거나 인용을 복사하세요.</p></li>
+		</ol>
+	</section>
+
+	<section id="features" aria-labelledby="features-title">
+		<h2 id="features-title">지금 할 수 있는 일</h2>
+		<ul class="cards three">
+			<li class="card"><h3>색인</h3><p>일반 텍스트, Markdown, DOCX, PDF, 이미지(PNG, JPEG)를 읽습니다. 이미지와 스캔한 PDF 속 글자는 macOS Vision으로 인식합니다.</p></li>
+			<li class="card"><h3>하이브리드 검색</h3><p>의미 검색(벡터)과 키워드 검색 결과를 상호 순위 융합(RRF)으로 합칩니다. 선택 사항인 로컬 크로스 인코더를 설치하면 상위 결과의 순위를 다시 매깁니다.</p></li>
+			<li class="card"><h3>빠른 검색</h3><p>어느 앱 위에서든 열리는 검색 창입니다. 파일 열기, Finder에서 보기, 인용 복사를 모두 키보드로 할 수 있습니다.</p></li>
+			<li class="card"><h3>검색 연산자</h3><p><code>"정확한 구절"</code>, <code>ext:pdf</code>, <code>type:image</code>, <code>folder:&lt;이름&gt;</code>, <code>after:2025-01</code>, <code>before:2026</code></p></li>
+			<li class="card"><h3>백그라운드 색인</h3><p>검색하는 동안에는 색인을 잠시 멈춥니다. 배터리로 쓰고 있거나 저전력 모드이거나 Mac이 뜨거우면 속도를 늦춥니다. 직접 멈추거나 정한 시간에만 색인하게 할 수도 있습니다.</p></li>
+			<li class="card"><h3>오프라인 설치</h3><p>릴리스마다 모델 키트를 함께 올립니다. 인터넷에 한 번도 연결한 적 없는 Mac에서도 Locite를 설치해 쓸 수 있습니다.</p></li>
+		</ul>
+	</section>
+
+	<section id="keyboard" aria-labelledby="keyboard-title">
+		<h2 id="keyboard-title">키보드 단축키</h2>
+		<p class="section-lede"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>를 누르면 어느 앱 위에서든 빠른 검색이 열립니다. 선택한 결과에는 아래 키를 쓸 수 있습니다.</p>
+		<div class="split">
+			<div>
+				<p class="hotkey"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd></p>
+				<table class="keys">
+					<caption class="sr">빠른 검색 단축키</caption>
+					<tbody>
+						<tr><th scope="row"><kbd>↩</kbd></th><td>파일 열기</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>↩</kbd></th><td>Finder에서 보기</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>C</kbd></th><td>인용 복사</td></tr>
+						<tr><th scope="row"><kbd>→</kbd></th><td>구절 미리 보기</td></tr>
+						<tr><th scope="row"><kbd>esc</kbd></th><td>빠른 검색 닫기</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<figure class="term">
+				<pre><code><span class="ln q"><span class="prompt" aria-hidden="true">›</span> <span class="op">"</span>해지 비용<span class="op">"</span> <span class="op">ext:</span>pdf <span class="op">folder:</span>업무 <span class="op">after:</span>2025-01</span><span class="ln"><span class="dim">[1]</span> 2026 예산안.pdf · 4쪽</span><span class="ln ex"><span class="dim">…</span><mark>해지 비용</mark> 예산은 별첨 B에 적힌 금액을 넘지 않는다.</span><span class="ln"><span class="dim">[2]</span> 업체 검토.pdf · 12쪽</span><span class="ln ex"><span class="dim">…</span><mark>해지 비용</mark>은 계약을 해지하는 쪽이 부담한다.</span></code></pre>
+				<figcaption>연산자로 검색 범위를 좁힙니다. 예시 파일은 지어낸 것입니다.</figcaption>
+			</figure>
+		</div>
+	</section>
+
+	<section id="privacy" aria-labelledby="privacy-title">
+		<h2 id="privacy-title">개인정보를 지키는 방법</h2>
+		<div class="cards three">
+			<article class="card">
+				<h3>기기 안에서 처리</h3>
+				<p>파싱, 스캔본 글자 인식, 임베딩, 검색을 모두 Mac 안에서 처리합니다. 문서 내용, 청크, 임베딩, 검색어, 파일 경로는 네트워크로 보내지 않습니다.</p>
+			</article>
+			<article class="card">
+				<h3>SQLCipher와 키체인</h3>
+				<p>색인은 SQLCipher로 암호화한 데이터베이스 하나에 저장하고 키는 macOS 키체인에 둡니다. 암호화하지 않은 캐시나 임시 파일은 만들지 않습니다. 로그에는 문서 본문, 검색어, 파일 이름이 남지 않습니다.</p>
+			</article>
+			<article class="card">
+				<h3>에어갭 모드</h3>
+				<p>에어갭 모드는 기본으로 켜져 있습니다. 켜져 있는 동안 앱은 밖으로 나가는 요청을 보내기 전에 모두 거절합니다. 모든 HTTP 요청은 클라이언트 하나를 거치고, 이 클라이언트가 요청마다 먼저 검사합니다.</p>
+			</article>
+		</div>
+		<div class="split">
+			<div>
+				<h3>네트워크 요청은 두 가지뿐</h3>
+				<p>앱은 에어갭 모드가 꺼져 있고 사용자가 직접 실행할 때만 다음 두 요청을 보냅니다.</p>
+				<ol class="plain">
+					<li><b>모델 다운로드.</b> 고른 임베딩 모델을 <code>huggingface.co</code>에서 내려받습니다. 각 파일은 앱에 고정해 둔 SHA-256 해시와 일치해야 합니다. 인터넷이 없는 Mac에서는 파일을 직접 가져오면 됩니다.</li>
+					<li><b>업데이트 확인.</b> 업데이트 확인을 누르면 <code>github.com</code>에서 GitHub Releases를 읽습니다. 서명이 앱에 내장된 키와 일치할 때만 업데이트를 설치합니다.</li>
+				</ol>
+				<p><b>텔레메트리는 없습니다.</b> 앱은 분석 데이터나 크래시 보고서, 사용 현황을 보내지 않습니다. 후원 링크는 브라우저에서 열립니다. 에어갭 모드가 켜져 있으면 아무것도 열지 않고, 앱이 직접 그린 QR 코드로 링크를 보여 줍니다.</p>
+			</div>
+			<picture>
+				<source srcset="../assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="../assets/screens/settings-privacy-light.webp" width="1360" height="460" loading="lazy" decoding="async" alt="설정의 개인정보 및 에어갭 화면: 에어갭 모드 스위치가 켜져 있습니다. 켜짐. 아무것도 이 컴퓨터를 떠나지 않습니다.">
+			</picture>
+		</div>
+	</section>
+
+	<section id="verify" aria-labelledby="verify-title">
+		<h2 id="verify-title">직접 확인해 보세요</h2>
+		<p class="section-lede">공식 빌드는 모두 공개 저장소의 코드로 만듭니다. 비공개 모듈은 없습니다.</p>
+		<div class="cards two">
+			<article class="card">
+				<h3>소스로 빌드하기</h3>
+				<p>Apple Silicon Mac, Xcode Command Line Tools, Rust, Node.js, pnpm이 필요합니다. 앱을 빌드하는 방법과 공식 빌드를 <code>SHA256SUMS</code> 및 증명(attestation)과 대조하는 방법은 <a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">docs/building.md</a>에 있습니다.</p>
+			</article>
+			<article class="card">
+				<h3>네트워크 코드 읽기</h3>
+				<p>네트워크 코드는 모두 <a href="https://github.com/skyoo2003/locite/blob/main/src-tauri/src/net.rs"><code>src-tauri/src/net.rs</code></a> 모듈 하나에 있습니다. 다른 곳에서 네트워크 API를 호출하는 변경은 CI가 거부합니다. 에어갭 모드가 켜져 있을 때 색인, 검색, 인용 복사가 네트워크를 호출하지 않는지 테스트로 확인합니다.</p>
+			</article>
+			<article class="card">
+				<h3>방화벽으로 지켜보기</h3>
+				<p><a href="https://objective-see.org/products/lulu.html">LuLu</a>(무료 오픈 소스)나 Little Snitch를 설치하고 새 연결이 생길 때마다 알리도록 설정하세요. 에어갭 모드를 켜세요. Wi-Fi를 끈 채로 모든 기능을 써 보고, Wi-Fi를 켜고 한 번 더 써 보세요. 그동안 <code>nettop -p "$(pgrep -x locite)"</code>로 트래픽을 기록하세요. 앱이 연결을 한 번도 시도하지 않으면 통과입니다. 전체 절차는 15분 정도 걸리며 <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">docs/airgap-verification.md</a>에 있습니다.</p>
+			</article>
+			<article class="card">
+				<h3>네트워크 없이 설치하기</h3>
+				<p>릴리스마다 앱과 모델 키트를 올립니다. 모델 키트에는 임베딩 모델과 라이선스가 들어 있습니다. 두 파일과 <code>SHA256SUMS</code>를 내려받아 USB 드라이브에 복사하세요. 네트워크가 없는 Mac에서 <code>shasum -a 256 -c SHA256SUMS</code>로 확인한 뒤 키트를 가져오세요. 자세한 단계는 <a href="https://github.com/skyoo2003/locite/blob/main/docs/offline-install.md">docs/offline-install.md</a>에 있습니다.</p>
+			</article>
+		</div>
+		<p class="note">연결을 발견하면 공개 이슈 대신 <a href="https://github.com/skyoo2003/locite/security/advisories/new">비공개 취약점 제보</a>로 알려 주세요. 문서 내용과 파일 경로는 빼고 적어 주세요.</p>
+	</section>
+
+	<section id="citations" aria-labelledby="citations-title">
+		<h2 id="citations-title">모든 결과에 붙는 출처</h2>
+		<p class="section-lede">검색 결과마다 어디서 나왔는지 보여 줍니다. 계획 중인 질의응답은 색인한 문서를 인용한 문장만 보여 줍니다. 문서로 답할 수 없는 질문에는 답할 수 없다고 알려 줍니다.</p>
+		<div class="split">
+			<div class="mock" aria-label="출처 칩이 달린 검색 결과 예시">
+				<p class="mock-query"><span class="sr">검색어:</span> 업체 계약서의 해지 비용</p>
+				<ul class="chips">
+					<li><span class="chip"><span class="chip-n">[1]</span> 업체 계약서 초안.docx · 7조</span></li>
+					<li><span class="chip"><span class="chip-n">[2]</span> 2026 예산안.pdf · 4쪽</span></li>
+				</ul>
+				<blockquote class="excerpt">양 당사자는 60일 전 서면 통지로 이 계약을 해지할 수 있으며, <mark>해지 비용 예산</mark>에는 상한을 둔다.</blockquote>
+				<p class="meta">업무 · 2026년 5월 25일 수정</p>
+			</div>
+			<div class="mock not-found" role="note" aria-label="근거가 없을 때 나오는 답변 예시">
+				<p class="mock-query"><span class="sr">질문:</span> 2023년에 감사인에게 얼마를 지급했나요?</p>
+				<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> 제공된 로컬 문서에서 확인되지 않음</p>
+				<p class="meta">색인한 파일 중 이 내용을 언급한 파일이 없어 답변을 표시하지 않습니다.</p>
+			</div>
+		</div>
+		<p class="fine">예시 파일은 지어낸 것입니다. 인용을 단 답변은 아직 계획 단계입니다. 출처 칩이 달린 검색 결과는 지금 쓸 수 있습니다.</p>
+		<picture>
+			<source srcset="../assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
+			<img class="shot" src="../assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="메인 창에서 budget을 검색한 화면: 강조 표시된 발췌가 달린 결과 목록, 그리고 출처 칩과 열기, Finder에서 보기, 인용 복사 버튼이 있는 상세 창.">
+		</picture>
+		<p class="fine">메모리 16 GB M4 Mac에서 파일 2,000개에서 나온 청크 12,135개를 검색하는 데 중앙값 15 ms, 95백분위수 19 ms가 걸립니다. 측정 결과는 <a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>에 있습니다.</p>
+	</section>
+
+	<section id="roadmap" aria-labelledby="roadmap-title">
+		<h2 id="roadmap-title">다음 계획</h2>
+		<p class="section-lede">아래 기능은 계획 단계입니다. 순서와 일정은 아직 정하지 않았습니다.</p>
+		<ul class="cards four">
+			<li class="card"><h3>질문 하나에 답하기</h3><p>질문을 하나 하면 로컬 모델이 답합니다. 답의 모든 문장에 출처가 붙습니다.</p></li>
+			<li class="card"><h3>비교 보기</h3><p>문서를 나란히 보여 주고, 구절마다 출처를 연결합니다.</p></li>
+			<li class="card"><h3>개인정보 가리기</h3><p>결과에 개인정보가 있으면 경고하고, 공유할 수 있도록 개인정보를 가린 사본을 만듭니다.</p></li>
+			<li class="card"><h3><code>.locitepack</code></h3><p>인용한 결과를 파일 하나로 내보냅니다. 받는 사람은 이 파일을 별도 창에서 엽니다.</p></li>
+		</ul>
+		<p>아이디어와 투표는 <a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a>에 남겨 주세요. 버그는 <a href="https://github.com/skyoo2003/locite/issues">이슈</a>로 알려 주세요.</p>
+	</section>
+
+	<section id="sponsor" aria-labelledby="sponsor-title">
+		<h2 id="sponsor-title">후원</h2>
+		<p class="principle">Locite는 무료 오픈 소스입니다.</p>
+		<p class="section-lede">후원금은 프로젝트 유지보수에 씁니다. 후원 여부와 상관없이 모든 기능은 누구에게나 같습니다.</p>
+		<div class="split">
+			<div>
+				<div class="actions">
+					<a class="button primary" href="https://github.com/sponsors/skyoo2003">GitHub Sponsors</a>
+					<a class="button" href="https://buymeacoffee.com/skyoo2003">Buy Me a Coffee</a>
+				</div>
+			</div>
+			<div class="card">
+				<h3>고맙습니다</h3>
+				<p>후원자가 동의하면 README에 본인이 고른 이름이나 핸들로 올립니다.</p>
+			</div>
+		</div>
+	</section>
+
+	<section id="faq" aria-labelledby="faq-title">
+		<h2 id="faq-title">자주 묻는 질문</h2>
+		<details>
+			<summary>왜 무료인가요?</summary>
+			<p>개인정보 보호 도구라면 믿어 달라고 할 것이 아니라 직접 확인할 수 있어야 합니다. 그래서 Locite는 누구나 코드를 읽고 빌드해서 확인할 수 있도록 무료 오픈 소스로 공개합니다. 후원금은 유지보수에 쓰며, 후원 여부와 상관없이 모든 기능은 같습니다.</p>
+		</details>
+		<details>
+			<summary>누가 만드나요?</summary>
+			<p>독립 오픈 소스 프로젝트이고, 이끄는 사람은 메인테이너 <a href="https://github.com/skyoo2003">@skyoo2003</a>입니다. 누구나 기여할 수 있습니다. 결정 방식은 <a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">GOVERNANCE.md</a>에 적혀 있습니다.</p>
+		</details>
+		<details>
+			<summary>포크해도 되나요?</summary>
+			<p>네. GPL-3.0-or-later에 따라 소스 코드를 공개하면 수정, 재배포, 판매를 할 수 있습니다. 포크를 배포할 때는 <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">TRADEMARK.md</a>에 적힌 대로 다른 이름과 아이콘을 써야 합니다. Locite를 바탕으로 했다고 밝히는 것은 괜찮습니다.</p>
+		</details>
+		<details>
+			<summary>데이터를 수집하나요?</summary>
+			<p>아니요. 앱에는 텔레메트리가 없습니다. 이 사이트에도 분석 도구나 쿠키, 스크립트가 없습니다. 자세한 내용은 <a href="privacy.html">개인정보 보호 페이지</a>를 보세요.</p>
+		</details>
+		<details>
+			<summary>한국어 문서도 검색할 수 있나요?</summary>
+			<p>키워드 검색은 영어, 한국어, 일본어, 중국어 텍스트를 언어별 규칙에 맞게 나눕니다. 의미 검색이 얼마나 잘 되는지는 고른 임베딩 모델에 따라 달라집니다. 앱 화면은 영어와 한국어를 지원합니다.</p>
+		</details>
+	</section>
+
+	<section class="closing" aria-labelledby="closing-title">
+		<h2 id="closing-title">내 폴더로 직접 써 보세요</h2>
+		<div class="actions">
+			<a class="button primary" href="https://github.com/skyoo2003/locite/releases/latest">Mac용 다운로드</a>
+			<a class="button" href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">에어갭부터 확인하기</a>
+		</div>
+		<p class="install"><span class="label">Homebrew</span> <code>brew install --cask skyoo2003/tap/locite</code></p>
+	</section>
+</main>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<footer class="foot">
+	<div class="foot-cols">
+		<nav aria-label="제품">
+			<h2>제품</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/releases/latest">Mac용 다운로드</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/CHANGELOG.md">변경 기록</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/roadmap.md">로드맵</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SUPPORT.md">지원하는 macOS 버전</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="검증">
+			<h2>검증</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">에어갭 검증</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">소스로 빌드하기</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">벤치마크</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SECURITY.md">보안 정책</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="프로젝트">
+			<h2>프로젝트</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite">소스 코드</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">거버넌스</a></li>
+				<li><a href="../ko/#sponsor">후원</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="언어">
+			<h2>언어</h2>
+			<ul><li><a href="../" hreflang="en" lang="en">English</a></li><li><a href="../ko/" hreflang="ko" lang="ko" aria-current="page">한국어</a></li><li><a href="../ja/" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/" hreflang="zh-CN" lang="zh-CN">简体中文</a></li></ul>
+		</nav>
+	</div>
+	<p>Locite와 이 사이트는 <a href="https://github.com/skyoo2003/locite/blob/main/LICENSE">GPL-3.0-or-later</a>를 따르는 자유 소프트웨어입니다. <a href="https://github.com/skyoo2003/locite/tree/main/site">사이트 소스</a> · <a href="privacy.html">개인정보 보호</a> · <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">상표</a></p>
+</footer>
+
+</body>
+</html>

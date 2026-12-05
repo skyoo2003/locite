@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+	<meta name="referrer" content="no-referrer">
+	<title>隐私：Locite</title>
+	<meta name="description" content="Locite 和它的网站不收集任何数据。没有遥测，没有分析工具，也没有 Cookie。">
+	<meta name="color-scheme" content="light dark">
+	<link rel="canonical" href="https://skyoo2003.github.io/locite/zh/privacy.html">
+	<link rel="alternate" hreflang="en" href="https://skyoo2003.github.io/locite/privacy.html">
+	<link rel="alternate" hreflang="ko" href="https://skyoo2003.github.io/locite/ko/privacy.html">
+	<link rel="alternate" hreflang="ja" href="https://skyoo2003.github.io/locite/ja/privacy.html">
+	<link rel="alternate" hreflang="zh-CN" href="https://skyoo2003.github.io/locite/zh/privacy.html">
+	<link rel="alternate" hreflang="x-default" href="https://skyoo2003.github.io/locite/privacy.html">
+	<link rel="icon" href="../icon.svg" type="image/svg+xml">
+	<link rel="icon" href="../icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+	<link rel="stylesheet" href="../tokens.css">
+	<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top">
+	<nav aria-label="网站导航">
+		<a class="wordmark" href="./"><img src="../icon.png" alt="" width="32" height="32">Locite</a>
+		<ul>
+			<li><a href="./#privacy">如何保护隐私</a></li>
+			<li><a href="https://github.com/skyoo2003/locite">源代码</a></li>
+		</ul>
+		<details class="lang"><summary aria-label="语言">简体中文</summary><ul><li><a href="../privacy.html" hreflang="en" lang="en">English</a></li><li><a href="../ko/privacy.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../ja/privacy.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/privacy.html" hreflang="zh-CN" lang="zh-CN" aria-current="page">简体中文</a></li></ul></details>
+	</nav>
+</header>
+
+<main id="main" class="prose">
+	<h1>隐私</h1>
+	<p class="lede">应用和本网站都不收集任何关于你的信息。</p>
+
+	<h2>应用</h2>
+	<ul>
+		<li>文档、从文档中提取的文本、嵌入向量、搜索词和文件路径都只留在你的 Mac 上，从不通过网络发送。</li>
+		<li>索引存放在一个用 SQLCipher 加密的数据库中，密钥保存在 macOS 钥匙串里。</li>
+		<li>应用只在两种情况下发出网络请求，而且只在 Air-Gap 模式关闭并且由你发起时才会发出：从 <code>huggingface.co</code> 下载模型，以及在 <code>github.com</code> 上检查更新。这两种请求都不包含任何与你的文档有关的内容。</li>
+		<li>没有遥测。应用没有分析、崩溃报告、使用统计，也没有账号。</li>
+		<li>日志只保存在你的 Mac 上，从不包含文档内容、搜索词、文件名或密钥。</li>
+	</ul>
+	<p>想亲自检查，请按照 <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">Air-Gap 验证步骤</a>操作。</p>
+
+	<h2>本网站</h2>
+	<ul>
+		<li>本网站没有脚本、Cookie、分析工具、跟踪像素或第三方字体。页面加载的所有内容都来自本网站，内容安全策略（CSP）会拦截其他来源的内容。</li>
+		<li>本网站托管在 GitHub Pages 上。按照 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>，GitHub 可能会为运行和保护服务而记录 IP 地址等技术数据。本项目看不到这些日志。</li>
+		<li>指向 GitHub、GitHub Sponsors 和 Buy Me a Coffee 的链接会带你前往这些服务，届时适用它们各自的隐私政策。本网站不发送来源信息（referrer）。</li>
+	</ul>
+
+	<h2>赞助者</h2>
+	<p>赞助通过 GitHub Sponsors 和 Buy Me a Coffee 完成。项目从不公开赞助者的姓名或金额。唯一的例外是 README 中的致谢名单，而且只有在赞助者书面同意后才会列出其名字。你可以随时要求移除。</p>
+
+	<h2>问题</h2>
+	<p>请在 <a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a> 中提问。安全问题请通过<a href="https://github.com/skyoo2003/locite/security/advisories/new">私密漏洞报告</a>提交。</p>
+</main>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<footer class="foot">
+	<div class="foot-cols">
+		<nav aria-label="产品">
+			<h2>产品</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/releases/latest">下载 Mac 版</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/CHANGELOG.md">更新日志</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/roadmap.md">路线图</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SUPPORT.md">支持的 macOS 版本</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="验证">
+			<h2>验证</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">Air-Gap 验证</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">从源代码构建</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">基准测试</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SECURITY.md">安全策略</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="项目">
+			<h2>项目</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite">源代码</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/discussions">讨论区</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">项目治理</a></li>
+				<li><a href="../zh/#sponsor">赞助</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="语言">
+			<h2>语言</h2>
+			<ul><li><a href="../privacy.html" hreflang="en" lang="en">English</a></li><li><a href="../ko/privacy.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../ja/privacy.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/privacy.html" hreflang="zh-CN" lang="zh-CN" aria-current="page">简体中文</a></li></ul>
+		</nav>
+	</div>
+	<p>Locite 和本网站都是自由软件，采用 <a href="https://github.com/skyoo2003/locite/blob/main/LICENSE">GPL-3.0-or-later</a> 许可证。 <a href="https://github.com/skyoo2003/locite/tree/main/site">网站源代码</a> · <a href="privacy.html">隐私</a> · <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">商标</a></p>
+</footer>
+
+</body>
+</html>
