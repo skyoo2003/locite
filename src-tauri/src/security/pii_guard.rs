@@ -845,6 +845,92 @@ mod tests {
         assert!(found.windows(2).all(|w| w[0].range.end <= w[1].range.start));
     }
 
+    /// Red-team repros: overlapping values, values with a token after them, and everyday
+    /// formats of covered kinds.
+    fn red_team_cases() -> Vec<(String, Vec<PiiKind>)> {
+        let c = |t: &str, k: &[PiiKind]| (t.to_string(), k.to_vec());
+        vec![
+            c("+1 555 123 4567 4111 1111 1111 1111", &[Phone, CreditCard]),
+            (
+                format!("{}/jane.doe@example.com", &MIX[..32]),
+                vec![ApiKey, Email],
+            ),
+            c("+1 555 123 4567 900101-1234568", &[Phone, KrRrn]),
+            c("Card 4111 1111 1111 1111 123", &[CreditCard]),
+            c("Card 4111 1111 1111 1111 2027", &[CreditCard]),
+            c("Card 4111 1111 1111 1111 12/27", &[CreditCard]),
+            c("IBAN BE68 5390 0754 7034 EUR", &[Iban]),
+            c("Tel +44 20 7946 0958 2024", &[Phone]),
+            c("Tel.010-1234-5678", &[Phone]),
+            c("No.4111111111111111", &[CreditCard]),
+            c("ssn_123-45-6789", &[UsSsn]),
+            c("http://192.0.2.1/admin", &[IpAddress]),
+            c("http://192.0.2.1:8080", &[IpAddress]),
+            c("198.51.100.42/32", &[IpAddress]),
+            c("010-1234-5678/02-123-4567", &[Phone, Phone]),
+            c("900101-1234568/851231-2345673", &[KrRrn, KrRrn]),
+            c("123-45-6789/078-05-1120", &[UsSsn, UsSsn]),
+            c("01012345678", &[Phone]),
+            c("010.1234.5678", &[Phone]),
+            c("1-800-555-0199", &[Phone]),
+            c("555.123.4567", &[Phone]),
+            c("(02) 123-4567", &[Phone]),
+            c("4111.1111.1111.1111", &[CreditCard]),
+            c("Card 4111\u{a0}1111\u{a0}1111\u{a0}1111 x", &[CreditCard]),
+            c("900101\u{2013}1234568", &[KrRrn]),
+            c("900101 1234568", &[KrRrn]),
+            c("123 45 6789", &[UsSsn]),
+            c("전화 ０１０-１２３４-５６７８ 입니다", &[Phone]),
+            c("번호 ９００１０１-１２３４５６８", &[KrRrn]),
+            c("카드 ４１１１１１１１１１１１１１１１", &[CreditCard]),
+            c("메일 ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ", &[Email]),
+            c("Pay gb82west12345698765432 now", &[Iban]),
+            c("Pay GB82-WEST-1234-5698-7654-32 now", &[Iban]),
+            c(
+                "Account number (Shinhan Bank): 110-123-456789",
+                &[BankAccount],
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "fixed in the next commit"]
+    fn red_team_values_are_found() {
+        let failures: Vec<String> = red_team_cases()
+            .into_iter()
+            .filter_map(|(text, want)| {
+                let got: Vec<PiiKind> = scan(&text).iter().map(|m| m.kind).collect();
+                (got != want).then(|| format!("{text:?}: want {want:?}, got {got:?}"))
+            })
+            .collect();
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    #[ignore = "fixed in the next commit"]
+    fn overlapping_values_leak_nothing() {
+        let token = &MIX[..32];
+        for (text, secrets) in [
+            (
+                "+1 555 123 4567 4111 1111 1111 1111".to_string(),
+                vec!["555", "4567", "4111", "1111"],
+            ),
+            (
+                format!("{token}/jane.doe@example.com"),
+                vec![token, "jane", "doe", "example"],
+            ),
+            (
+                "+1 555 123 4567 900101-1234568".to_string(),
+                vec!["555", "4567", "900101", "1234568"],
+            ),
+        ] {
+            let masked = mask(&text, &scan(&text), MaskStyle::Label);
+            for s in secrets {
+                assert!(!masked.contains(s), "{text:?} leaks {s:?}: {masked:?}");
+            }
+        }
+    }
+
     #[test]
     #[ignore = "timing; run in release"]
     fn scan_perf_3000_chars() {
