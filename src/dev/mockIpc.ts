@@ -58,8 +58,14 @@ export type Commands = {
 		docIds: number[] | null;
 		filter: string | null;
 		utcOffsetMinutes: number;
+		summarizeAnyway: boolean;
 	}) => CompareResult;
-	ask: (a: { askId: number; query: string; utcOffsetMinutes: number }) => Answer;
+	ask: (a: {
+		askId: number;
+		query: string;
+		utcOffsetMinutes: number;
+		summarizeAnyway: boolean;
+	}) => Answer;
 	cancel_ask: (a: { askId: number }) => boolean;
 	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
 	preview_copy: (a: { source: CopySource }) => CopyPreview;

@@ -30,7 +30,7 @@ use crate::rag::hybrid::{self, CopyText, SearchMode, SearchResults, SearchServic
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
-use crate::rag::synthesizer::{self, Answer, AnswerSentence};
+use crate::rag::synthesizer::{self, Answer, AnswerSentence, EvidenceLevel};
 use crate::rag::vector_store::{ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
@@ -180,7 +180,8 @@ fn search_error(e: RagError) -> AppError {
 
 /// What `query` finds in each of `doc_ids` (2–5, no repeats), or in the top 3–5 documents
 /// when None, side by side. `filter` holds the filter chips' tokens (`folder:x ext:pdf`), parsed
-/// like a search's. Summaries and difference notes come only when the answer model is installed.
+/// like a search's. Summaries and difference notes come only when the answer model is installed,
+/// and for a document with `Weak` evidence only with `summarize_anyway`.
 #[tauri::command]
 pub async fn compare<R: Runtime>(
     app: AppHandle<R>,
@@ -188,6 +189,7 @@ pub async fn compare<R: Runtime>(
     doc_ids: Option<Vec<i64>>,
     filter: Option<String>,
     utc_offset_minutes: Option<i32>,
+    summarize_anyway: bool,
 ) -> Result<CompareResult, AppError> {
     if let Some(ids) = &doc_ids {
         let unique: std::collections::HashSet<_> = ids.iter().collect();
@@ -226,6 +228,7 @@ pub async fn compare<R: Runtime>(
             doc_ids.as_deref(),
             &filter,
             llm.as_deref().map(|l| l as &dyn synthesizer::Llm),
+            summarize_anyway,
             &CancellationToken::new(),
         )
         .map_err(|e| match e {
@@ -305,6 +308,7 @@ pub async fn ask<R: Runtime>(
     ask_id: u32,
     query: String,
     utc_offset_minutes: Option<i32>,
+    summarize_anyway: bool,
 ) -> Result<Answer, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let (Some(models), Some(asks), Some(db)) = (
@@ -326,16 +330,24 @@ pub async fn ask<R: Runtime>(
         let r = (|| {
             let (results, text) =
                 run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
-            let evidence = synthesizer::has_evidence(&results.hits, results.reranked);
             let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
+            let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
+            let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &texts);
             // Only quick search asks, so its snippets go to no other window.
             let _ = app.emit_to(
                 desktop::QUICK_SEARCH,
                 synthesizer::RESULTS_EVENT,
                 AnswerResultsEvent { ask_id, results },
             );
-            synthesizer::answer(llm.as_ref(), &text, &sources, evidence, &cancel)
-                .map_err(answer_error)
+            synthesizer::answer(
+                llm.as_ref(),
+                &text,
+                &sources,
+                evidence,
+                summarize_anyway,
+                &cancel,
+            )
+            .map_err(answer_error)
         })();
         if asks.end(ask_id) {
             if let Some(s) = &scheduler {

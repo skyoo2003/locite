@@ -90,6 +90,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 				docIds: r.docIds,
 				filter: r.filter || null,
 				utcOffsetMinutes: -new Date().getTimezoneOffset(),
+				summarizeAnyway: false,
 			});
 			if (gen.current !== id) return;
 			// From quick search, ←→ work at once; typing a new question keeps the field.
@@ -249,7 +250,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 					>
 						<Text>
 							{t("compare.foundIn", {
-								found: result.columns.filter((c) => c.status === "found")
+								found: result.columns.filter((c) => c.evidence !== "none")
 									.length,
 								count: result.columns.length,
 							})}
@@ -333,7 +334,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 										columns.current[i] = el;
 									}}
 									className="compare-column"
-									data-status={col.status}
+									data-evidence={col.evidence}
 									aria-label={col.doc.fileName}
 									// One tab stop for all columns; ←→ move between them.
 									tabIndex={i === active ? 0 : -1}
@@ -354,7 +355,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 											</Text>
 										)}
 									</header>
-									{col.status === "not_found" ? (
+									{col.evidence === "none" ? (
 										<NotFoundState title={t("answer.notFound")} />
 									) : (
 										<>

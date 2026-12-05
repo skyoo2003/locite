@@ -184,7 +184,7 @@ const compareScenario = (
 			},
 		);
 	},
-	steps: [{ wait: ".compare-column[data-status]" }],
+	steps: [{ wait: ".compare-column[data-evidence]" }],
 });
 
 const menu = (

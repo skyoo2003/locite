@@ -165,7 +165,8 @@ export function QuickSearchModal() {
 		askId.current++;
 	};
 
-	const startAsking = () => {
+	/** `anyway`: the user's "Summarize anyway" after a weak-evidence warning. */
+	const startAsking = (anyway = false) => {
 		if (!fullQuery.trim()) return;
 		stopAsking();
 		const id = askId.current;
@@ -176,6 +177,7 @@ export function QuickSearchModal() {
 			askId: id,
 			query,
 			utcOffsetMinutes: -new Date().getTimezoneOffset(),
+			summarizeAnyway: anyway,
 		}).then(
 			(answer) => {
 				if (askId.current === id) setAsk(askOutcome({ answer }));
@@ -445,7 +447,12 @@ export function QuickSearchModal() {
 			body.kind !== "modelMissing"
 		) {
 			e.preventDefault();
-			startAsking();
+			// Return again on the same question after the weak-evidence warning summarizes anyway.
+			startAsking(
+				ask.kind === "done" &&
+					ask.answer.status === "weak_evidence" &&
+					fullQuery === askedQuery.current,
+			);
 			return;
 		}
 		// → opens the preview only once the caret is at the end, so it still moves the caret; on
@@ -687,6 +694,10 @@ export function QuickSearchModal() {
 								input.current?.focus();
 							}}
 							onOpenModels={openModels}
+							onSummarizeAnyway={() => {
+								startAsking(true);
+								input.current?.focus();
+							}}
 							onCopy={
 								answer
 									? () => {

@@ -18,6 +18,8 @@ type Props = {
 	onCite(i: number): void;
 	onStop(): void;
 	onOpenModels(): void;
+	/** Asks the model despite weak evidence. */
+	onSummarizeAnyway(): void;
 	/** Copies the answer with its citations; set while an answer is shown. */
 	onCopy?: () => void;
 };
@@ -28,6 +30,7 @@ export function QuickAnswer({
 	onCite,
 	onStop,
 	onOpenModels,
+	onSummarizeAnyway,
 	onCopy,
 }: Props) {
 	switch (ask.kind) {
@@ -54,6 +57,20 @@ export function QuickAnswer({
 				</Banner>
 			);
 		case "done":
+			if (ask.answer.status === "weak_evidence")
+				return (
+					<Banner
+						tone="warning"
+						className="quick-banner"
+						action={
+							<Button size="small" tabIndex={-1} onClick={onSummarizeAnyway}>
+								{t("ask.summarizeAnyway")}
+							</Button>
+						}
+					>
+						{t("ask.weak")}
+					</Banner>
+				);
 			if (ask.answer.status !== "ok")
 				return (
 					<NotFoundState

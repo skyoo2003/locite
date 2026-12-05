@@ -5,7 +5,8 @@
 //! Defaults to `eval/queries.jsonl` over `eval/corpus` and the first catalog embedding model
 //! (run `scripts/fetch-models.sh` first). Indexes every corpus dir into a throwaway encrypted
 //! DB, then prints nDCG@10, Recall@5, MRR@10 and p50/p95 latency per search mode and the
-//! top_score split for no-answer queries. `--save` writes per-query nDCG@10; `--baseline`
+//! top_score split and EvidenceGuard levels for no-answer queries (`EVAL_SIGNALS=1` lists each
+//! query's signals). `--save` writes per-query nDCG@10; `--baseline`
 //! compares against such a file and prints the Loss Rate (share of queries that got worse).
 //! Each `--rerank` adds a Hybrid run through that cross-encoder over the same index, compared
 //! against the baseline's Hybrid run. Each `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`
@@ -27,7 +28,7 @@ use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{Fusion, NoopReranker, SearchMode, SearchResults, SearchService};
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
-use locite_lib::rag::synthesizer::{self, AnswerStatus, Llama, Llm};
+use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
 use locite_lib::storage::keychain::DbKey;
@@ -404,6 +405,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         let mut by_kind: BTreeMap<Kind, (f64, f64, usize)> = BTreeMap::new();
         let (mut top_none, mut top_ans) = (Vec::new(), Vec::new());
         let mut misses = Vec::new();
+        let mut levels: BTreeMap<(bool, String), usize> = BTreeMap::new();
+        let mut signals = Vec::new();
         let mut per_query = BTreeMap::new();
         let mut ms = Vec::new();
         for q in &queries {
@@ -415,6 +418,23 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Some(_) => r.hits.first().map_or(f32::NEG_INFINITY, |h| h.score),
                 None => r.top_score,
             };
+            if mode == SearchMode::Hybrid {
+                let sources = synthesizer::sources(&db, &r.hits)?;
+                let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
+                let e = Evidence::of(&q.query, &r.hits, r.reranked, &texts);
+                let level = e.map_or(EvidenceLevel::None, |e| e.level());
+                let none = q.kind == Kind::NoAnswer;
+                *levels.entry((none, format!("{level:?}"))).or_default() += 1;
+                let rerank = e.and_then(|e| e.rerank);
+                signals.push(format!(
+                    "  {} {:<10} top {:>6} gap {:>6} terms {:.2} {level:?}",
+                    q.id,
+                    if none { "no_answer" } else { "answerable" },
+                    rerank.map_or("-".into(), |(t, _)| format!("{t:.2}")),
+                    rerank.map_or("-".into(), |(_, g)| format!("{g:.2}")),
+                    e.map_or(0.0, |e| e.term_ratio),
+                ));
+            }
             if q.kind == Kind::NoAnswer {
                 top_none.push(top);
                 continue;
@@ -479,6 +499,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             );
             dist("no_answer", &mut top_none);
             dist("answerable", &mut top_ans);
+            println!("evidence levels (EvidenceGuard):");
+            for ((none, level), n) in &levels {
+                let set = if *none { "no_answer" } else { "answerable" };
+                println!("  {set} {level}: {n}");
+            }
+            if std::env::var_os("EVAL_SIGNALS").is_some() {
+                println!("{}", signals.join("\n"));
+            }
         }
         // `Hybrid@spec+rerank` falls back to `Hybrid+rerank`, then to `Hybrid`.
         let plain = match name.split_once('@') {
@@ -590,6 +618,7 @@ fn answer_eval(
     let cancel = tokio_util::sync::CancellationToken::new();
     let (mut ok, mut gated, mut not_found, mut relevant_cited) = (0, 0, 0, 0);
     let (mut refused_none, mut answered_none) = (0, Vec::new());
+    let mut weak = Vec::new();
     let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s) = (Vec::new(), Vec::new());
@@ -612,7 +641,8 @@ fn answer_eval(
             LIMIT,
         )?;
         let sources = synthesizer::sources(db, &r.hits)?;
-        let evidence = synthesizer::has_evidence(&r.hits, r.reranked);
+        let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
+        let evidence = EvidenceLevel::of(&q.query, &r.hits, r.reranked, &texts);
         let rec = Recorded {
             llm: &llm,
             replay: replayed
@@ -622,7 +652,11 @@ fn answer_eval(
             first_token: Default::default(),
             raw: Default::default(),
         };
-        let a = synthesizer::answer(&rec, &q.query, &sources, evidence, &cancel)?;
+        // Weak is answered as if the user pressed "Summarize anyway"; `weak` counts how often.
+        let a = synthesizer::answer(&rec, &q.query, &sources, evidence, true, &cancel)?;
+        if evidence == EvidenceLevel::Weak {
+            weak.push(q.id.as_str());
+        }
         let total = t.elapsed();
         let raw = rec.raw.into_inner().unwrap();
         replies.insert(q.id.clone(), raw.clone());
@@ -661,7 +695,7 @@ fn answer_eval(
         match a.status {
             AnswerStatus::Ok => ok += 1,
             AnswerStatus::NotFound => not_found += 1,
-            AnswerStatus::InsufficientEvidence => gated += 1,
+            AnswerStatus::InsufficientEvidence | AnswerStatus::WeakEvidence => gated += 1,
         }
         let file = |id: i64| {
             r.hits
@@ -695,6 +729,7 @@ fn answer_eval(
          sentences kept {sentences}, dropped {dropped}"
     );
     println!("no_answer (n={none}): refused {refused_none}, answered {answered_none:?}");
+    println!("Weak evidence, asked anyway: {weak:?}");
     println!(
         "whole answer ms: p50 {:.0}  p95 {:.0}  (n={})",
         percentile(&mut total_ms, 0.5),

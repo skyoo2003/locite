@@ -1464,7 +1464,7 @@ It is redistributable, so `scripts/make-models-kit.sh` puts it in the offline ki
 - The weights are checked against their catalog sha256 before llama.cpp loads them, as the embedders' are (about 1 s for 2.5 GB on an M4). llama.cpp maps the file itself, so a swap after the check is not caught; a damaged or replaced file is.
 - `ask` sends the search results it answers from on `answer://results` before the first sentence, and quick search shows them as the cards. A citation always has its card, even when the index changed between the search on screen and the question.
 - Document text and the question pass through `defang`, which breaks `<|` and `<source`/`</source` in any letter case, so a chunk cannot open or close a source tag or open a chat role. That is not enough on its own: with "<source id=\"1\">…ninety (90) days" inside source 2, the model still cited "90 days" to [1] even after defanging. The number check in the guard drops it, because 90 is not in source 1. A claim with no digits that moves onto another source is not caught.
-- `ask(askId, query)` returns `Answer { sentences, dropped, status }` once the model stops. Sentences are not streamed: a NOT_FOUND at the end withdraws what came before it, and a streamed sentence would already have been on screen. This costs the decode time (about 2–14 s on M4) before the first sentence shows. `cancel_ask(askId)` cancels between prompt batches and between tokens. A new question cancels the previous one; a question whose thread registers after a newer one's is cancelled instead. While the model runs, the scheduler holds Interactive through a new `answering` signal, even after the panel hides. Both commands go only to the quick-search window. This replaces ADR-028's proposed `ask://event` stream. Weak evidence is not offered as "Summarize anyway": the gate returns `InsufficientEvidence` instead.
+- `ask(askId, query)` returns `Answer { sentences, dropped, status }` once the model stops. Sentences are not streamed: a NOT_FOUND at the end withdraws what came before it, and a streamed sentence would already have been on screen. This costs the decode time (about 2–14 s on M4) before the first sentence shows. `cancel_ask(askId)` cancels between prompt batches and between tokens. A new question cancels the previous one; a question whose thread registers after a newer one's is cancelled instead. While the model runs, the scheduler holds Interactive through a new `answering` signal, even after the panel hides. Both commands go only to the quick-search window. This replaces ADR-028's proposed `ask://event` stream. Weak evidence is not offered as "Summarize anyway": the gate returns `InsufficientEvidence` instead. (Superseded by ADR-048, which adds a Weak level with "Summarize anyway".)
 - Error codes `llm_missing`, `answer_cancelled`, and `answer_failed`. The model is used only once `Phi-4-mini-instruct` is installed from Settings › Models, by download or import.
 
 ### Evidence gate
@@ -1682,3 +1682,48 @@ Measured on this Mac. A build of `lindera` with the two variables downloaded the
 - A release build builds the dictionaries itself instead of unpacking prebuilt ones. `cargo build -p lindera` took 39 s on this Mac with the download.
 - A Lindera upgrade changes the archive names and pins in its crates, and the release picks them up without a change here.
 - Crates, npm packages, and PDFium still download at build time from their pinned sources. This ADR covers only the data that the build scripts of a dependency fetched.
+
+## ADR-048. EvidenceGuard: Strong, Weak, and None from the top logit, its lead, and the matched-term ratio
+
+- Date: 2026-12-06
+- Status: Accepted
+- Amends: ADR-043 (the single-threshold evidence gate)
+
+### Context
+
+ADR-043 gated answers on one number, the reranker's top logit at −4.5. It had two levels, so a question the search barely matched was either answered as confidently as a good one or refused with no way around. Compare had its own copy of the gate. The answer eval showed confident false answers above the gate (j21, q30, k56).
+
+### Decision
+
+`synthesizer::Evidence` reads three signals from a search: the top hit's reranker logit, its lead over the second hit, and the share of the query's terms (`analyzer::query_terms`) found in the top three chunk texts. `EvidenceLevel::of` turns them into one of three levels, and both `ask` and `compare` use it.
+
+| Level | With a reranker | Without one |
+| --- | --- | --- |
+| None | top < −4.5, or no hits | no hits |
+| Strong | top ≥ −2.0 and lead ≥ 0.5 | term ratio ≥ 0.75 |
+| Weak | everything else | everything else |
+
+- None never reaches the model (`AnswerStatus::InsufficientEvidence`; a Compare column shows the rule-7 text).
+- Weak returns `AnswerStatus::WeakEvidence` without calling the model. Quick search shows a warning with "Summarize Anyway", and Return on the same question means the same. `ask` and `compare` take `summarizeAnyway`. A Compare column with Weak evidence shows its hits but gets no summary, and joins the difference notes, only when asked anyway.
+- Compare rates each column from its top hit alone. The lead was calibrated between candidates from the whole library, and a second strong chunk of the same document is agreement, not doubt.
+
+### Calibration
+
+`EVAL_SIGNALS=1 cargo run --release --example eval -- --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` prints each query's signals and level, and every Hybrid run prints the level counts. The rule was fixed before the run: None keeps every answerable query, and Strong takes no no-answer query. Over en, ko, ja, and zh (132 answerable, 19 no-answer):
+
+| Rule | Answerable Strong / Weak / None | No-answer Strong / Weak / None |
+| --- | --- | --- |
+| Reranked | 113 / 19 / 0 | 0 / 9 / 10 |
+| No reranker (ratio ≥ 0.75) | 80 / 52 / 0 | 0 / 19 / 0 |
+
+- The lowest answerable top logit is −4.43 (k39); the highest no-answer one below −2.0 is −2.46 (k53).
+- The lead matters because of one query, j21 (logit 1.12, lead 0.32), the patent-term question ADR-043 answers with a false cited claim. It is now Weak. The lead threshold rests on that single query.
+- With a reranker, the term ratio adds nothing. The best rule that also needs a ratio ≥ 0.25 rates one answerable query fewer as Strong, and two answerable Korean concept queries (k46 "연차", k48 "면책") share no word with their source but score well. A zero ratio is therefore Weak, not None, on both paths, which is a change for Compare without a reranker: a document with none of the query's words used to be NotFound, and is now Weak with its nearest chunk shown.
+- Without a reranker, a ratio of 0.75 is the lowest that rates no no-answer query Strong. More than a third of the answerable queries then need "Summarize Anyway".
+- Per set without a reranker, Strong is en 30/41, ko 34/51, ja 16/20, and zh 0/20: Chinese questions rarely have three quarters of their terms in the top chunks, so every Chinese question needs "Summarize Anyway" until a reranker is installed.
+- A second run of all four sets on the shipped code gave the same counts as the calibration run.
+
+### Consequences
+
+- `has_evidence`, `MIN_RERANK_LOGIT`, and `ColumnStatus` are gone; `CompareColumn.evidence` replaces `status`.
+- The eval sets are small (19 no-answer queries) and the thresholds sit close to single queries on both sides. Recalibrate with the command above when the reranker, embedding model, or chunking changes.
