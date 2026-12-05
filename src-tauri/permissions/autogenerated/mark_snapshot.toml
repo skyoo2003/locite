@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mark-snapshot"
+description = "Enables the mark_snapshot command without any pre-configured scope."
+commands.allow = ["mark_snapshot"]
+
+[[permission]]
+identifier = "deny-mark-snapshot"
+description = "Denies the mark_snapshot command without any pre-configured scope."
+commands.deny = ["mark_snapshot"]

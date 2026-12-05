@@ -15,6 +15,7 @@ const hit = (
 	docId: number,
 	fileName: string,
 	modified: number | null = null,
+	versionGroup = docId,
 ): SearchHit => ({
 	chunkId,
 	docId,
@@ -28,25 +29,31 @@ const hit = (
 	score: 0,
 	matchKind: "both",
 	modified,
+	versionGroup,
 });
 
 describe("foldVersions", () => {
-	it("folds other documents with the same name under the better-ranked one", () => {
+	it("folds other documents of a version group under the better-ranked one", () => {
 		const rows = foldVersions([
-			hit(1, 1, "Plan.pdf"),
+			hit(1, 1, "Plan final.pdf"),
 			hit(2, 2, "notes.md"),
-			hit(3, 3, "plan.PDF"),
+			hit(3, 3, "plan_v2.docx", null, 1),
 		]);
 		expect(rows.map((r) => r.lead.chunkId)).toEqual([1, 2]);
 		expect(rows[0]?.versions.map((h) => h.chunkId)).toEqual([3]);
 	});
 
+	it("keeps same-named documents of different groups apart", () => {
+		const rows = foldVersions([hit(1, 1, "contract.docx"), hit(2, 2, "contract.docx")]);
+		expect(rows.map((r) => r.versions.length)).toEqual([0, 0]);
+	});
+
 	it("counts a version with several passages once", () => {
 		const [row] = foldVersions([
 			hit(1, 1, "plan.txt"),
-			hit(2, 2, "plan.txt"),
-			hit(3, 2, "plan.txt"),
-			hit(4, 3, "plan.txt"),
+			hit(2, 2, "plan.txt", null, 1),
+			hit(3, 2, "plan.txt", null, 1),
+			hit(4, 3, "plan.txt", null, 1),
 		]);
 		expect(row && versionCount(row)).toBe(2);
 	});
@@ -74,7 +81,7 @@ describe("sortRows", () => {
 });
 
 it("visibleHits shows versions only under expanded rows", () => {
-	const rows = foldVersions([hit(1, 1, "a"), hit(2, 2, "a"), hit(3, 3, "b")]);
+	const rows = foldVersions([hit(1, 1, "a"), hit(2, 2, "a", null, 1), hit(3, 3, "b")]);
 	expect(visibleHits(rows, new Set()).map((h) => h.chunkId)).toEqual([1, 3]);
 	expect(visibleHits(rows, new Set([1])).map((h) => h.chunkId)).toEqual([
 		1, 2, 3,

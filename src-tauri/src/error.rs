@@ -55,6 +55,8 @@ pub enum ErrorCode {
     /// The question was cancelled, or replaced by a newer one.
     AnswerCancelled,
     AnswerFailed,
+    /// A snapshot name is empty, longer than 80 characters, or has quotes.
+    SnapshotNameInvalid,
 }
 
 impl AppError {

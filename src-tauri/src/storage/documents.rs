@@ -13,7 +13,7 @@ use crate::ingest::chunker::Chunk;
 use crate::ingest::hash::{FileStat, FileState};
 use crate::rag::vector_store::{shape_ok, to_blob};
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))

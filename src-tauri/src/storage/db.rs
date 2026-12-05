@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0005_embed_titles.sql"),
     include_str!("migrations/0006_stem_latin.sql"),
     include_str!("migrations/0007_cjk_terms.sql"),
+    include_str!("migrations/0008_change_history.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -122,11 +123,16 @@ impl Db {
         Ok(f(&mut lock(&self.writer))?)
     }
 
-    /// One statement, so one transaction. The chunks and doc_versions rows cascade, and the
-    /// `chunks_ad` trigger removes the matching chunks_fts and vec_chunks rows.
+    /// One transaction: a `deleted_docs` row for the change history, then the document. The
+    /// chunks and doc_versions rows cascade, and the `chunks_ad` trigger removes the matching
+    /// chunks_fts and vec_chunks rows.
     pub fn delete_document(&self, id: DocId) -> Result<(), StorageError> {
-        self.write(|c| c.execute("DELETE FROM documents WHERE id = ?1", [id.0]))?;
-        Ok(())
+        self.write(|c| {
+            let tx = c.transaction()?;
+            super::history::record_deletion(&tx, id)?;
+            tx.execute("DELETE FROM documents WHERE id = ?1", [id.0])?;
+            tx.commit()
+        })
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>, StorageError> {

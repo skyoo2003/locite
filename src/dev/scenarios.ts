@@ -702,10 +702,12 @@ export const SCENARIOS: Scenario[] = [
 		kind: "navigate",
 		section: "compare",
 	}),
-	menu("changes", "Changes: not in this version yet", {
-		kind: "navigate",
-		section: "changes",
-	}),
+	menu(
+		"changes",
+		"Changes: the past week, with a deleted and a renamed file",
+		{ kind: "navigate", section: "changes" },
+		".changes-list",
+	),
 	{
 		screen: "main",
 		state: "folder",

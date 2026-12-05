@@ -54,6 +54,9 @@ pub struct SearchFilter {
     pub modified_before: Option<i64>,
     /// Phrases a chunk must contain, each matched as an FTS5 phrase (same tokens, in order).
     pub phrases: Vec<String>,
+    /// Only these documents, such as those `changed:` keeps. Unlike the lists above, an empty
+    /// vec matches nothing.
+    pub docs: Option<Vec<i64>>,
 }
 
 /// Shared WHERE fragment over `documents d`. Values are bound, never spliced in.
@@ -65,6 +68,7 @@ macro_rules! filter_sql {
          AND (:kind_exts IS NULL OR d.ext IN (SELECT value FROM json_each(:kind_exts)))
          AND (:after IS NULL OR d.mtime >= :after)
          AND (:before IS NULL OR d.mtime < :before)
+         AND (:docs IS NULL OR d.id IN (SELECT value FROM json_each(:docs)))
          AND (:phrases IS NULL OR c.id IN (SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH :phrases))"
     };
 }
@@ -111,6 +115,7 @@ struct FilterParams {
     after: Option<i64>,
     before: Option<i64>,
     phrases: Option<String>,
+    docs: Option<String>,
 }
 
 fn json_list<T: serde::Serialize>(v: &[T]) -> rusqlite::Result<Option<String>> {
@@ -132,6 +137,13 @@ impl FilterParams {
             after: f.modified_after,
             before: f.modified_before,
             phrases: phrase_query(&f.phrases),
+            docs: match &f.docs {
+                Some(d) => Some(
+                    serde_json::to_string(d)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
+                ),
+                None => None,
+            },
         })
     }
 
@@ -143,6 +155,7 @@ impl FilterParams {
             (":after", &self.after),
             (":before", &self.before),
             (":phrases", &self.phrases),
+            (":docs", &self.docs),
         ]
     }
 }
@@ -943,6 +956,20 @@ mod tests {
         assert_eq!(docs(SearchFilter::default()), set(&[d1, d2, d3, d4]));
         assert_eq!(
             docs(SearchFilter {
+                docs: Some(vec![d2.0, d4.0]),
+                ..Default::default()
+            }),
+            set(&[d2, d4])
+        );
+        assert_eq!(
+            docs(SearchFilter {
+                docs: Some(Vec::new()),
+                ..Default::default()
+            }),
+            set(&[])
+        );
+        assert_eq!(
+            docs(SearchFilter {
                 folders: vec![f1],
                 ..Default::default()
             }),
@@ -994,6 +1021,7 @@ mod tests {
                 modified_after: Some(300),
                 modified_before: Some(400),
                 phrases: vec!["Shared  THREE".into()],
+                docs: Some(vec![d3.0, d4.0]),
             }),
             set(&[d3])
         );

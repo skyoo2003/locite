@@ -18,4 +18,9 @@ score: number, matchKind: MatchKind,
 /**
  * File mtime in milliseconds since the Unix epoch.
  */
-modified: number | null, };
+modified: number | null, 
+/**
+ * Doc id of the best-ranked hit's document this one is a version of; its own doc id when
+ * it is no other document's version (`revisions::group`).
+ */
+versionGroup: number, };

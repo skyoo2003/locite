@@ -52,6 +52,7 @@ import {
 	START,
 } from "./history";
 import { IndexFooter } from "./IndexFooter";
+import { ChangesPage } from "./ChangesPage";
 import { PlannedPage } from "./PlannedPage";
 import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "./ShortcutTable";
@@ -400,9 +401,10 @@ export function MainWindow() {
 						firstIndex={first}
 					/>
 				)}
-				{(route.kind === "ask" ||
-					route.kind === "compare" ||
-					route.kind === "changes") && <PlannedPage kind={route.kind} />}
+				{(route.kind === "ask" || route.kind === "compare") && (
+					<PlannedPage kind={route.kind} />
+				)}
+				{route.kind === "changes" && <ChangesPage folders={folders ?? []} />}
 				{route.kind === "folder" && (
 					<FolderPage
 						folder={folder}
