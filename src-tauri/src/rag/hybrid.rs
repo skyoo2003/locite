@@ -360,19 +360,20 @@ fn file_name(rel_path: &str) -> &str {
     rel_path.rsplit('/').next().unwrap_or_default()
 }
 
-/// Text to copy, and the byte ranges of its prose (excerpts and answer sentences). Only the prose
-/// is scanned for PII, so a citation head such as `[name, p.X]` is copied as it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Text to copy, and the byte ranges of it that are scanned for PII: excerpts, answer sentences,
+/// and the section path in a citation head, which is the document's own heading text. The file
+/// name and page in a head are copied as they are, so the copy still leads to its source.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CopyText {
     pub text: String,
-    pub prose: Vec<Range<usize>>,
+    pub scanned: Vec<Range<usize>>,
 }
 
 impl CopyText {
-    /// PII in the prose, as byte ranges of `text`, sorted and never overlapping.
+    /// PII in the scanned ranges, as byte ranges of `text`, sorted and never overlapping.
     pub fn scan(&self) -> Result<Vec<PiiMatch>, SecurityError> {
         let mut out = Vec::new();
-        for r in &self.prose {
+        for r in &self.scanned {
             out.extend(
                 pii_guard::scan(&self.text[r.clone()])?
                     .into_iter()
@@ -384,16 +385,39 @@ impl CopyText {
         }
         Ok(out)
     }
+
+    fn push(&mut self, s: &str, scanned: bool) {
+        let start = self.text.len();
+        self.text.push_str(s);
+        if scanned {
+            self.scanned.push(start..self.text.len());
+        }
+    }
+
+    /// `[file name, p.X]`, or `[file name, section path]` without a page.
+    fn push_head(&mut self, d: &ChunkDetail, first: Option<u32>, last: Option<u32>) {
+        let name = file_name(&d.rel_path);
+        match (first, last, &d.section_path) {
+            (Some(a), Some(b), _) if a != b => self.push(&format!("[{name}, p.{a}–{b}]"), false),
+            (Some(p), _, _) => self.push(&format!("[{name}, p.{p}]"), false),
+            (None, _, Some(s)) => {
+                self.push(&format!("[{name}, "), false);
+                self.push(s, true);
+                self.push("]", false);
+            }
+            (None, _, None) => self.push(&format!("[{name}]"), false),
+        }
+    }
 }
 
 /// `[head] "excerpt"`.
-fn quote(head: &str, excerpt: &str) -> CopyText {
-    let start = head.len() + 4;
-    let prose = start..start + excerpt.len();
-    CopyText {
-        text: format!("[{head}] \"{excerpt}\""),
-        prose: vec![prose],
-    }
+fn quote(d: &ChunkDetail, first: Option<u32>, last: Option<u32>, excerpt: &str) -> CopyText {
+    let mut out = CopyText::default();
+    out.push_head(d, first, last);
+    out.push(" \"", false);
+    out.push(excerpt, true);
+    out.push("\"", false);
+    out
 }
 
 /// `[file name, p.X] "excerpt"`, with the section path in place of a missing page. The excerpt is
@@ -414,16 +438,13 @@ pub fn citation(d: &ChunkDetail) -> CopyText {
         Some(cut) if cut < text.len() => format!("{}…", text[..cut].trim_end()),
         _ => text,
     };
-    quote(&head(d, d.page, d.page), &excerpt)
+    quote(d, d.page, d.page, &excerpt)
 }
 
 /// Each [`citation`] on its own line as `[n] [file name, p.X] "excerpt"`, numbered from 1 in the
 /// given order, so a compare's copy matches the numbers on screen.
 pub fn numbered_citations(details: &[&ChunkDetail]) -> CopyText {
-    let mut out = CopyText {
-        text: String::new(),
-        prose: Vec::new(),
-    };
+    let mut out = CopyText::default();
     for (i, d) in details.iter().enumerate() {
         if i > 0 {
             out.text.push('\n');
@@ -431,8 +452,8 @@ pub fn numbered_citations(details: &[&ChunkDetail]) -> CopyText {
         out.text.push_str(&format!("[{}] ", i + 1));
         let c = citation(d);
         let at = out.text.len();
-        out.prose
-            .extend(c.prose.into_iter().map(|r| r.start + at..r.end + at));
+        out.scanned
+            .extend(c.scanned.into_iter().map(|r| r.start + at..r.end + at));
         out.text.push_str(&c.text);
     }
     out
@@ -442,7 +463,7 @@ pub fn numbered_citations(details: &[&ChunkDetail]) -> CopyText {
 /// it spans (`p.3–4`).
 pub fn context_citation(d: &ChunkDetail, ctx: &ExpandedContext) -> CopyText {
     let last = ctx.page_breaks.last().map_or(ctx.start_page, |b| b.page);
-    quote(&head(d, ctx.start_page, last), &collapse(&ctx.text))
+    quote(d, ctx.start_page, last, &collapse(&ctx.text))
 }
 
 /// Each sentence followed by its citations as `[name, p.X]`, sentences joined by a space.
@@ -451,37 +472,22 @@ pub fn answer_citation(
     sentences: &[AnswerSentence],
     details: &HashMap<ChunkId, ChunkDetail>,
 ) -> CopyText {
-    let mut out = CopyText {
-        text: String::new(),
-        prose: Vec::new(),
-    };
+    let mut out = CopyText::default();
     for s in sentences {
         if !out.text.is_empty() {
-            out.text.push(' ');
+            out.push(" ", false);
         }
-        let start = out.text.len();
-        out.text.push_str(&s.text);
-        out.prose.push(start..out.text.len());
+        out.push(&s.text, true);
         for d in s
             .citations
             .iter()
             .filter_map(|id| details.get(&ChunkId(*id)))
         {
-            out.text
-                .push_str(&format!(" [{}]", head(d, d.page, d.page)));
+            out.push(" ", false);
+            out.push_head(d, d.page, d.page);
         }
     }
     out
-}
-
-fn head(d: &ChunkDetail, first: Option<u32>, last: Option<u32>) -> String {
-    let name = file_name(&d.rel_path);
-    match (first, last, &d.section_path) {
-        (Some(a), Some(b), _) if a != b => format!("{name}, p.{a}–{b}"),
-        (Some(p), _, _) => format!("{name}, p.{p}"),
-        (None, _, Some(s)) => format!("{name}, {s}"),
-        (None, _, None) => name.to_string(),
-    }
 }
 
 fn collapse(text: &str) -> String {
@@ -645,15 +651,15 @@ pub(crate) mod tests {
         }
     }
 
-    fn prose(c: &CopyText) -> Vec<&str> {
-        c.prose.iter().map(|r| &c.text[r.clone()]).collect()
+    fn scanned(c: &CopyText) -> Vec<&str> {
+        c.scanned.iter().map(|r| &c.text[r.clone()]).collect()
     }
 
     #[test]
-    fn a_citation_marks_only_its_excerpt_as_prose() {
+    fn a_citation_scans_its_excerpt_and_section_path_but_not_its_file_name() {
         let c = citation(&detail(Some(3), None, "Mail 가 a@b.io"));
         assert_eq!(c.text, "[terms.pdf, p.3] \"Mail 가 a@b.io\"");
-        assert_eq!(prose(&c), ["Mail 가 a@b.io"]);
+        assert_eq!(scanned(&c), ["Mail 가 a@b.io"]);
         let ctx = ExpandedContext {
             text: "one\n two".into(),
             hit: (0, 1),
@@ -663,7 +669,7 @@ pub(crate) mod tests {
             after: 1,
         };
         let c = context_citation(&detail(None, Some("Intro"), "x"), &ctx);
-        assert_eq!(prose(&c), ["one two"]);
+        assert_eq!(scanned(&c), ["Intro", "one two"]);
     }
 
     #[test]
@@ -684,12 +690,12 @@ pub(crate) mod tests {
             c.text,
             "First. [terms.pdf, p.2] Second. [terms.pdf, Notice] [terms.pdf, p.2]"
         );
-        assert_eq!(prose(&c), ["First.", "Second."]);
+        assert_eq!(scanned(&c), ["First.", "Second.", "Notice"]);
         assert_eq!(answer_citation(&[], &details).text, "");
     }
 
     #[test]
-    fn numbered_citations_go_one_a_line_and_mask_only_excerpts() {
+    fn numbered_citations_go_one_a_line_and_mask_excerpts_and_sections() {
         let a = detail(Some(2), None, "Notice is 30 days.");
         let b = detail(None, Some("Notice"), "Mail jane.doe@example.com.");
         let c = numbered_citations(&[&a, &b]);
@@ -699,11 +705,33 @@ pub(crate) mod tests {
              [2] [terms.pdf, Notice] \"Mail jane.doe@example.com.\""
         );
         assert_eq!(
-            prose(&c),
-            ["Notice is 30 days.", "Mail jane.doe@example.com."]
+            scanned(&c),
+            ["Notice is 30 days.", "Notice", "Mail jane.doe@example.com."]
         );
         let masked = pii_guard::mask(&c.text, &c.scan().unwrap(), pii_guard::MaskStyle::Label);
         assert!(masked.ends_with("\"Mail [REDACTED:EMAIL].\""), "{masked}");
+    }
+
+    #[test]
+    fn pii_in_a_section_heading_is_masked_on_copy() {
+        let d = detail(None, Some("Contact ops@example.com"), "Notice is 30 days.");
+        for c in [
+            citation(&d),
+            answer_citation(
+                &[AnswerSentence {
+                    text: "Notice is 30 days.".into(),
+                    citations: vec![1],
+                }],
+                &HashMap::from([(ChunkId(1), d.clone())]),
+            ),
+        ] {
+            let masked = pii_guard::mask(&c.text, &c.scan().unwrap(), pii_guard::MaskStyle::Label);
+            assert!(
+                masked.contains("[terms.pdf, Contact [REDACTED:"),
+                "{masked}"
+            );
+            assert!(!masked.contains("ops@example.com"), "{masked}");
+        }
     }
 
     #[test]
