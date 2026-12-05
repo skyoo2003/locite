@@ -583,6 +583,29 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "fixed in the next commit"]
+    fn a_value_across_the_excerpt_cut_is_copied_whole_and_masked() {
+        use crate::security::pii_guard::{mask, MaskStyle};
+        // Each pad leaves the value starting 11–13 chars before the cut.
+        for (pad, value) in [
+            (SNIPPET_CHARS - 12, "4111 1111 1111 1111"),
+            (SNIPPET_CHARS - 14, "jane.doe@example.com"),
+            (SNIPPET_CHARS - 12, "010-1234-5678"),
+        ] {
+            let text = format!("{} {value} end", "a".repeat(pad));
+            let c = citation(&detail(Some(3), None, &text));
+            let out = mask(&c.text, &c.scan(), MaskStyle::Label);
+            let excerpt = out
+                .strip_prefix("[terms.pdf, p.3] \"")
+                .unwrap_or_else(|| panic!("head lost: {out}"));
+            assert!(
+                !excerpt.contains(|ch: char| ch.is_ascii_digit()) && !excerpt.contains("jane"),
+                "{value} leaked: {excerpt}"
+            );
+        }
+    }
+
     fn prose(c: &CopyText) -> Vec<&str> {
         c.prose.iter().map(|r| &c.text[r.clone()]).collect()
     }
