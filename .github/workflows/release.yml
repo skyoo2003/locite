@@ -87,9 +87,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/fetch-pdfium.sh
       - run: pnpm tauri build --bundles app --target aarch64-apple-darwin
+        env:
+          # ADR-047: Lindera builds its dictionaries from the source archives it downloads into this
+          # folder, each checked against the SHA-256 pinned in its crate. The release uploads them.
+          LINDERA_BUILD_DICTIONARY_FROM_SOURCE: "1"
+          LINDERA_BUILD_DICTIONARY_CACHE_DIR: ${{ github.workspace }}/dictionaries
       - name: Install cargo-about and cargo-cyclonedx
         run: cargo install --locked cargo-about@0.9.3 --features cli && cargo install --locked cargo-cyclonedx@0.5.10
-      - name: App, SBOM, notices, source, and notes
+      - name: App, SBOM, notices, source, dictionaries, and notes
         run: |
           v=${GITHUB_REF_NAME#v}
           slug=$(grep -E '^pub const APP_SLUG:' src-tauri/src/brand.rs | grep -oE '"[^"]*"' | tr -d '"')
@@ -103,6 +108,8 @@ jobs:
           git archive --format=tar.gz --prefix="${slug}-${v}/" -o "out/extras/${slug}-${v}-source.tar.gz" "$GITHUB_REF_NAME"
           tar -tzf "out/extras/${slug}-${v}-source.tar.gz" | grep -qx "${slug}-${v}/src-tauri/Cargo.lock"
           tar -tzf "out/extras/${slug}-${v}-source.tar.gz" | grep -qx "${slug}-${v}/pnpm-lock.yaml"
+          (cd dictionaries && tar -czf "../out/extras/${slug}-${v}-dictionaries.tar.gz" */*.tar.gz)
+          [ "$(tar -tzf "out/extras/${slug}-${v}-dictionaries.tar.gz" | wc -l)" -eq 3 ]
           bash scripts/release-notes.sh "$v" > out/release-notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

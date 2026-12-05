@@ -1653,4 +1653,32 @@ Each decision except 3 has a test that failed first. The test for 3 would have o
 ### Not changed
 
 - `Llama` checks the GGUF's sha256 before llama.cpp maps the file again, so a file swapped between the two is not caught. Swapping it needs write access to the app's data folder, which already holds the database and the other models.
-- Two items wait on a decision by the lead maintainer: Lindera's dictionaries download at build time (the tag's source archive does not build offline), and `mmarco-mMiniLMv2-L12-H384-v1` was trained on mMARCO, which derives from MS MARCO and its non-commercial terms, while the catalog marks it redistributable.
+- Lindera's build-time dictionary download and the redistribution of `mmarco-mMiniLMv2-L12-H384-v1` are decided in ADR-047.
+
+## ADR-047. Release the keyword dictionaries' sources, and keep mmarco out of the offline kit
+
+- Date: 2026-12-05
+- Status: Accepted by the lead maintainer
+- Amends: ADR-036 and ADR-039 (dictionary download), ADR-040 (mmarco is `redistributable`)
+
+### Context
+
+ADR-046's review left two items open.
+
+1. Lindera's build scripts download the three keyword dictionaries (ADR-036, ADR-039). The source archive of a tag therefore does not build without the network, and a release does not carry everything its binary was built from. Absolute rule 10 asks that the public repository be the complete source of every official build.
+2. `mmarco-mMiniLMv2-L12-H384-v1` is Apache-2.0 by its model card, but it was trained on mMARCO, a translation of MS MARCO, whose terms allow non-commercial research use only. The catalog marked it `redistributable`.
+
+### Decisions
+
+1. **The release builds the dictionaries from source, and uploads those sources.** The `build` job sets `LINDERA_BUILD_DICTIONARY_FROM_SOURCE=1` and `LINDERA_BUILD_DICTIONARY_CACHE_DIR`. Lindera downloads mecab-ko-dic, mecab-ipadic, and mecab-jieba into that folder, checks each against the SHA-256 pinned in its crate, and builds from it. The job packs the three archives as `locite-X.Y.Z-dictionaries.tar.gz`. That asset goes into `SHA256SUMS` and gets a provenance attestation like the others. With it unpacked into a folder and the same two variables set, the source archive builds the same dictionaries offline (`docs/building.md`). CI keeps Lindera's prebuilt dictionaries, which are faster to fetch.
+2. **mmarco is not redistributable.** `models/catalog.json` marks it `redistributable: false`, so the offline kit never ships it, even if the kit someday takes rerankers. Today the kit holds only embedding models, so its contents do not change. The app still downloads mmarco from huggingface.co on the user's click, where its authors publish it. It stays the default reranker (ADR-040).
+
+### Verification
+
+Measured on this Mac. A build of `lindera` with the two variables downloaded the three archives into the cache folder and kept them there. A second build used only those three archives, after removing the built dictionaries and pointing both mirror variables at `http://127.0.0.1:9`, an address that refuses every download. It succeeded, and the analyzer tests passed against the dictionaries built from source.
+
+### Consequences
+
+- A release build builds the dictionaries itself instead of unpacking prebuilt ones. `cargo build -p lindera` took 39 s on this Mac with the download.
+- A Lindera upgrade changes the archive names and pins in its crates, and the release picks them up without a change here.
+- Crates, npm packages, and PDFium still download at build time from their pinned sources. This ADR covers only the data that the build scripts of a dependency fetched.
