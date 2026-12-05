@@ -1614,3 +1614,43 @@ GOVERNANCE.md step 2 used to ask for an issue open for comment for at least 7 da
 
 - A governance change can land the day it is approved, and the issue still records why it was made.
 - Nothing stops a pull request that skips the issue except review. Revisit a CI check if the project gains maintainers who need time to comment.
+
+## ADR-046. Security review of 2026-11-30 to 2026-12-05: answer copies, disabled folders, links during a lift, the popup's Air-Gap command
+
+- Date: 2026-12-05
+- Status: Accepted
+- Review: `96d9797^..96fdb69` (#72 to #109) against the absolute rules
+- Amends: ADR-027 (quick-search commands), ADR-032 (Help links, disabled folders), ADR-044 (copy path)
+
+### Context
+
+The weekly review found these problems:
+
+1. `commit_copy` and `preview_copy` copied an answer sentence whose citations no longer resolved. `answer_citation` dropped each unresolved citation and kept the sentence. After a reindex, which gives chunks new ids, a copied answer had no citations. The webview could also send a sentence with none. That broke absolute rule 7 on the clipboard.
+2. `chunk_details` did not check `folders.enabled`, so `preview_copy` returned the text of a disabled folder's chunk to the webview. ADR-032 accepted this for `copy_citation` because its text only reached the clipboard.
+3. While a lift ran (ADR-033), a Help or sponsor link opened the external browser even with Air-Gap saved ON, because the link read the in-memory mode.
+4. The quick-search popup, which renders document text, could turn Air-Gap OFF and save it through `run_palette_command`.
+5. `pii_guard` held the crate's only `expect` outside tests, on its constant regexes.
+6. `copy_text` added two `u32` context counts from the webview. In a debug build, a large value panicked.
+7. The English not-found text said "your local documents", not rule 7's "the provided local documents".
+
+### Decisions
+
+1. **An answer copy needs a citation on every sentence.** `copy_text` returns `source_not_found` when any sentence has no citation that resolves.
+2. **`chunk_details` keeps only enabled folders**, as `expand_context` and search do. Every caller (search details, answer sources, copies) now sees the same set.
+3. **Links read the saved mode.** `AirGapGuard::saved_on(db)` reads the saved row (unreadable means ON). The end of a lift uses it too. `desktop::air_gap_on`, `open_airgap_guide`, and `open_sponsor` decide between browser and QR code with it.
+4. **The popup can turn Air-Gap on but not off.** `PaletteCommand` has `AirGapOn` and `AirGapSettings` in place of `AirGap { on }`. With Air-Gap ON, the "/" command is "Air-Gap Settings…" and opens Settings › Privacy.
+5. **`pii_guard::scan` returns `Result`.** A pattern that fails to compile gives `SecurityError::PiiPatterns`, and `preview_copy` and `commit_copy` fail. No copy goes out unscanned.
+6. **`copy_text` compares each count with zero** instead of adding them.
+7. The English `answer.notFound` text, the site, the design doc, and the changelog say "Not found in the provided local documents".
+
+Each decision except 3 has a test that failed first. The test for 3 would have opened the real browser before the fix, so it ran only after it. It asserts that the lift leaves `is_enabled()` false, the value the old code read.
+
+### Confirmed, no change
+
+- The `release-update` environment has no required reviewer. ADR-021 already accepts this: `sign-update` needs `sign`, whose `release` environment needs approval, and only admins can push `v*` tags.
+
+### Not changed
+
+- `Llama` checks the GGUF's sha256 before llama.cpp maps the file again, so a file swapped between the two is not caught. Swapping it needs write access to the app's data folder, which already holds the database and the other models.
+- Two items wait on a decision by the lead maintainer: Lindera's dictionaries download at build time (the tag's source archive does not build offline), and `mmarco-mMiniLMv2-L12-H384-v1` was trained on mMARCO, which derives from MS MARCO and its non-commercial terms, while the catalog marks it redistributable.

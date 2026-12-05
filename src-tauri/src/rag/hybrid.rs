@@ -15,6 +15,7 @@ use super::error::RagError;
 use super::query_parser::QueryFilter;
 use super::synthesizer::AnswerSentence;
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
+use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
 use crate::storage::analyzer::{analyze, query_terms};
 use crate::storage::db::{ChunkId, Db};
@@ -362,18 +363,19 @@ pub struct CopyText {
 
 impl CopyText {
     /// PII in the prose, as byte ranges of `text`, sorted and never overlapping.
-    pub fn scan(&self) -> Vec<PiiMatch> {
-        self.prose
-            .iter()
-            .flat_map(|r| {
-                pii_guard::scan(&self.text[r.clone()])
+    pub fn scan(&self) -> Result<Vec<PiiMatch>, SecurityError> {
+        let mut out = Vec::new();
+        for r in &self.prose {
+            out.extend(
+                pii_guard::scan(&self.text[r.clone()])?
                     .into_iter()
                     .map(|m| PiiMatch {
                         kind: m.kind,
                         range: m.range.start + r.start..m.range.end + r.start,
-                    })
-            })
-            .collect()
+                    }),
+            );
+        }
+        Ok(out)
     }
 }
 
@@ -394,7 +396,9 @@ fn quote(head: &str, excerpt: &str) -> CopyText {
 pub fn citation(d: &ChunkDetail) -> CopyText {
     let text = collapse(&d.text);
     let cut = text.char_indices().nth(SNIPPET_CHARS).map(|(cut, _)| {
+        // A failed scan only loses the widened cut; `CopyText::scan` then fails the copy.
         pii_guard::scan(&text)
+            .unwrap_or_default()
             .into_iter()
             .find(|m| m.range.start < cut && cut < m.range.end)
             .map_or(cut, |m| m.range.end)
@@ -602,7 +606,7 @@ mod tests {
         ] {
             let text = format!("{} {value} end", "a".repeat(pad));
             let c = citation(&detail(Some(3), None, &text));
-            let out = mask(&c.text, &c.scan(), MaskStyle::Label);
+            let out = mask(&c.text, &c.scan().unwrap(), MaskStyle::Label);
             let excerpt = out
                 .strip_prefix("[terms.pdf, p.3] \"")
                 .unwrap_or_else(|| panic!("head lost: {out}"));
@@ -661,7 +665,7 @@ mod tests {
         let mut d = detail(Some(1), None, "Write to jane.doe@example.com today.");
         d.rel_path = "inbox/ops@example.com.txt".into();
         let c = citation(&d);
-        let found = c.scan();
+        let found = c.scan().unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(&c.text[found[0].range.clone()], "jane.doe@example.com");
         let masked = pii_guard::mask(&c.text, &found, pii_guard::MaskStyle::Label);
@@ -674,7 +678,7 @@ mod tests {
             citations: vec![1],
         };
         let c = answer_citation(&[sentence], &details);
-        let found = c.scan();
+        let found = c.scan().unwrap();
         assert_eq!(found.len(), 1);
         assert!(c.text.ends_with(" [ops@example.com.txt, p.1]"));
     }

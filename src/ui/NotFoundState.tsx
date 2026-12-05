@@ -9,7 +9,7 @@ type Props = {
 	action?: ReactNode;
 } & Omit<ComponentPropsWithRef<"div">, "title" | "children">;
 
-/** "Not found in your local documents": a neutral outcome, never styled as an error. */
+/** "Not found in the provided local documents" (absolute rule 7): a neutral outcome, never styled as an error. */
 export function NotFoundState({
 	title,
 	description,

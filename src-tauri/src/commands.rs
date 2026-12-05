@@ -383,7 +383,7 @@ fn copy_text(db: &Db, source: &CopySource) -> Result<CopyText, AppError> {
                 .map_err(read_failed)?
                 .remove(&id)
                 .ok_or_else(source_not_found)?;
-            if before + after == 0 {
+            if *before == 0 && *after == 0 {
                 return Ok(hybrid::citation(&detail));
             }
             let ctx = db
@@ -398,6 +398,16 @@ fn copy_text(db: &Db, source: &CopySource) -> Result<CopyText, AppError> {
                 .flat_map(|s| s.citations.iter().map(|&id| ChunkId(id)))
                 .collect();
             let details = db.chunk_details(&ids).map_err(read_failed)?;
+            // Rule 7 holds on the clipboard too: a sentence whose sources are all gone or
+            // disabled, or that the webview sent uncited, is never copied.
+            let cited = |s: &AnswerSentence| {
+                s.citations
+                    .iter()
+                    .any(|&id| details.contains_key(&ChunkId(id)))
+            };
+            if !sentences.iter().all(cited) {
+                return Err(source_not_found());
+            }
             Ok(hybrid::answer_citation(sentences, &details))
         }
     }
@@ -418,6 +428,7 @@ pub async fn preview_copy<R: Runtime>(
         let utf16 = |byte: usize| copy.text[..byte].encode_utf16().count() as u32;
         let matches = copy
             .scan()
+            .map_err(|_| AppError::internal("sensitive details could not be checked"))?
             .into_iter()
             .map(|m| PiiSpan {
                 kind: m.kind,
@@ -449,7 +460,9 @@ pub async fn commit_copy<R: Runtime>(
             .try_state::<Arc<Db>>()
             .ok_or_else(|| AppError::internal("storage is not open"))?;
         let copy = copy_text(&db, &source)?;
-        let mut found = copy.scan();
+        let mut found = copy
+            .scan()
+            .map_err(|_| AppError::internal("sensitive details could not be checked"))?;
         found.retain(|m| masked && !keep.contains(&m.kind));
         let text = pii_guard::mask(&copy.text, &found, MaskStyle::Label);
         pbcopy(&text).map_err(|_| AppError {
@@ -511,14 +524,17 @@ pub fn suggest_filters(
 }
 
 /// A quick-search "/" command. Each does what its menu, tray, or Settings control does, so the
-/// popup needs no wider permission than this one command.
+/// popup needs no wider permission than this one command. The popup renders document text, so
+/// it can turn Air-Gap on but not off; turning it off happens in Settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PaletteCommand {
     AddFolder,
     PauseIndexing,
-    AirGap { on: bool },
+    AirGapOn,
+    /// Settings › Privacy, where the Air-Gap switch is.
+    AirGapSettings,
     Compare,
 }
 
@@ -533,7 +549,10 @@ pub fn run_palette_command<R: Runtime>(
     match command {
         PaletteCommand::AddFolder => emit_main(&app, MenuAction::AddFolder),
         PaletteCommand::PauseIndexing => desktop::toggle_pause(&app),
-        PaletteCommand::AirGap { on } => return apply_air_gap(&app, &db, &net, on),
+        PaletteCommand::AirGapOn => return apply_air_gap(&app, &db, &net, true),
+        PaletteCommand::AirGapSettings => {
+            desktop::show_settings(&app, Some(desktop::SettingsPane::Privacy))
+        }
         PaletteCommand::Compare => emit_main(
             &app,
             MenuAction::Navigate {
@@ -887,10 +906,10 @@ pub fn set_onboarding<R: Runtime>(
 /// The guide to checking Air-Gap yourself (as Help › How to Verify Air-Gap): in the browser, or
 /// with Air-Gap on, its QR code and nothing opened.
 #[tauri::command]
-pub fn open_airgap_guide(net: State<'_, net::Client>) -> Option<SponsorLink> {
+pub fn open_airgap_guide<R: Runtime>(app: AppHandle<R>) -> Option<SponsorLink> {
     sponsor::open_or_qr(
         &desktop::airgap_guide_url(),
-        net.guard().is_enabled(),
+        desktop::air_gap_on(&app),
         sponsor::open_in_browser,
     )
 }
@@ -1038,8 +1057,11 @@ pub fn dismiss_sponsor_banner<R: Runtime>(
 /// Opens sponsor channel `channel` in the external browser, or with Air-Gap on returns its QR
 /// code and opens nothing. No request is made either way.
 #[tauri::command]
-pub fn open_sponsor(channel: usize, net: State<'_, net::Client>) -> Result<SponsorLink, AppError> {
-    sponsor::link(channel, net.guard().is_enabled(), sponsor::open_in_browser)
+pub fn open_sponsor<R: Runtime>(
+    app: AppHandle<R>,
+    channel: usize,
+) -> Result<SponsorLink, AppError> {
+    sponsor::link(channel, desktop::air_gap_on(&app), sponsor::open_in_browser)
         .ok_or_else(|| AppError::internal("unknown sponsor channel"))
 }
 

@@ -2,6 +2,7 @@
 
 /**
  * A quick-search "/" command. Each does what its menu, tray, or Settings control does, so the
- * popup needs no wider permission than this one command.
+ * popup needs no wider permission than this one command. The popup renders document text, so
+ * it can turn Air-Gap on but not off; turning it off happens in Settings.
  */
-export type PaletteCommand = { "kind": "add_folder" } | { "kind": "pause_indexing" } | { "kind": "air_gap", on: boolean, } | { "kind": "compare" };
+export type PaletteCommand = { "kind": "add_folder" } | { "kind": "pause_indexing" } | { "kind": "air_gap_on" } | { "kind": "air_gap_settings" } | { "kind": "compare" };

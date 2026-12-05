@@ -41,7 +41,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Air-Gap indicator: a shield icon and "Air-Gap On/Off" in the toolbar trailing area and in the tray. Calm green when on, amber when off. Clicking opens Settings > Privacy.
 - Source chip: `[n] file label · p.X`, monospaced number, accent outline. Hover shows the excerpt, and a click jumps to the source.
 - Evidence level: Strong / Weak / None as icon and text, never color alone.
-- "Not found in your local documents" is its own neutral component, never styled as an error.
+- "Not found in the provided local documents" is its own neutral component, never styled as an error.
 - AI-generated text always carries a small "AI summary — check the sources" label.
 
 ## States every screen must design

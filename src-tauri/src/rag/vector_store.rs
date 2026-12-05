@@ -288,7 +288,8 @@ impl Db {
         })?)
     }
 
-    /// Details for `ids` in one query. Ids with no chunk row are absent from the map.
+    /// Details for `ids` in one query. Ids with no chunk row, or whose folder is disabled, are
+    /// absent from the map, as they are from search.
     pub fn chunk_details(
         &self,
         ids: &[ChunkId],
@@ -302,7 +303,7 @@ impl Db {
                  FROM chunks c
                  JOIN documents d ON d.id = c.doc_id
                  JOIN folders f ON f.id = d.folder_id
-                 WHERE c.id IN (SELECT value FROM json_each(?1))",
+                 WHERE c.id IN (SELECT value FROM json_each(?1)) AND f.enabled = 1",
             )?
             .query_map([ids], |r| {
                 let label: Option<String> = r.get(6)?;

@@ -10,6 +10,8 @@ use std::sync::LazyLock;
 use regex::{Regex, RegexSet};
 use serde::{Deserialize, Serialize};
 
+use super::error::SecurityError;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -178,21 +180,25 @@ struct Compiled {
     whole: Vec<Regex>,
 }
 
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| {
+/// The patterns are constants, so this is always Ok; an Err fails every copy instead of
+/// letting one through unscanned.
+static COMPILED: LazyLock<Result<Compiled, regex::Error>> = LazyLock::new(|| {
     let patterns = || RULES.iter().map(|(_, _, p, _)| *p);
-    let compile = |p: &str| Regex::new(p).expect("constant PII pattern compiles");
-    Compiled {
-        set: RegexSet::new(patterns()).expect("constant PII patterns compile"),
-        find: patterns().map(compile).collect(),
-        whole: patterns().map(|p| compile(&format!("^(?:{p})$"))).collect(),
-    }
+    Ok(Compiled {
+        set: RegexSet::new(patterns())?,
+        find: patterns().map(Regex::new).collect::<Result<_, _>>()?,
+        whole: patterns()
+            .map(|p| Regex::new(&format!("^(?:{p})$")))
+            .collect::<Result<_, _>>()?,
+    })
 });
 
 /// Findings in `text`, sorted by start and never overlapping.
-pub fn scan(text: &str) -> Vec<PiiMatch> {
+pub fn scan(text: &str) -> Result<Vec<PiiMatch>, SecurityError> {
+    let compiled = COMPILED.as_ref().map_err(|_| SecurityError::PiiPatterns)?;
     let folded = fold(text);
     let s = folded.as_ref().map_or(text, |(s, _)| s.as_str());
-    let mut found = candidates(s);
+    let mut found = candidates(compiled, s);
     found.sort_by_key(|c| (c.rank, std::cmp::Reverse(c.range.len()), c.range.start));
     // Sorted by start and disjoint.
     let mut kept: Vec<PiiMatch> = Vec::new();
@@ -226,7 +232,7 @@ pub fn scan(text: &str) -> Vec<PiiMatch> {
         // A better candidate took part of this one: keep the rest only where it still holds.
         for p in parts {
             let p = trim_separators(s, p);
-            if !p.is_empty() && revalidate(c.rule, s, p.clone()) {
+            if !p.is_empty() && revalidate(compiled, c.rule, s, p.clone()) {
                 let at = kept.partition_point(|k| k.range.start < p.start);
                 kept.insert(at, PiiMatch { kind, range: p });
             }
@@ -237,7 +243,7 @@ pub fn scan(text: &str) -> Vec<PiiMatch> {
             m.range = map[m.range.start]..map[m.range.end];
         }
     }
-    kept
+    Ok(kept)
 }
 
 /// Full-width ASCII, special spaces, and dashes as their ASCII form.
@@ -268,8 +274,7 @@ fn fold(text: &str) -> Option<(String, Vec<usize>)> {
 }
 
 /// Every validated candidate, overlapping ones included.
-fn candidates(text: &str) -> Vec<Candidate> {
-    let compiled = &*COMPILED;
+fn candidates(compiled: &Compiled, text: &str) -> Vec<Candidate> {
     let mut out = Vec::new();
     for i in compiled.set.matches(text).into_iter() {
         let (kind, rank, _, valid) = RULES[i];
@@ -316,9 +321,9 @@ fn trim_separators(text: &str, mut r: Range<usize>) -> Range<usize> {
 }
 
 /// Whether the trimmed part `r` of a candidate of `rule` is still a whole valid value.
-fn revalidate(rule: Rule, text: &str, r: Range<usize>) -> bool {
+fn revalidate(compiled: &Compiled, rule: Rule, text: &str, r: Range<usize>) -> bool {
     match rule {
-        Rule::Text(i) => COMPILED.whole[i].is_match(&text[r.clone()]) && (RULES[i].3)(text, r),
+        Rule::Text(i) => compiled.whole[i].is_match(&text[r.clone()]) && (RULES[i].3)(text, r),
         Rule::Num(k) => {
             let b = text.as_bytes();
             let glued = r
@@ -834,6 +839,10 @@ fn valid_jwt(text: &str, r: Range<usize>) -> bool {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    fn scan(text: &str) -> Vec<PiiMatch> {
+        super::scan(text).unwrap()
+    }
 
     use PiiKind::*;
 
