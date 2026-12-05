@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Q&A view of quick search: the cited answer above the search results it was built from.
+import { Copy } from "lucide-react";
 import { t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { AskState } from "../quickSearch";
@@ -17,9 +18,18 @@ type Props = {
 	onCite(i: number): void;
 	onStop(): void;
 	onOpenModels(): void;
+	/** Copies the answer with its citations; set while an answer is shown. */
+	onCopy?: () => void;
 };
 
-export function QuickAnswer({ ask, hits, onCite, onStop, onOpenModels }: Props) {
+export function QuickAnswer({
+	ask,
+	hits,
+	onCite,
+	onStop,
+	onOpenModels,
+	onCopy,
+}: Props) {
 	switch (ask.kind) {
 		case "idle":
 			return <p className="quick-line">{t("ask.hint")}</p>;
@@ -66,6 +76,11 @@ export function QuickAnswer({ ask, hits, onCite, onStop, onOpenModels }: Props) 
 				{running && (
 					<Button size="small" tabIndex={-1} onClick={onStop}>
 						{t("ask.stop")}
+					</Button>
+				)}
+				{!running && onCopy && (
+					<Button size="small" icon={Copy} tabIndex={-1} onClick={onCopy}>
+						{t("copy.label")}
 					</Button>
 				)}
 			</div>

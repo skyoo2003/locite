@@ -341,3 +341,6 @@
 .library-results .hit:not(.hit-nested) .hit-where {
 	display: none;
 }
+.search-pii {
+	width: min(400px, calc(100vw - 32px));
+}

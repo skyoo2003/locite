@@ -1558,3 +1558,37 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - Speed and memory on an 8 GB Mac. The M4 numbers above put a base M1 or M2 at roughly 15–20 s to the first sentence (inferred from their GPU core counts, not measured).
 - A check that a cited sentence says what its source says. The citation guard checks only that a sentence cites a source that was given.
 - The library window's Ask page still says "not in this version yet".
+
+## ADR-044. PII guard: one scanner, one copy path, masked by default
+
+- Date: 2026-12-05
+- Status: Accepted
+- Amends: ADR-004 and the D2 menu decisions (Copy Masked is enabled; `copy_citation` is replaced by `preview_copy` and `commit_copy`)
+
+### Decision
+
+- `security::pii_guard` finds 11 kinds (`PiiKind`: email, phone, credit card, IBAN, bank account, API key, JWT, private key, IP address, Korean RRN, US SSN). Text is folded first (full-width ASCII to ASCII, NBSP and ideographic spaces to a space, Unicode dashes to `-`), with a byte map back, so ranges always point into the original text. Number kinds (card, phone, RRN, SSN, bank account, IPv4) come from maximal digit runs joined by one of ` .-/:`. Every group-aligned sub-span of up to 8 groups and 19 digits is checked against each kind's shape and validator, and each kind names the separators that may border it inside a run. Other kinds keep one regex each in a `RegexSet`, run only when the set matches, and an IBAN that fails mod-97 retries without its trailing groups. All validated candidates are ranked (private key, JWT, prefixed API keys, card, IBAN, RRN, SSN, email, bank account, phone, IP, generic token) and picked greedily. A candidate that overlaps a kept one is trimmed to its parts outside it, and each part is checked again. Validators: Luhn plus the network's IIN and issued lengths for cards, ISO 13616 mod-97 for IBANs (either case, space or dash groups), the 12-weight checksum for RRNs, area/group/serial rules for SSNs, a decodable JWT header with `alg`, PEM BEGIN…END for keys, an account keyword on the same line within 40 characters before a bank number, octet ≤ 255 for IPv4 and `Ipv6Addr` parsing for IPv6. API keys: AKIA, ghp_, github_pat_, sk- (with a digit), xoxb-/xoxp-, AIza, and generic tokens of 32+ characters with mixed case, a digit, Shannon entropy ≥ 4.0, and not pure hex (hashes) or a UUID.
+- A citation's 300-character excerpt is never cut inside a detected value. The cut moves to the value's end, so the whole value is previewed and masked.
+- `mask(text, matches, MaskStyle)`: `Label` writes `[REDACTED:EMAIL]`; `Partial` writes `****` plus the last four letters or digits, except for keys and JWTs, which always get the label. Copies use `Label`.
+- Every copy is `CopySource` (a citation by chunk id with context, or a Q&A answer's sentences with their chunk ids). `preview_copy(source) -> CopyPreview { text, matches (UTF-16), warn }` and `commit_copy(source, masked, keep) -> u32` both build the text in Rust. Only the excerpt or sentence text is scanned, so the `[file name, p.X]` head is never masked. `commit_copy` is stateless: it builds the text and scans again, and does not trust a preview. An answer's sentence text comes from the webview, since Rust keeps no answers. Only its citation heads are rebuilt from chunk ids.
+- The frontend has one caller of both commands, `src/copyGuard.ts`. ⌘C previews when there are matches and the warning is on. Every kind found has a toggle, all on (mask) by default. Return copies, Esc cancels. ⇧⌘C (and Edit › Copy Masked) masks everything at once with no preview. Settings › Privacy › "Warn before copying sensitive details" off makes ⌘C a plain copy; ⇧⌘C still masks. Compare's copy goes through the same module once that view exists.
+
+### Crate
+
+| Crate | Reason | License | Network |
+| --- | --- | --- | --- |
+| `regex` 1.13 (already in the lockfile through `tokenizers`) | `RegexSet` for the PII rules. | MIT OR Apache-2.0 | None |
+
+### Measured
+
+- Detection on the 110-sample synthetic table (5 positives and 5 negatives per kind; the negatives are order numbers, version strings, hex hashes, dates, ISBNs, UUIDs, and checksum-failing cards, IBANs, RRNs, and SSNs): 55/55 detected and 0/55 false positives, for every kind. 13 more negatives (dates with `-` and `.`, times, dotted versions, an order number, a 12-digit tracking number, an ISBN, a SHA, a UUID, `page 12/34`, a price, a bare 9-digit number) flag nothing. `cargo test --lib pii_guard -- --nocapture` prints the table.
+- The red-team review (two adversaries, `/interrogate`) found values leaking past an overlap, valid values missed when a token followed them, values cut by the excerpt limit, and 30 everyday formats missed. Each is a test in `pii_guard.rs` or `hybrid.rs` now, failing before its fix.
+- Speed (release, M4, median per scan of 3,000 characters): 35.6 µs for prose with about 10 values; 218 µs for 375 IPv4 addresses, 154 µs for `12-` ×1000, 133 µs for 150 card numbers, and under 40 µs for the other adversarial inputs. The first call takes 2.8–4.5 ms to compile the patterns. No panic over 300,000 random strings of multi-byte, full-width, and separator characters.
+
+### Limits
+
+- RRNs issued since October 2020 have no checksum digit, so they are missed. A bare 9-digit SSN is not detected (too close to order numbers); `123-45-6789` and `123 45 6789` are.
+- A piece left after trimming an overlap that no longer validates on its own (a token under 32 characters next to an email) is copied as is.
+- Retrying shorter IBAN spans and accepting lowercase each add about a 1-in-97 chance that a lucky string passes mod-97, for example a lowercase 32-character hex hash that happens to start with two letters and two digits. That masks more, not less.
+- A long mixed-case identifier with a digit can pass the generic key rule. That fails safe: the cost is extra masking.
+- The false-positive rate is for this synthetic table, not for real documents.

@@ -133,6 +133,7 @@ export function baseFixture(): Fixture {
 			textSize: "default",
 			sponsorBanner: false,
 			onboarding: "done",
+			piiWarning: true,
 		},
 		// The macOS default (Blue / Multicolor).
 		systemAccent: "#007aff",

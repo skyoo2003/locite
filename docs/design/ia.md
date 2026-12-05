@@ -67,7 +67,7 @@ History is an array of routes plus an index. Back/forward (toolbar, ⌘[ / ⌘])
 
 | Item | Content | Uses |
 |---|---|---|
-| Search | Toolbar field drives a result list (`List` + `SearchResultCard` on D3 parts), filter chips, the same states as quick search (empty, loading, no results, partial, model missing, error). Return opens, ⌘C on a selected row with no text selection copies the citation. | `search`, `open_source`, `copy_citation` |
+| Search | Toolbar field drives a result list (`List` + `SearchResultCard` on D3 parts), filter chips, the same states as quick search (empty, loading, no results, partial, model missing, error). Return opens, ⌘C on a selected row with no text selection copies the citation, through the PII preview when it holds sensitive details, and ⇧⌘C copies it masked. | `search`, `open_source`, `preview_copy`, `commit_copy` |
 | Ask | See open decision 1 | — |
 | Compare | See open decision 1 | — |
 | Changes | See open decision 1 | — |
@@ -104,11 +104,11 @@ General carries Software Update and Data because neither has another home in the
 
 `settings-window.json` (window `settings`): `list_folders`, `add_watched_folder`, `remove_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `set_exclude_patterns`, `get_index_status`, `get_schedule`, `set_schedule`, `get_settings`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `get_appearance`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`, event listen/unlisten.
 
-`main-window.json` keeps: `search`, `open_source`, `copy_citation`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `export_pack`, `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
+`main-window.json` keeps: `search`, `open_source`, `preview_copy`, `commit_copy`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `export_pack`, `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
 
 Main loses: `remove_watched_folder`, `set_exclude_patterns`, `set_schedule`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`. A compromised main webview can no longer turn Air-Gap off or delete the index.
 
-`main` gains `search`, `open_source`, `copy_citation` (they were quick-search only). That is the cost of search in the library (audit #14).
+`main` gains `search`, `open_source`, and the copy commands (`preview_copy`, `commit_copy`, which replaced `copy_citation`) (they were quick-search only). That is the cost of search in the library (audit #14).
 
 ## Menu bar
 
@@ -123,7 +123,7 @@ Built in Rust with the Tauri Menu API, rebuilt when the language or the shortcut
 | | Close Window ⌘W | a Locite window is key |
 | Edit | Undo ⌘Z, Redo ⇧⌘Z, —, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A (predefined items, so WKWebView text fields get them) | always (the responder chain decides) |
 | | Copy Citation | main is key and a result is selected |
-| | Copy Masked ⇧⌘C | see open decision 1 |
+| | Copy Masked ⇧⌘C | main is key and a result is selected |
 | | Find ⌘F | main is key |
 | View | Show/Hide Sidebar ⌃⌘S (title flips) | main is key |
 | | Search ⌘1, Ask ⌘2, Compare ⌘3, Changes ⌘4 (checkmark on the current one) | main is key |
@@ -201,7 +201,7 @@ Scenarios move from the old long page to routes and panes. Every route and every
 
 ## Decisions (settled 2026-11-26: option A, the plugin, the Rust table)
 
-1. **Ask, Compare, Changes, Export .locitepack, Copy Masked have no backend.** No IPC exists for cited Q&A, compare, or change history (roadmap weeks 9–11), `export_pack` returns not implemented, and `pii_guard::before_copy` is a no-op. Options:
+1. **Ask, Compare, Changes, Export .locitepack, Copy Masked have no backend.** No IPC exists for cited Q&A, compare, or change history (roadmap weeks 9–11), `export_pack` returns not implemented, and `pii_guard::before_copy` is a no-op. (Copy Masked has a backend now: `preview_copy` and `commit_copy` mask through `pii_guard`, and the menu item is enabled.) Options:
    - A (recommended). Build the routes, sidebar items, and menu items now. Ask, Compare, and Changes open a neutral `EmptyState` ("Arrives in a later version of Locite", no date, no call to action). Export and Copy Masked are present and disabled. Adding the real screens later changes one route component each, and no IPC is invented.
    - B. Leave Ask, Compare, Changes, Export, and Copy Masked out until their week. The sidebar and View menu show Search and Folders only, and ⌘2–⌘4 come later. Nothing on screen promises unbuilt work.
    - C. Build mock-backed screens in the harness only, behind no real IPC. This gives more design signal now, but the fixtures would guess at contracts that do not exist (D1 refused that).

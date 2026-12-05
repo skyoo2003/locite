@@ -26,18 +26,6 @@ export const runSearch = (query: string) =>
 		utcOffsetMinutes: -new Date().getTimezoneOffset(),
 	});
 
-/** Opens, reveals, or cites a hit; a copy with `context` cites that many chunks on each side
- * too. Rejects with the AppError. */
-export function actOnHit(
-	cmd: "open" | "reveal" | "copy",
-	hit: SearchHit,
-	context = 0,
-) {
-	if (cmd === "copy")
-		return invoke("copy_citation", {
-			chunkId: hit.chunkId,
-			...(context > 0 && { before: context, after: context }),
-		});
-	const mode: OpenMode = cmd;
-	return invoke("open_source", { chunkId: hit.chunkId, mode });
-}
+/** Opens or reveals a hit. Rejects with the AppError. Copies go through `copyGuard`. */
+export const actOnHit = (mode: OpenMode, hit: SearchHit) =>
+	invoke("open_source", { chunkId: hit.chunkId, mode });

@@ -54,12 +54,9 @@ pub const EXPORT_PACK: Shortcut = Shortcut {
     accel: "Shift+CmdOrCtrl+E",
     sheet: false,
 };
-/// Disabled until masking exists (roadmap week 9), so not in the sheet.
-pub const COPY_MASKED: Shortcut = Shortcut {
-    id: "copyMasked",
-    accel: "Shift+CmdOrCtrl+C",
-    sheet: false,
-};
+/// Copies the selected hit's citation, or quick search's answer, with every PII match masked,
+/// without the preview.
+pub const COPY_MASKED: Shortcut = sheet("copyMasked", "Shift+CmdOrCtrl+C");
 
 /// Sheet order.
 pub const SHORTCUTS: &[Shortcut] = &[

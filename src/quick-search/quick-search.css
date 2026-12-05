@@ -358,3 +358,10 @@
 	color: var(--fg-primary);
 	font: inherit;
 }
+.quick-pii {
+	margin: var(--space-8) var(--space-12);
+	padding: var(--space-8) var(--space-12);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-control);
+	background: var(--bg-elevated);
+}

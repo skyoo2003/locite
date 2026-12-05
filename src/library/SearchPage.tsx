@@ -202,7 +202,13 @@ export function SearchPage({
 						)}
 					</div>
 					{current && (
-						<SearchDetail hit={current} index={selected + 1} act={act} />
+						<SearchDetail
+							hit={current}
+							index={selected + 1}
+							act={act}
+							onCopy={() => void search.copy(current)}
+							guard={search.guard}
+						/>
 					)}
 				</div>
 			)}

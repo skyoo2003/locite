@@ -11,6 +11,7 @@ import {
 	type SearchUpdate,
 } from "../search";
 import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import { citationSource, useCopyGuard } from "../copyGuard";
 import {
 	foldVersions,
 	type Row,
@@ -41,10 +42,13 @@ export function useLibrarySearch(query: string) {
 			}),
 		[],
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: guard.cancel only bumps a ref and clears state; this runs per query
 	useEffect(() => {
 		searcher.set(query);
 		setStatus(null);
 		setActionError(null);
+		// A copy asked for under the old query is dropped, preview and all.
+		guard.cancel();
 	}, [searcher, query]);
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
@@ -57,7 +61,11 @@ export function useLibrarySearch(query: string) {
 	const found = hits.findIndex((h) => h.chunkId === selectedId);
 	const selected = found === -1 ? 0 : found;
 	const current: SearchHit | undefined = hits[selected];
-	const setSelected = (i: number) => setSelectedId(hits[i]?.chunkId ?? null);
+	// A copy belongs to the hit it was asked for.
+	const setSelected = (i: number) => {
+		guard.cancel();
+		setSelectedId(hits[i]?.chunkId ?? null);
+	};
 	const rowOf = (hit: SearchHit): Row | undefined =>
 		rows.find((r) => r.lead === hit || r.versions.includes(hit));
 
@@ -70,22 +78,35 @@ export function useLibrarySearch(query: string) {
 			return next;
 		});
 		// A version hidden under its row hands the selection to the row.
-		if (open && current && row.versions.includes(current))
+		if (open && current && row.versions.includes(current)) {
+			guard.cancel();
 			setSelectedId(row.lead.chunkId);
+		}
 	};
 
-	const act = async (cmd: "open" | "reveal" | "copy", hit: SearchHit) => {
+	const act = async (cmd: "open" | "reveal", hit: SearchHit) => {
 		try {
 			await actOnHit(cmd, hit);
 			setActionError(null);
-			setStatus(cmd === "copy" ? t("search.copied") : null);
+			setStatus(null);
 		} catch (e) {
 			setActionError(t(searchErrorKey(e)));
 		}
 	};
 
+	const guard = useCopyGuard(
+		(s) => {
+			setActionError(null);
+			setStatus(s);
+		},
+		(e) => setActionError(t(searchErrorKey(e))),
+	);
+	/** Cites a hit, through the preview when it holds sensitive details. */
+	const copy = (hit: SearchHit) => guard.copy(citationSource(hit));
+	const copyMasked = (hit: SearchHit) => guard.copyMasked(citationSource(hit));
+
 	/** The toolbar field's keys: ↑↓ select, → and ← show and hide other versions, Return opens,
-	 * ⌘Return reveals, ⌘C cites. */
+	 * ⌘Return reveals, ⌘C cites, ⇧⌘C cites masked. */
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
 		const el = e.currentTarget;
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -123,7 +144,9 @@ export function useLibrarySearch(query: string) {
 		}
 		if (!current) return;
 		e.preventDefault();
-		void act(cmd, current);
+		if (cmd === "copy") void copy(current);
+		else if (cmd === "copyMasked") void copyMasked(current);
+		else void act(cmd, current);
 	};
 
 	const error =
@@ -142,6 +165,9 @@ export function useLibrarySearch(query: string) {
 		setSelected,
 		current,
 		act,
+		copy,
+		copyMasked,
+		guard,
 		onKeyDown,
 		error,
 		status,

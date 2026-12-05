@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Copy, ExternalLink, FolderSearch } from "lucide-react";
 import { HitContext } from "../components/HitContext";
+import { PiiPreview } from "../components/PiiPreview";
+import type { CopyGuard } from "../copyGuard";
 import {
 	hitDate,
 	hitPlace,
@@ -9,6 +11,7 @@ import {
 import { t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
 import { Button } from "../ui/Button";
+import { Popover } from "../ui/Popover";
 import { SourceChip } from "../ui/SourceChip";
 import { Text } from "../ui/Text";
 import { hitFolder } from "./resultList";
@@ -17,7 +20,10 @@ type Props = {
 	hit: SearchHit;
 	/** The hit's place in the list, 1-based, as its chip shows it. */
 	index: number;
-	act(cmd: "open" | "reveal" | "copy", hit: SearchHit): void;
+	act(cmd: "open" | "reveal", hit: SearchHit): void;
+	onCopy(): void;
+	/** Its preview opens from the Copy button. */
+	guard: CopyGuard;
 };
 
 const kind = (fileName: string) => {
@@ -28,7 +34,7 @@ const kind = (fileName: string) => {
 };
 
 /** The selected hit: file header, its chip, the passage in context, and what to do with it. */
-export function SearchDetail({ hit, index, act }: Props) {
+export function SearchDetail({ hit, index, act, onCopy, guard }: Props) {
 	const date = hitDate(hit);
 	return (
 		<section className="search-detail" aria-label={t("detail.label")}>
@@ -70,9 +76,31 @@ export function SearchDetail({ hit, index, act }: Props) {
 				>
 					{t("search.keys.reveal")}
 				</Button>
-				<Button size="small" icon={Copy} onClick={() => act("copy", hit)}>
-					{t("search.keys.copy")}
-				</Button>
+				<Popover
+					open={guard.pending !== null}
+					onOpenChange={(open) => !open && guard.cancel()}
+					className="search-pii"
+					align="end"
+					trigger={
+						<Button
+							size="small"
+							icon={Copy}
+							// While the preview is open, a click on its anchor closes it.
+							onClick={() => guard.pending === null && onCopy()}
+						>
+							{t("search.keys.copy")}
+						</Button>
+					}
+				>
+					{guard.pending && (
+						<PiiPreview
+							pending={guard.pending}
+							onToggle={guard.toggle}
+							onCopy={() => void guard.confirm()}
+							onCancel={guard.cancel}
+						/>
+					)}
+				</Popover>
 			</div>
 			<HitContext
 				hit={hit}

@@ -10,6 +10,10 @@ import type { AddedFolder } from "../ipc/AddedFolder";
 import type { Answer } from "../ipc/Answer";
 import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { AppError } from "../ipc/AppError";
+import type { CopyPreview } from "../ipc/CopyPreview";
+import type { CopySource } from "../ipc/CopySource";
+import type { PiiKind } from "../ipc/PiiKind";
+import type { SearchHit } from "../ipc/SearchHit";
 import type { Appearance } from "../ipc/Appearance";
 import type { ExpandedContext } from "../ipc/ExpandedContext";
 import type { FilterChip } from "../ipc/FilterChip";
@@ -48,11 +52,12 @@ export type Commands = {
 	ask: (a: { askId: number; query: string; utcOffsetMinutes: number }) => Answer;
 	cancel_ask: (a: { askId: number }) => boolean;
 	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
-	copy_citation: (a: {
-		chunkId: number;
-		before?: number;
-		after?: number;
-	}) => null;
+	preview_copy: (a: { source: CopySource }) => CopyPreview;
+	commit_copy: (a: {
+		source: CopySource;
+		masked: boolean;
+		keep: PiiKind[];
+	}) => number;
 	expand_context: (a: {
 		chunkId: number;
 		before: number;
@@ -81,6 +86,7 @@ export type Commands = {
 	open_airgap_guide: () => SponsorLink | null;
 	set_shortcut: (a: { shortcut: string }) => Settings;
 	set_theme: (a: { theme: Theme }) => Settings;
+	set_pii_warning: (a: { on: boolean }) => Settings;
 	set_text_size: (a: { size: TextSize }) => Settings;
 	set_accent: (a: { accent: Accent }) => Settings;
 	get_appearance: () => Appearance;
@@ -151,7 +157,67 @@ export type Fixture = {
 	events: MockEvent[];
 };
 
+/** As `pii_guard::scan` at its stub stage: emails only. */
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+/** As commands.rs `preview_copy`: the citation or answer text from the hits the UI was shown,
+ * with PII looked for in excerpts and sentences only. */
+function copyPreview(
+	f: Fixture,
+	shown: Map<number, SearchHit>,
+	source: CopySource,
+): CopyPreview {
+	const hit = (id: number) => {
+		const h = shown.get(id);
+		if (!h)
+			throw { code: "source_not_found", message: "mock" } satisfies AppError;
+		return h;
+	};
+	const head = (h: SearchHit) =>
+		[h.fileName, h.page !== null ? `p.${h.page}` : h.sectionPath]
+			.filter(Boolean)
+			.join(", ");
+	let text = "";
+	const prose: Array<[number, number]> = [];
+	const add = (s: string, isProse = false) => {
+		if (isProse) prose.push([text.length, text.length + s.length]);
+		text += s;
+	};
+	if (source.kind === "citation") {
+		const h = hit(source.chunkId);
+		const ctx =
+			source.before + source.after > 0
+				? f.context(source.chunkId, source.before)
+				: null;
+		add(`[${head(h)}] "`);
+		add((ctx?.text ?? h.snippet).split(/\s+/).join(" "), true);
+		add('"');
+	} else
+		for (const s of source.sentences) {
+			if (text) add(" ");
+			add(s.text, true);
+			for (const id of s.citations) {
+				const h = shown.get(id);
+				if (h) add(` [${head(h)}]`);
+			}
+		}
+	const matches = prose.flatMap(([a, b]) =>
+		[...text.slice(a, b).matchAll(EMAIL)].map((m) => ({
+			kind: "email" as const,
+			start: a + m.index,
+			end: a + m.index + m[0].length,
+		})),
+	);
+	return { text, matches, warn: f.settings.piiWarning };
+}
+
 function handlers(f: Fixture): Commands {
+	// Hits the UI was shown, by chunk id, so a copy can cite them.
+	const shown = new Map<number, SearchHit>();
+	const remember = (r: SearchResults) => {
+		for (const h of r.hits) shown.set(h.chunkId, h);
+		return r;
+	};
 	const settings = (patch: Partial<Settings>) => {
 		Object.assign(f.settings, patch);
 		return { ...f.settings };
@@ -195,13 +261,13 @@ function handlers(f: Fixture): Commands {
 			// As lib.rs: with no embedding model loaded, search is off.
 			if (!f.models.some((m) => m.kind === "embedding" && m.installed))
 				throw { code: "model_missing", message: "mock" } satisfies AppError;
-			return f.search(query);
+			return remember(f.search(query));
 		},
 		// As commands.rs `ask`: no answer model is an error; otherwise one sentence citing the top hit.
 		ask: ({ askId, query }) => {
 			if (!f.models.some((m) => m.kind === "llm" && m.installed))
 				throw { code: "llm_missing", message: "mock" } satisfies AppError;
-			const results = f.search(query);
+			const results = remember(f.search(query));
 			void emit("answer://results", { askId, results });
 			const top = results.hits[0];
 			if (!top) return { sentences: [], dropped: 0, status: "insufficient_evidence" };
@@ -210,7 +276,13 @@ function handlers(f: Fixture): Commands {
 		},
 		cancel_ask: () => false,
 		open_source: () => null,
-		copy_citation: () => null,
+		preview_copy: ({ source }) => copyPreview(f, shown, source),
+		commit_copy: ({ source, masked, keep }) =>
+			masked
+				? copyPreview(f, shown, source).matches.filter(
+						(m) => !keep.includes(m.kind),
+					).length
+				: 0,
 		expand_context: ({ chunkId, before }) => {
 			const ctx = f.context(chunkId, before);
 			if (!ctx) throw { code: "source_not_found", message: "mock" } satisfies AppError;
@@ -282,6 +354,7 @@ function handlers(f: Fixture): Commands {
 		set_shortcut: ({ shortcut }) =>
 			settings({ shortcut, shortcutRegistered: true }),
 		set_theme: ({ theme }) => appearanceChanged(settings({ theme })),
+		set_pii_warning: ({ on }) => settings({ piiWarning: on }),
 		set_accent: ({ accent }) => appearanceChanged(settings({ accent })),
 		set_text_size: ({ size }) => appearanceChanged(settings({ textSize: size })),
 		get_appearance: appearance,
