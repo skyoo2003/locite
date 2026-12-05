@@ -12,6 +12,8 @@ import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { AppError } from "../ipc/AppError";
 import type { CopyPreview } from "../ipc/CopyPreview";
 import type { CopySource } from "../ipc/CopySource";
+import type { DocChange } from "../ipc/DocChange";
+import type { Snapshot } from "../ipc/Snapshot";
 import type { PiiKind } from "../ipc/PiiKind";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { Appearance } from "../ipc/Appearance";
@@ -66,6 +68,9 @@ export type Commands = {
 	parse_filter: (a: { token: string }) => FilterChip | null;
 	suggest_filters: (a: { utcOffsetMinutes: number }) => FilterSuggestion[];
 	run_palette_command: (a: { command: PaletteCommand }) => null;
+	changes_since: (a: { since: number; folderId: number | null }) => DocChange[];
+	list_snapshots: () => Snapshot[];
+	mark_snapshot: (a: { name: string }) => Snapshot;
 	get_air_gap: () => boolean;
 	hide_window: () => null;
 	/** `getCurrentWindow().setSize`. The harness frame takes the new height. */
@@ -143,6 +148,9 @@ export type Fixture = {
 	about: About;
 	legal: string;
 	search: (query: string) => SearchResults;
+	/** The change history `changes_since` filters, newest first. */
+	changes: DocChange[];
+	snapshots: Snapshot[];
 	/** `expand_context` for a chunk; null is a chunk that no longer exists. */
 	context: (chunkId: number, level: number) => ExpandedContext | null;
 	sponsorQr: SponsorLink;
@@ -311,6 +319,25 @@ function handlers(f: Fixture): Commands {
 			}
 			return null;
 		},
+		changes_since: ({ since, folderId }) =>
+			f.changes.filter(
+				(c) => c.at >= since && (folderId === null || c.folderId === folderId),
+			),
+		list_snapshots: () => [...f.snapshots],
+		// As commands.rs: trimmed, no quotes, and an existing name (any case) moves to now.
+		mark_snapshot: ({ name }) => {
+			const n = name.trim();
+			if (!n || n.length > 80 || /["“”]/.test(n))
+				throw { code: "snapshot_name_invalid", message: "mock" } satisfies AppError;
+			const old = f.snapshots.find((s) => s.name.toLowerCase() === n.toLowerCase());
+			const s = {
+				id: old?.id ?? f.snapshots.length + 1,
+				name: n,
+				createdAt: Math.floor(Date.now() / 1000),
+			};
+			f.snapshots = [s, ...f.snapshots.filter((x) => x !== old)];
+			return s;
+		},
 		get_air_gap: () => f.settings.airGap,
 		hide_window: () => null,
 		"plugin:window|set_size": (a) => {
@@ -437,7 +464,7 @@ export function installMockIpc(label: string, f: Fixture) {
 
 /** A stand-in for Rust's `parse_filter`: one `key:value` with a plausible value, else null. */
 function mockFilter(token: string): FilterChip | null {
-	const m = /^(type|ext|folder|after|before):["“”]?([^"“”]+)["“”]?$/i.exec(
+	const m = /^(type|ext|folder|after|before|changed):["“”]?([^"“”]+)["“”]?$/i.exec(
 		token,
 	);
 	if (!m?.[1] || !m[2]) return null;
@@ -448,7 +475,7 @@ function mockFilter(token: string): FilterChip | null {
 			? ["pdf", "doc", "text", "image"].includes(value.toLowerCase())
 			: key === "ext"
 				? /^[a-z0-9]+$/.test(value)
-				: key === "folder"
+				: key === "folder" || key === "changed"
 					? value.trim() !== ""
 					: /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(value);
 	if (!valid) return null;

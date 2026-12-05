@@ -5,27 +5,25 @@ import type { SearchHit } from "../ipc/SearchHit";
 
 export type Sort = "relevance" | "date";
 
-/** A row and the other documents with its file name, which fold under it. */
+/** A row and the other versions of its document (`SearchHit.versionGroup`), which fold under it. */
 export type Row = { lead: SearchHit; versions: SearchHit[] };
 
 /**
- * Folds each hit into the first, better-ranked row of another document with the same file name.
+ * Folds each hit into the first, better-ranked row of another document in its version group.
  * More passages of the row's own document stay rows of their own, because they are matches, not versions.
- * shortcut: "version" means same file name in another place; switch to change history (week 10).
  */
 export function foldVersions(hits: SearchHit[]): Row[] {
 	const rows: Row[] = [];
-	const byName = new Map<string, Row>();
+	const byGroup = new Map<number, Row>();
 	for (const hit of hits) {
-		const name = hit.fileName.toLowerCase();
-		const row = byName.get(name);
+		const row = byGroup.get(hit.versionGroup);
 		if (row && row.lead.docId !== hit.docId) {
 			row.versions.push(hit);
 			continue;
 		}
 		const own = { lead: hit, versions: [] };
 		rows.push(own);
-		if (!row) byName.set(name, own);
+		if (!row) byGroup.set(hit.versionGroup, own);
 	}
 	return rows;
 }

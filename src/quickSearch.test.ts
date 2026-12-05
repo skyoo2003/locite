@@ -16,6 +16,7 @@ import {
 const hit = (n: number, snippet = "a budget line", highlights: Array<[number, number]> = [[2, 8]]): SearchHit => ({
 	chunkId: n,
 	docId: n,
+	versionGroup: n,
 	fileName: `f${n}.pdf`,
 	relPath: `f${n}.pdf`,
 	folderLabel: "Docs",

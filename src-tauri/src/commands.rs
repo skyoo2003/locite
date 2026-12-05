@@ -30,13 +30,14 @@ use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::synthesizer::{self, Answer, AnswerSentence};
-use crate::rag::vector_store::ExpandedContext;
+use crate::rag::vector_store::{ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
 use crate::security::pii_guard::{self, MaskStyle, PiiKind};
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::{FailedDocument, FolderInfo};
+use crate::storage::history::{ChangeKind, DocChange, Snapshot};
 use crate::update::{self, error::UpdateError, AvailableUpdate};
 
 // Quick-search window set.
@@ -113,7 +114,22 @@ fn run_search<R: Runtime>(
     let folders = db
         .folders()
         .map_err(|_| AppError::internal("folders could not be read"))?;
-    let mut results = match parsed.filter(&folders, utc_offset_minutes.unwrap_or(0)) {
+    let read_failed = |_| AppError::internal("change history could not be read");
+    let changed = match parsed.changed_since(&db.snapshots().map_err(read_failed)?, unix_now()) {
+        Some(since) => Some(
+            db.changes_since(since, None)
+                .map_err(read_failed)?
+                .into_iter()
+                .filter(|c| c.kind != ChangeKind::Deleted)
+                .map(|c| c.doc_id)
+                .collect(),
+        ),
+        None => None,
+    };
+    let filter = parsed
+        .filter(&folders, utc_offset_minutes.unwrap_or(0))
+        .map(|f| SearchFilter { docs: changed, ..f });
+    let mut results = match filter {
         Some(filter) => service
             .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
             .map_err(|e| {
@@ -495,6 +511,52 @@ pub async fn expand_context<R: Runtime>(
     .map_err(|_| AppError::internal("expand context task failed"))?
 }
 
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// Documents new, changed, renamed, or deleted since `since` (Unix seconds), in every enabled
+/// folder or only `folder_id`, newest first. Deleted ones carry no path.
+#[tauri::command]
+pub fn changes_since(
+    since: i64,
+    folder_id: Option<i64>,
+    db: State<'_, Arc<Db>>,
+) -> Result<Vec<DocChange>, AppError> {
+    db.changes_since(since, folder_id)
+        .map_err(|_| AppError::internal("change history could not be read"))
+}
+
+#[tauri::command]
+pub fn list_snapshots(db: State<'_, Arc<Db>>) -> Result<Vec<Snapshot>, AppError> {
+    db.snapshots()
+        .map_err(|_| AppError::internal("snapshots could not be read"))
+}
+
+const MAX_SNAPSHOT_NAME: usize = 80;
+
+/// "Mark this point": saves the current time as `name`, or moves an existing snapshot of that
+/// name to now. A name must survive as a `changed:` chip, so it has no quotes.
+#[tauri::command]
+pub fn mark_snapshot(name: String, db: State<'_, Arc<Db>>) -> Result<Snapshot, AppError> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > MAX_SNAPSHOT_NAME
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\u{201C}' | '\u{201D}'))
+    {
+        return Err(AppError {
+            code: ErrorCode::SnapshotNameInvalid,
+            message: "snapshot name is empty, too long, or has quotes".into(),
+        });
+    }
+    db.mark_snapshot(name)
+        .map_err(|_| AppError::internal("snapshot could not be saved"))
+}
+
 /// The chip for a token the user typed or a chip value they edited; None when it is not one
 /// valid operator.
 #[tauri::command]
@@ -512,13 +574,12 @@ pub fn suggest_filters(
     let read_failed = |_| AppError::internal("filters could not be read");
     let folders = db.folders().map_err(read_failed)?;
     let exts = db.ext_counts().map_err(read_failed)?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
+    let snapshots = db.snapshots().map_err(read_failed)?;
     Ok(query_parser::suggestions(
         &folders,
         &exts,
-        now,
+        &snapshots,
+        unix_now(),
         utc_offset_minutes.unwrap_or(0),
     ))
 }

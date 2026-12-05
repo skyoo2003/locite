@@ -344,3 +344,57 @@
 .search-pii {
 	width: min(400px, calc(100vw - 32px));
 }
+
+.changes-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+}
+
+.changes-header {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-8);
+}
+
+.changes-header h1 {
+	margin: 0;
+}
+
+.changes-controls,
+.changes-mark {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--space-8);
+}
+
+.changes-mark .field {
+	flex: 1 1 240px;
+}
+
+.changes-row {
+	display: grid;
+	/* One badge column, so file names line up whatever the kind's label length. */
+	grid-template-columns: 6em minmax(0, 1fr);
+	align-items: center;
+	gap: var(--space-12);
+	min-width: 0;
+	padding-block: var(--space-4);
+}
+
+.changes-row .badge {
+	justify-self: start;
+}
+
+.changes-file {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.changes-file > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

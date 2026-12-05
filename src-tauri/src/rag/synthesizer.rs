@@ -1030,6 +1030,7 @@ mod tests {
             score,
             match_kind: super::super::hybrid::MatchKind::Both,
             modified: None,
+            version_group: 1,
         }
     }
 

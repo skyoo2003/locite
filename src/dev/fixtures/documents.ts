@@ -2,6 +2,7 @@
 // 30 synthetic documents for the UI harness. Invented text only: no real content, names, or paths.
 import type { ExpandedContext } from "../../ipc/ExpandedContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
+import type { DocChange } from "../../ipc/DocChange";
 import type { SearchHit } from "../../ipc/SearchHit";
 import type { SearchResults } from "../../ipc/SearchResults";
 
@@ -315,6 +316,8 @@ export const DOCUMENTS: Doc[] = ROWS.map(
 		sectionPath,
 		snippet,
 		modified: day(d),
+		// Rust groups same-named files with close vectors; here the older copies match by name.
+		versionGroup: ROWS.findIndex((r) => r[0] === fileName) + 1,
 	}),
 );
 
@@ -408,4 +411,26 @@ export function contextFixture(
 		before: level,
 		after: level,
 	};
+}
+
+/** The change history relative to now, so "Past 7 days" always holds the first four. */
+export function changeFixtures(): DocChange[] {
+	const now = Math.floor(Date.now() / 1000);
+	const at = (hours: number) => now - hours * 3600;
+	const doc = (i: number) => DOCUMENTS[i] ?? DOCUMENTS[0];
+	const live = (kind: DocChange["kind"], i: number, hours: number): DocChange => ({
+		kind,
+		docId: doc(i)?.docId ?? 1,
+		folderId: 1,
+		relPath: doc(i)?.relPath ?? null,
+		chunkId: (doc(i)?.docId ?? 1) * 100,
+		at: at(hours),
+	});
+	return [
+		live("changed", 0, 2),
+		live("new", 1, 26),
+		{ kind: "deleted", docId: 90, folderId: 1, relPath: null, chunkId: null, at: at(30) },
+		live("renamed", 2, 70),
+		live("changed", 3, 24 * 12),
+	];
 }

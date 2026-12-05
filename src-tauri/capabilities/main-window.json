@@ -1,12 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Main window (library): search, read a hit in context, and cite sources through the PII preview, folders and their failed files, index status, Air-Gap and theme read-only, sponsor banner, pack export, open Settings, menu context.",
+  "description": "Main window (library): search, the change history and its snapshots, read a hit in context, and cite sources through the PII preview, folders and their failed files, index status, Air-Gap and theme read-only, sponsor banner, pack export, open Settings, menu context.",
   "windows": [
     "main"
   ],
   "permissions": [
     "allow-search",
+    "allow-changes-since",
+    "allow-list-snapshots",
+    "allow-mark-snapshot",
     "allow-expand-context",
     "allow-open-source",
     "allow-preview-copy",

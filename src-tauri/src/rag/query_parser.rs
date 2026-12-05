@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 
 use super::vector_store::{KindFilter, SearchFilter};
 use crate::storage::documents::FolderInfo;
+use crate::storage::history::Snapshot;
 
 /// A parsed operator, shown as a chip in the search field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,6 +23,48 @@ pub enum QueryFilter {
     Folder(String),
     After(DatePrefix),
     Before(DatePrefix),
+    /// New, changed, or renamed in the change history since then.
+    Changed(ChangedSince),
+}
+
+/// `changed:7d` (the last N days, 1 to 3650) or `changed:<snapshot name>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, type = "string"))]
+pub enum ChangedSince {
+    Days(u32),
+    /// Matches a snapshot name, ignoring case.
+    Snapshot(String),
+}
+
+impl ChangedSince {
+    fn parse(value: &str) -> Option<Self> {
+        let days = value
+            .strip_suffix(['d', 'D'])
+            .filter(|n| !n.is_empty() && n.len() <= 4 && n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse().ok());
+        match days {
+            Some(n @ 1..=3650) => Some(Self::Days(n)),
+            Some(_) => None,
+            None => (!value.is_empty()).then(|| Self::Snapshot(value.to_string())),
+        }
+    }
+}
+
+impl fmt::Display for ChangedSince {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Days(n) => write!(f, "{n}d"),
+            Self::Snapshot(v) if v.contains(char::is_whitespace) => write!(f, "\"{v}\""),
+            Self::Snapshot(v) => f.write_str(v),
+        }
+    }
+}
+
+/// As typed, such as `7d`.
+impl Serialize for ChangedSince {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
 }
 
 /// `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`; both `after:` and `before:` compare against its first
@@ -123,6 +166,7 @@ fn operator(key: &str, value: &str) -> Option<QueryFilter> {
         "folder" => (!value.is_empty()).then(|| QueryFilter::Folder(value.to_string())),
         "after" => DatePrefix::parse(value).map(QueryFilter::After),
         "before" => DatePrefix::parse(value).map(QueryFilter::Before),
+        "changed" => ChangedSince::parse(value).map(QueryFilter::Changed),
         _ => None,
     }
 }
@@ -137,6 +181,7 @@ impl fmt::Display for QueryFilter {
             Self::Folder(v) => write!(f, "folder:{v}"),
             Self::After(d) => write!(f, "after:{d}"),
             Self::Before(d) => write!(f, "before:{d}"),
+            Self::Changed(c) => write!(f, "changed:{c}"),
         }
     }
 }
@@ -170,11 +215,13 @@ pub struct FilterSuggestion {
     pub preset: Option<DatePreset>,
 }
 
-/// Folder labels of enabled folders, `exts` (extension, document count) as given, then date
-/// presets for the local day of `now_secs` (Unix seconds), `utc_offset_minutes` east of UTC.
+/// Folder labels of enabled folders, `exts` (extension, document count) as given, date
+/// presets for the local day of `now_secs` (Unix seconds), `utc_offset_minutes` east of UTC,
+/// then `changed:7d` and one `changed:` per snapshot.
 pub fn suggestions(
     folders: &[FolderInfo],
     exts: &[(String, u32)],
+    snapshots: &[Snapshot],
     now_secs: i64,
     utc_offset_minutes: i32,
 ) -> Vec<FilterSuggestion> {
@@ -222,6 +269,14 @@ pub fn suggestions(
             .into_iter()
             .filter_map(|(k, v, p)| item(format!("{k}:{v}"), None, Some(p))),
     );
+    out.extend(item("changed:7d".into(), None, Some(DatePreset::PastWeek)));
+    out.extend(snapshots.iter().filter_map(|s| {
+        item(
+            QueryFilter::Changed(ChangedSince::Snapshot(s.name.clone())).to_string(),
+            None,
+            None,
+        )
+    }));
     out
 }
 
@@ -255,9 +310,34 @@ impl ParsedQuery {
                 QueryFilter::Before(d) => {
                     f.modified_before = Some(f.modified_before.map_or(at(d), |b| b.min(at(d))));
                 }
+                // Needs the change history; see `changed_since`.
+                QueryFilter::Changed(_) => {}
             }
         }
         (!wants_folder || !f.folders.is_empty()).then_some(f)
+    }
+}
+
+impl ParsedQuery {
+    /// The moment (Unix seconds) `changed:` operators ask for changes since, the latest when
+    /// there are several; `None` without one. A name no snapshot has gives `i64::MAX`, so
+    /// nothing matches.
+    pub fn changed_since(&self, snapshots: &[Snapshot], now_secs: i64) -> Option<i64> {
+        self.filters
+            .iter()
+            .filter_map(|f| match f {
+                QueryFilter::Changed(ChangedSince::Days(n)) => {
+                    Some(now_secs - i64::from(*n) * 86_400)
+                }
+                QueryFilter::Changed(ChangedSince::Snapshot(name)) => Some(
+                    snapshots
+                        .iter()
+                        .find(|s| s.name.to_lowercase() == name.to_lowercase())
+                        .map_or(i64::MAX, |s| s.created_at),
+                ),
+                _ => None,
+            })
+            .max()
     }
 }
 
@@ -591,6 +671,9 @@ mod tests {
             ("folder:\"Receipts\"", "folder:Receipts"),
             ("after:2024-02-29", "after:2024-02-29"),
             ("before:2025", "before:2025"),
+            ("changed:7D", "changed:7d"),
+            ("changed:\"Before trip\"", "changed:\"Before trip\""),
+            ("changed:Q4", "changed:Q4"),
         ] {
             let chip = parse_filter(token).unwrap_or_else(|| panic!("{token}"));
             assert_eq!(chip.text, text, "{token}");
@@ -625,6 +708,9 @@ mod tests {
             "before:25-01",
             "after:2025-1-5",
             "after:tomorrow",
+            "changed:0d",
+            "changed:3651d",
+            "changed:\"\"",
         ] {
             assert_eq!(parse_filter(token), None, "{token}");
         }
@@ -645,7 +731,7 @@ mod tests {
         // 2024-12-31 20:00 UTC is already 2025-01-01 in Seoul.
         let now = days_from_civil(2024, 12, 31) * 86_400 + 20 * 3600;
         let got: Vec<(String, Option<u32>, Option<DatePreset>)> =
-            suggestions(&folders, &exts, now, 540)
+            suggestions(&folders, &exts, &[snapshot("Before trip", 0)], now, 540)
                 .into_iter()
                 .map(|s| (s.chip.text, s.count, s.preset))
                 .collect();
@@ -661,11 +747,34 @@ mod tests {
                 (s("after:2025"), None, Some(DatePreset::ThisYear)),
                 (s("before:2025-01"), None, Some(DatePreset::ThisMonth)),
                 (s("before:2025"), None, Some(DatePreset::ThisYear)),
+                (s("changed:7d"), None, Some(DatePreset::PastWeek)),
+                (s("changed:\"Before trip\""), None, None),
             ]
         );
-        let utc = suggestions(&[], &[], now, 0);
+        let utc = suggestions(&[], &[], &[], now, 0);
         assert_eq!(utc[0].chip.text, "after:2024-12-24");
         assert_eq!(utc[2].chip.text, "after:2024");
+    }
+
+    fn snapshot(name: &str, created_at: i64) -> Snapshot {
+        Snapshot {
+            id: 1,
+            name: name.into(),
+            created_at,
+        }
+    }
+
+    #[test]
+    fn changed_resolves_days_and_snapshots_to_the_latest_moment() {
+        let snaps = [snapshot("Before trip", 5_000), snapshot("Q4", 9_000)];
+        let since = |q: &str| parse(q).changed_since(&snaps, 1_000_000);
+        assert_eq!(since("fee"), None);
+        assert_eq!(since("changed:7d fee"), Some(1_000_000 - 7 * 86_400));
+        assert_eq!(since("changed:\"before TRIP\""), Some(5_000));
+        assert_eq!(since("changed:q4 changed:\"Before trip\""), Some(9_000));
+        assert_eq!(since("changed:missing"), Some(i64::MAX));
+        // `changed:` leaves the metadata filter alone.
+        assert!(parse("changed:7d").filter(&[], 0).is_some());
     }
 
     #[test]

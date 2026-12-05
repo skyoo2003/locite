@@ -33,6 +33,9 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::expand_context,
         commands::parse_filter,
         commands::suggest_filters,
+        commands::changes_since,
+        commands::list_snapshots,
+        commands::mark_snapshot,
         commands::run_palette_command,
         commands::get_air_gap,
         commands::hide_window,
@@ -594,10 +597,20 @@ mod tests {
             assert_acl_denied(invoke(w, "set_onboarding"));
             assert_acl_denied(invoke(w, "open_airgap_guide"));
         }
+        // The change history and its snapshots belong to the library window alone.
+        for cmd in ["changes_since", "list_snapshots", "mark_snapshot"] {
+            for w in [&settings, &quick, &onboarding] {
+                assert_acl_denied(invoke(w, cmd));
+            }
+        }
 
         let (_dir, db) = storage::db::tests::temp_db();
         app.manage(Arc::new(db));
         let folders = invoke(&main, "list_folders").unwrap();
+        assert!(invoke(&main, "list_snapshots").is_ok());
+        let unnamed = tauri::ipc::InvokeBody::Json(serde_json::json!({ "name": " \"x\" " }));
+        let err = invoke_with(&main, "mark_snapshot", unnamed).expect_err("quotes");
+        assert_eq!(err["code"], "snapshot_name_invalid", "got {err}");
         assert_eq!(
             folders.deserialize::<serde_json::Value>().unwrap(),
             serde_json::json!([])

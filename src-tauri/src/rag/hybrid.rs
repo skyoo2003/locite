@@ -13,6 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::embedder::Embedder;
 use super::error::RagError;
 use super::query_parser::QueryFilter;
+use super::revisions;
 use super::synthesizer::AnswerSentence;
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
@@ -69,6 +70,10 @@ pub struct SearchHit {
     /// File mtime in milliseconds since the Unix epoch.
     #[cfg_attr(test, ts(type = "number | null"))]
     pub modified: Option<i64>,
+    /// Doc id of the best-ranked hit's document this one is a version of; its own doc id when
+    /// it is no other document's version (`revisions::group`).
+    #[cfg_attr(test, ts(type = "number"))]
+    pub version_group: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -232,7 +237,7 @@ impl SearchService {
         };
 
         let mut per_doc: HashMap<i64, usize> = HashMap::new();
-        let hits = candidates
+        let mut hits: Vec<SearchHit> = candidates
             .into_iter()
             .filter(|c| {
                 let n = per_doc.entry(c.detail.doc_id.0).or_insert(0);
@@ -242,6 +247,7 @@ impl SearchService {
             .take(limit)
             .map(|c| hit(c, &terms))
             .collect();
+        revisions::group(&mut hits, |d| db.doc_vector(d))?;
         Ok(SearchResults {
             hits,
             top_score: scores.first().copied().unwrap_or(0.0),
@@ -346,6 +352,7 @@ fn hit(c: Candidate, terms: &[String]) -> SearchHit {
         score: c.score,
         match_kind: c.match_kind,
         modified: d.mtime.map(|ns| ns / 1_000_000),
+        version_group: d.doc_id.0,
     }
 }
 
