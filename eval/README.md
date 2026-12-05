@@ -72,7 +72,7 @@ All public texts, copied verbatim.
 
 ### Korean set (`ko/corpus`)
 
-Statutes are not protected works under Article 7 of the Korean Copyright Act. The text comes from [legalize-kr](https://github.com/legalize-kr/legalize-kr), a Markdown mirror of the [National Law Information Center](https://www.law.go.kr), fetched on 2026-12-01 with the YAML front matter removed.
+Statutes are not protected works under Article 7 of the Korean Copyright Act. The text comes from [legalize-kr](https://github.com/legalize-kr/legalize-kr), a Markdown mirror of the [National Law Information Center](https://www.law.go.kr), fetched on 2026-12-01 with the YAML front matter removed. Its README licenses the statute text as a Korean government public work and the repository's structure and metadata under MIT. The metadata (the front matter) is not kept; the Markdown headings that remain follow the statute's own chapters and articles.
 
 | File | Promulgation | Effective |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ Statutes are not protected works under Article 13 of the Japanese Copyright Act.
 
 ### Chinese set (`zh/corpus`)
 
-Laws are not protected under Article 5 of the Copyright Law of the People's Republic of China. The text comes from [LawRefBook/Laws](https://github.com/LawRefBook/Laws), a Markdown mirror of the [National Database of Laws and Regulations](https://flk.npc.gov.cn), fetched on 2026-12-01 with its `<!-- INFO END -->` marker removed.
+Laws are not protected under Article 5 of the Copyright Law of the People's Republic of China. The text comes from [LawRefBook/Laws](https://github.com/LawRefBook/Laws), a Markdown mirror of the [National Database of Laws and Regulations](https://flk.npc.gov.cn), fetched on 2026-12-01 with its `<!-- INFO END -->` marker removed. The mirror states no license of its own. The files keep only the statute text, with Markdown headings that follow the law's own chapters.
 
 | File | Version |
 | --- | --- |

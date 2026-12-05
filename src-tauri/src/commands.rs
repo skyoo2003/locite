@@ -328,7 +328,9 @@ pub async fn ask<R: Runtime>(
                 run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
             let evidence = synthesizer::has_evidence(&results.hits, results.reranked);
             let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
-            let _ = app.emit(
+            // Only quick search asks, so its snippets go to no other window.
+            let _ = app.emit_to(
+                desktop::QUICK_SEARCH,
                 synthesizer::RESULTS_EVENT,
                 AnswerResultsEvent { ask_id, results },
             );
