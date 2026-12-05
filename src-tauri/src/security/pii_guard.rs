@@ -44,23 +44,6 @@ impl PiiKind {
             PiiKind::UsSsn => "US_SSN",
         }
     }
-
-    /// Lower wins when two candidates start at the same byte and have the same length.
-    fn priority(self) -> u8 {
-        match self {
-            PiiKind::PrivateKey => 0,
-            PiiKind::Jwt => 1,
-            PiiKind::ApiKey => 2,
-            PiiKind::CreditCard => 3,
-            PiiKind::Iban => 4,
-            PiiKind::KrRrn => 5,
-            PiiKind::UsSsn => 6,
-            PiiKind::BankAccount => 7,
-            PiiKind::Phone => 8,
-            PiiKind::IpAddress => 9,
-            PiiKind::Email => 10,
-        }
-    }
 }
 
 /// One finding: `range` is a byte range of the scanned text.
@@ -78,125 +61,518 @@ pub enum MaskStyle {
     Partial,
 }
 
-/// Gets the whole text and the candidate's byte range, because some rules look at the
-/// characters around a match (a keyword before it, a digit right after it).
+/// Gets the whole (folded) text and the candidate's byte range, because some rules look at
+/// the characters around a match.
 type Validator = fn(&str, Range<usize>) -> bool;
 
-/// Every detection rule. Digits are `[0-9]` because `\d` also matches non-ASCII digits.
-const RULES: &[(PiiKind, &str, Validator)] = &[
+/// Text-shaped rules as (kind, rank, pattern, validator). Number-shaped kinds are in [`NUMS`].
+/// A lower rank wins an overlap: checksummed and structural kinds first, the generic
+/// high-entropy token last. Digits are `[0-9]` because `\d` also matches non-ASCII digits.
+const RULES: &[(PiiKind, u8, &str, Validator)] = &[
     (
         PiiKind::PrivateKey,
+        0,
         r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
         always,
     ),
     (
         PiiKind::Jwt,
+        1,
         r"eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*",
         valid_jwt,
     ),
-    (PiiKind::ApiKey, r"AKIA[0-9A-Z]{16}", token_bounded),
-    (PiiKind::ApiKey, r"ghp_[A-Za-z0-9]{36}", token_bounded),
+    (PiiKind::ApiKey, 2, r"AKIA[0-9A-Z]{16}", token_bounded),
+    (PiiKind::ApiKey, 2, r"ghp_[A-Za-z0-9]{36}", token_bounded),
     (
         PiiKind::ApiKey,
+        2,
         r"github_pat_[A-Za-z0-9_]{22,}",
         token_bounded,
     ),
-    (PiiKind::ApiKey, r"sk-[A-Za-z0-9_-]{20,}", token_with_digit),
-    (PiiKind::ApiKey, r"xox[bp]-[0-9A-Za-z-]{10,}", token_bounded),
-    (PiiKind::ApiKey, r"AIza[0-9A-Za-z_-]{35}", token_bounded),
     (
         PiiKind::ApiKey,
-        r"[A-Za-z0-9_+/-]{32,}={0,2}",
-        high_entropy_token,
+        2,
+        r"sk-[A-Za-z0-9_-]{20,}",
+        token_with_digit,
     ),
     (
-        PiiKind::CreditCard,
-        r"[0-9]{4}[ -][0-9]{6}[ -][0-9]{5}|[0-9]{4}(?:[ -][0-9]{4}){3}(?:[ -][0-9]{1,3})?|[0-9]{13,19}",
-        valid_card,
+        PiiKind::ApiKey,
+        2,
+        r"xox[bp]-[0-9A-Za-z-]{10,}",
+        token_bounded,
     ),
+    (PiiKind::ApiKey, 2, r"AIza[0-9A-Za-z_-]{35}", token_bounded),
     (
         PiiKind::Iban,
-        r"[A-Z]{2}[0-9]{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?|[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}",
+        4,
+        r"[A-Za-z]{2}[0-9]{2}(?:[ -][A-Za-z0-9]{4}){2,7}(?:[ -][A-Za-z0-9]{1,4})?|[A-Za-z]{2}[0-9]{2}[A-Za-z0-9]{11,30}",
         valid_iban,
     ),
-    (PiiKind::KrRrn, r"[0-9]{6}-?[0-9]{7}", valid_kr_rrn),
-    (PiiKind::UsSsn, r"[0-9]{3}-[0-9]{2}-[0-9]{4}", valid_us_ssn),
     (
-        PiiKind::BankAccount,
-        r"[0-9]{2,6}(?:-[0-9]{2,8}){1,3}",
-        valid_bank_account,
-    ),
-    (
-        PiiKind::Phone,
-        r"\+[0-9]{1,3}(?:[ -]?[0-9]){7,14}",
-        valid_e164,
-    ),
-    (
-        PiiKind::Phone,
-        r"0(?:1[016789]|2|[3-6][1-5]|70)[- ][0-9]{3,4}[- ][0-9]{4}",
-        standalone,
-    ),
-    (
-        PiiKind::Phone,
-        r"\([2-9][0-9]{2}\) ?[0-9]{3}-[0-9]{4}|[2-9][0-9]{2}-[0-9]{3}-[0-9]{4}",
-        standalone,
+        PiiKind::Email,
+        7,
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}",
+        always,
     ),
     (
         PiiKind::IpAddress,
-        r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}",
-        valid_ipv4,
-    ),
-    (
-        PiiKind::IpAddress,
+        10,
         r"[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}",
         valid_ipv6,
     ),
     (
-        PiiKind::Email,
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}",
-        always,
+        PiiKind::ApiKey,
+        11,
+        r"[A-Za-z0-9_+/-]{32,}={0,2}",
+        high_entropy_token,
     ),
 ];
 
-static COMPILED: LazyLock<(RegexSet, Vec<Regex>)> = LazyLock::new(|| {
-    let patterns = RULES.iter().map(|(_, p, _)| *p);
-    (
-        RegexSet::new(patterns.clone()).expect("constant PII patterns compile"),
-        patterns
-            .map(|p| Regex::new(p).expect("constant PII pattern compiles"))
-            .collect(),
-    )
+/// Number-shaped kinds, matched on the digit groups of a number run (see [`number_runs`]).
+#[derive(Clone, Copy)]
+enum Num {
+    Card,
+    Rrn,
+    Ssn,
+    Account,
+    Phone,
+    Ipv4,
+}
+
+/// (shape, kind, rank, separators that may border the value inside a longer number run).
+/// A card may sit next to an expiry or CVV, an IPv4 address next to a port or prefix length.
+const NUMS: [(Num, PiiKind, u8, &[u8]); 6] = [
+    (Num::Card, PiiKind::CreditCard, 3, b" /-"),
+    (Num::Rrn, PiiKind::KrRrn, 5, b" /"),
+    (Num::Ssn, PiiKind::UsSsn, 6, b" /"),
+    (Num::Account, PiiKind::BankAccount, 8, b" /"),
+    (Num::Phone, PiiKind::Phone, 9, b" /"),
+    (Num::Ipv4, PiiKind::IpAddress, 10, b" /:-"),
+];
+
+#[derive(Clone, Copy)]
+enum Rule {
+    Text(usize),
+    Num(usize),
+}
+
+impl Rule {
+    fn kind(self) -> PiiKind {
+        match self {
+            Rule::Text(i) => RULES[i].0,
+            Rule::Num(i) => NUMS[i].1,
+        }
+    }
+}
+
+struct Candidate {
+    rank: u8,
+    rule: Rule,
+    range: Range<usize>,
+}
+
+struct Compiled {
+    set: RegexSet,
+    find: Vec<Regex>,
+    /// The same patterns anchored at both ends, to re-check a trimmed candidate.
+    whole: Vec<Regex>,
+}
+
+static COMPILED: LazyLock<Compiled> = LazyLock::new(|| {
+    let patterns = || RULES.iter().map(|(_, _, p, _)| *p);
+    let compile = |p: &str| Regex::new(p).expect("constant PII pattern compiles");
+    Compiled {
+        set: RegexSet::new(patterns()).expect("constant PII patterns compile"),
+        find: patterns().map(compile).collect(),
+        whole: patterns().map(|p| compile(&format!("^(?:{p})$"))).collect(),
+    }
 });
 
 /// Findings in `text`, sorted by start and never overlapping.
 pub fn scan(text: &str) -> Vec<PiiMatch> {
-    let (set, regexes) = &*COMPILED;
-    let mut found: Vec<PiiMatch> = set
-        .matches(text)
-        .into_iter()
-        .flat_map(|i| {
-            let (kind, _, valid) = RULES[i];
-            regexes[i]
-                .find_iter(text)
-                .map(|m| m.range())
-                .filter(move |r| valid(text, r.clone()))
-                .map(move |range| PiiMatch { kind, range })
-        })
-        .collect();
-    found.sort_by_key(|m| {
-        (
-            m.range.start,
-            std::cmp::Reverse(m.range.len()),
-            m.kind.priority(),
-        )
-    });
-    let mut kept: Vec<PiiMatch> = Vec::with_capacity(found.len());
-    for m in found {
-        if kept.last().is_none_or(|k| m.range.start >= k.range.end) {
-            kept.push(m);
+    let folded = fold(text);
+    let s = folded.as_ref().map_or(text, |(s, _)| s.as_str());
+    let mut found = candidates(s);
+    found.sort_by_key(|c| (c.rank, std::cmp::Reverse(c.range.len()), c.range.start));
+    // Sorted by start and disjoint.
+    let mut kept: Vec<PiiMatch> = Vec::new();
+    for c in found {
+        let kind = c.rule.kind();
+        let at = kept.partition_point(|k| k.range.end <= c.range.start);
+        let mut parts = Vec::new();
+        let mut from = c.range.start;
+        for k in kept[at..]
+            .iter()
+            .take_while(|k| k.range.start < c.range.end)
+        {
+            if k.range.start > from {
+                parts.push(from..k.range.start);
+            }
+            from = k.range.end;
+        }
+        if from == c.range.start {
+            kept.insert(
+                at,
+                PiiMatch {
+                    kind,
+                    range: c.range,
+                },
+            );
+            continue;
+        }
+        if from < c.range.end {
+            parts.push(from..c.range.end);
+        }
+        // A better candidate took part of this one: keep the rest only where it still holds.
+        for p in parts {
+            let p = trim_separators(s, p);
+            if !p.is_empty() && revalidate(c.rule, s, p.clone()) {
+                let at = kept.partition_point(|k| k.range.start < p.start);
+                kept.insert(at, PiiMatch { kind, range: p });
+            }
+        }
+    }
+    if let Some((_, map)) = &folded {
+        for m in &mut kept {
+            m.range = map[m.range.start]..map[m.range.end];
         }
     }
     kept
+}
+
+/// Full-width ASCII, special spaces, and dashes as their ASCII form.
+fn fold_char(c: char) -> Option<char> {
+    match c {
+        '\u{FF01}'..='\u{FF5E}' => char::from_u32(u32::from(c) - 0xFEE0),
+        '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{3000}' => Some(' '),
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => Some('-'),
+        _ => None,
+    }
+}
+
+/// The text the rules run on, and for each of its bytes (plus its end) the byte offset in
+/// `text`. `None` when nothing folds, so the rules run on `text` itself.
+fn fold(text: &str) -> Option<(String, Vec<usize>)> {
+    if text.is_ascii() || !text.chars().any(|c| fold_char(c).is_some()) {
+        return None;
+    }
+    let mut s = String::with_capacity(text.len());
+    let mut map = Vec::with_capacity(text.len() + 1);
+    for (i, c) in text.char_indices() {
+        let c = fold_char(c).unwrap_or(c);
+        s.push(c);
+        map.extend(std::iter::repeat_n(i, c.len_utf8()));
+    }
+    map.push(text.len());
+    Some((s, map))
+}
+
+/// Every validated candidate, overlapping ones included.
+fn candidates(text: &str) -> Vec<Candidate> {
+    let compiled = &*COMPILED;
+    let mut out = Vec::new();
+    for i in compiled.set.matches(text).into_iter() {
+        let (kind, rank, _, valid) = RULES[i];
+        for m in compiled.find[i].find_iter(text) {
+            let r = m.range();
+            let range = if valid(text, r.clone()) {
+                Some(r)
+            } else if kind == PiiKind::Iban {
+                shorter_iban(text, r)
+            } else {
+                None
+            };
+            if let Some(range) = range {
+                out.push(Candidate {
+                    rank,
+                    rule: Rule::Text(i),
+                    range,
+                });
+            }
+        }
+    }
+    number_candidates(text, &mut out);
+    out
+}
+
+/// An IBAN whose match took in a word after it (`BE68 5390 0754 7034 EUR`): the longest
+/// valid span with trailing groups dropped.
+fn shorter_iban(text: &str, r: Range<usize>) -> Option<Range<usize>> {
+    text[r.clone()]
+        .rmatch_indices([' ', '-'])
+        .map(|(i, _)| r.start..r.start + i)
+        .find(|p| valid_iban(text, p.clone()))
+}
+
+fn trim_separators(text: &str, mut r: Range<usize>) -> Range<usize> {
+    let b = text.as_bytes();
+    while r.start < r.end && RUN_SEPARATORS.contains(&b[r.start]) {
+        r.start += 1;
+    }
+    while r.end > r.start && RUN_SEPARATORS.contains(&b[r.end - 1]) {
+        r.end -= 1;
+    }
+    r
+}
+
+/// Whether the trimmed part `r` of a candidate of `rule` is still a whole valid value.
+fn revalidate(rule: Rule, text: &str, r: Range<usize>) -> bool {
+    match rule {
+        Rule::Text(i) => COMPILED.whole[i].is_match(&text[r.clone()]) && (RULES[i].3)(text, r),
+        Rule::Num(k) => {
+            let b = text.as_bytes();
+            let glued = r
+                .start
+                .checked_sub(1)
+                .is_some_and(|i| b[i].is_ascii_alphanumeric())
+                || b.get(r.end).is_some_and(u8::is_ascii_alphanumeric);
+            let mut whole = false;
+            number_runs(text, r.clone(), |g| {
+                whole |= g[0].outer_start() == r.start
+                    && g[g.len() - 1].outer_end() == r.end
+                    && g.len() <= MAX_GROUPS
+                    && num_valid(NUMS[k].0, text, g);
+            });
+            whole && !glued
+        }
+    }
+}
+
+/// One digit group of a number run. `sep` is the separator before it: 0 for the first group,
+/// and after a parenthesized group with nothing between. `mark` is `+` or `(` on a run's
+/// first group.
+#[derive(Clone, Copy)]
+struct Group {
+    start: usize,
+    end: usize,
+    sep: u8,
+    mark: u8,
+}
+
+impl Group {
+    fn outer_start(&self) -> usize {
+        self.start - usize::from(self.mark != 0)
+    }
+
+    fn outer_end(&self) -> usize {
+        self.end + usize::from(self.mark == b'(')
+    }
+
+    fn len(&self) -> usize {
+        self.end - self.start
+    }
+}
+
+const RUN_SEPARATORS: &[u8] = b" .-/:";
+
+/// The most groups a candidate spans. The longest shape needs 5 (a card with a trailing
+/// group; a `+` number in short groups a few more), and the cap keeps a long run linear.
+const MAX_GROUPS: usize = 8;
+
+/// The border of a value glued to a letter or digit, or to a group with no separator.
+const GLUED: u8 = b'a';
+
+/// Calls `f` with the groups of every maximal number run in `text[within]`: digit groups
+/// joined by one separator from [`RUN_SEPARATORS`], with an optional leading `+` or a
+/// parenthesized first group (`(02) 123-4567`).
+fn number_runs(text: &str, within: Range<usize>, mut f: impl FnMut(&[Group])) {
+    let (b, to) = (text.as_bytes(), within.end);
+    let digit = |i: usize| i < to && b[i].is_ascii_digit();
+    let digits_end = |mut i: usize| {
+        while digit(i) {
+            i += 1;
+        }
+        i
+    };
+    let mut groups = Vec::new();
+    let mut i = within.start;
+    while i < to {
+        let (start, mark) = match b[i] {
+            b'0'..=b'9' => (i, 0),
+            b'+' if digit(i + 1) => (i + 1, b'+'),
+            b'(' => {
+                let end = digits_end(i + 1);
+                if (2..=4).contains(&(end - i - 1)) && end < to && b[end] == b')' {
+                    (i + 1, b'(')
+                } else {
+                    i += 1;
+                    continue;
+                }
+            }
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        groups.clear();
+        groups.push(Group {
+            start,
+            end: digits_end(start),
+            sep: 0,
+            mark,
+        });
+        let mut at = groups[0].outer_end();
+        loop {
+            let (sep, start) = if mark == b'(' && groups.len() == 1 && digit(at) {
+                (0, at)
+            } else if at < to && RUN_SEPARATORS.contains(&b[at]) && digit(at + 1) {
+                (b[at], at + 1)
+            } else {
+                break;
+            };
+            let end = digits_end(start);
+            groups.push(Group {
+                start,
+                end,
+                sep,
+                mark: 0,
+            });
+            at = end;
+        }
+        f(&groups);
+        i = at;
+    }
+}
+
+/// Every group-aligned span of every number run that fully matches a number-shaped kind.
+fn number_candidates(text: &str, out: &mut Vec<Candidate>) {
+    let b = text.as_bytes();
+    let inner = |sep: u8| if sep == 0 { GLUED } else { sep };
+    number_runs(text, 0..text.len(), |g| {
+        let n = g.len();
+        // A letter or digit glued to the run (`abc123-45-6789`) rejects the spans at its ends;
+        // `Tel.` or `ssn_` before it does not.
+        let left_glued = g[0]
+            .outer_start()
+            .checked_sub(1)
+            .is_some_and(|i| b[i].is_ascii_alphanumeric());
+        let right_glued = b
+            .get(g[n - 1].outer_end())
+            .is_some_and(u8::is_ascii_alphanumeric);
+        for i in 0..n {
+            let left = match i {
+                0 if left_glued => GLUED,
+                0 => 0,
+                _ => inner(g[i].sep),
+            };
+            let mut digit_count = 0;
+            for j in i + 1..=n.min(i + MAX_GROUPS) {
+                digit_count += g[j - 1].len();
+                if digit_count > 19 {
+                    break;
+                }
+                let right = if j < n {
+                    inner(g[j].sep)
+                } else if right_glued {
+                    GLUED
+                } else {
+                    0
+                };
+                for (k, &(num, _, rank, borders)) in NUMS.iter().enumerate() {
+                    let fits = |x: u8| x == 0 || borders.contains(&x);
+                    if fits(left) && fits(right) && num_valid(num, text, &g[i..j]) {
+                        out.push(Candidate {
+                            rank,
+                            rule: Rule::Num(k),
+                            range: g[i].outer_start()..g[j - 1].outer_end(),
+                        });
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Whether the groups `g` (a span of one run) have the shape of `num` and pass its check.
+fn num_valid(num: Num, text: &str, g: &[Group]) -> bool {
+    let n = g.len();
+    let len = |k: usize| g[k].len();
+    let group = |k: usize| &text[g[k].start..g[k].end];
+    let lens =
+        |want: &[usize]| n == want.len() && want.iter().enumerate().all(|(k, &l)| len(k) == l);
+    let seps_in = |set: &[u8]| g[1..].iter().all(|x| set.contains(&x.sep));
+    let uniform = |set: &[u8]| seps_in(set) && g[1..].windows(2).all(|w| w[0].sep == w[1].sep);
+    let total: usize = (0..n).map(len).sum();
+    let d = || digits(&text[g[0].start..g[n - 1].end]);
+    let plain = g[0].mark == 0;
+    match num {
+        Num::Card => {
+            let fours = (n == 4 || n == 5)
+                && (0..4).all(|k| len(k) == 4)
+                && (n == 4 || (1..=3).contains(&len(4)));
+            plain
+                && (n == 1 && (13..=19).contains(&total)
+                    || (lens(&[4, 6, 5]) || fours) && uniform(b" -."))
+                && valid_card(&d())
+        }
+        Num::Rrn => plain && (lens(&[13]) || lens(&[6, 7]) && seps_in(b" -")) && valid_kr_rrn(&d()),
+        // shortcut: a bare 9-digit SSN is not detected because order and tracking numbers share
+        // the shape; upgrade with a keyword rule like BankAccount's if one is reported missed.
+        Num::Ssn => plain && lens(&[3, 2, 4]) && uniform(b"- ") && valid_us_ssn(&d()),
+        Num::Account => {
+            plain
+                && (2..=4).contains(&n)
+                && (2..=6).contains(&len(0))
+                && (1..n).all(|k| (2..=8).contains(&len(k)))
+                && seps_in(b"-")
+                && (10..=14).contains(&total)
+                && has_account_keyword(text, g[0].start)
+        }
+        Num::Phone => {
+            let kr_area = |s: &str| {
+                let s = s.as_bytes();
+                s[0] == b'0'
+                    && match s.len() {
+                        2 => s[1] == b'2',
+                        3 => matches!(
+                            (s[1], s[2]),
+                            (b'1', b'0' | b'1' | b'6'..=b'9')
+                                | (b'3'..=b'6', b'1'..=b'5')
+                                | (b'7', b'0')
+                        ),
+                        _ => false,
+                    }
+            };
+            let us_area = |k: usize| group(k).as_bytes()[0] >= b'2';
+            match g[0].mark {
+                b'+' => seps_in(b" -.") && (8..=15).contains(&total),
+                b'(' => {
+                    n == 3
+                        && len(2) == 4
+                        && matches!(g[1].sep, 0 | b' ' | b'-')
+                        && matches!(g[2].sep, b' ' | b'-')
+                        && (kr_area(group(0)) && (3..=4).contains(&len(1))
+                            || len(0) == 3 && len(1) == 3 && us_area(0))
+                }
+                _ => {
+                    let kr = n == 3
+                        && kr_area(group(0))
+                        && (3..=4).contains(&len(1))
+                        && len(2) == 4
+                        && (seps_in(b" -") || len(0) == 3 && seps_in(b"."));
+                    let kr_mobile = n == 1
+                        && (10..=11).contains(&total)
+                        && group(0).starts_with("01")
+                        && kr_area(&group(0)[..3]);
+                    let us = uniform(b"-.")
+                        && (lens(&[3, 3, 4]) && us_area(0)
+                            || lens(&[1, 3, 3, 4]) && group(0) == "1" && us_area(1));
+                    kr || kr_mobile || us
+                }
+            }
+        }
+        Num::Ipv4 => {
+            let b = text.as_bytes();
+            plain
+                && n == 4
+                && seps_in(b".")
+                && (0..4).all(|k| len(k) <= 3 && group(k).parse::<u16>().is_ok_and(|o| o <= 255))
+                && !g[0]
+                    .start
+                    .checked_sub(8)
+                    .is_some_and(|s| b[s..g[0].start].eq_ignore_ascii_case(b"version "))
+        }
+    }
 }
 
 /// `text` with every match in `matches` (sorted, non-overlapping, from [`scan`]) replaced.
@@ -320,11 +696,7 @@ fn luhn(d: &[u8]) -> bool {
     sum.is_multiple_of(10)
 }
 
-fn valid_card(text: &str, r: Range<usize>) -> bool {
-    if !standalone(text, r.clone()) {
-        return false;
-    }
-    let d = digits(&text[r]);
+fn valid_card(d: &[u8]) -> bool {
     if !(13..=19).contains(&d.len()) {
         return false;
     }
@@ -345,14 +717,18 @@ fn valid_card(text: &str, r: Range<usize>) -> bool {
         6 => (prefix(4) == 6011 || prefix(2) == 65) && len >= 16,
         _ => false,
     };
-    known && luhn(&d)
+    known && luhn(d)
 }
 
 fn valid_iban(text: &str, r: Range<usize>) -> bool {
     if !standalone(text, r.clone()) {
         return false;
     }
-    let s: Vec<u8> = text[r].bytes().filter(|b| *b != b' ').collect();
+    let s: Vec<u8> = text[r]
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|b| b.to_ascii_uppercase())
+        .collect();
     if !(15..=34).contains(&s.len()) {
         return false;
     }
@@ -371,13 +747,9 @@ fn valid_iban(text: &str, r: Range<usize>) -> bool {
     rem == 1
 }
 
-fn valid_kr_rrn(text: &str, r: Range<usize>) -> bool {
+fn valid_kr_rrn(d: &[u8]) -> bool {
     // shortcut: RRNs issued since Oct 2020 no longer carry a checksum digit, so they are missed;
     // upgrade when a lower false-positive alternative exists.
-    if !standalone(text, r.clone()) {
-        return false;
-    }
-    let d = digits(&text[r]);
     let month = d[2] * 10 + d[3];
     let day = d[4] * 10 + d[5];
     let max_day = match month {
@@ -393,45 +765,30 @@ fn valid_kr_rrn(text: &str, r: Range<usize>) -> bool {
         && u32::from(d[12]) == (11 - sum % 11) % 10
 }
 
-fn valid_us_ssn(text: &str, r: Range<usize>) -> bool {
-    if !standalone(text, r.clone()) {
-        return false;
-    }
-    let t = &text[r];
-    let (area, group, serial) = (&t[0..3], &t[4..6], &t[7..11]);
-    area != "000" && area != "666" && !area.starts_with('9') && group != "00" && serial != "0000"
+fn valid_us_ssn(d: &[u8]) -> bool {
+    let (area, group, serial) = (&d[0..3], &d[3..5], &d[5..9]);
+    area != [0, 0, 0]
+        && area != [6, 6, 6]
+        && area[0] != 9
+        && group != [0, 0]
+        && serial != [0, 0, 0, 0]
 }
 
 const ACCOUNT_KEYWORDS: &[&str] = &["account", "acct", "a/c", "계좌", "口座", "账户", "账号"];
 
-fn valid_bank_account(text: &str, r: Range<usize>) -> bool {
-    if !standalone(text, r.clone()) || !(10..=14).contains(&digits(&text[r.clone()]).len()) {
-        return false;
+/// An account keyword within the 40 characters before `start`, on the same line.
+fn has_account_keyword(text: &str, start: usize) -> bool {
+    // 40 characters fit in 160 bytes; looking no further keeps a long line linear.
+    let mut from = start.saturating_sub(160);
+    while !text.is_char_boundary(from) {
+        from += 1;
     }
-    let window: String = text[..r.start]
-        .chars()
-        .rev()
-        .take(20)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect::<String>()
-        .to_lowercase();
+    let line = &text[from..start];
+    let line = &line[line.rfind('\n').map_or(0, |i| i + 1)..];
+    let cut = line.char_indices().rev().nth(39).map_or(0, |(i, _)| i);
+    let window = line[cut..].to_lowercase();
     ACCOUNT_KEYWORDS.iter().any(|k| window.contains(k))
 }
-
-fn valid_e164(text: &str, r: Range<usize>) -> bool {
-    standalone(text, r.clone()) && (8..=15).contains(&digits(&text[r]).len())
-}
-
-fn valid_ipv4(text: &str, r: Range<usize>) -> bool {
-    standalone(text, r.clone())
-        && !text[..r.start].to_ascii_lowercase().ends_with("version ")
-        && text[r]
-            .split('.')
-            .all(|o| o.parse::<u16>().is_ok_and(|n| n <= 255))
-}
-
 fn valid_ipv6(text: &str, r: Range<usize>) -> bool {
     let t = &text[r.clone()];
     standalone(text, r)
@@ -894,7 +1251,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fixed in the next commit"]
     fn red_team_values_are_found() {
         let failures: Vec<String> = red_team_cases()
             .into_iter()
@@ -907,7 +1263,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fixed in the next commit"]
     fn overlapping_values_leak_nothing() {
         let token = &MIX[..32];
         for (text, secrets) in [
@@ -928,6 +1283,44 @@ mod tests {
             for s in secrets {
                 assert!(!masked.contains(s), "{text:?} leaks {s:?}: {masked:?}");
             }
+        }
+    }
+
+    #[test]
+    fn folded_text_reports_original_byte_ranges() {
+        let (phone, card) = (
+            "０１０-１２３４-５６７８",
+            "4111\u{a0}1111\u{a0}1111\u{a0}1111",
+        );
+        let text = format!("전화 {phone}, 카드 {card} 끝");
+        let found = scan(&text);
+        assert_eq!(
+            found
+                .iter()
+                .map(|m| (m.kind, &text[m.range.clone()]))
+                .collect::<Vec<_>>(),
+            vec![(Phone, phone), (CreditCard, card)]
+        );
+    }
+
+    #[test]
+    fn everyday_numbers_stay_unflagged() {
+        for text in [
+            "Released on 2024-01-15.",
+            "Released on 2024.01.15.",
+            "Meeting at 12:30:45 today.",
+            "Section 1.2.3.4.5 applies.",
+            "Windows v10.0.19041.1 installed.",
+            "Order ORD-2024-000123 shipped.",
+            "Tracking 123456789012 updated.",
+            "ISBN 978-3-16-148410-0 is listed.",
+            "Commit 9fceb02d0ae598e95dc970b74767f19372d61af8 merged.",
+            "Id 123e4567-e89b-12d3-a456-426614174000 stored.",
+            "See page 12/34.",
+            "Total 1,234,567 won.",
+            "Order 123456789 placed.",
+        ] {
+            assert_eq!(scan(text), vec![], "{text:?}");
         }
     }
 
