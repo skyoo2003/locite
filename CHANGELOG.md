@@ -4,6 +4,20 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-06
+
+### Added
+
+- Changes in the library: see which documents are new, changed, renamed, or deleted in the past 7 or 30 days, in every folder or one. **Mark This Point…** saves a named snapshot to compare against later. A deleted document keeps no path or content, only that it was deleted. Search with `changed:7d` or `changed:<snapshot>` to keep only those documents.
+- Compare in the library: see what 2 to 5 documents say about one question, one column a document, each with its modified date and its top passages as citations. In quick search, mark results with ⌘X or ⌘-click and press Shift+Return, or type `/compare <question>` to compare the top documents. With the answer model installed, each column gets a summary and the view notes how the documents differ. Every sentence cites a passage, like answers. **Copy All Citations** goes through the same check before copying.
+- Revisions of one document (`report.docx`, `report (1).docx`, `report_final_v2.docx`) fold into one library result when their content is nearly the same.
+
+### Security
+
+- Copying a citation now checks and masks the section heading too, not only the excerpt. The file name and page stay as they are, so a masked copy still leads to its source.
+- Answer results, which hold excerpts and relative paths, go only to the quick-search window instead of every window.
+- A database error no longer quotes SQL or search terms in its message, which could reach the log.
+
 ## [0.1.3] - 2026-12-05
 
 ### Added
@@ -73,7 +87,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/skyoo2003/locite/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/skyoo2003/locite/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/skyoo2003/locite/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/skyoo2003/locite/compare/v0.1.0...v0.1.1
