@@ -1727,3 +1727,20 @@ ADR-043 gated answers on one number, the reranker's top logit at −4.5. It had 
 
 - `has_evidence`, `MIN_RERANK_LOGIT`, and `ColumnStatus` are gone; `CompareColumn.evidence` replaces `status`.
 - The eval sets are small (19 no-answer queries) and the thresholds sit close to single queries on both sides. Recalibrate with the command above when the reranker, embedding model, or chunking changes.
+
+## ADR-049. ConflictDetector: differing number-and-unit values between Compare columns
+
+- Date: 2026-12-06
+- Status: Accepted
+
+### Decision
+
+- `synthesizer::mentions` reads percentages, money (USD, EUR, GBP, JPY, KRW), durations (hour to year), and full dates in English and Korean. Section labels (`Section 12`, `제12조`, `§12`), ranges, years alone, dates without a year, and qualified units ("business days") are not mentions. Units must match exactly; nothing is converted.
+- `conflicts_between(a, b)` is pure: two chunk texts are compared only when their Dice similarity over content terms (digits, stopwords, filler words, and the mentions' own words removed) is at least 0.4. A pair of one unit conflicts when each value is missing from the other text, the four content terms on each side of the values share at least one term, and the term next to one value appears in the other text.
+- Compare checks the top two hits of every column with hits against those of every other document, keeps at most three flags, most similar first, and fills `CompareResult.conflicts` with `ConflictFlag { unit, a, b, aiChecked }`. Each side carries its chunk, citation number, a ~200-character excerpt, and the value's UTF-16 range in it.
+- With the answer model installed, each flag goes to `verdict`, which asks for one word, YES, NO, or UNSURE, from both excerpts (defanged) and stops after the first word. Only YES is kept. The verdict is a classification and never shown as text, so rule 7 does not apply. Without the model every flag is kept, unchecked.
+
+### Consequences
+
+- The rules favor precision: paraphrases below 0.4 similarity, values written only in words, and one-sided differences ("license €5,000, support €1,000" against "support €1,000") are not flagged.
+- The verdict prompt has not been measured on Phi-4-mini.

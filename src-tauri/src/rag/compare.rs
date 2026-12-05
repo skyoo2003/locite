@@ -6,12 +6,16 @@
 //! differ, both kept only when the answer [`Validator`](super::synthesizer::Validator) passes
 //! them (absolute rule 7). Calls block; run them in `spawn_blocking`.
 
+use std::ops::Range;
+
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use super::error::RagError;
 use super::hybrid::{SearchHit, SearchMode, SearchService};
-use super::synthesizer::{self, AnswerSentence, EvidenceLevel, Llm};
+use super::synthesizer::{
+    self, AnswerSentence, ConflictFlag, ConflictSide, EvidenceLevel, Llm, Verdict,
+};
 use super::vector_store::SearchFilter;
 use crate::storage::db::{Db, DocId};
 
@@ -21,6 +25,9 @@ const HITS_PER_DOC: usize = 2;
 /// Hits read to pick documents when the caller names none. `PER_DOC` caps each at 3, so this
 /// reaches at least 7 documents when the library has them.
 const PICK_POOL: usize = 20;
+/// Top hits of each found document checked for conflicting values.
+const CONFLICT_HITS: usize = 2;
+pub const MAX_CONFLICTS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -67,8 +74,9 @@ pub struct CompareResult {
     /// Checked sentences on how the documents differ; citations are chunk ids of the columns'
     /// hits. Empty without the answer model or with fewer than two documents found.
     pub diff_notes: Vec<AnswerSentence>,
-    /// Always empty until the conflict detector (UC-06) exists.
-    pub conflicts: Vec<AnswerSentence>,
+    /// Values of one unit that differ between similar hits of two documents, most similar
+    /// first, at most `MAX_CONFLICTS`. With the answer model, only those it confirmed.
+    pub conflicts: Vec<ConflictFlag>,
     /// The answer model is installed and a `Weak` column was not summarized, because the
     /// caller did not ask anyway: the UI offers "Summarize Anyway".
     pub weak_skipped: bool,
@@ -186,13 +194,77 @@ pub fn compare(
 
     let weak_skipped =
         llm.is_some() && !anyway && columns.iter().any(|c| c.evidence == EvidenceLevel::Weak);
+    let conflicts = conflicts(db, &columns, llm, cancel)?;
     Ok(CompareResult {
         query: query.to_owned(),
         columns,
         diff_notes,
-        conflicts: Vec::new(),
+        conflicts,
         weak_skipped,
     })
+}
+
+/// Conflicting values between the top hits of different found documents (UC-06).
+fn conflicts(
+    db: &Db,
+    columns: &[CompareColumn],
+    llm: Option<&dyn Llm>,
+    cancel: &CancellationToken,
+) -> Result<Vec<ConflictFlag>, RagError> {
+    // (doc id, citation, chunk id, text)
+    let mut chunks = Vec::new();
+    for col in columns.iter().filter(|c| !c.hits.is_empty()) {
+        let top = &col.hits[..col.hits.len().min(CONFLICT_HITS)];
+        let hits: Vec<SearchHit> = top.iter().map(|c| c.hit.clone()).collect();
+        for s in synthesizer::sources(db, &hits)? {
+            if let Some(c) = top.iter().find(|c| c.hit.chunk_id == s.chunk_id.0) {
+                chunks.push((col.doc.doc_id, c.citation, s.chunk_id.0, s.text));
+            }
+        }
+    }
+    let side = |(doc_id, citation, chunk_id, text): &(i64, u32, i64, String),
+                span: &Range<usize>| {
+        let (excerpt, value) = synthesizer::excerpt(text, span);
+        ConflictSide {
+            chunk_id: *chunk_id,
+            doc_id: *doc_id,
+            citation: *citation,
+            excerpt,
+            value,
+        }
+    };
+    let mut found = Vec::new();
+    for (i, a) in chunks.iter().enumerate() {
+        for b in chunks[i + 1..].iter().filter(|b| b.0 != a.0) {
+            let (sim, pairs) = synthesizer::scored_conflicts(&a.3, &b.3);
+            for (x, y) in pairs {
+                let flag = ConflictFlag {
+                    unit: x.unit,
+                    a: side(a, &x.span),
+                    b: side(b, &y.span),
+                    ai_checked: false,
+                };
+                found.push((sim, flag));
+            }
+        }
+    }
+    found.sort_by(|p, q| q.0.total_cmp(&p.0));
+    found.truncate(MAX_CONFLICTS);
+    let mut out = Vec::new();
+    for (_, mut flag) in found {
+        match llm {
+            None => out.push(flag),
+            Some(llm) => {
+                if synthesizer::verdict(llm, &flag.a.excerpt, &flag.b.excerpt, cancel)?
+                    == Verdict::Yes
+                {
+                    flag.ai_checked = true;
+                    out.push(flag);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The name of a document no chunk matched, if it is still indexed in an enabled folder.
@@ -224,6 +296,7 @@ mod tests {
     use crate::rag::embedder::FakeEmbedder;
     use crate::rag::hybrid::tests::add_doc;
     use crate::rag::hybrid::NoopReranker;
+    use crate::rag::synthesizer::{TimeUnit, Unit};
     use crate::storage::db::tests::temp_db;
 
     /// Three contracts that differ in notice period and payment terms; only gamma has a
@@ -369,8 +442,88 @@ mod tests {
             .iter()
             .all(|c| c.evidence == EvidenceLevel::Strong));
         assert!(r.columns.iter().all(|c| c.summary.is_none()));
-        assert!(r.diff_notes.is_empty() && r.conflicts.is_empty());
+        assert!(r.diff_notes.is_empty());
         assert!(!r.weak_skipped, "nothing to summarize with");
+    }
+
+    #[test]
+    fn differing_values_across_documents_are_flagged_with_their_cited_hits() {
+        let (_dir, db, [alpha, beta, gamma]) = contracts();
+        let r = run(&db, "termination notice", Some(&[alpha, beta, gamma]), None);
+        assert_eq!(r.conflicts.len(), MAX_CONFLICTS);
+        let cited: Vec<&CitedHit> = r.columns.iter().flat_map(|c| &c.hits).collect();
+        for f in &r.conflicts {
+            assert_eq!(f.unit, Unit::Duration(TimeUnit::Day));
+            assert_ne!(f.a.doc_id, f.b.doc_id);
+            assert!(!f.ai_checked);
+            for side in [&f.a, &f.b] {
+                let units: Vec<u16> = side.excerpt.encode_utf16().collect();
+                let value = String::from_utf16(&units[side.value.0..side.value.1]).unwrap();
+                assert!(value.ends_with(" days"), "{value}");
+                let hit = cited.iter().find(|h| h.citation == side.citation).unwrap();
+                assert_eq!(
+                    (hit.hit.chunk_id, hit.hit.doc_id),
+                    (side.chunk_id, side.doc_id)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn values_that_differ_within_one_document_are_not_flagged() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/notes", "notes").unwrap();
+        let e = FakeEmbedder;
+        let one = add_doc(
+            &db,
+            f,
+            "one.txt",
+            &[
+                "Termination needs 30 days written notice.",
+                "Termination needs 60 days written notice.",
+            ],
+            &e,
+        );
+        let two = add_doc(&db, f, "two.txt", &["Termination needs a board vote."], &e);
+        let r = run(&db, "termination notice", Some(&[one.0, two.0]), None);
+        assert!(r.columns.iter().all(|c| c.evidence != EvidenceLevel::None));
+        assert_eq!(r.columns[0].hits.len(), 2);
+        assert!(r.conflicts.is_empty(), "{:?}", r.conflicts);
+    }
+
+    /// Confirms a conflict only when both excerpts are about termination.
+    struct Judge;
+
+    impl Llm for Judge {
+        fn count_tokens(&self, text: &str) -> Result<usize, RagError> {
+            Ok(text.len() / 4)
+        }
+        fn generate(
+            &self,
+            _: &str,
+            user: &str,
+            _: &CancellationToken,
+            on_text: &mut dyn FnMut(&str) -> ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            let yes = user.matches("terminate").count() == 2;
+            let _ = on_text(if yes { "YES" } else { "NO" });
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn with_the_answer_model_only_confirmed_conflicts_are_kept() {
+        let (_dir, db, [alpha, beta, gamma]) = contracts();
+        let r = run(
+            &db,
+            "termination notice",
+            Some(&[alpha, beta, gamma]),
+            Some(&Judge),
+        );
+        assert_eq!(r.conflicts.len(), 2, "the payment pair was not confirmed");
+        assert!(r.conflicts.iter().all(|f| f.ai_checked
+            && f.a.excerpt.contains("terminate")
+            && f.b.excerpt.contains("terminate")));
     }
 
     #[test]
