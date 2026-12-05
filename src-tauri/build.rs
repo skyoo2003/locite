@@ -20,6 +20,7 @@ const COMMANDS: &[&str] = &[
     "parse_filter",
     "suggest_filters",
     "changes_since",
+    "compare",
     "list_snapshots",
     "mark_snapshot",
     "run_palette_command",

@@ -30,6 +30,8 @@ pub enum RagError {
     Llm,
     #[error("answer cancelled")]
     Cancelled,
+    #[error("document is gone or its folder is off")]
+    DocumentGone,
 }
 
 /// Messages never carry paths, URLs, or hosts.

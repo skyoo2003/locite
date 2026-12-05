@@ -57,6 +57,8 @@ pub enum ErrorCode {
     AnswerFailed,
     /// A snapshot name is empty, longer than 80 characters, or has quotes.
     SnapshotNameInvalid,
+    /// Compare was given fewer than 2 or more than 5 documents, or one twice.
+    CompareDocsInvalid,
 }
 
 impl AppError {
