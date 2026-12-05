@@ -4,6 +4,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-05
+
 ### Added
 
 - Questions in quick search: press Tab, type a question, and press Return. A local model (Phi-4-mini-instruct, installed from Settings > Models) answers from the top results, and every sentence cites them. Uncited sentences are never shown, and a weak match answers "Not found in the provided local documents" without running the model.
@@ -71,7 +73,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/skyoo2003/locite/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/skyoo2003/locite/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/skyoo2003/locite/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/skyoo2003/locite/releases/tag/v0.1.0
