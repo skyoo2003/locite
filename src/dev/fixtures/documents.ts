@@ -523,5 +523,6 @@ export function compareFixture(
 					]
 				: [],
 		conflicts: [],
+		weakSkipped: false,
 	};
 }

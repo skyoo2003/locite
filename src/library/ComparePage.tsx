@@ -35,6 +35,7 @@ import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { EvidenceLevel } from "../ui/EvidenceLevel";
 import { KeyboardShortcut, accelKeys } from "../ui/KeyboardShortcut";
 import { NotFoundState } from "../ui/NotFoundState";
 import { Popover } from "../ui/Popover";
@@ -79,8 +80,11 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 		(e) => setActionError(t(searchErrorKey(e))),
 	);
 
-	const compare = useCallback(async (r: CompareRequest) => {
+	const last = useRef<CompareRequest | null>(null);
+	/** `anyway`: also summarize documents with weak evidence. */
+	const compare = useCallback(async (r: CompareRequest, anyway = false) => {
 		const id = ++gen.current;
+		last.current = r;
 		setRun({ kind: "running" });
 		setActive(0);
 		setActionError(null);
@@ -90,7 +94,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 				docIds: r.docIds,
 				filter: r.filter || null,
 				utcOffsetMinutes: -new Date().getTimezoneOffset(),
-				summarizeAnyway: false,
+				summarizeAnyway: anyway,
 			});
 			if (gen.current !== id) return;
 			// From quick search, ←→ work at once; typing a new question keeps the field.
@@ -255,10 +259,26 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 								count: result.columns.length,
 							})}
 						</Text>
+						{result.weakSkipped && (
+							<Banner
+								tone="warning"
+								action={
+									<Button
+										size="small"
+										onClick={() =>
+											last.current && void compare(last.current, true)
+										}
+									>
+										{t("ask.summarizeAnyway")}
+									</Button>
+								}
+							>
+								{t("compare.weak")}
+							</Banner>
+						)}
 						{notes.length > 0 && (
 							<p className="compare-notes">
-								<AiLabel label={t("compare.aiNotes")} />{" "}
-								{notes}
+								<AiLabel label={t("compare.aiNotes")} /> {notes}
 							</p>
 						)}
 						{conflicts.length > 0 && (
@@ -354,6 +374,10 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 												{t("card.modified", { date })}
 											</Text>
 										)}
+										<EvidenceLevel
+											level={col.evidence}
+											label={t(`evidence.${col.evidence}`)}
+										/>
 									</header>
 									{col.evidence === "none" ? (
 										<NotFoundState title={t("answer.notFound")} />
@@ -361,8 +385,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 										<>
 											{summary.length > 0 && (
 												<p className="compare-notes">
-													<AiLabel label={t("compare.aiSummary")} />{" "}
-													{summary}
+													<AiLabel label={t("compare.aiSummary")} /> {summary}
 												</p>
 											)}
 											<ol className="compare-hits">

@@ -126,3 +126,43 @@ it("shows how to start when nothing was asked", () => {
 	expect(screen.getByText("Compare documents side by side")).toBeTruthy();
 	expect(calls("compare")).toEqual([]);
 });
+
+it("shows each column's evidence level and summarizes weak documents only when asked anyway", async () => {
+	const f = baseFixture();
+	const real = f.compare;
+	let asked = 0;
+	f.compare = (q, ids) => {
+		const r = real(q, ids);
+		if (asked++ > 0) return r;
+		const columns = r.columns.map((c, i) =>
+			i === 1 ? { ...c, evidence: "weak" as const, summary: null } : c,
+		);
+		return { ...r, columns, weakSkipped: true };
+	};
+	installMockIpc("main", f);
+	const internals = (
+		window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } }
+	).__TAURI_INTERNALS__;
+	invoke = vi.spyOn(internals, "invoke");
+	const user = userEvent.setup();
+	render(<ComparePage request={request()} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	expect(
+		columns().map((c) => c.querySelector(".evidence")?.textContent),
+	).toEqual(["Strong evidence", "Weak evidence", "Strong evidence"]);
+	expect(screen.getByText(/only partly match the question/)).toBeTruthy();
+
+	await user.click(screen.getByRole("button", { name: "Summarize Anyway" }));
+	await waitFor(() =>
+		expect(screen.queryByText(/only partly match the question/)).toBeNull(),
+	);
+	expect(
+		calls("compare").map(
+			(a) => (a as { summarizeAnyway: boolean }).summarizeAnyway,
+		),
+	).toEqual([false, true]);
+	expect(calls("compare")[1]).toMatchObject({
+		query: "termination notice period",
+		docIds: null,
+	});
+});
