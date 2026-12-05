@@ -2,6 +2,8 @@
 // 30 synthetic documents for the UI harness. Invented text only: no real content, names, or paths.
 import type { CompareColumn } from "../../ipc/CompareColumn";
 import type { CompareResult } from "../../ipc/CompareResult";
+import type { ConflictFlag } from "../../ipc/ConflictFlag";
+import type { ConflictSide } from "../../ipc/ConflictSide";
 import type { ExpandedContext } from "../../ipc/ExpandedContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
 import type { DocChange } from "../../ipc/DocChange";
@@ -522,7 +524,31 @@ export function compareFixture(
 						},
 					]
 				: [],
-		conflicts: [],
+		conflicts: dayConflicts(found),
 		weakSkipped: false,
 	};
+}
+
+/** As `synthesizer::conflicts_between` on these contracts: each pair of found columns whose
+ * "N days" differ, at most 3, unchecked (no answer model in the harness). */
+function dayConflicts(found: CompareColumn[]): ConflictFlag[] {
+	const side = (c: CompareColumn): ConflictSide | null => {
+		const top = c.hits[0];
+		const m = top && /\d+ days/.exec(top.hit.snippet);
+		return top && m
+			? {
+					chunkId: top.hit.chunkId,
+					docId: c.doc.docId,
+					citation: top.citation,
+					excerpt: top.hit.snippet,
+					value: [m.index, m.index + m[0].length],
+				}
+			: null;
+	};
+	const sides = found.map(side).filter((x): x is ConflictSide => x !== null);
+	return sides
+		.flatMap((a, i) => sides.slice(i + 1).map((b) => [a, b] as const))
+		.filter(([a, b]) => a.excerpt.slice(...a.value) !== b.excerpt.slice(...b.value))
+		.slice(0, 3)
+		.map(([a, b]) => ({ unit: { duration: "day" }, a, b, aiChecked: false }));
 }

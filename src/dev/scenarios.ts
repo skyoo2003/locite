@@ -740,6 +740,18 @@ export const SCENARIOS: Scenario[] = [
 		"Compare: “termination notice period” across three contracts, a source in each column",
 		null,
 	),
+	{
+		...compareScenario(
+			"compare-conflicts",
+			"Compare: the possible-conflict sheet, notice periods side by side with the values marked",
+			null,
+		),
+		steps: [
+			{ wait: ".compare-column[data-evidence]" },
+			{ click: ".compare-conflict-badge" },
+			{ wait: ".compare-conflict-pair" },
+		],
+	},
 	compareScenario(
 		"compare-not-found",
 		"Compare: one of the three marked documents says nothing on the question",
