@@ -388,12 +388,20 @@ fn quote(head: &str, excerpt: &str) -> CopyText {
 }
 
 /// `[file name, p.X] "excerpt"`, with the section path in place of a missing page. The excerpt is
-/// the chunk's start, whitespace collapsed, cut at `SNIPPET_CHARS` chars.
+/// the chunk's start, whitespace collapsed, cut at `SNIPPET_CHARS` chars. A PII value across the
+/// cut is kept whole, so the copy guard sees and masks all of it; the excerpt can then run past
+/// `SNIPPET_CHARS` by the rest of that value.
 pub fn citation(d: &ChunkDetail) -> CopyText {
     let text = collapse(&d.text);
-    let excerpt = match text.char_indices().nth(SNIPPET_CHARS) {
-        Some((cut, _)) => format!("{}…", text[..cut].trim_end()),
-        None => text,
+    let cut = text.char_indices().nth(SNIPPET_CHARS).map(|(cut, _)| {
+        pii_guard::scan(&text)
+            .into_iter()
+            .find(|m| m.range.start < cut && cut < m.range.end)
+            .map_or(cut, |m| m.range.end)
+    });
+    let excerpt = match cut {
+        Some(cut) if cut < text.len() => format!("{}…", text[..cut].trim_end()),
+        _ => text,
     };
     quote(&head(d, d.page, d.page), &excerpt)
 }
@@ -584,7 +592,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fixed in the next commit"]
     fn a_value_across_the_excerpt_cut_is_copied_whole_and_masked() {
         use crate::security::pii_guard::{mask, MaskStyle};
         // Each pad leaves the value starting 11–13 chars before the cut.
