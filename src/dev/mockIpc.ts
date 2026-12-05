@@ -305,9 +305,9 @@ function handlers(f: Fixture): Commands {
 					: [],
 			),
 		run_palette_command: ({ command }) => {
-			if (command.kind === "air_gap") {
-				settings({ airGap: command.on });
-				void emit("settings://air-gap", command.on);
+			if (command.kind === "air_gap_on") {
+				settings({ airGap: true });
+				void emit("settings://air-gap", true);
 			}
 			return null;
 		},

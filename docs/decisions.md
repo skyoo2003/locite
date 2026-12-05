@@ -564,7 +564,7 @@ Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml
 ## ADR-017. Model manager, built-in catalog, and Hugging Face CDN redirects
 
 - Date: 2026-11-24
-- Status: Accepted (changes absolute rule 2; needs the GOVERNANCE.md issue and comment period before merge)
+- Status: Accepted (changes absolute rule 2 under GOVERNANCE.md step 2)
 - Amends: ADR-003 (no redirects), ADR-009 (body reads were not covered)
 
 ### Context
@@ -700,7 +700,7 @@ None. New features on existing crates: `objc2-foundation` (`NSCalendar`, `NSDate
 ## ADR-022. Signed updates through net::Client
 
 - Date: 2026-11-25
-- Status: Accepted by the lead maintainer (changes absolute rule 2; needs the GOVERNANCE.md issue and comment period before merge)
+- Status: Accepted by the lead maintainer (changes absolute rule 2 under GOVERNANCE.md step 2)
 - Amends: ADR-003 (UpdateCheck host), ADR-017 (UpdateCheck gets no redirect host)
 - Number: ADR-021 is taken by the release pipeline on a parallel branch.
 
@@ -1107,7 +1107,7 @@ Three requests from the lead maintainer. With Air-Gap ON, only the first-run mod
 ## ADR-034. Remove the self-reported supporter flag
 
 - Date: 2026-11-30
-- Status: Accepted by the lead maintainer, pending the GOVERNANCE.md step 2 comment period
+- Status: Accepted by the lead maintainer (issue #84)
 - Supersedes: the supporter parts of ADR-020
 
 ### Context
@@ -1592,3 +1592,93 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - Retrying shorter IBAN spans and accepting lowercase each add about a 1-in-97 chance that a lucky string passes mod-97, for example a lowercase 32-character hex hash that happens to start with two letters and two digits. That masks more, not less.
 - A long mixed-case identifier with a digit can pass the generic key rule. That fails safe: the cost is extra masking.
 - The false-positive rate is for this synthetic table, not for real documents.
+
+## ADR-045. Governance changes need an approved issue, with no waiting period
+
+- Date: 2026-12-05
+- Status: Accepted by the lead maintainer
+- Supersedes: the 7-day comment period of GOVERNANCE.md step 2, and `scripts/check-governance.sh` (#100)
+
+### Context
+
+GOVERNANCE.md step 2 used to ask for an issue open for comment for at least 7 days before a change to an absolute rule, `LICENSE`, `GOVERNANCE.md`, or the funding model could merge. #85 changed absolute rule 8 two hours after its issue #84 opened. #100 then added a CI job that failed such a pull request until it referenced an issue at least 7 days old. Eleven hours later, #101 removed that job and the 7-day period, inside a docs pull request that referenced no issue. The project has one maintainer, so nobody else was waiting to comment, and the wait only delayed merges the lead maintainer had already decided.
+
+### Decision
+
+- A change to an absolute rule, `LICENSE`, `GOVERNANCE.md`, or the funding model still needs an issue and the lead maintainer's approval. There is no waiting period. The pull request can merge once its issue is approved.
+- The pull request template has a governance checkbox. Its **Why** section links the approved issue.
+- No CI job checks this. The issue and approval are a review step, like the rest of the absolute-rule review.
+- ADR-017, ADR-022, and ADR-034 no longer say they wait for a comment period.
+
+### Consequences
+
+- A governance change can land the day it is approved, and the issue still records why it was made.
+- Nothing stops a pull request that skips the issue except review. Revisit a CI check if the project gains maintainers who need time to comment.
+
+## ADR-046. Security review of 2026-11-30 to 2026-12-05: answer copies, disabled folders, links during a lift, the popup's Air-Gap command
+
+- Date: 2026-12-05
+- Status: Accepted
+- Review: `96d9797^..96fdb69` (#72 to #109) against the absolute rules
+- Amends: ADR-027 (quick-search commands), ADR-032 (Help links, disabled folders), ADR-044 (copy path)
+
+### Context
+
+The weekly review found these problems:
+
+1. `commit_copy` and `preview_copy` copied an answer sentence whose citations no longer resolved. `answer_citation` dropped each unresolved citation and kept the sentence. After a reindex, which gives chunks new ids, a copied answer had no citations. The webview could also send a sentence with none. That broke absolute rule 7 on the clipboard.
+2. `chunk_details` did not check `folders.enabled`, so `preview_copy` returned the text of a disabled folder's chunk to the webview. ADR-032 accepted this for `copy_citation` because its text only reached the clipboard.
+3. While a lift ran (ADR-033), a Help or sponsor link opened the external browser even with Air-Gap saved ON, because the link read the in-memory mode.
+4. The quick-search popup, which renders document text, could turn Air-Gap OFF and save it through `run_palette_command`.
+5. `pii_guard` held the crate's only `expect` outside tests, on its constant regexes.
+6. `copy_text` added two `u32` context counts from the webview. In a debug build, a large value panicked.
+7. The English not-found text said "your local documents", not rule 7's "the provided local documents".
+
+### Decisions
+
+1. **An answer copy needs a citation on every sentence.** `copy_text` returns `source_not_found` when any sentence has no citation that resolves.
+2. **`chunk_details` keeps only enabled folders**, as `expand_context` and search do. Every caller (search details, answer sources, copies) now sees the same set.
+3. **Links read the saved mode.** `AirGapGuard::saved_on(db)` reads the saved row (unreadable means ON). The end of a lift uses it too. `desktop::air_gap_on`, `open_airgap_guide`, and `open_sponsor` decide between browser and QR code with it.
+4. **The popup can turn Air-Gap on but not off.** `PaletteCommand` has `AirGapOn` and `AirGapSettings` in place of `AirGap { on }`. With Air-Gap ON, the "/" command is "Air-Gap Settings…" and opens Settings › Privacy.
+5. **`pii_guard::scan` returns `Result`.** A pattern that fails to compile gives `SecurityError::PiiPatterns`, and `preview_copy` and `commit_copy` fail. No copy goes out unscanned.
+6. **`copy_text` compares each count with zero** instead of adding them.
+7. The English `answer.notFound` text, the site, the design doc, and the changelog say "Not found in the provided local documents".
+
+Each decision except 3 has a test that failed first. The test for 3 would have opened the real browser before the fix, so it ran only after it. It asserts that the lift leaves `is_enabled()` false, the value the old code read.
+
+### Confirmed, no change
+
+- The `release-update` environment has no required reviewer. ADR-021 already accepts this: `sign-update` needs `sign`, whose `release` environment needs approval, and only admins can push `v*` tags.
+
+### Not changed
+
+- `Llama` checks the GGUF's sha256 before llama.cpp maps the file again, so a file swapped between the two is not caught. Swapping it needs write access to the app's data folder, which already holds the database and the other models.
+- Lindera's build-time dictionary download and the redistribution of `mmarco-mMiniLMv2-L12-H384-v1` are decided in ADR-047.
+
+## ADR-047. Release the keyword dictionaries' sources, and keep mmarco out of the offline kit
+
+- Date: 2026-12-05
+- Status: Accepted by the lead maintainer
+- Amends: ADR-036 and ADR-039 (dictionary download), ADR-040 (mmarco is `redistributable`)
+
+### Context
+
+ADR-046's review left two items open.
+
+1. Lindera's build scripts download the three keyword dictionaries (ADR-036, ADR-039). The source archive of a tag therefore does not build without the network, and a release does not carry everything its binary was built from. Absolute rule 10 asks that the public repository be the complete source of every official build.
+2. `mmarco-mMiniLMv2-L12-H384-v1` is Apache-2.0 by its model card, but it was trained on mMARCO, a translation of MS MARCO, whose terms allow non-commercial research use only. The catalog marked it `redistributable`.
+
+### Decisions
+
+1. **The release builds the dictionaries from source, and uploads those sources.** The `build` job sets `LINDERA_BUILD_DICTIONARY_FROM_SOURCE=1` and `LINDERA_BUILD_DICTIONARY_CACHE_DIR`. Lindera downloads mecab-ko-dic, mecab-ipadic, and mecab-jieba into that folder, checks each against the SHA-256 pinned in its crate, and builds from it. The job packs the three archives as `locite-X.Y.Z-dictionaries.tar.gz`. That asset goes into `SHA256SUMS` and gets a provenance attestation like the others. With it unpacked into a folder and the same two variables set, the source archive builds the same dictionaries offline (`docs/building.md`). CI keeps Lindera's prebuilt dictionaries, which are faster to fetch.
+2. **mmarco is not redistributable.** `models/catalog.json` marks it `redistributable: false`, so the offline kit never ships it, even if the kit someday takes rerankers. Today the kit holds only embedding models, so its contents do not change. The app still downloads mmarco from huggingface.co on the user's click, where its authors publish it. It stays the default reranker (ADR-040).
+
+### Verification
+
+Measured on this Mac. A build of `lindera` with the two variables downloaded the three archives into the cache folder and kept them there. A second build used only those three archives, after removing the built dictionaries and pointing both mirror variables at `http://127.0.0.1:9`, an address that refuses every download. It succeeded, and the analyzer tests passed against the dictionaries built from source.
+
+### Consequences
+
+- A release build builds the dictionaries itself instead of unpacking prebuilt ones. `cargo build -p lindera` took 39 s on this Mac with the download.
+- A Lindera upgrade changes the archive names and pins in its crates, and the release picks them up without a change here.
+- Crates, npm packages, and PDFium still download at build time from their pinned sources. This ADR covers only the data that the build scripts of a dependency fetched.

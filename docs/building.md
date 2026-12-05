@@ -27,12 +27,16 @@ git checkout vX.Y.Z
 Then:
 
 ```sh
+mkdir dictionaries && tar xzf locite-X.Y.Z-dictionaries.tar.gz -C dictionaries
+export LINDERA_BUILD_DICTIONARY_FROM_SOURCE=1 LINDERA_BUILD_DICTIONARY_CACHE_DIR="$PWD/dictionaries"
 pnpm install --frozen-lockfile
 bash scripts/fetch-pdfium.sh   # pinned PDFium, SHA-256 checked; the app itself never downloads it
 pnpm tauri build --bundles app --target aarch64-apple-darwin
 bash scripts/sign-macos.sh src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Locite.app
 bash scripts/check-signatures.sh src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Locite.app
 ```
+
+The keyword index embeds three dictionaries (mecab-ko-dic, mecab-ipadic, mecab-jieba), which Lindera builds from their source archives. `locite-X.Y.Z-dictionaries.tar.gz` holds the archives the release was built from, and Lindera uses each one only if it matches the SHA-256 pinned in its crate. With the two variables above, cargo builds the dictionaries from those files instead of downloading them ([ADR-047](decisions.md)). Without them, Lindera downloads its prebuilt dictionaries from its GitHub release.
 
 `sign-macos.sh` ad-hoc signs every library and then the app, the same steps the release workflow runs with its certificate. Add an output folder (`sign-macos.sh <App.app> out`) to get the DMG and the updater archive too. For a development build with reload, run `pnpm tauri dev` instead.
 

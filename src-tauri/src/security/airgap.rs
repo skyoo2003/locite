@@ -89,8 +89,7 @@ impl Drop for Lift<'_> {
         let mut lifts = lock(&self.guard.toggle);
         *lifts -= 1;
         if *lifts == 0 {
-            let saved = self.db.setting(SETTING).ok().flatten();
-            self.guard.store(saved.as_deref() != Some("0"));
+            self.guard.store(AirGapGuard::saved_on(self.db));
         }
     }
 }
@@ -120,6 +119,12 @@ impl AirGapGuard {
             in_flight: Mutex::new(0),
             drained: Condvar::new(),
         })
+    }
+
+    /// The mode the user saved, which a [`Lift`] never changes. Decides whether a link opens
+    /// the browser or shows its QR code. An unreadable setting means ON.
+    pub fn saved_on(db: &Db) -> bool {
+        db.setting(SETTING).ok().flatten().as_deref() != Some("0")
     }
 
     pub fn is_enabled(&self) -> bool {

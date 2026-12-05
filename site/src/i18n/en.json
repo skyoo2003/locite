@@ -111,7 +111,7 @@
 	"nf_label": "Example answer when the evidence is missing",
 	"question_sr": "Question:",
 	"nf_question": "What did we pay the auditors in 2023?",
-	"nf_title": "Not found in your local documents",
+	"nf_title": "Not found in the provided local documents",
 	"nf_meta": "None of your indexed files mention this, so no answer is shown.",
 	"citations_fine": "The files are made up. Cited answers are planned. Search results with source chips work today.",
 	"main_shot_alt": "The main window searching for budget: a result list with highlighted excerpts, and a detail pane with the source chip, Open, Show in Finder, and Copy Citation.",

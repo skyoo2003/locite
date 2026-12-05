@@ -10,4 +10,6 @@ pub enum SecurityError {
     OutsideScope,
     #[error("path could not be resolved")]
     Unresolvable(#[source] std::io::Error),
+    #[error("sensitive-detail patterns did not compile")]
+    PiiPatterns,
 }

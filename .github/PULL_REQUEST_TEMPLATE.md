@@ -14,5 +14,6 @@
 - [ ] Dependencies: this change adds none. If it does, each one is listed below with its license, its license is GPL-3.0-compatible, and it is recorded in `docs/decisions.md` with reason and network use.
   <!-- name, license, reason, network use -->
 - [ ] Adds no feature lock, usage limit, payment or license code, or telemetry.
+- [ ] Governance: this change does not touch an absolute rule in `CLAUDE.md`, `LICENSE`, `GOVERNANCE.md`, or the funding model. If it does, **Why** links the issue the lead maintainer approved.
 - [ ] CI checks pass locally, including `cargo deny check` and `scripts/check-spdx.sh`.
 - [ ] Every commit is signed off (`git commit -s`) under the DCO.

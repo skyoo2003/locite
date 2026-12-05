@@ -6,9 +6,9 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- Questions in quick search: press Tab, type a question, and press Return. A local model (Phi-4-mini-instruct, installed from Settings > Models) answers from the top results, and every sentence cites them. Uncited sentences are never shown, and a weak match answers "Not found in your local documents" without running the model.
+- Questions in quick search: press Tab, type a question, and press Return. A local model (Phi-4-mini-instruct, installed from Settings > Models) answers from the top results, and every sentence cites them. Uncited sentences are never shown, and a weak match answers "Not found in the provided local documents" without running the model.
 - Filter chips in quick search: a typed operator such as `ext:pdf` becomes a chip once you type a space. Click a chip to change its value, or press Backspace at the start of the field to remove the last one. Typing `folder:`, `ext:`, `after:`, or `before:` suggests your folders, your file extensions with their counts, and date ranges such as "Past week".
-- Commands in quick search: type `/` to add a folder, pause or resume indexing, turn Air-Gap on or off, switch to Q&A, or open Compare. Press ⌘/ to see every quick-search key.
+- Commands in quick search: type `/` to add a folder, pause or resume indexing, turn Air-Gap on or open its settings, switch to Q&A, or open Compare. Press ⌘/ to see every quick-search key.
 - More context in the preview: press → (or Space in the preview) to show up to three more passages on each side, with a line where the page changes. ⌘C on the preview asks whether to copy the passage alone or with the text around it.
 - A check before every copy: if a citation or answer holds an email, phone number, card number, IBAN, account number, API key, token, private key, IP address, or national ID number, ⌘C shows them highlighted and masks them by default, with a switch for each kind. ⇧⌘C copies masked right away. Turn the warning off in Settings › Privacy.
 

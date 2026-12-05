@@ -899,6 +899,125 @@ mod tests {
         );
     }
 
+    fn preview(
+        app: &tauri::App<MockRuntime>,
+        source: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "source": source }));
+        invoke_with(&window(app, "quick-search"), "preview_copy", body)
+            .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+    }
+
+    #[test]
+    fn an_answer_copy_whose_sentence_lost_its_citations_is_refused() {
+        let (app, _db_dir, chunk_id) = app_with_plan("The launch date moved to March.");
+        let answer = |citations: serde_json::Value| {
+            serde_json::json!({
+                "kind": "answer",
+                "sentences": [
+                    { "text": "Launch moved.", "citations": [chunk_id] },
+                    { "text": "It is in March.", "citations": citations },
+                ]
+            })
+        };
+        let ok = preview(&app, answer(serde_json::json!([chunk_id]))).unwrap();
+        assert_eq!(
+            ok["text"],
+            "Launch moved. [plan.txt] It is in March. [plan.txt]"
+        );
+        // A chunk reindexed away since the answer, and a sentence sent with no citation at all.
+        for citations in [serde_json::json!([chunk_id + 1000]), serde_json::json!([])] {
+            let err = preview(&app, answer(citations)).expect_err("uncited sentence");
+            assert_eq!(err["code"], "source_not_found", "got {err}");
+        }
+    }
+
+    #[test]
+    fn a_copy_never_reads_a_disabled_folder() {
+        let (app, _db_dir, chunk_id) = app_with_plan("The launch date moved to March.");
+        sql(&app, "UPDATE folders SET enabled = 0");
+        for source in [
+            serde_json::json!({ "kind": "citation", "chunkId": chunk_id, "before": 0, "after": 0 }),
+            serde_json::json!({
+                "kind": "answer",
+                "sentences": [{ "text": "Launch moved.", "citations": [chunk_id] }]
+            }),
+        ] {
+            let err = preview(&app, source).expect_err("disabled folder");
+            assert_eq!(err["code"], "source_not_found", "got {err}");
+        }
+    }
+
+    #[test]
+    fn quick_search_can_turn_air_gap_on_but_never_off() {
+        let app = builder(mock_builder())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let (_dir, db) = storage::db::tests::temp_db();
+        let guard = Arc::new(security::airgap::AirGapGuard::load(&db).unwrap());
+        guard.set_enabled(&db, false).unwrap();
+        app.manage(net::Client::new(guard.clone()).unwrap());
+        app.manage(Arc::new(db));
+        let quick = window(&app, "quick-search");
+        let run = |command: serde_json::Value| {
+            invoke_with(
+                &quick,
+                "run_palette_command",
+                tauri::ipc::InvokeBody::Json(serde_json::json!({ "command": command })),
+            )
+        };
+        run(serde_json::json!({ "kind": "air_gap_on" })).unwrap();
+        assert!(guard.is_enabled());
+        // Turning it off from the popup that renders document text is not a command at all.
+        run(serde_json::json!({ "kind": "air_gap", "on": false })).expect_err("no such command");
+        run(serde_json::json!({ "kind": "air_gap_settings" })).unwrap();
+        assert!(guard.is_enabled());
+        let db = app.state::<Arc<storage::db::Db>>();
+        assert!(security::airgap::AirGapGuard::saved_on(&db));
+    }
+
+    #[test]
+    fn a_link_shows_its_qr_code_while_a_download_lifts_air_gap() {
+        let app = builder(mock_builder())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let (_dir, db) = storage::db::tests::temp_db();
+        let guard = Arc::new(security::airgap::AirGapGuard::load(&db).unwrap());
+        app.manage(net::Client::new(guard.clone()).unwrap());
+        app.manage(Arc::new(db));
+        let db = app.state::<Arc<storage::db::Db>>();
+        let _lift = guard.lift(&db);
+        assert!(!guard.is_enabled(), "the download may go out");
+        let link = |w: &str, cmd: &str, args: serde_json::Value| {
+            invoke_with(&window(&app, w), cmd, tauri::ipc::InvokeBody::Json(args))
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap()
+        };
+        // Air-Gap is saved ON, so neither link may open the browser.
+        let guide = link("onboarding", "open_airgap_guide", serde_json::json!({}));
+        assert_eq!(guide["kind"], "qr", "got {guide}");
+        let sponsor = link(
+            "settings",
+            "open_sponsor",
+            serde_json::json!({ "channel": 0 }),
+        );
+        assert_eq!(sponsor["kind"], "qr", "got {sponsor}");
+    }
+
+    #[test]
+    fn context_counts_from_the_webview_cannot_overflow() {
+        let (app, _db_dir, chunk_id) = app_with_plan("The launch date moved to March.");
+        let p = preview(
+            &app,
+            serde_json::json!({
+                "kind": "citation", "chunkId": chunk_id, "before": u32::MAX, "after": 1
+            }),
+        )
+        .unwrap();
+        assert_eq!(p["text"], "[plan.txt] \"The launch date moved to March.\"");
+    }
+
     /// Overwrites the clipboard, so it runs only on request.
     #[test]
     #[ignore]

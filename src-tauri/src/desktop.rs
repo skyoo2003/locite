@@ -19,7 +19,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, 
 use crate::brand;
 use crate::ingest::queue::IndexProgress;
 use crate::ingest::scheduler::{Current, Mode, Reason, SchedState};
-use crate::net;
+use crate::security::airgap::AirGapGuard;
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::Db;
 use crate::storage::error::StorageError;
@@ -564,10 +564,11 @@ fn on_tray_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
 }
 
-/// Read on every click. A missing client counts as Air-Gap on.
-fn air_gap_on<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<net::Client>()
-        .is_none_or(|n| n.guard().is_enabled())
+/// The saved mode, read on every click, so a link clicked while a download lifts Air-Gap still
+/// shows its QR code. A missing DB counts as Air-Gap on.
+pub(crate) fn air_gap_on<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Arc<Db>>()
+        .is_none_or(|db| AirGapGuard::saved_on(&db))
 }
 
 /// The guide to checking Air-Gap yourself.

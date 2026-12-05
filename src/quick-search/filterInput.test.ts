@@ -120,11 +120,11 @@ describe("suggestions", () => {
 
 describe("paletteItems", () => {
 	const label = (k: string) => k;
-	it("offers the opposite Air-Gap state, and none while unknown", () => {
+	it("turns Air-Gap on, sends turning it off to Settings, and offers none while unknown", () => {
 		const air = (on: boolean | null) =>
 			paletteItems(on, "", label).find((i) => i.id === "airGap")?.command;
-		expect(air(true)).toEqual({ kind: "air_gap", on: false });
-		expect(air(false)).toEqual({ kind: "air_gap", on: true });
+		expect(air(true)).toEqual({ kind: "air_gap_settings" });
+		expect(air(false)).toEqual({ kind: "air_gap_on" });
 		expect(air(null)).toBeUndefined();
 	});
 

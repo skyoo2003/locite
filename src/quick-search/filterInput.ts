@@ -96,8 +96,8 @@ export function paletteItems(
 			: [
 					{
 						id: "airGap",
-						label: airGap ? "palette.airGapOff" : "palette.airGapOn",
-						command: { kind: "air_gap", on: !airGap },
+						label: airGap ? "palette.airGapSettings" : "palette.airGapOn",
+						command: { kind: airGap ? "air_gap_settings" : "air_gap_on" },
 					} satisfies PaletteItem,
 				]),
 		{ id: "ask", label: "palette.ask", command: "ask" },

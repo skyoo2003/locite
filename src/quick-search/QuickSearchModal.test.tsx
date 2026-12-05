@@ -254,11 +254,11 @@ it("/ opens the commands; Enter runs one and Q&A mode switches the field", async
 	render(<QuickSearchModal />);
 	await user.keyboard("/air");
 	const list = await screen.findByRole("listbox", { name: "Commands" });
-	expect(list.textContent).toBe("Turn Air-Gap Off");
+	expect(list.textContent).toBe("Air-Gap Settings…");
 	expect(calls("search")).toEqual([]);
 	await user.keyboard("{Enter}");
 	expect(calls("run_palette_command")).toEqual([
-		{ command: { kind: "air_gap", on: false } },
+		{ command: { kind: "air_gap_settings" } },
 	]);
 	await user.keyboard("/q&a{Enter}");
 	expect(screen.getByRole("combobox").getAttribute("placeholder")).toBe(
