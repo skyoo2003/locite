@@ -11,6 +11,7 @@ import {
 	panelBody,
 	type Shown,
 	termSpans,
+	toggleMark,
 } from "./quickSearch";
 
 const hit = (n: number, snippet = "a budget line", highlights: Array<[number, number]> = [[2, 8]]): SearchHit => ({
@@ -148,5 +149,19 @@ describe("termSpans", () => {
 	it("treats terms as text, not patterns", () => {
 		expect(termSpans("a (b) c", ["(b)"])).toEqual([[2, 5]]);
 		expect(termSpans("abc", [])).toEqual([]);
+	});
+});
+
+describe("toggleMark", () => {
+	const doc = (docId: number, chunkId = docId * 10) =>
+		({ docId, chunkId }) as SearchHit;
+	it("marks one result a document, unmarks it again, and stops at five", () => {
+		const two = toggleMark([doc(1)], doc(2)) ?? [];
+		expect(two.map((h) => h.docId)).toEqual([1, 2]);
+		// Another passage of a marked document unmarks that document.
+		expect(toggleMark(two, doc(1, 11))?.map((h) => h.docId)).toEqual([2]);
+		const five = [1, 2, 3, 4, 5].map((d) => doc(d));
+		expect(toggleMark(five, doc(6))).toBeNull();
+		expect(toggleMark(five, doc(5))).toHaveLength(4);
 	});
 });

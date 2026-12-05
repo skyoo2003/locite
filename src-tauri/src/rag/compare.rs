@@ -35,9 +35,13 @@ pub enum ColumnStatus {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct CompareDoc {
+    #[cfg_attr(test, ts(type = "number"))]
     pub doc_id: i64,
     pub file_name: String,
     pub rel_path: String,
+    /// File mtime in milliseconds since the Unix epoch.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub modified: Option<i64>,
 }
 
 /// A hit and its citation number, unique across the whole [`CompareResult`].
@@ -130,6 +134,7 @@ pub fn compare(
                 doc_id: doc,
                 file_name: h.file_name.clone(),
                 rel_path: h.rel_path.clone(),
+                modified: h.modified,
             },
             None => named(db, doc)?,
         };
@@ -206,6 +211,7 @@ fn named(db: &Db, doc: i64) -> Result<CompareDoc, RagError> {
             .unwrap_or_default()
             .to_owned(),
         rel_path: file.rel_path,
+        modified: file.mtime.map(|ns| ns / 1_000_000),
     })
 }
 

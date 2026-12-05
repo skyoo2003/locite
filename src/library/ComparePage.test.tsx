@@ -1,0 +1,128 @@
+// @vitest-environment happy-dom
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Compare page on the harness's mocked IPC and its three synthetic contracts.
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
+import { PACK_EXT } from "../brand";
+import { baseFixture } from "../dev/fixtures/state";
+import { installMockIpc } from "../dev/mockIpc";
+import type { CompareRequest } from "../ipc/CompareRequest";
+import { ComparePage } from "./ComparePage";
+
+let invoke: MockInstance;
+const calls = (cmd: string) =>
+	invoke.mock.calls.filter(([c]) => c === cmd).map(([, args]) => args);
+
+beforeEach(() => {
+	installMockIpc("main", baseFixture());
+	const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+		.__TAURI_INTERNALS__;
+	invoke = vi.spyOn(internals, "invoke");
+});
+
+const request = (docIds: number[] | null = null): CompareRequest => ({
+	query: "termination notice period",
+	filter: "",
+	docIds,
+});
+const columns = () =>
+	within(screen.getByRole("group", { name: "Documents" })).getAllByRole("region");
+
+it("shows each contract's source in its own column (DoD)", async () => {
+	render(<ComparePage request={request()} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	expect(calls("compare")).toEqual([
+		expect.objectContaining({ query: "termination notice period", docIds: null, filter: null }),
+	]);
+	const names = ["Alpha supply agreement.pdf", "Beta service contract.docx", "Gamma license terms.pdf"];
+	columns().forEach((col, i) => {
+		expect(col.getAttribute("aria-label")).toBe(names[i]);
+		expect(within(col).getByRole("heading").textContent).toBe(names[i]);
+		expect(col.textContent).toMatch(/Modified \w+ \d+, 2026/);
+		// Its own citation number and source: [1] Alpha, [2] Beta, [3] Gamma.
+		const chips = within(col).getAllByRole("button").filter((b) => b.classList.contains("source-chip"));
+		expect(chips.map((c) => c.textContent)).toContain(
+			`[${i + 1}]${["p.7", "12. Term and Termination", "p.4"][i]}`,
+		);
+	});
+	expect(screen.getByText("Found in 3 of 3 documents.")).toBeTruthy();
+	expect(screen.getByRole("region", { name: "Summary of differences" }).textContent).toContain(
+		"The notice period differs: 30, 60, 90 days.",
+	);
+	expect(screen.getByRole("button", { name: `Export .${PACK_EXT}… ⇧⌘E` })).toHaveProperty(
+		"disabled",
+		true,
+	);
+});
+
+it("says a document has nothing on the question instead of showing a snippet", async () => {
+	render(<ComparePage request={request([101, 102, 104])} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	const delta = columns()[2] as HTMLElement;
+	expect(within(delta).getByRole("status").textContent).toBe("Not found in the provided local documents");
+	expect(delta.querySelector(".source-chip")).toBeNull();
+	expect(screen.getByText("Found in 2 of 3 documents.")).toBeTruthy();
+});
+
+it("never shows a sentence whose citations name no shown source (rule 7)", async () => {
+	const f = baseFixture();
+	const real = f.compare;
+	f.compare = (q, ids) => ({
+		...real(q, ids),
+		diffNotes: [{ text: "Uncited claim.", citations: [999] }],
+	});
+	installMockIpc("main", f);
+	render(<ComparePage request={request()} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	expect(screen.queryByText(/Uncited claim/)).toBeNull();
+	expect(screen.queryByText("How they differ")).toBeNull();
+});
+
+it("moves between columns with ← → and opens a column's source with Return", async () => {
+	const user = userEvent.setup();
+	render(<ComparePage request={request()} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	const [a, b, c] = columns() as [HTMLElement, HTMLElement, HTMLElement];
+	expect(document.activeElement).toBe(a);
+	expect([a, b, c].map((x) => x.tabIndex)).toEqual([0, -1, -1]);
+	await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+	expect(document.activeElement).toBe(c);
+	await user.keyboard("{ArrowLeft}");
+	expect(document.activeElement).toBe(b);
+	expect([a, b, c].map((x) => x.tabIndex)).toEqual([-1, 0, -1]);
+	await user.keyboard("{Enter}");
+	expect(calls("open_source")).toEqual([{ chunkId: 1020, mode: "open" }]);
+});
+
+it("copies every citation, numbered as on screen, through the copy guard", async () => {
+	const user = userEvent.setup();
+	render(<ComparePage request={request()} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	await user.click(screen.getByRole("button", { name: "Copy All Citations" }));
+	const source = { kind: "citations", chunkIds: [1010, 1020, 1030] };
+	expect(calls("preview_copy")).toEqual([{ source }]);
+	await waitFor(() => expect(calls("commit_copy")).toEqual([{ source, masked: false, keep: [] }]));
+});
+
+it("asks a new question about the same documents from its field", async () => {
+	const user = userEvent.setup();
+	render(<ComparePage request={request([101, 104])} />);
+	await waitFor(() => expect(columns()).toHaveLength(2));
+	const field = screen.getByRole("searchbox", { name: "Question to compare on" });
+	await user.clear(field);
+	await user.type(field, "confidential{Enter}");
+	await waitFor(() =>
+		expect(calls("compare").at(-1)).toEqual(
+			expect.objectContaining({ query: "confidential", docIds: [101, 104] }),
+		),
+	);
+	// The field keeps focus while the new result arrives.
+	expect(document.activeElement).toBe(field);
+});
+
+it("shows how to start when nothing was asked", () => {
+	render(<ComparePage request={null} />);
+	expect(screen.getByText("Compare documents side by side")).toBeTruthy();
+	expect(calls("compare")).toEqual([]);
+});

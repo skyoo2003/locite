@@ -123,3 +123,8 @@
 	:is(.hit-where, .hit-snippet) {
 	color: var(--fg-secondary);
 }
+
+/* Marked for Compare (⌘X or ⌘-click in quick search): the check takes the file icon's place. */
+.hit[data-marked]:not([aria-selected="true"]) .hit-icon {
+	color: var(--accent);
+}

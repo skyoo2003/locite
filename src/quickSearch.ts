@@ -112,6 +112,21 @@ export function footerHints(body: Body, preview: number, asking = false): Hint[]
 	];
 }
 
+/** Marks the selected result's document for Compare, or unmarks it. ⌘X with no text selected,
+ * as ⌘C copies only then. */
+export const MARK_ACCEL = "CmdOrCtrl+X";
+/** Compares the marked documents once there are two. */
+export const COMPARE_ACCEL = "Shift+Enter";
+/** `rag::compare::MAX_DOCS`. */
+export const MAX_MARKED = 5;
+
+/** `marked` with `hit`'s document added, or taken out when it was in; null when already full. */
+export function toggleMark(marked: SearchHit[], hit: SearchHit): SearchHit[] | null {
+	if (marked.some((m) => m.docId === hit.docId))
+		return marked.filter((m) => m.docId !== hit.docId);
+	return marked.length < MAX_MARKED ? [...marked, hit] : null;
+}
+
 /** Every quick-search key, for the ⌘/ sheet. A row may list more than one key. */
 export const QUICK_KEYS: Array<{ keys: ShortcutKeys[]; label: MessageKey }> = [
 	{
@@ -124,6 +139,8 @@ export const QUICK_KEYS: Array<{ keys: ShortcutKeys[]; label: MessageKey }> = [
 	{ keys: [{ key: "ArrowRight" }, { key: " " }], label: "quick.keys.expand" },
 	{ keys: [{ key: "ArrowLeft" }], label: "quick.keys.less" },
 	{ keys: [TAB], label: "quick.keys.askMode" },
+	{ keys: [accelKeys(MARK_ACCEL)], label: "quick.keys.mark" },
+	{ keys: [accelKeys(COMPARE_ACCEL)], label: "quick.keys.compare" },
 	{ keys: [{ key: "/" }], label: "quick.keys.commands" },
 	{ keys: [{ key: "Backspace" }], label: "quick.keys.removeFilter" },
 	{ keys: [{ key: "Escape" }], label: "quick.keys.close" },

@@ -206,6 +206,8 @@ pub struct DocFile {
     pub root: String,
     pub rel_path: String,
     pub enabled: bool,
+    /// File mtime in nanoseconds since the Unix epoch, as the indexer last saw it.
+    pub mtime: Option<i64>,
 }
 
 /// Settings key for the model that produced the stored vectors.
@@ -474,7 +476,7 @@ impl Db {
         self.read(|c| {
             c.query_row(
                 &format!(
-                    "SELECT d.folder_id, f.path, d.rel_path, f.enabled FROM documents d
+                    "SELECT d.folder_id, f.path, d.rel_path, f.enabled, d.mtime FROM documents d
                      JOIN folders f ON f.id = d.folder_id {tail}"
                 ),
                 [id],
@@ -484,6 +486,7 @@ impl Db {
                         root: r.get(1)?,
                         rel_path: r.get(2)?,
                         enabled: r.get(3)?,
+                        mtime: r.get(4)?,
                     })
                 },
             )

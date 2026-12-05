@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // 30 synthetic documents for the UI harness. Invented text only: no real content, names, or paths.
+import type { CompareColumn } from "../../ipc/CompareColumn";
+import type { CompareResult } from "../../ipc/CompareResult";
 import type { ExpandedContext } from "../../ipc/ExpandedContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
 import type { DocChange } from "../../ipc/DocChange";
@@ -433,4 +435,93 @@ export function changeFixtures(): DocChange[] {
 		live("renamed", 2, 70),
 		live("changed", 3, 24 * 12),
 	];
+}
+
+// Three synthetic contracts that differ in notice period, and one with no termination clause.
+// Kept out of DOCUMENTS so the search screens and folder counts stay as they are.
+const CONTRACTS: Array<[string, number | null, string | null, string, number]> = [
+	[
+		"Alpha supply agreement.pdf",
+		7,
+		null,
+		"Termination: either party may end this agreement with 30 days' written notice period.",
+		300,
+	],
+	[
+		"Beta service contract.docx",
+		null,
+		"12. Term and Termination",
+		"Either party may terminate on 60 days' written notice; the notice period starts on receipt.",
+		280,
+	],
+	[
+		"Gamma license terms.pdf",
+		4,
+		null,
+		"This license ends after a termination notice period of 90 days, sent by registered mail.",
+		250,
+	],
+	[
+		"Delta NDA.pdf",
+		2,
+		null,
+		"Confidential information stays protected for five years after disclosure.",
+		200,
+	],
+];
+
+/** A stand-in for `compare`: `docIds`, or the three contracts when null. A contract whose text
+ * shares no word with the query is NotFound, as in `rag::compare` without a reranker. */
+export function compareFixture(
+	query: string,
+	docIds: number[] | null,
+): CompareResult {
+	const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+	let citation = 1;
+	const columns = (docIds ?? [101, 102, 103]).map((docId): CompareColumn => {
+		const [fileName = "", page = null, sectionPath = null, snippet = "", d = 0] =
+			CONTRACTS[docId - 101] ?? [];
+		const doc = { docId, fileName, relPath: `Contracts/${fileName}`, modified: day(d) };
+		const marks = highlights(snippet, terms);
+		if (marks.length === 0)
+			return { doc, hits: [], summary: null, status: "not_found" };
+		const hit: SearchHit = {
+			...doc,
+			chunkId: docId * 10,
+			folderLabel: "Work",
+			page,
+			sectionPath,
+			snippet,
+			highlights: marks,
+			score: 1,
+			matchKind: "both",
+			versionGroup: docId,
+		};
+		return {
+			doc,
+			hits: [{ citation: citation++, hit }],
+			summary: {
+				text: snippet.split(/[;,]/)[0]?.replace(/^Termination: /, "") ?? "",
+				citations: [hit.chunkId],
+			},
+			status: "found",
+		};
+	});
+	const found = columns.filter((c) => c.status === "found");
+	return {
+		query,
+		columns,
+		diffNotes:
+			found.length >= 2
+				? [
+						{
+							text: `The notice period differs: ${found
+								.map((c) => /(\d+) days/.exec(c.hits[0]?.hit.snippet ?? "")?.[1])
+								.join(", ")} days.`,
+							citations: found.map((c) => c.doc.docId * 10),
+						},
+					]
+				: [],
+		conflicts: [],
+	};
 }

@@ -32,7 +32,7 @@ pub const DEFAULT_SHORTCUT: &str = "Cmd+Shift+Space";
 const SHORTCUT_SETTING: &str = "quick_search_shortcut";
 use strings::{index_label, lang, s, schedule_label, S};
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 const QUICK_SEARCH: &str = "quick-search";
 const ONBOARDING: &str = "onboarding";

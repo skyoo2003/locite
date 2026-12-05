@@ -266,6 +266,56 @@ it("/ opens the commands; Enter runs one and Q&A mode switches the field", async
 	);
 });
 
+it("⌘X marks results by document, and ⇧Return or the button sends them to Compare", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	const options = await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{Meta>}x{/Meta}{ArrowDown}{Meta>}x{/Meta}");
+	expect(options.slice(0, 2).map((o) => o.hasAttribute("data-marked"))).toEqual([true, true]);
+	expect(screen.getByRole("button", { name: /Compare 2/ })).toHaveProperty("disabled", false);
+	// ⌘X again unmarks; ⌘-click marks without opening.
+	await user.keyboard("{Meta>}x{/Meta}");
+	expect(options[1]?.hasAttribute("data-marked")).toBe(false);
+	await user.keyboard("{Meta>}");
+	await user.click(options[2] as HTMLElement);
+	await user.keyboard("{/Meta}");
+	expect(calls("open_source")).toEqual([]);
+	await user.keyboard("{Shift>}{Enter}{/Shift}");
+	expect(calls("run_palette_command")).toEqual([
+		{
+			command: {
+				kind: "compare",
+				query: "budget",
+				filter: "",
+				docIds: [0, 2].map((i) => baseFixture().search("budget").hits[i]?.docId),
+			},
+		},
+	]);
+	expect(screen.queryByRole("button", { name: /Compare/ })).toBeNull();
+});
+
+it("/compare <question> sends the question and the chips to Compare", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("ext:pdf ");
+	await screen.findByRole("button", { name: "Edit filter Extension: pdf" });
+	await user.keyboard("/compare termination notice");
+	const list = await screen.findByRole("listbox", { name: "Commands" });
+	expect(list.textContent).toBe("Compare “termination notice”");
+	await user.keyboard("{Enter}");
+	expect(calls("run_palette_command")).toEqual([
+		{
+			command: {
+				kind: "compare",
+				query: "termination notice",
+				filter: "ext:pdf",
+				docIds: null,
+			},
+		},
+	]);
+});
+
 it("→ widens the preview to three chunks a side, and ⌘C asks what to copy", async () => {
 	const user = userEvent.setup();
 	render(<QuickSearchModal />);

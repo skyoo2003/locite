@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ChevronRight, FileImage, FileText, type LucideIcon } from "lucide-react";
+import {
+	ChevronRight,
+	CircleCheck,
+	FileImage,
+	FileText,
+	type LucideIcon,
+} from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
 import { locale, t } from "../i18n";
 import type { SearchHit } from "../ipc/SearchHit";
@@ -39,8 +45,11 @@ export function splitExtension(fileName: string): [string, string] {
 	return dot > 0 ? [fileName.slice(0, dot), fileName.slice(dot)] : [fileName, ""];
 }
 
-export const hitDate = (hit: SearchHit) =>
-	hit.modified !== null ? dateFormat.format(hit.modified) : null;
+/** A file mtime in milliseconds, as a medium date. */
+export const fileDate = (ms: number | null) =>
+	ms !== null ? dateFormat.format(ms) : null;
+
+export const hitDate = (hit: SearchHit) => fileDate(hit.modified);
 
 export function Marked({ segments, as }: { segments: Segment[]; as: "mark" | "b" }) {
 	return segments.map((s, i) => {
@@ -62,6 +71,9 @@ type Props = {
 	versions?: { count: number; expanded: boolean; onToggle(): void };
 	/** A version shown under its row. */
 	nested?: boolean;
+	/** Marked for Compare (quick search). ⌘-click marks or unmarks instead of opening. */
+	marked?: boolean;
+	onMark?: () => void;
 };
 
 /** Two fixed-height lines: file, location, and date; then the snippet, at most two lines. */
@@ -74,11 +86,14 @@ export function SearchResultCard({
 	onDoubleClick,
 	versions,
 	nested,
+	marked,
+	onMark,
 }: Props) {
-	const Icon = iconFor(hit.fileName);
+	const Icon = marked ? CircleCheck : iconFor(hit.fileName);
 	const date = hitDate(hit);
 	const terms = matchedTerms(hit);
-	const marked = (part: string) => splitHighlights(part, termSpans(part, terms));
+	const nameSegments = (part: string) =>
+		splitHighlights(part, termSpans(part, terms));
 	const [stem, ext] = splitExtension(hit.fileName);
 	return (
 		// Keys go through the search input (aria-activedescendant); a click opens the source.
@@ -89,18 +104,20 @@ export function SearchResultCard({
 			aria-selected={selected}
 			tabIndex={-1}
 			className={nested ? "hit hit-nested" : "hit"}
-			onClick={onOpen}
+			data-marked={marked || undefined}
+			onClick={(e) => (e.metaKey && onMark ? onMark() : onOpen())}
 			onDoubleClick={onDoubleClick}
 			// Move, not enter, because results arriving under a still pointer must not steal the selection.
 			onMouseMove={selected ? undefined : onHover}
 		>
 			<Icon className="hit-icon" size={14} strokeWidth={1.5} aria-hidden />
+			{marked && <VisuallyHidden.Root>{t("compare.marked")}</VisuallyHidden.Root>}
 			<div className="hit-line">
 				<span className="hit-name" title={hit.fileName}>
 					<span className="hit-name-stem">
-						<Marked segments={marked(stem)} as="b" />
+						<Marked segments={nameSegments(stem)} as="b" />
 					</span>
-					<Marked segments={marked(ext)} as="b" />
+					<Marked segments={nameSegments(ext)} as="b" />
 				</span>
 				{/* With versions the row has no room for both; the detail pane shows the location. */}
 				{!versions && <HitLocation hit={hit} />}

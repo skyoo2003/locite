@@ -28,12 +28,16 @@ import {
 	type AskState,
 	askOutcome,
 	type Body,
+	COMPARE_ACCEL,
 	footerHints,
 	groupHits,
+	MARK_ACCEL,
 	MAX_CONTEXT,
+	MAX_MARKED,
 	panelBody,
 	QUICK_KEYS,
 	type Shown,
+	toggleMark,
 } from "../quickSearch";
 import {
 	createSearcher,
@@ -48,7 +52,12 @@ import { PiiPreview } from "../components/PiiPreview";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
-import { KeyboardShortcut } from "../ui/KeyboardShortcut";
+import type { PaletteCommand } from "../ipc/PaletteCommand";
+import {
+	accelKeys,
+	KeyboardShortcut,
+	matchesAccel,
+} from "../ui/KeyboardShortcut";
 import { SearchField } from "../ui/SearchField";
 import { Skeleton } from "../ui/Skeleton";
 import { Toast, ToastProvider } from "../ui/Toast";
@@ -98,6 +107,8 @@ export function QuickSearchModal() {
 	const [copyChoice, setCopyChoice] = useState(false);
 	const [update, setUpdate] = useState<SearchUpdate<Shown>>({ kind: "idle" });
 	const [selected, setSelected] = useState(0);
+	/** Results marked for Compare, one per document, in the order marked. */
+	const [marked, setMarked] = useState<SearchHit[]>([]);
 	const [preview, setPreview] = useState(false);
 	const [pending, setPending] = useState(0);
 	const [airGap, setAirGap] = useState<boolean | null>(null);
@@ -267,6 +278,7 @@ export function QuickSearchModal() {
 		setAsk(null);
 		setQuery("");
 		setChips([]);
+		setMarked([]);
 		setSheet(false);
 		setCopyChoice(false);
 		guard.cancel();
@@ -306,14 +318,38 @@ export function QuickSearchModal() {
 		setOption(0);
 	};
 
+	const run = (command: PaletteCommand) =>
+		// Add Folder and Compare bring the library forward, and this panel hides on the blur.
+		void invoke("run_palette_command", { command }).catch(() =>
+			setActionError(t("palette.failed")),
+		);
+
 	const runCommand = (item: PaletteItem) => {
 		setQuery("");
 		setOption(0);
 		if (item.command === "ask") return setAsk({ kind: "idle" });
-		// Add Folder and Compare bring the library forward, and this panel hides on the blur.
-		void invoke("run_palette_command", { command: item.command }).catch(() =>
-			setActionError(t("palette.failed")),
+		run(
+			item.command.kind === "compare"
+				? { ...item.command, filter: chipQuery(chips, "") }
+				: item.command,
 		);
+	};
+
+	const mark = (hit: SearchHit) => {
+		const next = toggleMark(marked, hit);
+		if (next) setMarked(next);
+		else setActionError(t("compare.tooMany", { count: MAX_MARKED }));
+	};
+
+	const compareMarked = () => {
+		if (marked.length < 2) return;
+		run({
+			kind: "compare",
+			query: query.trim(),
+			filter: chipQuery(chips, ""),
+			docIds: marked.map((h) => h.docId),
+		});
+		setMarked([]);
 	};
 
 	/** A typed operator followed by a space becomes a chip once Rust accepts it. */
@@ -438,9 +474,20 @@ export function QuickSearchModal() {
 			openModels();
 			return;
 		}
+		const textSelected = el.selectionStart !== el.selectionEnd;
+		if (current && !textSelected && matchesAccel(e, MARK_ACCEL)) {
+			e.preventDefault();
+			mark(current);
+			return;
+		}
+		if (marked.length >= 2 && matchesAccel(e, COMPARE_ACCEL)) {
+			e.preventDefault();
+			compareMarked();
+			return;
+		}
 		const cmd = keyCommand(
 			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey },
-			el.selectionStart !== el.selectionEnd,
+			textSelected,
 		);
 		if (cmd === "close") return palette ? undefined : hide();
 		if (cmd === "up" || cmd === "down") {
@@ -568,7 +615,7 @@ export function QuickSearchModal() {
 											selected={i === active}
 											onPick={() => runCommand(c)}
 										>
-											{t(c.label)}
+											{t(c.label, c.params)}
 										</QuickOption>
 									))
 								: suggested.map((s, i) => (
@@ -657,6 +704,11 @@ export function QuickSearchModal() {
 							filters={filters}
 							selected={selected}
 							onSelect={setSelected}
+							marked={marked}
+							onMark={(hit) => {
+								mark(hit);
+								input.current?.focus();
+							}}
 							onOpen={(hit) => void act("open", hit)}
 							onOpenModels={openModels}
 							listRef={list}
@@ -693,6 +745,20 @@ export function QuickSearchModal() {
 							{t(h.label)}
 						</span>
 					))}
+					{marked.length > 0 && (
+						<Button
+							size="small"
+							className="quick-compare"
+							tabIndex={-1}
+							// The field keeps focus and its keys.
+							onMouseDown={(e) => e.preventDefault()}
+							disabled={marked.length < 2}
+							onClick={compareMarked}
+						>
+							{t("compare.marked.button", { count: marked.length })}
+							<KeyboardShortcut keys={accelKeys(COMPARE_ACCEL)} />
+						</Button>
+					)}
 					{partial && (
 						<span className="quick-status">
 							{t("quick.indexing", { count: pending })}
@@ -750,6 +816,8 @@ type BodyProps = {
 	onOpenModels(): void;
 	listRef: RefObject<HTMLDivElement | null>;
 	preview: ReactNode;
+	marked: SearchHit[];
+	onMark(hit: SearchHit): void;
 };
 
 function PanelBody({
@@ -762,6 +830,8 @@ function PanelBody({
 	onOpenModels,
 	listRef,
 	preview,
+	marked,
+	onMark,
 }: BodyProps) {
 	switch (body.kind) {
 		case "tips":
@@ -854,6 +924,8 @@ function PanelBody({
 											id={`hit-${i}`}
 											hit={hit}
 											selected={i === selected}
+											marked={marked.some((m) => m.docId === hit.docId)}
+											onMark={() => onMark(hit)}
 											onOpen={() => onOpen(hit)}
 											onHover={() => onSelect(i)}
 										/>

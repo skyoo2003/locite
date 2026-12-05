@@ -417,6 +417,27 @@ pub fn citation(d: &ChunkDetail) -> CopyText {
     quote(&head(d, d.page, d.page), &excerpt)
 }
 
+/// Each [`citation`] on its own line as `[n] [file name, p.X] "excerpt"`, numbered from 1 in the
+/// given order, so a compare's copy matches the numbers on screen.
+pub fn numbered_citations(details: &[&ChunkDetail]) -> CopyText {
+    let mut out = CopyText {
+        text: String::new(),
+        prose: Vec::new(),
+    };
+    for (i, d) in details.iter().enumerate() {
+        if i > 0 {
+            out.text.push('\n');
+        }
+        out.text.push_str(&format!("[{}] ", i + 1));
+        let c = citation(d);
+        let at = out.text.len();
+        out.prose
+            .extend(c.prose.into_iter().map(|r| r.start + at..r.end + at));
+        out.text.push_str(&c.text);
+    }
+    out
+}
+
 /// As [`citation`] for the hit with its expanded context: the whole text, uncut, and the pages
 /// it spans (`p.3–4`).
 pub fn context_citation(d: &ChunkDetail, ctx: &ExpandedContext) -> CopyText {
@@ -665,6 +686,24 @@ pub(crate) mod tests {
         );
         assert_eq!(prose(&c), ["First.", "Second."]);
         assert_eq!(answer_citation(&[], &details).text, "");
+    }
+
+    #[test]
+    fn numbered_citations_go_one_a_line_and_mask_only_excerpts() {
+        let a = detail(Some(2), None, "Notice is 30 days.");
+        let b = detail(None, Some("Notice"), "Mail jane.doe@example.com.");
+        let c = numbered_citations(&[&a, &b]);
+        assert_eq!(
+            c.text,
+            "[1] [terms.pdf, p.2] \"Notice is 30 days.\"\n\
+             [2] [terms.pdf, Notice] \"Mail jane.doe@example.com.\""
+        );
+        assert_eq!(
+            prose(&c),
+            ["Notice is 30 days.", "Mail jane.doe@example.com."]
+        );
+        let masked = pii_guard::mask(&c.text, &c.scan().unwrap(), pii_guard::MaskStyle::Label);
+        assert!(masked.ends_with("\"Mail [REDACTED:EMAIL].\""), "{masked}");
     }
 
     #[test]
