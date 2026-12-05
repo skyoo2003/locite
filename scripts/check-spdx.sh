@@ -17,7 +17,7 @@ while IFS= read -r f; do
     missing=1
     continue
   fi
-  case "$f" in *.sh) line="# $ID" ;; *) line="// $ID" ;; esac
+  case "$f" in *.sh) line="# $ID" ;; *.sql) line="-- $ID" ;; *) line="// $ID" ;; esac
   tmp=$(mktemp)
   if head -n 1 "$f" | grep -q '^#!'; then
     { head -n 1 "$f"; echo "$line"; tail -n +2 "$f"; } >"$tmp"
@@ -27,8 +27,10 @@ while IFS= read -r f; do
   cat "$tmp" >"$f" # keeps the file's mode
   rm -f "$tmp"
   echo "fixed: $f"
-done < <(git ls-files -- '*.rs' '*.ts' '*.tsx' '*.js' '*.mjs' '*.swift' '*.sh' \
-  ':!src/ipc/*' ':!src/brand.ts' ':!src/ui/shortcuts.ts' ':!*.d.ts')
+# Migrations 0001-0007 shipped without the header, and a shipped migration is never edited.
+done < <(git ls-files -- '*.rs' '*.ts' '*.tsx' '*.js' '*.mjs' '*.swift' '*.sh' '*.sql' \
+  ':!src/ipc/*' ':!src/brand.ts' ':!src/ui/shortcuts.ts' ':!*.d.ts' \
+  ':!src-tauri/src/storage/migrations/000[1-7]_*.sql')
 
 if [ "$missing" -ne 0 ]; then
   echo "check-spdx: files above lack '$ID'; run scripts/check-spdx.sh --fix" >&2

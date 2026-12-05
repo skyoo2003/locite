@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- v8. Change history: deletions and named snapshots. No document content: a deleted document
 -- keeps only a hash of its relative path and its last content hash, which pair a re-created or
 -- renamed file with the row it replaces (storage/history.rs).
