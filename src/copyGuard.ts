@@ -3,7 +3,7 @@
 // Compare's copy once that view exists) goes through this module; nothing else may invoke
 // `preview_copy` or `commit_copy`.
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { t } from "./i18n";
 import type { CopyPreview } from "./ipc/CopyPreview";
 import type { CopySource } from "./ipc/CopySource";
@@ -45,6 +45,8 @@ export function useCopyGuard(
 	onError: (e: unknown) => void,
 ) {
 	const [pending, setPending] = useState<PendingCopy | null>(null);
+	// Bumped by every copy, cancel, and masked copy, so a late preview for a dropped copy is ignored.
+	const gen = useRef(0);
 	const settle = (source: CopySource, masked: boolean, keep: PiiKind[]) =>
 		commit(source, masked, keep).then(
 			(n) => onCopied(copiedText(n, source)),
@@ -54,8 +56,10 @@ export function useCopyGuard(
 	/** Copies at once when there is nothing to warn about, else shows the preview. Warning off
 	 * means a plain copy. */
 	const copy = async (source: CopySource) => {
+		const id = ++gen.current;
 		try {
 			const preview = await invoke<CopyPreview>("preview_copy", { source });
+			if (gen.current !== id) return;
 			if (!preview.warn || preview.matches.length === 0)
 				return settle(source, false, []);
 			setPending({ source, preview, mask: kindsOf(preview) });
@@ -66,6 +70,7 @@ export function useCopyGuard(
 
 	/** Every match masked, with no preview. */
 	const copyMasked = (source: CopySource) => {
+		gen.current++;
 		setPending(null);
 		return settle(source, true, []);
 	};
@@ -95,7 +100,10 @@ export function useCopyGuard(
 		copyMasked,
 		toggle,
 		confirm,
-		cancel: () => setPending(null),
+		cancel: () => {
+			gen.current++;
+			setPending(null);
+		},
 	};
 }
 

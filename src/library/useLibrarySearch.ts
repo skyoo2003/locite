@@ -42,10 +42,13 @@ export function useLibrarySearch(query: string) {
 			}),
 		[],
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: guard.cancel only bumps a ref and clears state; this runs per query
 	useEffect(() => {
 		searcher.set(query);
 		setStatus(null);
 		setActionError(null);
+		// A copy asked for under the old query is dropped, preview and all.
+		guard.cancel();
 	}, [searcher, query]);
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
@@ -58,7 +61,11 @@ export function useLibrarySearch(query: string) {
 	const found = hits.findIndex((h) => h.chunkId === selectedId);
 	const selected = found === -1 ? 0 : found;
 	const current: SearchHit | undefined = hits[selected];
-	const setSelected = (i: number) => setSelectedId(hits[i]?.chunkId ?? null);
+	// A copy belongs to the hit it was asked for.
+	const setSelected = (i: number) => {
+		guard.cancel();
+		setSelectedId(hits[i]?.chunkId ?? null);
+	};
 	const rowOf = (hit: SearchHit): Row | undefined =>
 		rows.find((r) => r.lead === hit || r.versions.includes(hit));
 
@@ -71,8 +78,10 @@ export function useLibrarySearch(query: string) {
 			return next;
 		});
 		// A version hidden under its row hands the selection to the row.
-		if (open && current && row.versions.includes(current))
+		if (open && current && row.versions.includes(current)) {
+			guard.cancel();
 			setSelectedId(row.lead.chunkId);
+		}
 	};
 
 	const act = async (cmd: "open" | "reveal", hit: SearchHit) => {

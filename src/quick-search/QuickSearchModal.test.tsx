@@ -426,8 +426,7 @@ function latePreview() {
 }
 const settled = () => new Promise((r) => setTimeout(r, 120));
 
-// Skipped until the fix in the next commit.
-it.skip("a preview that arrives after Esc hid the panel stays away, and Return copies nothing", async () => {
+it("a preview that arrives after Esc hid the panel stays away, and Return copies nothing", async () => {
 	withEmail();
 	latePreview();
 	const user = await searchBudget();
@@ -439,8 +438,7 @@ it.skip("a preview that arrives after Esc hid the panel stays away, and Return c
 	expect(calls("commit_copy")).toEqual([]);
 });
 
-// Skipped until the fix in the next commit.
-it.skip("a preview that arrives after the query changed stays away, and Return copies nothing", async () => {
+it("a preview that arrives after the query changed stays away, and Return copies nothing", async () => {
 	withEmail();
 	latePreview();
 	const user = await searchBudget();

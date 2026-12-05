@@ -198,8 +198,7 @@ it("previews a copy with an email from the Copy button, and the menu copies mask
 	expect(calls("preview_copy")).toHaveLength(3);
 });
 
-// Skipped until the fix in the next commit.
-it.skip("a preview that arrives after the selection or the query changed stays away", async () => {
+it("a preview that arrives after the selection or the query changed stays away", async () => {
 	const f = baseFixture();
 	const search = f.search;
 	f.search = (q) => {
