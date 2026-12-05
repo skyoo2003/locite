@@ -5,3 +5,6 @@ runner = "../scripts/dev-sign.sh"
 # ts-rs writes the IPC types here when `cargo test` runs; CI fails if they drift.
 [env]
 TS_RS_EXPORT_DIR = { value = "../src/ipc", relative = true }
+# llama-cpp-2 turns on llama-cpp-sys-2's `common`, which compiles cpp-httplib. Without OpenSSL it has no
+# HTTPS, and the build cannot break on a stale Homebrew OpenSSL path. llama-cpp-sys-2 forwards CMAKE_*.
+CMAKE_DISABLE_FIND_PACKAGE_OpenSSL = "ON"
