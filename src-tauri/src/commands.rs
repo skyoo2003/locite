@@ -24,6 +24,7 @@ use crate::ingest::scanner::EXCLUDES_SETTING;
 use crate::ingest::scheduler::{self, ScheduleSettings, ScheduleStatus, Scheduler};
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
+use crate::rag::compare::{self, CompareResult};
 use crate::rag::error::{ModelError, RagError};
 use crate::rag::hybrid::{self, CopyText, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
@@ -99,6 +100,37 @@ fn run_search<R: Runtime>(
     limit: usize,
     utc_offset_minutes: Option<i32>,
 ) -> Result<(SearchResults, String), AppError> {
+    let Parsed {
+        service,
+        db,
+        query: parsed,
+        filter,
+    } = parse_query(app, query, utc_offset_minutes)?;
+    let mut results = match filter {
+        Some(filter) => service
+            .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
+            .map_err(search_error)?,
+        None => SearchResults::default(),
+    };
+    results.filters = parsed.filters;
+    Ok((results, parsed.text))
+}
+
+/// What a search needs: the service, the DB, the parsed query, and its filter (None when an
+/// operator matches nothing).
+struct Parsed<'a> {
+    service: State<'a, SearchService>,
+    db: State<'a, Arc<Db>>,
+    query: query_parser::ParsedQuery,
+    filter: Option<SearchFilter>,
+}
+
+/// Blocks: waits for an embedding model that is still loading.
+fn parse_query<'a, R: Runtime>(
+    app: &'a AppHandle<R>,
+    query: &str,
+    utc_offset_minutes: Option<i32>,
+) -> Result<Parsed<'a>, AppError> {
     let loading = || {
         app.try_state::<ModelManager>()
             .is_some_and(|m| m.embedder_load_claimed())
@@ -129,21 +161,81 @@ fn run_search<R: Runtime>(
     let filter = parsed
         .filter(&folders, utc_offset_minutes.unwrap_or(0))
         .map(|f| SearchFilter { docs: changed, ..f });
-    let mut results = match filter {
-        Some(filter) => service
-            .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
-            .map_err(|e| {
-                // RagError messages are fixed and carry no query text.
-                tracing::warn!(error = %e, "search failed");
-                AppError {
-                    code: ErrorCode::SearchFailed,
-                    message: "search failed".into(),
-                }
-            })?,
-        None => SearchResults::default(),
-    };
-    results.filters = parsed.filters;
-    Ok((results, parsed.text))
+    Ok(Parsed {
+        service,
+        db,
+        query: parsed,
+        filter,
+    })
+}
+
+fn search_error(e: RagError) -> AppError {
+    // RagError messages are fixed and carry no query text.
+    tracing::warn!(error = %e, "search failed");
+    AppError {
+        code: ErrorCode::SearchFailed,
+        message: "search failed".into(),
+    }
+}
+
+/// What `query` finds in each of `doc_ids` (2–5, no repeats), or in the top 3–5 documents
+/// when None, side by side. `filter` holds the filter chips' tokens (`folder:x ext:pdf`), parsed
+/// like a search's. Summaries and difference notes come only when the answer model is installed.
+#[tauri::command]
+pub async fn compare<R: Runtime>(
+    app: AppHandle<R>,
+    query: String,
+    doc_ids: Option<Vec<i64>>,
+    filter: Option<String>,
+    utc_offset_minutes: Option<i32>,
+) -> Result<CompareResult, AppError> {
+    if let Some(ids) = &doc_ids {
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        if !(compare::MIN_DOCS..=compare::MAX_DOCS).contains(&ids.len())
+            || unique.len() != ids.len()
+        {
+            return Err(AppError {
+                code: ErrorCode::CompareDocsInvalid,
+                message: "compare needs 2 to 5 different documents".into(),
+            });
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let full = format!("{} {query}", filter.unwrap_or_default());
+        let Parsed {
+            service,
+            db,
+            query: parsed,
+            filter,
+        } = parse_query(&app, &full, utc_offset_minutes)?;
+        // An operator that matches nothing leaves every document nothing to match.
+        let filter = filter.unwrap_or(SearchFilter {
+            docs: Some(Vec::new()),
+            ..SearchFilter::default()
+        });
+        let llm = match (app.try_state::<ModelManager>(), app.try_state::<Asks>()) {
+            (Some(m), Some(asks)) if m.is_installed(synthesizer::LLM_ID) => Some(asks.llm(&m)?),
+            _ => None,
+        };
+        // shortcut: a compare cannot be cancelled and runs beside a question; route it through
+        // `Asks::start` once the Compare view can be left mid-run.
+        compare::compare(
+            &service,
+            &db,
+            &parsed.text,
+            doc_ids.as_deref(),
+            &filter,
+            llm.as_deref().map(|l| l as &dyn synthesizer::Llm),
+            &CancellationToken::new(),
+        )
+        .map_err(|e| match e {
+            RagError::DocumentGone => source_not_found(),
+            RagError::Llm | RagError::Cancelled => answer_error(e),
+            e => search_error(e),
+        })
+    })
+    .await
+    .map_err(|_| AppError::internal("compare task failed"))?
 }
 
 /// The answer model, created on the first question after it is installed, and the running

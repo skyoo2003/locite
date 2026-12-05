@@ -199,11 +199,27 @@ pub fn answer(
     has_evidence: bool,
     cancel: &CancellationToken,
 ) -> Result<Answer, RagError> {
-    if !has_evidence || sources.is_empty() {
+    if !has_evidence {
+        return Ok(Answer::insufficient());
+    }
+    checked(llm, query, query, sources, cancel)
+}
+
+/// Asks `llm` `question` about `sources` and keeps the sentences the [`Validator`] passes for
+/// `query`. Compare asks a framed question ("how do they differ on …") but checks support
+/// against the user's own words, so the framing's terms do not need to be in a source.
+pub fn checked(
+    llm: &dyn Llm,
+    question: &str,
+    query: &str,
+    sources: &[Source],
+    cancel: &CancellationToken,
+) -> Result<Answer, RagError> {
+    if sources.is_empty() {
         return Ok(Answer::insufficient());
     }
     let mut count_err = None;
-    let (user, kept) = user_prompt(query, sources, |t| {
+    let (user, kept) = user_prompt(question, sources, |t| {
         llm.count_tokens(t).unwrap_or_else(|e| {
             count_err.get_or_insert(e);
             usize::MAX / 2

@@ -8,6 +8,7 @@
   "permissions": [
     "allow-search",
     "allow-changes-since",
+    "allow-compare",
     "allow-list-snapshots",
     "allow-mark-snapshot",
     "allow-expand-context",

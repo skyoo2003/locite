@@ -525,7 +525,7 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ingest::chunker::{CharApprox, Chunk, ChunkerConfig};
     use crate::ingest::parser::ParserRegistry;
@@ -694,7 +694,13 @@ mod tests {
         SearchService::new(Arc::new(e), Box::new(NoopReranker))
     }
 
-    fn add_doc(db: &Db, folder: i64, rel: &str, texts: &[&str], e: &dyn Embedder) -> DocId {
+    pub(crate) fn add_doc(
+        db: &Db,
+        folder: i64,
+        rel: &str,
+        texts: &[&str],
+        e: &dyn Embedder,
+    ) -> DocId {
         let d = db.insert_pending_document(folder, rel, "txt").unwrap();
         let chunks: Vec<Chunk> = texts
             .iter()

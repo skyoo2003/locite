@@ -34,6 +34,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::parse_filter,
         commands::suggest_filters,
         commands::changes_since,
+        commands::compare,
         commands::list_snapshots,
         commands::mark_snapshot,
         commands::run_palette_command,
@@ -597,8 +598,13 @@ mod tests {
             assert_acl_denied(invoke(w, "set_onboarding"));
             assert_acl_denied(invoke(w, "open_airgap_guide"));
         }
-        // The change history and its snapshots belong to the library window alone.
-        for cmd in ["changes_since", "list_snapshots", "mark_snapshot"] {
+        // The change history, its snapshots, and Compare belong to the library window alone.
+        for cmd in [
+            "changes_since",
+            "list_snapshots",
+            "mark_snapshot",
+            "compare",
+        ] {
             for w in [&settings, &quick, &onboarding] {
                 assert_acl_denied(invoke(w, cmd));
             }
