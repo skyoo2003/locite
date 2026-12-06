@@ -562,7 +562,22 @@ fn num_valid(num: Num, text: &str, g: &[Group]) -> bool {
                     let us = uniform(b"-.")
                         && (lens(&[3, 3, 4]) && us_area(0)
                             || lens(&[1, 3, 3, 4]) && group(0) == "1" && us_area(1));
-                    kr || kr_mobile || us
+                    // A local number with no area code (`555-0100`, `1588-1234`): one dash,
+                    // with no dash around it, so `A-1234-5678` and a dash run stay out. A
+                    // 3-digit exchange starts at 2, a 4-digit one is never 0 (`0900-1800`),
+                    // and a rising year range (`2019-2024`) is prose.
+                    let b = text.as_bytes();
+                    let year = |k: usize| matches!(&group(k)[..2], "19" | "20");
+                    let local = n == 2
+                        && g[1].sep == b'-'
+                        && len(1) == 4
+                        && (len(0) == 3 && us_area(0)
+                            || len(0) == 4
+                                && !group(0).starts_with('0')
+                                && !(year(0) && year(1) && group(0) <= group(1)))
+                        && g[0].start.checked_sub(1).is_none_or(|i| b[i] != b'-')
+                        && b.get(g[1].end) != Some(&b'-');
+                    kr || kr_mobile || us || local
                 }
             }
         }
@@ -1256,6 +1271,14 @@ mod tests {
                 "Account number (Shinhan Bank): 110-123-456789",
                 &[BankAccount],
             ),
+            c(
+                "Payment goes to account holder at 555-0100 on request.",
+                &[Phone],
+            ),
+            c("Call 1234-5678 after six.", &[Phone]),
+            c("대표번호 1588\u{2013}1234 입니다", &[Phone]),
+            c("Lines 555-0100/555-0101.", &[Phone, Phone]),
+            c("Room 12 555-0100", &[Phone]),
         ]
     }
 
@@ -1328,6 +1351,14 @@ mod tests {
             "See page 12/34.",
             "Total 1,234,567 won.",
             "Order 123456789 placed.",
+            "From 2019-2024 the plan ran.",
+            "Open 0900-1800 daily.",
+            "Ref A-1234-5678 filed.",
+            "Part 555-0100-B fits.",
+            "Code x1234-5678 here.",
+            "Item 123-4567 and 12345-6789.",
+            "Pi is 314.1592 or 555 0100.",
+            "Serial 1234-5678-9012 shipped.",
         ] {
             assert_eq!(scan(text), vec![], "{text:?}");
         }

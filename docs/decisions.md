@@ -1584,6 +1584,7 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - Detection on the 110-sample synthetic table (5 positives and 5 negatives per kind; the negatives are order numbers, version strings, hex hashes, dates, ISBNs, UUIDs, and checksum-failing cards, IBANs, RRNs, and SSNs): 55/55 detected and 0/55 false positives, for every kind. 13 more negatives (dates with `-` and `.`, times, dotted versions, an order number, a 12-digit tracking number, an ISBN, a SHA, a UUID, `page 12/34`, a price, a bare 9-digit number) flag nothing. `cargo test --lib pii_guard -- --nocapture` prints the table.
 - The red-team review (two adversaries, `/interrogate`) found values leaking past an overlap, valid values missed when a token followed them, values cut by the excerpt limit, and 30 everyday formats missed. Each is a test in `pii_guard.rs` or `hybrid.rs` now, failing before its fix.
 - Speed (release, M4, median per scan of 3,000 characters): 35.6 µs for prose with about 10 values; 218 µs for 375 IPv4 addresses, 154 µs for `12-` ×1000, 133 µs for 150 card numbers, and under 40 µs for the other adversarial inputs. The first call takes 2.8–4.5 ms to compile the patterns. No panic over 300,000 random strings of multi-byte, full-width, and separator characters.
+- Amended 2026-12-06: a local phone number with no area code is a phone, as one dash joining 3 + 4 digits (exchange 2–9, `555-0100`) or 4 + 4 digits (not starting with 0, `1588-1234`), with no dash on either side. A rising year range (`2019-2024`) stays prose. Median scan time is unchanged (29.8 µs with the rule, 36.1 µs without, same run).
 
 ### Limits
 
@@ -1591,6 +1592,7 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - A piece left after trimming an overlap that no longer validates on its own (a token under 32 characters next to an email) is copied as is.
 - Retrying shorter IBAN spans and accepting lowercase each add about a 1-in-97 chance that a lucky string passes mod-97, for example a lowercase 32-character hex hash that happens to start with two letters and two digits. That masks more, not less.
 - A long mixed-case identifier with a digit can pass the generic key rule. That fails safe: the cost is extra masking.
+- A dash pair of that shape that is not a phone, such as part number `1234-5678`, is masked. A local number written with a space or a dot (`555 0100`) is missed.
 - The false-positive rate is for this synthetic table, not for real documents.
 
 ## ADR-045. Governance changes need an approved issue, with no waiting period
