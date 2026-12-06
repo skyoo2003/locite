@@ -22,11 +22,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+#[path = "shared/bert_reranker.rs"]
+mod bert_reranker;
+
 use locite_lib::ingest::chunker::ChunkerConfig;
 use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
-use locite_lib::rag::hybrid::{Fusion, NoopReranker, SearchMode, SearchResults, SearchService};
+use locite_lib::rag::hybrid::{
+    Fusion, NoopReranker, Reranker, SearchMode, SearchResults, SearchService,
+};
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
@@ -98,6 +103,21 @@ struct Args {
     answer: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
+}
+
+/// The app's cross-encoders, or an eval-only English one (ADR-051).
+fn load_reranker(r: &Rerank) -> Result<Box<dyn Reranker>, Box<dyn Error>> {
+    let models = Path::new(ROOT).join("models");
+    Ok(if bert_reranker::IDS.contains(&r.id.as_str()) {
+        Box::new(bert_reranker::BertReranker::load(
+            &models,
+            &r.id,
+            r.top_n,
+            r.max_tokens,
+        )?)
+    } else {
+        Box::new(CrossEncoderReranker::load(&models, &r.id)?.with_limits(r.top_n, r.max_tokens)?)
+    })
 }
 
 fn main() {
@@ -397,9 +417,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let service =
             SearchService::new(embedder.clone(), Box::new(NoopReranker)).with_fusion(fusion);
         if let Some(r) = rerank {
-            let r = CrossEncoderReranker::load(&Path::new(ROOT).join("models"), &r.id)?
-                .with_limits(r.top_n, r.max_tokens)?;
-            service.set_reranker(Box::new(r));
+            service.set_reranker(load_reranker(r)?);
         }
         let (mut recall, mut mrr, mut ndcg) = (0.0, 0.0, 0.0);
         let mut by_kind: BTreeMap<Kind, (f64, f64, usize)> = BTreeMap::new();
@@ -607,8 +625,7 @@ fn answer_eval(
     let models = Path::new(ROOT).join("models");
     let service = SearchService::new(embedder.clone(), Box::new(NoopReranker));
     if let Some(r) = rerank {
-        let r = CrossEncoderReranker::load(&models, &r.id)?.with_limits(r.top_n, r.max_tokens)?;
-        service.set_reranker(Box::new(r));
+        service.set_reranker(load_reranker(r)?);
     }
     let llm = Llama::new(&models)?;
     let t = Instant::now();

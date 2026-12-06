@@ -165,6 +165,7 @@ mod tests {
             highlights: Vec::new(),
             score: 0.0,
             match_kind: MatchKind::Both,
+            reranked: false,
             modified: None,
             version_group: 0,
         }

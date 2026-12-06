@@ -79,7 +79,7 @@ pub async fn search<R: Runtime>(
     // Each search means the user is typing; the indexer yields while they do.
     let _ = app.emit(desktop::FOCUS_EVENT, true);
     tauri::async_runtime::spawn_blocking(move || {
-        let (results, text) = run_search(&app, &query, limit, utc_offset_minutes)?;
+        let (results, text) = run_search(&app, &query, limit, utc_offset_minutes, true)?;
         if !text.trim().is_empty() {
             if let Some(db) = app.try_state::<Arc<Db>>() {
                 if let Err(e) = db.increment_search_count() {
@@ -94,12 +94,14 @@ pub async fn search<R: Runtime>(
 }
 
 /// Hybrid search with the query's operators applied; also returns the query without them.
+/// `typed`: the user is typing, so results never wait on the reranker (`search_typed`).
 /// Blocks: waits for an embedding model that is still loading.
 fn run_search<R: Runtime>(
     app: &AppHandle<R>,
     query: &str,
     limit: usize,
     utc_offset_minutes: Option<i32>,
+    typed: bool,
 ) -> Result<(SearchResults, String), AppError> {
     let Parsed {
         service,
@@ -108,6 +110,9 @@ fn run_search<R: Runtime>(
         filter,
     } = parse_query(app, query, utc_offset_minutes)?;
     let mut results = match filter {
+        Some(filter) if typed => service
+            .search_typed(&db, &parsed.text, &filter, limit)
+            .map_err(search_error)?,
         Some(filter) => service
             .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
             .map_err(search_error)?,
@@ -329,8 +334,13 @@ pub async fn ask<R: Runtime>(
             s.set_answering(true);
         }
         let r = (|| {
-            let (results, text) =
-                run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
+            let (results, text) = run_search(
+                &app,
+                &query,
+                DEFAULT_LIMIT as usize,
+                utc_offset_minutes,
+                false,
+            )?;
             let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
             let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
             let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &texts);

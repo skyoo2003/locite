@@ -5,7 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
@@ -26,6 +28,8 @@ use crate::storage::db::{ChunkId, Db};
 const POOL: usize = 50;
 const PER_DOC: usize = 3;
 const SNIPPET_CHARS: usize = 300;
+/// A typed search shows the fused order rather than wait longer than this for the reranker.
+pub const RERANK_DEADLINE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchMode {
@@ -68,6 +72,8 @@ pub struct SearchHit {
     /// the reranked top candidates carry its relevance logit instead.
     pub score: f32,
     pub match_kind: MatchKind,
+    /// `score` is a reranker's relevance logit, not a fusion value.
+    pub reranked: bool,
     /// File mtime in milliseconds since the Unix epoch.
     #[cfg_attr(test, ts(type = "number | null"))]
     pub modified: Option<i64>,
@@ -89,8 +95,8 @@ pub struct SearchResults {
     pub scores: Vec<f32>,
     /// Operators parsed from the query, for the read-only chips. Set by the `search` command.
     pub filters: Vec<QueryFilter>,
-    /// The top hits carry a reranker's relevance logit: a reranker that scores relevance ran
-    /// and did not fail. Otherwise their scores are fusion values.
+    /// The top hit carries a reranker's relevance logit: a reranker ran, did not fail, and was
+    /// not stopped. Otherwise the top scores are fusion values.
     #[serde(skip)]
     pub reranked: bool,
 }
@@ -121,27 +127,32 @@ pub struct Candidate {
     pub score: f32,
     pub match_kind: MatchKind,
     pub detail: ChunkDetail,
+    /// Set by a reranker that gave `score` a relevance logit, comparable across queries.
+    pub reranked: bool,
 }
 
 pub trait Reranker: Send + Sync {
-    /// Reorders, rescores, or drops `candidates` in place; best first.
-    fn rerank(&self, query: &str, candidates: &mut Vec<Candidate>) -> Result<(), RagError>;
-    /// The top hit's score is a relevance logit, comparable across queries.
-    fn scores_relevance(&self) -> bool {
-        true
-    }
+    /// Reorders, rescores, or drops `candidates` in place; best first. Returns
+    /// `RagError::RerankStopped`, with `candidates` untouched, once `stop` says so.
+    fn rerank(
+        &self,
+        query: &str,
+        candidates: &mut Vec<Candidate>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), RagError>;
 }
 
 /// Keeps the fused order.
 pub struct NoopReranker;
 
 impl Reranker for NoopReranker {
-    fn rerank(&self, _: &str, _: &mut Vec<Candidate>) -> Result<(), RagError> {
+    fn rerank(
+        &self,
+        _: &str,
+        _: &mut Vec<Candidate>,
+        _: &dyn Fn() -> bool,
+    ) -> Result<(), RagError> {
         Ok(())
-    }
-
-    fn scores_relevance(&self) -> bool {
-        false
     }
 }
 
@@ -150,6 +161,8 @@ pub struct SearchService {
     /// Swapped by the Settings switch without a relaunch.
     reranker: RwLock<Arc<dyn Reranker>>,
     fusion: Fusion,
+    /// Bumped by each typed search, so an older one still reranking stops.
+    typed: AtomicU64,
 }
 
 impl SearchService {
@@ -158,6 +171,7 @@ impl SearchService {
             embedder,
             reranker: RwLock::new(Arc::from(reranker)),
             fusion: Fusion::default(),
+            typed: AtomicU64::new(0),
         }
     }
 
@@ -182,6 +196,37 @@ impl SearchService {
         mode: SearchMode,
         filter: &SearchFilter,
         limit: usize,
+    ) -> Result<SearchResults, RagError> {
+        self.search_until(db, query, mode, filter, limit, &|| false)
+    }
+
+    /// A search as the user types: its reranking stops, leaving the fused order, past
+    /// `RERANK_DEADLINE` or once a newer typed search starts, so results never wait on it.
+    pub fn search_typed(
+        &self,
+        db: &Db,
+        query: &str,
+        filter: &SearchFilter,
+        limit: usize,
+    ) -> Result<SearchResults, RagError> {
+        let mine = self.typed.fetch_add(1, Ordering::Relaxed) + 1;
+        // The deadline counts from the reranker's first check, not from the embedding before it.
+        let started = std::cell::OnceCell::new();
+        let stop = || {
+            let t = started.get_or_init(Instant::now);
+            self.typed.load(Ordering::Relaxed) != mine || t.elapsed() > RERANK_DEADLINE
+        };
+        self.search_until(db, query, SearchMode::Hybrid, filter, limit, &stop)
+    }
+
+    fn search_until(
+        &self,
+        db: &Db,
+        query: &str,
+        mode: SearchMode,
+        filter: &SearchFilter,
+        limit: usize,
+        stop: &dyn Fn() -> bool,
     ) -> Result<SearchResults, RagError> {
         if query.trim().is_empty() || limit == 0 {
             return Ok(SearchResults::default());
@@ -220,6 +265,7 @@ impl SearchService {
                     score,
                     match_kind,
                     detail: details.remove(&chunk_id)?,
+                    reranked: false,
                 })
             })
             .collect();
@@ -228,14 +274,15 @@ impl SearchService {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let reranked = match reranker.rerank(query, &mut candidates) {
-            Ok(()) => reranker.scores_relevance(),
-            Err(e) => {
-                // A failed reranker leaves the fused order, so search still answers.
-                tracing::warn!(error = %e, "rerank failed; keeping the fused order");
-                false
+        match reranker.rerank(query, &mut candidates, stop) {
+            Ok(()) => {}
+            Err(RagError::RerankStopped) => {
+                tracing::debug!("rerank stopped; keeping the fused order")
             }
-        };
+            // A failed reranker leaves the fused order, so search still answers.
+            Err(e) => tracing::warn!(error = %e, "rerank failed; keeping the fused order"),
+        }
+        let reranked = candidates.first().is_some_and(|c| c.reranked);
 
         let mut per_doc: HashMap<i64, usize> = HashMap::new();
         let mut hits: Vec<SearchHit> = candidates
@@ -352,6 +399,7 @@ fn hit(c: Candidate, terms: &[String]) -> SearchHit {
         highlights,
         score: c.score,
         match_kind: c.match_kind,
+        reranked: c.reranked,
         modified: d.mtime.map(|ns| ns / 1_000_000),
         version_group: d.doc_id.0,
     }
@@ -945,13 +993,101 @@ pub(crate) mod tests {
     struct Reverse(bool);
 
     impl Reranker for Reverse {
-        fn rerank(&self, _: &str, c: &mut Vec<Candidate>) -> Result<(), RagError> {
+        fn rerank(
+            &self,
+            _: &str,
+            c: &mut Vec<Candidate>,
+            stop: &dyn Fn() -> bool,
+        ) -> Result<(), RagError> {
             if self.0 {
                 return Err(RagError::Tokenizer);
             }
+            if stop() {
+                return Err(RagError::RerankStopped);
+            }
             c.reverse();
+            c.iter_mut().for_each(|c| c.reranked = true);
             Ok(())
         }
+    }
+
+    /// Reverses the order after `delay`, checking `stop` every millisecond as a cross-encoder
+    /// checks it between pairs.
+    struct Slow(std::time::Duration);
+
+    impl Reranker for Slow {
+        fn rerank(
+            &self,
+            q: &str,
+            c: &mut Vec<Candidate>,
+            stop: &dyn Fn() -> bool,
+        ) -> Result<(), RagError> {
+            let end = Instant::now() + self.0;
+            while Instant::now() < end {
+                if stop() {
+                    return Err(RagError::RerankStopped);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Reverse(false).rerank(q, c, &|| false)
+        }
+    }
+
+    #[test]
+    fn a_typed_search_shows_the_fused_order_past_the_deadline_and_waits_otherwise() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        add_doc(&db, f, "a.txt", &["apple banana"], &FakeEmbedder);
+        add_doc(&db, f, "b.txt", &["engine piston"], &FakeEmbedder);
+        let s = service(FakeEmbedder);
+        let typed = |s: &SearchService| {
+            s.search_typed(&db, "apple banana", &SearchFilter::default(), 10)
+                .unwrap()
+        };
+        s.set_reranker(Box::new(Slow(Duration::from_millis(20))));
+        let r = typed(&s);
+        assert_eq!(r.hits[0].rel_path, "b.txt");
+        assert!(r.reranked && r.hits.iter().all(|h| h.reranked));
+
+        s.set_reranker(Box::new(Slow(RERANK_DEADLINE * 10)));
+        let t = Instant::now();
+        let r = typed(&s);
+        assert!(t.elapsed() < RERANK_DEADLINE * 3, "{:?}", t.elapsed());
+        assert_eq!(r.hits[0].rel_path, "a.txt");
+        assert!(!r.reranked && r.hits.iter().all(|h| !h.reranked));
+        // Ask and Compare wait for the reranker: the evidence gate needs its logits.
+        let r = search(&s, &db, "apple banana", SearchMode::Hybrid, 10);
+        assert!(r.reranked);
+    }
+
+    #[test]
+    fn a_newer_typed_search_stops_the_older_ones_rerank() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        add_doc(&db, f, "a.txt", &["apple banana"], &FakeEmbedder);
+        add_doc(&db, f, "b.txt", &["engine piston"], &FakeEmbedder);
+        let s = service(FakeEmbedder);
+        s.set_reranker(Box::new(Slow(RERANK_DEADLINE / 2)));
+        let (old, new) = std::thread::scope(|sc| {
+            let old = sc.spawn(|| {
+                let t = Instant::now();
+                let r = s
+                    .search_typed(&db, "apple banana", &SearchFilter::default(), 10)
+                    .unwrap();
+                (r, t.elapsed())
+            });
+            std::thread::sleep(RERANK_DEADLINE / 10);
+            let new = s
+                .search_typed(&db, "apple banana", &SearchFilter::default(), 10)
+                .unwrap();
+            (old.join().unwrap(), new)
+        });
+        assert!(
+            !old.0.reranked,
+            "the superseded search keeps the fused order"
+        );
+        assert!(old.1 < RERANK_DEADLINE / 2, "{:?}", old.1);
+        assert!(new.reranked);
     }
 
     #[test]

@@ -16,6 +16,10 @@ highlights: Array<[number, number]>,
  */
 score: number, matchKind: MatchKind, 
 /**
+ * `score` is a reranker's relevance logit, not a fusion value.
+ */
+reranked: boolean, 
+/**
  * File mtime in milliseconds since the Unix epoch.
  */
 modified: number | null, 

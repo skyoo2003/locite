@@ -30,6 +30,9 @@ pub enum RagError {
     Llm,
     #[error("answer cancelled")]
     Cancelled,
+    /// A newer typed search started or the deadline passed; not a failure.
+    #[error("rerank stopped")]
+    RerankStopped,
     #[error("document is gone or its folder is off")]
     DocumentGone,
 }

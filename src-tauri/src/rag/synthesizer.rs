@@ -1720,6 +1720,7 @@ mod tests {
             highlights: Vec::new(),
             score,
             match_kind: super::super::hybrid::MatchKind::Both,
+            reranked: false,
             modified: None,
             version_group: 1,
         }
