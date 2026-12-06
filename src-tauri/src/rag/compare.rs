@@ -10,8 +10,8 @@ use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use super::error::RagError;
-use super::hybrid::{MatchKind, SearchHit, SearchMode, SearchService};
-use super::synthesizer::{self, AnswerSentence, Llm, MIN_RERANK_LOGIT};
+use super::hybrid::{SearchHit, SearchMode, SearchService};
+use super::synthesizer::{self, AnswerSentence, EvidenceLevel, Llm};
 use super::vector_store::SearchFilter;
 use crate::storage::db::{Db, DocId};
 
@@ -21,15 +21,6 @@ const HITS_PER_DOC: usize = 2;
 /// Hits read to pick documents when the caller names none. `PER_DOC` caps each at 3, so this
 /// reaches at least 7 documents when the library has them.
 const PICK_POOL: usize = 20;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
-pub enum ColumnStatus {
-    Found,
-    /// The document says nothing on the query; the UI shows the not-found text (rule 7).
-    NotFound,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -58,12 +49,13 @@ pub struct CitedHit {
 #[serde(rename_all = "camelCase")]
 pub struct CompareColumn {
     pub doc: CompareDoc,
-    /// Empty when `status` is `NotFound`.
+    /// Empty when `evidence` is `None`.
     pub hits: Vec<CitedHit>,
-    /// Its citations are chunk ids of this column's hits. None without the answer model, or
-    /// when no sentence passed the check.
+    /// Its citations are chunk ids of this column's hits. None without the answer model, when
+    /// no sentence passed the check, or for `Weak` evidence unless the caller asked anyway.
     pub summary: Option<AnswerSentence>,
-    pub status: ColumnStatus,
+    /// `None`: the document says nothing on the query; the UI shows the not-found text (rule 7).
+    pub evidence: EvidenceLevel,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -81,7 +73,9 @@ pub struct CompareResult {
 
 /// Compares `docs` (the caller checks there are `MIN_DOCS..=MAX_DOCS`, no repeats), or the
 /// top documents for `query` when None, under `filter`. `query` is the text without operators.
-/// `llm` is None when the answer model is not installed.
+/// `llm` is None when the answer model is not installed. `anyway` also summarizes the columns
+/// with `Weak` evidence (the user's "Summarize anyway").
+#[allow(clippy::too_many_arguments)]
 pub fn compare(
     service: &SearchService,
     db: &Db,
@@ -89,6 +83,7 @@ pub fn compare(
     docs: Option<&[i64]>,
     filter: &SearchFilter,
     llm: Option<&dyn Llm>,
+    anyway: bool,
     cancel: &CancellationToken,
 ) -> Result<CompareResult, RagError> {
     let search = |f: &SearchFilter, limit| service.search(db, query, SearchMode::Hybrid, f, limit);
@@ -120,15 +115,11 @@ pub fn compare(
             },
             HITS_PER_DOC,
         )?;
-        // The answer gate's threshold when reranked. Without a reranker, cosine cannot tell a
-        // related document from an unrelated one (ADR-043: the ranges overlap and their scale
-        // differs by model), and a vector search always returns the nearest chunk, so the
-        // document must also match the query's words.
-        let found = match r.hits.first() {
-            Some(top) if r.reranked => top.score >= MIN_RERANK_LOGIT,
-            Some(_) => r.hits.iter().any(|h| h.match_kind != MatchKind::Vector),
-            None => false,
-        };
+        let sources = synthesizer::sources(db, &r.hits)?;
+        let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
+        // Only the top hit: the guard's gap is calibrated between candidates from the whole
+        // library, and a second strong chunk of the same document is agreement, not doubt.
+        let evidence = EvidenceLevel::of(query, &r.hits[..r.hits.len().min(1)], r.reranked, &texts);
         let doc_info = match r.hits.first() {
             Some(h) => CompareDoc {
                 doc_id: doc,
@@ -138,7 +129,7 @@ pub fn compare(
             },
             None => named(db, doc)?,
         };
-        let hits = if found {
+        let hits = if evidence != EvidenceLevel::None {
             r.hits
                 .into_iter()
                 .map(|hit| {
@@ -157,18 +148,19 @@ pub fn compare(
             doc: doc_info,
             hits,
             summary: None,
-            status: if found {
-                ColumnStatus::Found
-            } else {
-                ColumnStatus::NotFound
-            },
+            evidence,
         });
     }
 
     let mut diff_notes = Vec::new();
     if let Some(llm) = llm {
         let summary_q = format!("In one sentence, what does this document say about: {query}");
-        for col in columns.iter_mut().filter(|c| !c.hits.is_empty()) {
+        let asked = |c: &CompareColumn| match c.evidence {
+            EvidenceLevel::Strong => true,
+            EvidenceLevel::Weak => anyway,
+            EvidenceLevel::None => false,
+        };
+        for col in columns.iter_mut().filter(|c| asked(c)) {
             let hits: Vec<SearchHit> = col.hits.iter().map(|c| c.hit.clone()).collect();
             let sources = synthesizer::sources(db, &hits)?;
             let a = synthesizer::checked(llm, &summary_q, query, &sources, cancel)?;
@@ -176,6 +168,7 @@ pub fn compare(
         }
         let tops: Vec<SearchHit> = columns
             .iter()
+            .filter(|c| asked(c))
             .filter_map(|c| c.hits.first().map(|h| h.hit.clone()))
             .collect();
         if tops.len() >= MIN_DOCS {
@@ -280,6 +273,7 @@ mod tests {
             docs,
             &SearchFilter::default(),
             llm,
+            false,
             &cancel,
         )
         .unwrap()
@@ -309,10 +303,10 @@ mod tests {
         }
     }
 
-    fn statuses(r: &CompareResult) -> Vec<(&str, ColumnStatus)> {
+    fn statuses(r: &CompareResult) -> Vec<(&str, EvidenceLevel)> {
         r.columns
             .iter()
-            .map(|c| (c.doc.file_name.as_str(), c.status))
+            .map(|c| (c.doc.file_name.as_str(), c.evidence))
             .collect()
     }
 
@@ -323,9 +317,9 @@ mod tests {
         assert_eq!(
             statuses(&r),
             [
-                ("gamma.txt", ColumnStatus::Found),
-                ("alpha.txt", ColumnStatus::Found),
-                ("beta.txt", ColumnStatus::Found),
+                ("gamma.txt", EvidenceLevel::Strong),
+                ("alpha.txt", EvidenceLevel::Strong),
+                ("beta.txt", EvidenceLevel::Strong),
             ]
         );
         for c in &r.columns {
@@ -337,28 +331,26 @@ mod tests {
     }
 
     #[test]
-    fn a_clause_in_only_one_contract_leaves_the_others_not_found() {
+    fn without_a_reranker_a_document_missing_the_query_words_is_weak() {
         let (_dir, db, _) = contracts();
         let r = run(&db, "liquidated damages", None, None);
-        assert_eq!(
-            statuses(&r)
-                .iter()
-                .filter(|(_, s)| *s == ColumnStatus::Found)
-                .collect::<Vec<_>>(),
-            [&("gamma.txt", ColumnStatus::Found)]
-        );
         assert_eq!(r.columns.len(), 3, "all three were picked from the search");
+        let mut levels = statuses(&r);
+        levels.sort_by_key(|(name, _)| *name);
+        assert_eq!(
+            levels,
+            [
+                ("alpha.txt", EvidenceLevel::Weak),
+                ("beta.txt", EvidenceLevel::Weak),
+                ("gamma.txt", EvidenceLevel::Strong),
+            ]
+        );
         let gamma = &r
             .columns
             .iter()
             .find(|c| c.doc.file_name == "gamma.txt")
             .unwrap();
         assert!(gamma.hits[0].hit.snippet.contains("Liquidated"));
-        assert!(r
-            .columns
-            .iter()
-            .filter(|c| c.status == ColumnStatus::NotFound)
-            .all(|c| c.hits.is_empty() && c.summary.is_none()));
     }
 
     #[test]
@@ -366,7 +358,10 @@ mod tests {
         let (_dir, db, _) = contracts();
         let r = run(&db, "payment due invoice", None, None);
         assert_eq!(r.columns.len(), 3);
-        assert!(r.columns.iter().all(|c| c.status == ColumnStatus::Found));
+        assert!(r
+            .columns
+            .iter()
+            .all(|c| c.evidence == EvidenceLevel::Strong));
         assert!(r.columns.iter().all(|c| c.summary.is_none()));
         assert!(r.diff_notes.is_empty() && r.conflicts.is_empty());
     }
@@ -407,22 +402,39 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_model_is_not_asked_about_a_document_without_evidence() {
+    fn a_weak_document_is_summarized_only_when_asked_anyway() {
         let (_dir, db, [alpha, _, gamma]) = contracts();
-        let r = run(
-            &db,
-            "liquidated damages",
-            Some(&[alpha, gamma]),
-            Some(&Echo),
+        let ask = |anyway| {
+            compare(
+                &service(),
+                &db,
+                "liquidated damages",
+                Some(&[alpha, gamma]),
+                &SearchFilter::default(),
+                Some(&Echo),
+                anyway,
+                &CancellationToken::new(),
+            )
+            .unwrap()
+        };
+        let r = ask(false);
+        assert_eq!(
+            statuses(&r),
+            [
+                ("alpha.txt", EvidenceLevel::Weak),
+                ("gamma.txt", EvidenceLevel::Strong)
+            ]
         );
-        assert_eq!(r.columns[0].status, ColumnStatus::NotFound);
         assert!(r.columns[0].summary.is_none());
+        assert!(!r.columns[0].hits.is_empty(), "weak hits are still shown");
         assert!(r.columns[1].summary.is_some());
         assert!(
             r.diff_notes.is_empty(),
-            "one document found is nothing to diff"
+            "one document asked about is nothing to diff"
         );
-        assert_eq!(r.columns[1].hits[0].citation, 1);
+
+        let r = ask(true);
+        assert!(r.columns.iter().all(|c| c.summary.is_some()));
     }
 
     #[test]
@@ -440,14 +452,15 @@ mod tests {
             Some(&[alpha, beta]),
             &filter,
             None,
+            false,
             &cancel,
         )
         .unwrap();
         assert_eq!(
             statuses(&r),
             [
-                ("alpha.txt", ColumnStatus::Found),
-                ("beta.txt", ColumnStatus::NotFound),
+                ("alpha.txt", EvidenceLevel::Strong),
+                ("beta.txt", EvidenceLevel::None),
             ]
         );
         let gone = compare(
@@ -457,6 +470,7 @@ mod tests {
             Some(&[alpha, 9999]),
             &SearchFilter::default(),
             None,
+            false,
             &cancel,
         );
         assert!(matches!(gone, Err(RagError::DocumentGone)));

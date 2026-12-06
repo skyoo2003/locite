@@ -141,6 +141,42 @@ it("a citation chip in the answer goes to its result card", async () => {
 	expect(document.activeElement).toBe(field);
 });
 
+it("weak evidence warns first; Return or the button summarizes anyway, a new question does not", async () => {
+	withLlm();
+	invoke.mockRestore();
+	const internals = (
+		window as unknown as {
+			__TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): unknown };
+		}
+	).__TAURI_INTERNALS__;
+	const real = internals.invoke.bind(internals);
+	invoke = vi
+		.spyOn(internals, "invoke")
+		.mockImplementation((cmd, args) =>
+			cmd === "ask" && !(args as { summarizeAnyway: boolean }).summarizeAnyway
+				? { sentences: [], dropped: 0, status: "weak_evidence" }
+				: real(cmd, args),
+		);
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{Tab}{Enter}");
+	await screen.findByText(/only partly match the question/);
+	expect(screen.queryByText("AI-generated summary — check the sources.")).toBeNull();
+
+	await user.keyboard("{Enter}");
+	await screen.findByText("AI-generated summary — check the sources.");
+	expect(calls("ask").map((a) => (a as { summarizeAnyway: boolean }).summarizeAnyway)).toEqual([false, true]);
+
+	await user.keyboard(" plan{Enter}");
+	await screen.findByText(/only partly match the question/);
+	await user.click(screen.getByRole("button", { name: "Summarize Anyway" }));
+	await screen.findByText("AI-generated summary — check the sources.");
+	expect(calls("ask").map((a) => (a as { summarizeAnyway: boolean }).summarizeAnyway)).toEqual([false, true, false, true]);
+	expect(document.activeElement).toBe(screen.getByRole("combobox"));
+});
+
 it("Stop ends the answer and leaves the field ready to ask again", async () => {
 	// The model is still reading when Stop is clicked.
 	withLlm().hang = ["ask"];

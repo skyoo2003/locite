@@ -484,7 +484,7 @@ export function compareFixture(
 		const doc = { docId, fileName, relPath: `Contracts/${fileName}`, modified: day(d) };
 		const marks = highlights(snippet, terms);
 		if (marks.length === 0)
-			return { doc, hits: [], summary: null, status: "not_found" };
+			return { doc, hits: [], summary: null, evidence: "none" };
 		const hit: SearchHit = {
 			...doc,
 			chunkId: docId * 10,
@@ -504,10 +504,10 @@ export function compareFixture(
 				text: snippet.split(/[;,]/)[0]?.replace(/^Termination: /, "") ?? "",
 				citations: [hit.chunkId],
 			},
-			status: "found",
+			evidence: "strong",
 		};
 	});
-	const found = columns.filter((c) => c.status === "found");
+	const found = columns.filter((c) => c.evidence !== "none");
 	return {
 		query,
 		columns,
