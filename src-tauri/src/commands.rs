@@ -18,10 +18,11 @@ use crate::appearance::{Accent, Appearance, TextSize, Theme};
 use crate::brand;
 use crate::desktop::{self, ShortcutError};
 use crate::error::{AppError, ErrorCode};
-use crate::ingest::error::WatchError;
+use crate::ingest::error::{ParseError, WatchError};
 use crate::ingest::queue::{IndexJob, IndexProgress, IndexQueue, Reason};
 use crate::ingest::scanner::EXCLUDES_SETTING;
 use crate::ingest::scheduler::{self, ScheduleSettings, ScheduleStatus, Scheduler};
+use crate::ingest::source::{self, SourceView, ViewKind};
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
 use crate::rag::compare::{self, CompareResult};
@@ -38,7 +39,7 @@ use crate::security::paths::ScopedPath;
 use crate::security::pii_guard::{self, MaskStyle, PiiKind};
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::{ChunkId, Db, DocId};
-use crate::storage::documents::{FailedDocument, FolderInfo};
+use crate::storage::documents::{ChunkSource, DocFile, FailedDocument, FolderInfo};
 use crate::storage::history::{ChangeKind, DocChange, Snapshot};
 use crate::update::{self, error::UpdateError, AvailableUpdate};
 
@@ -407,16 +408,34 @@ pub enum OpenMode {
     Open,
     /// Selected in Finder.
     Reveal,
+    /// In the library window's viewer, at the chunk.
+    InApp,
 }
+
+/// What the library's viewer opens: a chunk, and the query's terms to mark in it.
+// No Debug, because the terms come from a query.
+#[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ViewerRequest {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub chunk_id: i64,
+    pub terms: Vec<String>,
+}
+
+/// Must match `VIEWER_EVENT` in src/library/MainWindow.tsx.
+const VIEWER_EVENT: &str = "viewer://open";
 
 /// Opens the file behind a search hit. The webview passes only the chunk id; the path comes
 /// from the DB and is checked again by `ScopedPath`, so a row pointing outside its folder is
 /// rejected. A missing file is queued for reindexing, which drops its document.
+/// `InApp` shows the library window and sends it a `ViewerRequest` with `terms`.
 #[tauri::command]
 pub async fn open_source<R: Runtime>(
     app: AppHandle<R>,
     chunk_id: i64,
     mode: OpenMode,
+    terms: Option<Vec<String>>,
 ) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app
@@ -426,24 +445,17 @@ pub async fn open_source<R: Runtime>(
             .chunk_file(ChunkId(chunk_id))
             .map_err(|_| AppError::internal("source could not be read"))?
             .ok_or_else(source_not_found)?;
-        let path = match ScopedPath::new(Path::new(&file.root), Path::new(&file.rel_path)) {
-            Ok(path) => path,
-            Err(SecurityError::Unresolvable(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                if let Some(queue) = app.try_state::<Arc<IndexQueue>>() {
-                    queue.submit(IndexJob {
-                        folder_id: file.folder_id,
-                        root: Path::new(&file.root).into(),
-                        rel_path: file.rel_path,
-                        reason: Reason::Reindex,
-                    });
-                }
-                return Err(source_not_found());
-            }
-            Err(e) => {
-                tracing::warn!(chunk_id, error = %e, "source rejected");
-                return Err(source_not_found());
-            }
-        };
+        let path = scoped_source(&app, chunk_id, &file)?;
+        if let OpenMode::InApp = mode {
+            desktop::show_main(&app);
+            let request = ViewerRequest {
+                chunk_id,
+                terms: terms.unwrap_or_default(),
+            };
+            return app
+                .emit_to(desktop::MAIN, VIEWER_EVENT, request)
+                .map_err(|_| AppError::internal("viewer could not be opened"));
+        }
         let mut open = Command::new("/usr/bin/open");
         if let OpenMode::Reveal = mode {
             open.arg("-R");
@@ -458,6 +470,92 @@ pub async fn open_source<R: Runtime>(
     })
     .await
     .map_err(|_| AppError::internal("open source task failed"))?
+}
+
+/// `file` checked against its folder. A missing file is queued for reindexing.
+fn scoped_source<R: Runtime>(
+    app: &AppHandle<R>,
+    chunk_id: i64,
+    file: &DocFile,
+) -> Result<ScopedPath, AppError> {
+    match ScopedPath::new(Path::new(&file.root), Path::new(&file.rel_path)) {
+        Ok(path) => Ok(path),
+        Err(SecurityError::Unresolvable(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(queue) = app.try_state::<Arc<IndexQueue>>() {
+                queue.submit(IndexJob {
+                    folder_id: file.folder_id,
+                    root: Path::new(&file.root).into(),
+                    rel_path: file.rel_path.clone(),
+                    reason: Reason::Reindex,
+                });
+            }
+            Err(source_not_found())
+        }
+        Err(e) => {
+            tracing::warn!(chunk_id, error = %e, "source rejected");
+            Err(source_not_found())
+        }
+    }
+}
+
+/// The chunk's place in its file and the file's checked path.
+fn chunk_source<R: Runtime>(
+    app: &AppHandle<R>,
+    chunk_id: i64,
+) -> Result<(ScopedPath, ChunkSource), AppError> {
+    let db = app
+        .try_state::<Arc<Db>>()
+        .ok_or_else(|| AppError::internal("storage is not open"))?;
+    let src = db
+        .chunk_source(ChunkId(chunk_id))
+        .map_err(|_| AppError::internal("source could not be read"))?
+        .ok_or_else(source_not_found)?;
+    Ok((scoped_source(app, chunk_id, &src.file)?, src))
+}
+
+fn source_error(e: ParseError) -> AppError {
+    match e {
+        ParseError::TooLarge => AppError {
+            code: ErrorCode::SourceTooLarge,
+            message: "source file is too large to show".into(),
+        },
+        ParseError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => source_not_found(),
+        _ => AppError::internal("source could not be read"),
+    }
+}
+
+/// Where the viewer shows a chunk. Text files are read and parsed again here.
+#[tauri::command]
+pub async fn source_view<R: Runtime>(
+    app: AppHandle<R>,
+    chunk_id: i64,
+) -> Result<SourceView, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, src) = chunk_source(&app, chunk_id)?;
+        source::view(&path, &src).map_err(source_error)
+    })
+    .await
+    .map_err(|_| AppError::internal("source view task failed"))?
+}
+
+/// The bytes of a PDF or image result, for the viewer to draw. The path comes from the DB and
+/// is checked by `ScopedPath`, never from the webview, and the asset protocol stays closed.
+#[tauri::command]
+pub async fn read_source_bytes<R: Runtime>(
+    app: AppHandle<R>,
+    chunk_id: i64,
+) -> Result<tauri::ipc::Response, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, src) = chunk_source(&app, chunk_id)?;
+        if source::kind_of(&src.ext) == ViewKind::Text {
+            return Err(AppError::internal("source is not a PDF or image"));
+        }
+        source::read_bytes(&path)
+            .map(tauri::ipc::Response::new)
+            .map_err(source_error)
+    })
+    .await
+    .map_err(|_| AppError::internal("source read task failed"))?
 }
 
 /// What a copy puts on the clipboard. A citation is built from the chunk in Rust; an answer's
@@ -1052,6 +1150,20 @@ pub struct Settings {
     pub onboarding: desktop::OnboardingStep,
     /// Preview a copy that holds personal details or secrets, and ask what to mask.
     pub pii_warning: bool,
+    /// Where Enter opens a result; ⌥Enter uses the other one.
+    pub open_method: OpenMethod,
+}
+
+/// Where a result opens by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum OpenMethod {
+    /// The library window's viewer, at the chunk.
+    #[default]
+    Viewer,
+    /// The file type's default app.
+    App,
 }
 
 const THEME_SETTING: &str = "theme";
@@ -1059,6 +1171,7 @@ const ACCENT_SETTING: &str = "accent";
 const TEXT_SIZE_SETTING: &str = "text_size";
 const BANNER_DISMISSED_SETTING: &str = "sponsor_banner_dismissed";
 const PII_WARNING_OFF_SETTING: &str = "pii_warning_off";
+const OPEN_METHOD_SETTING: &str = "open_method";
 const MILESTONE: i64 = 100;
 
 fn flag(db: &Db, key: &str) -> bool {
@@ -1107,6 +1220,7 @@ pub fn get_settings<R: Runtime>(
         air_gap: net.guard().is_enabled(),
         onboarding: desktop::onboarding_step(&db),
         pii_warning: !flag(&db, PII_WARNING_OFF_SETTING),
+        open_method: saved(&db, OPEN_METHOD_SETTING),
         shortcut_registered: desktop::is_registered(&app, &shortcut),
         shortcut,
     }
@@ -1223,6 +1337,24 @@ pub fn set_pii_warning<R: Runtime>(
 ) -> Result<Settings, AppError> {
     save(&db, PII_WARNING_OFF_SETTING, if on { "0" } else { "1" })?;
     Ok(get_settings(app, db, net))
+}
+
+#[tauri::command]
+pub fn set_open_method<R: Runtime>(
+    app: AppHandle<R>,
+    method: OpenMethod,
+    db: State<'_, Arc<Db>>,
+    net: State<'_, net::Client>,
+) -> Result<Settings, AppError> {
+    let value = serde_json::to_string(&method).map_err(|e| AppError::internal(&e.to_string()))?;
+    save(&db, OPEN_METHOD_SETTING, &value)?;
+    Ok(get_settings(app, db, net))
+}
+
+/// The open method, for quick search, which may not read the other settings.
+#[tauri::command]
+pub fn get_open_method(db: State<'_, Arc<Db>>) -> OpenMethod {
+    saved(&db, OPEN_METHOD_SETTING)
 }
 
 #[tauri::command]

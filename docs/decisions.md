@@ -332,7 +332,7 @@ PDFium wins because one engine gives char bounds, rendering, and path objects, a
 - Within a block, text is cut into atoms by paragraph, then sentence, then word (UAX #29 via `unicode-segmentation`), then raw chars. A piece is cut further only while it is over `max - ceil(1.2 x overlap)` tokens, so overlap plus one atom always fits. Atoms are packed greedily to the target.
 - Overlap starts at the latest sentence start (else word start, else char) whose suffix counts 0.8 to 1.2 x overlap. Chunks under 2 x overlap do not overlap.
 - Tokens are counted as `ceil(chars / 4)` (`CharApprox`) until the embedding model's tokenizer lands. This undercounts Hangul and CJK. Superseded by ADR-013, where the embedding model's tokenizer counts tokens.
-- `bbox` is one rect per text line of the chunk's spans, merged into at most 8.
+- `bbox` is one rect per text line of the chunk's spans, merged into at most 8. Superseded by ADR-054: one rect per line, never merged.
 - `ingest::hash::decide` skips a file whose size and mtime are unchanged without reading it. When the stat changed, it hashes the file (SHA-256, 64 KiB blocks). An unchanged hash skips the file and stores the new stat.
 - `ingest::pipeline::process_file` is the one ingest file that calls storage. `Db::replace_chunks` replaces the chunks, marks the document indexed, and adds one `doc_versions` row in one transaction. A crash before it leaves `sha256` NULL, so the next run indexes the file again.
 - Migration 0002 adds `chunks.sha256`.
@@ -1902,3 +1902,38 @@ OCR ran inside `PdfParser::parse`, so a 200-page scan held a parse worker for mi
 - Spans on laid-out pages are one per line or cell, not one per word.
 - Each OCR page reads and loads its whole PDF again.
 - Pending OCR pages are not in `IndexProgress.queued`, so the progress UI does not count them.
+
+## ADR-054. In-app source viewer: pdf.js, bytes over IPC, displayed-space boxes
+
+- Date: 2026-12-07
+- Status: Accepted
+
+### Context
+
+Opening a result handed the file to its default app, which lands on the page at best and never shows where the passage is. For a scanned contract the passage's place on the page is the citation. The index already stores normalized boxes per chunk (`chunks.bbox_json`), but text PDFs measured them in PDF user space, which is wrong on pages with a /Rotate or a crop box that does not start at the origin.
+
+### Decisions
+
+1. **pdf.js renders PDFs in the webview.** `pdfjs-dist` 6.5.438 (Apache-2.0, Mozilla), the legacy build, because the bundle targets Safari 15 (macOS 11's WKWebView). It is imported only when a PDF opens (`import("./pdf")`), so the main bundle does not grow. PDFium stays in Rust for indexing; drawing pages there and sending bitmaps would cost a render round trip per page and lose the text layer. No network use: every URL pdf.js reads is on the app's own origin (decision 3), `enableXfa` is off, and there is no annotation layer, so a link in a PDF is not clickable. pdf.js 6 has no `isEvalSupported` option and its build has no `eval` or `new Function`; `script-src 'self'` would block them anyway.
+2. **The worker runs from a blob.** `pdf.worker.min.mjs?raw` becomes a `blob:` module worker passed as `GlobalWorkerOptions.workerPort`, which `worker-src 'self' blob:` already allows. A file URL for the worker would need Vite's worker chunking to agree with the legacy build's import paths; the blob has no such dependency.
+3. **Data files from the app's origin; CSP gains only `'self'` in `connect-src`.** A small Vite plugin (`pdfjsAssets` in vite.config.ts) serves pdf.js's CMaps, standard fonts, and the JS fallbacks of its JPX and JBIG2 decoders at `/pdfjs/` in dev and copies them into `dist/pdfjs/` for builds. pdf.js fetches them from its worker, so `connect-src` needs `'self'`; no other origin is added. The `.wasm` decoders are not shipped: running them needs `'wasm-unsafe-eval'`, so the viewer sets `useWasm: false` and pdf.js uses the JS fallbacks. The Liberation fonts are not shipped either: they are GPL-2.0 with a font exception, not GPL-3.0-compatible, and with system fonts on (pdf.js's browser default) pdf.js only fetches the Foxit Symbol and Dingbats fonts (BSD-3-Clause). `@napi-rs/canvas`, pdf.js's optional Node-only canvas, is removed with a pnpm override, so no native binary is installed. THIRD_PARTY_NOTICES carries the CMap (Adobe, BSD-3-Clause), Foxit, JBIG2, and OpenJPEG notices next to pdfjs-dist's Apache-2.0 text.
+4. **File bytes over IPC, not the asset protocol.** `read_source_bytes(chunk_id)` (main window only) resolves the chunk's file through `ScopedPath`, reads at most `MAX_FILE_BYTES` (`source_too_large` above it), and returns the raw bytes as a `tauri::ipc::Response`. The webview never sees a path, so `assetProtocol` stays off and no scope of the user's folders is exposed to the webview; the command only reads files that are already indexed. `source_view(chunk_id)` returns the file name, page, boxes, and the indexed SHA-256 for PDFs and images, and for TXT, Markdown, and DOCX the current text and the chunk's UTF-16 range, re-parsed in Rust.
+5. **Boxes are normalized to the page as displayed.** `ingest/pdf.rs` measures text spans against the crop box (falling back to the media box) and applies /Rotate clockwise: 90° maps (u, v) to (1 − v, u), 180° to (1 − u, 1 − v), 270° to (v, 1 − u). OCR boxes were already in displayed space, because the page is rendered before Vision reads it. pdf.js's default viewport is the same space, so `toViewportRect` is a multiply by the viewport size. Image boxes are relative to the stored pixels, and the `<img>` uses `image-orientation: none` to match.
+6. **A changed file shows no boxes.** The webview hashes the bytes it fetched (`crypto.subtle`, SHA-256) and compares them with the indexed hash. On a mismatch it shows "This file changed after it was indexed…", scrolls to the chunk's page, and draws no boxes. A text file is stale when its hash differs or the range no longer holds the chunk's text; the viewer then scrolls to the section's last heading.
+7. **Open method.** `Settings.open_method` is `viewer` by default, or `app`. Return and double-click use it, ⌥Return uses the other one, and ⌘Return reveals in Finder. `open_source` with `mode: "in_app"` shows the library window and sends `viewer://open { chunkId, terms }`, so quick search hides and the library opens the `viewer` route. Quick search reads the setting through `get_open_method` (it holds no `get_settings` permission). Every error page offers "Open in Default App".
+
+8. **One box per line, never merged.** ADR-008 merged a chunk's line boxes into at most 8 by joining lines that are next to each other in reading order. Such lines can sit far apart on the page (the bottom of one column and the top of the next, a caption, a page header), so their union covered the space between them. On 36 local text PDFs (4,617 chunks), 547 chunks got a box over 10% of the page high and more than twice the area of its lines. `chunker::bbox` now keeps one box per line. That raises stored boxes from 28,481 to 45,302 on the same files, about 0.7 MB more `bbox_json` at 44.6 bytes per box, next to 3.0 MB of chunk text; the largest chunk holds 150 boxes (6.7 KB).
+### Consequences
+
+- Migration 0009 (not yet released) parses every PDF and image again, so upgraded databases get one box per line. A development database that already ran 0009 keeps merged boxes until each file changes.
+- Databases indexed before this change keep the old boxes for text PDFs with a /Rotate or an offset crop box until those files are indexed again; scans and unrotated, uncropped text PDFs are unaffected.
+- Every page's size is read when a PDF opens, and a drawn page's canvas is never released, so very long PDFs open slower and use more memory (both marked `shortcut:` in `ViewerPage.tsx`).
+- The scale fits the widest page once; resizing the window does not re-fit.
+- JPX and JBIG2 images decode in JS, slower than WebAssembly.
+- A PDF that relies on the non-embedded Helvetica falls back to a system font, as in Safari.
+
+### New dependencies
+
+| Package | Version | License | Network use | Why |
+|---|---|---|---|---|
+| pdfjs-dist | 6.5.438 | Apache-2.0 (data: BSD-3-Clause CMaps and Foxit fonts, BSD-2-Clause OpenJPEG, BSD-3-Clause JBIG2) | None; data files from the app's own origin | Renders PDF pages and the text layer in the viewer |

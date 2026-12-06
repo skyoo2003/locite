@@ -186,6 +186,7 @@ export function baseFixture(): Fixture {
 			sponsorBanner: false,
 			onboarding: "done",
 			piiWarning: true,
+			openMethod: "viewer",
 		},
 		// The macOS default (Blue / Multicolor).
 		systemAccent: "#007aff",
@@ -287,6 +288,7 @@ export function baseFixture(): Fixture {
 		addResult: null,
 		saveResult: true,
 		pack: { pack: PACK, passphrase: PACK_PASSPHRASE },
+		sources: {},
 		fail: {},
 		hang: [],
 		events: [],

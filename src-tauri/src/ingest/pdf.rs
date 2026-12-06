@@ -84,7 +84,7 @@ impl Parser for PdfParser {
         for (i, page) in doc.pages().iter().enumerate() {
             let number = u32::try_from(i + 1).unwrap_or(u32::MAX);
             let (w, h) = (page.width().value, page.height().value);
-            let (mut text, mut spans) = text_layer(&page, w, h)?;
+            let (mut text, mut spans) = text_layer(&page)?;
             let needs_ocr = needs_ocr(&text, &spans);
             let has_tables = has_grid(&page, w, h);
             if has_tables && !needs_ocr {
@@ -122,7 +122,7 @@ impl Parser for PdfParser {
             .ok_or(ParseError::Corrupt("PDF page out of range"))?;
         let page = doc.pages().get(index)?;
         let (w, h) = (page.width().value, page.height().value);
-        let (text, _) = text_layer(&page, w, h)?;
+        let (text, _) = text_layer(&page)?;
         let a = layout::arrange(self.ocr.recognize(&render(&page, w, h)?, &self.langs)?);
         let better = non_ws(&a.text) > non_ws(&text);
         Ok(PageOcr {
@@ -148,20 +148,74 @@ fn needs_ocr(text: &str, spans: &[Span]) -> bool {
     non_ws(text) < MIN_TEXT_CHARS || area < MIN_TEXT_AREA_RATIO
 }
 
-/// Converts PDF points (bottom-left origin) to normalized top-left `[x0, y0, x1, y1]`.
-// shortcut: assumes an unrotated page whose box starts at (0, 0); handle /Rotate and offset boxes when such PDFs show up.
-fn normalize(r: &PdfRect, w: f32, h: f32) -> [f32; 4] {
-    [
-        r.left().value / w,
-        1.0 - r.top().value / h,
-        r.right().value / w,
-        1.0 - r.bottom().value / h,
-    ]
-    .map(|v| v.clamp(0.0, 1.0))
+/// The page as displayed: its crop box in PDF user space and its /Rotate.
+#[derive(Clone, Copy)]
+struct Frame {
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32,
+    rotation: PdfPageRenderRotation,
+}
+
+impl Frame {
+    /// The crop box, else the media box, else `(0, 0)` with the page's unrotated size.
+    fn of(page: &PdfPage) -> Self {
+        let rotation = page.rotation().unwrap_or(PdfPageRenderRotation::None);
+        let b = page.boundaries();
+        let r = b.crop().or_else(|_| b.media()).map(|x| x.bounds);
+        let (left, bottom, right, top) = match r {
+            Ok(r) => (
+                r.left().value,
+                r.bottom().value,
+                r.right().value,
+                r.top().value,
+            ),
+            Err(_) => {
+                let (w, h) = (page.width().value, page.height().value);
+                match rotation {
+                    PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270 => {
+                        (0.0, 0.0, h, w)
+                    }
+                    _ => (0.0, 0.0, w, h),
+                }
+            }
+        };
+        Self {
+            left,
+            bottom,
+            right,
+            top,
+            rotation,
+        }
+    }
+}
+
+/// Converts a rect in PDF user space (bottom-left origin) to `[x0, y0, x1, y1]` normalized to
+/// the page as displayed: crop-box relative, top-left origin, /Rotate applied clockwise.
+/// OCR boxes come from a render of the displayed page, so both land in the same frame.
+fn normalize(r: &PdfRect, f: &Frame) -> [f32; 4] {
+    let (w, h) = (
+        (f.right - f.left).max(f32::MIN_POSITIVE),
+        (f.top - f.bottom).max(f32::MIN_POSITIVE),
+    );
+    let u = [
+        (r.left().value - f.left) / w,
+        (r.right().value - f.left) / w,
+    ];
+    let v = [(f.top - r.top().value) / h, (f.top - r.bottom().value) / h];
+    let (x, y) = match f.rotation {
+        PdfPageRenderRotation::None => (u, v),
+        PdfPageRenderRotation::Degrees90 => ([1.0 - v[1], 1.0 - v[0]], u),
+        PdfPageRenderRotation::Degrees180 => ([1.0 - u[1], 1.0 - u[0]], [1.0 - v[1], 1.0 - v[0]]),
+        PdfPageRenderRotation::Degrees270 => (v, [1.0 - u[1], 1.0 - u[0]]),
+    };
+    [x[0], y[0], x[1], y[1]].map(|v| v.clamp(0.0, 1.0))
 }
 
 /// The page's text with `\r\n` folded to `\n`, and one span per maximal non-whitespace run.
-fn text_layer(page: &PdfPage, w: f32, h: f32) -> Result<(String, Vec<Span>), ParseError> {
+fn text_layer(page: &PdfPage) -> Result<(String, Vec<Span>), ParseError> {
+    let frame = Frame::of(page);
     let page_text = page.text()?;
     let page_chars = page_text.chars();
     let chars: Vec<_> = page_chars
@@ -193,7 +247,7 @@ fn text_layer(page: &PdfPage, w: f32, h: f32) -> Result<(String, Vec<Span>), Par
         } else {
             let start = word.get_or_insert((n, None));
             if let Ok(r) = c.tight_bounds() {
-                let b = normalize(&r, w, h);
+                let b = normalize(&r, &frame);
                 start.1 = Some(match start.1 {
                     Some(a) => [
                         a[0].min(b[0]),
@@ -302,7 +356,14 @@ pub(crate) mod tests {
         doc.save_to_bytes().unwrap()
     }
 
-    fn text(doc: &mut PdfDocument, page: &mut PdfPage, x: f32, y: f32, s: &str, size: f32) {
+    pub(crate) fn text(
+        doc: &mut PdfDocument,
+        page: &mut PdfPage,
+        x: f32,
+        y: f32,
+        s: &str,
+        size: f32,
+    ) {
         let font = doc.fonts_mut().helvetica();
         page.objects_mut()
             .create_text_object(pt(x), pt(y), s, font, pt(size))
@@ -367,6 +428,231 @@ pub(crate) mod tests {
                 .iter()
                 .all(|s| s.char_end <= unit.text.chars().count() as u32));
         }
+    }
+
+    #[test]
+    fn normalize_maps_user_space_to_the_displayed_page() {
+        // A 100 x 200 pt crop box at (50, 20); the rect covers u 0.1..0.3, v 0.25..0.5 unrotated.
+        let r = PdfRect::new_from_values(120.0, 60.0, 170.0, 80.0);
+        let at = |rotation| {
+            let f = Frame {
+                left: 50.0,
+                bottom: 20.0,
+                right: 150.0,
+                top: 220.0,
+                rotation,
+            };
+            normalize(&r, &f).map(|v| (v * 100.0).round() / 100.0)
+        };
+        use PdfPageRenderRotation as R;
+        assert_eq!(at(R::None), [0.1, 0.25, 0.3, 0.5]);
+        assert_eq!(at(R::Degrees90), [0.5, 0.1, 0.75, 0.3]);
+        assert_eq!(at(R::Degrees180), [0.7, 0.5, 0.9, 0.75]);
+        assert_eq!(at(R::Degrees270), [0.25, 0.7, 0.5, 0.9]);
+        let outside = PdfRect::new_from_values(0.0, 0.0, 500.0, 500.0);
+        let f = Frame {
+            left: 50.0,
+            bottom: 20.0,
+            right: 150.0,
+            top: 220.0,
+            rotation: R::None,
+        };
+        assert_eq!(normalize(&outside, &f), [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    /// Bounding box of the dark pixels, normalized to the image.
+    fn ink(img: &image::RgbaImage) -> [f32; 4] {
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for (x, y, p) in img.enumerate_pixels() {
+            if p[0] < 128 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        [x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h]
+    }
+
+    #[test]
+    fn text_spans_sit_where_pdfium_draws_them_on_rotated_and_cropped_pages() {
+        use PdfPageRenderRotation as R;
+        for rotation in [R::None, R::Degrees90, R::Degrees180, R::Degrees270] {
+            for crop in [
+                None,
+                Some(PdfRect::new_from_values(300.0, 40.0, 820.0, 500.0)),
+            ] {
+                let bytes = build(&[&|d, p| {
+                    text(d, p, 100.0, 600.0, "Quartz", 24.0);
+                    if let Some(c) = crop {
+                        p.boundaries_mut().set_crop(c).unwrap();
+                    }
+                    p.set_rotation(rotation);
+                }]);
+                let doc = parse_with(&bytes, Arc::new(NoopOcr));
+                let b = doc.units[0].spans[0].bbox;
+                let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+                let pdf = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
+                let page = pdf.pages().get(0).unwrap();
+                let drawn = ink(&render(&page, page.width().value, page.height().value).unwrap());
+                for i in 0..4 {
+                    assert!(
+                        (b[i] - drawn[i]).abs() < 0.01,
+                        "{rotation:?} crop {crop:?}: span {b:?} drawn {drawn:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Page 1 of the synthetic contract: a title and eight numbered clauses, pre-wrapped.
+    pub(crate) const CONTRACT_PAGE_1: &[&[&str]] = &[
+        &["SERVICE AGREEMENT"],
+        &[
+            "1. Parties. This agreement is made between Alder Systems Ltd. (the Provider) and",
+            "Birch Media Co. (the Client), each a party and together the parties, as of the",
+            "effective date written on the signature page of this agreement.",
+        ],
+        &[
+            "2. Services. The Provider will host, monitor, and maintain the archive platform",
+            "described in Schedule A, apply security patches within ten business days of their",
+            "release, and keep a written record of every change made to the production systems",
+            "for the whole term of this agreement and twelve months after it ends.",
+        ],
+        &[
+            "3. Fees and Payment. The Client will pay the monthly fee in Schedule A within",
+            "thirty days of each invoice. Late amounts carry interest at one percent per month",
+            "from the due date until paid. Fees are fixed for the first year and may then rise",
+            "by no more than the published consumer price index for the previous year.",
+        ],
+        &[
+            "4. Term. This agreement starts on the effective date and runs for two years. It",
+            "renews for further one-year terms unless either party gives written notice at",
+            "least ninety days before the end of the current term.",
+        ],
+        &[
+            "5. Confidentiality. Each party will keep the other party's confidential records",
+            "secret, use them only to perform this agreement, and share them only with staff",
+            "and advisers who need them and are bound by duties of confidence at least as",
+            "strict as these. This clause survives the end of the agreement by five years.",
+        ],
+        &[
+            "6. Liability. Neither party is liable for indirect or consequential loss. Each",
+            "party's total liability in any contract year is capped at the fees paid in that",
+            "year, except for breach of confidentiality, fraud, or death or personal injury",
+            "caused by negligence, which are not limited by this agreement in any way.",
+        ],
+        &[
+            "7. Termination. Either party may end this agreement with sixty days written",
+            "notice if the other party commits a material breach and fails to cure it within",
+            "thirty days of receiving notice describing the breach in reasonable detail.",
+        ],
+        &[
+            "8. Governing Law. This agreement is governed by the laws of the place where the",
+            "Provider is registered, and its courts have exclusive jurisdiction over disputes.",
+        ],
+    ];
+
+    /// Page 2, landscape, scanned sideways and stored with /Rotate 90.
+    pub(crate) const CONTRACT_PAGE_2: &[&[&str]] = &[
+        &["SCHEDULE A - PAYMENT TERMS"],
+        &[
+            "A1. Monthly fee. The fee for the archive platform is fixed per calendar month and is",
+            "invoiced on the first business day of each month, in advance, by electronic mail.",
+        ],
+        &[
+            "A2. Service credits. If availability in a month falls below the agreed level, the",
+            "Provider credits five percent of that month's fee for each full hour of shortfall.",
+        ],
+    ];
+
+    /// Draws `paras` from the top left of `page`: a 16 pt title, then 10 pt lines.
+    fn draw_paragraphs(d: &mut PdfDocument, p: &mut PdfPage, paras: &[&[&str]]) {
+        let mut y = p.height().value - 70.0;
+        for (i, para) in paras.iter().enumerate() {
+            let size = if i == 0 { 16.0 } else { 10.0 };
+            for line in *para {
+                text(d, p, 60.0, y, line, size);
+                y -= size * 1.45;
+            }
+            y -= 9.0;
+        }
+    }
+
+    /// Renders `page` of a one-page `bytes` at `px` wide, like a 200 dpi scanner would.
+    fn scan(bytes: Vec<u8>, px: u16) -> image::RgbaImage {
+        let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+        let doc = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
+        let page = doc.pages().get(0).unwrap();
+        let config = PdfRenderConfig::new().set_target_width(px.into());
+        let img = page
+            .render_with_config(&config)
+            .unwrap()
+            .as_image()
+            .unwrap()
+            .into_rgba8();
+        img
+    }
+
+    /// The text lines of a one-page `bytes` with their boxes, normalized to the page.
+    fn drawn_lines(bytes: &[u8]) -> Vec<crate::ingest::ocr::OcrLine> {
+        let doc = parse_with(bytes, Arc::new(NoopOcr));
+        let unit = &doc.units[0];
+        // words_to_lines splits a row at a wide gap after a clause number; a drawn line is the row.
+        let mut rows: Vec<crate::ingest::ocr::OcrLine> = Vec::new();
+        for l in layout::words_to_lines(&unit.text, &unit.spans) {
+            let cy = (l.bbox[1] + l.bbox[3]) / 2.0;
+            match rows.iter_mut().find(|r| r.bbox[1] <= cy && cy <= r.bbox[3]) {
+                Some(r) => {
+                    r.text = format!("{} {}", r.text, l.text);
+                    r.bbox = [
+                        r.bbox[0].min(l.bbox[0]),
+                        r.bbox[1].min(l.bbox[1]),
+                        r.bbox[2].max(l.bbox[2]),
+                        r.bbox[3].max(l.bbox[3]),
+                    ];
+                }
+                None => rows.push(l),
+            }
+        }
+        rows
+    }
+
+    /// A two-page image-only contract, the way a scanner makes one, and per page the lines
+    /// as drawn on the page as displayed. Page 2 is a landscape page stored portrait with
+    /// /Rotate 90, so its image is turned a quarter counter-clockwise.
+    pub(crate) fn scanned_contract() -> (Vec<u8>, [Vec<crate::ingest::ocr::OcrLine>; 2]) {
+        let page = |paras: &'static [&'static [&'static str]], landscape: bool| {
+            let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+            let mut doc = pdfium.create_new_pdf().unwrap();
+            let size = PdfPagePaperSize::a4();
+            let size = if landscape { size.landscape() } else { size };
+            let mut p = doc.pages_mut().create_page_at_end(size).unwrap();
+            draw_paragraphs(&mut doc, &mut p, paras);
+            drop(p);
+            doc.save_to_bytes().unwrap()
+        };
+        let (one, two) = (page(CONTRACT_PAGE_1, false), page(CONTRACT_PAGE_2, true));
+        let lines = [drawn_lines(&one), drawn_lines(&two)];
+        let images = [
+            scan(one, 1654),
+            image::imageops::rotate270(&scan(two, 2339)),
+        ];
+        let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+        let mut doc = pdfium.create_new_pdf().unwrap();
+        for (i, img) in images.iter().enumerate() {
+            let mut p = doc
+                .pages_mut()
+                .create_page_at_end(PdfPagePaperSize::a4())
+                .unwrap();
+            let dynamic = image::DynamicImage::ImageRgba8(img.clone());
+            let (w, h) = (p.width(), p.height());
+            p.objects_mut()
+                .create_image_object(pt(0.0), pt(0.0), &dynamic, Some(w), Some(h))
+                .unwrap();
+            if i == 1 {
+                p.set_rotation(PdfPageRenderRotation::Degrees90);
+            }
+        }
+        (doc.save_to_bytes().unwrap(), lines)
     }
 
     pub(crate) fn image_page(page: &mut PdfPage, img: &image::RgbaImage) {

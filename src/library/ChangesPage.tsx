@@ -8,6 +8,8 @@ import type { AppError } from "../ipc/AppError";
 import type { ChangeKind } from "../ipc/ChangeKind";
 import type { DocChange } from "../ipc/DocChange";
 import type { FolderInfo } from "../ipc/FolderInfo";
+import type { OpenMethod } from "../ipc/OpenMethod";
+import { openMode } from "../searchCommands";
 import type { Snapshot } from "../ipc/Snapshot";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -50,7 +52,14 @@ function place(c: DocChange, folders: FolderInfo[]) {
 	};
 }
 
-export function ChangesPage({ folders }: { folders: FolderInfo[] }) {
+/** `openMethod`: where a change opens; Settings picks it. */
+export function ChangesPage({
+	folders,
+	openMethod = "viewer",
+}: {
+	folders: FolderInfo[];
+	openMethod?: OpenMethod;
+}) {
 	const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
 	const [period, setPeriod] = useState("d7");
 	const [folder, setFolder] = useState("all");
@@ -103,7 +112,10 @@ export function ChangesPage({ folders }: { folders: FolderInfo[] }) {
 	const open = (k: string) => {
 		const chunkId = items.find((c) => key(c) === k)?.chunkId;
 		if (chunkId != null)
-			invoke("open_source", { chunkId, mode: "open" }).catch(() =>
+			invoke("open_source", {
+				chunkId,
+				mode: openMode("open", openMethod),
+			}).catch(() =>
 				setError(t("error.generic")),
 			);
 	};

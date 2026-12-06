@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "quick-search",
-  "description": "Quick-search popup: search with operator chips and their suggestions, ask the answer model, preview context, the \"/\" commands (add folder, pause indexing, turn Air-Gap on or open its Settings, Compare, each as its menu or Settings control does), open or reveal, and cite sources or the answer through the PII preview, index status, Air-Gap state and theme, open Settings, size and hide itself.",
+  "description": "Quick-search popup: search with operator chips and their suggestions, ask the answer model, preview context, the \"/\" commands (add folder, pause indexing, turn Air-Gap on or open its Settings, Compare, each as its menu or Settings control does), open in the library viewer or the default app or reveal, where results open by default, and cite sources or the answer through the PII preview, index status, Air-Gap state and theme, open Settings, size and hide itself.",
   "windows": ["quick-search"],
   "permissions": [
     "allow-search",
@@ -17,6 +17,7 @@
     "allow-hide-window",
     "allow-get-index-status",
     "allow-get-air-gap",
+    "allow-get-open-method",
     "allow-get-appearance",
     "allow-open-settings",
     "core:window:allow-set-size",

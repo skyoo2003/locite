@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-open-method"
+description = "Enables the get_open_method command without any pre-configured scope."
+commands.allow = ["get_open_method"]
+
+[[permission]]
+identifier = "deny-get-open-method"
+description = "Denies the get_open_method command without any pre-configured scope."
+commands.deny = ["get_open_method"]

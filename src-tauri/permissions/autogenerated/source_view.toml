@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-source-view"
+description = "Enables the source_view command without any pre-configured scope."
+commands.allow = ["source_view"]
+
+[[permission]]
+identifier = "deny-source-view"
+description = "Denies the source_view command without any pre-configured scope."
+commands.deny = ["source_view"]
