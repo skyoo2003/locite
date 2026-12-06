@@ -3,6 +3,7 @@ pub mod compare;
 pub mod embedder;
 pub mod error;
 pub mod hybrid;
+pub mod locitepack;
 pub mod models;
 pub mod query_parser;
 pub mod reranker;
