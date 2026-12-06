@@ -17,7 +17,7 @@ use rust_stemmers::{Algorithm, Stemmer};
 
 /// English words too common to help an ORed keyword query: with "of" alone nearly every chunk
 /// would match.
-const STOPWORDS: &[&str] = &[
+pub(crate) const STOPWORDS: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from", "has",
     "have", "how", "i", "if", "in", "is", "it", "its", "my", "of", "on", "or", "that", "the",
     "their", "this", "to", "was", "were", "what", "when", "where", "which", "who", "why", "will",

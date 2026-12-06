@@ -31,7 +31,6 @@ import type { SearchHit } from "../ipc/SearchHit";
 import { splitHighlights } from "../search";
 import { actOnHit, searchErrorKey } from "../searchCommands";
 import { AiLabel } from "../ui/AiLabel";
-import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -190,7 +189,6 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 				</span>
 			));
 	const notes = result ? sentences(result.diffNotes) : [];
-	const conflicts = result ? sentences(result.conflicts) : [];
 
 	return (
 		<div className="compare-page">
@@ -279,12 +277,6 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 						{notes.length > 0 && (
 							<p className="compare-notes">
 								<AiLabel label={t("compare.aiNotes")} /> {notes}
-							</p>
-						)}
-						{conflicts.length > 0 && (
-							<p className="compare-notes">
-								<Badge tone="warning">{t("compare.conflicts")}</Badge>{" "}
-								{conflicts}
 							</p>
 						)}
 						<div
