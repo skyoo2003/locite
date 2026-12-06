@@ -840,7 +840,7 @@ pub(crate) mod tests {
             section: section.map(Into::into),
             snippet: snippet.into(),
             masked: false,
-            sha256_of_source_chunk: "0".repeat(64),
+            sha256_of_source_chunk: Some("0".repeat(64)),
         };
         let c = pack_citations(&[
             item(1, Some(7), Some("Zq Terms"), "Synthetic\n  clause."),

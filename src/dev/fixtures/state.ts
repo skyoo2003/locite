@@ -159,7 +159,7 @@ const PACK: Pack = {
 			section: "12. Term and Termination",
 			snippet: "Either party may terminate on 60 days' written notice; send notices to [REDACTED:EMAIL].",
 			masked: true,
-			sha256_of_source_chunk: "b".repeat(64),
+			sha256_of_source_chunk: null,
 		},
 		{
 			cite_no: 3,

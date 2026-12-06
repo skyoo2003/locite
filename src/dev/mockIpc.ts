@@ -290,7 +290,7 @@ function packItems(
 			section: h.sectionPath,
 			snippet: masked ? h.snippet.replace(EMAIL, "[REDACTED:EMAIL]") : h.snippet,
 			masked,
-			sha256_of_source_chunk: "0".repeat(64),
+			sha256_of_source_chunk: masked ? null : "0".repeat(64),
 		};
 	});
 }

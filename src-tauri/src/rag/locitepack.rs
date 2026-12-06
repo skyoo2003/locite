@@ -24,9 +24,10 @@ pub const MAX_PACK_BYTES: u64 = 16 << 20;
 /// scrypt log2(N) for every export: the reference age implementations' default. age's own
 /// calibration would follow the machine and the build, so a debug build or a slow Mac sealed weaker.
 pub const WORK_FACTOR: u8 = 18;
-/// The highest scrypt log2(N) a pack may ask for, about 16 times an export's cost, so any Mac
-/// opens a pack from any other and a hostile header cannot stall the viewer for long.
-pub const MAX_WORK_FACTOR: u8 = 22;
+/// The highest scrypt log2(N) a pack may ask for: 4 times an export's cost, so any Mac opens a
+/// pack from any other. scrypt here takes 2^(N + 10) bytes, so a hostile header can ask 1 GiB
+/// at most (22 asked 4 GiB on every unlock attempt).
+pub const MAX_WORK_FACTOR: u8 = 20;
 
 const MANIFEST: &str = "manifest.json";
 const ITEMS: &str = "items.json";
@@ -60,8 +61,10 @@ pub struct PackItem {
     pub snippet: String,
     /// True when the snippet or section had at least one value masked.
     pub masked: bool,
-    /// SHA-256 of the unmasked chunk text (`chunks.sha256`), lowercase hex.
-    pub sha256_of_source_chunk: String,
+    /// SHA-256 of the chunk text (`chunks.sha256`), lowercase hex, and so of `snippet`. None when
+    /// the snippet is masked: with the rest of the text known, a hash of the unmasked chunk
+    /// gives a short masked value (a phone number) back to a brute-force search.
+    pub sha256_of_source_chunk: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -146,8 +149,8 @@ pub fn items(
                 page: d.page,
                 masked: snippet_masked || section.as_ref().is_some_and(|s| s.1),
                 section: section.map(|s| s.0),
+                sha256_of_source_chunk: (!snippet_masked).then(|| hex(&Sha256::digest(&snippet))),
                 snippet,
-                sha256_of_source_chunk: hex(&Sha256::digest(d.text.as_bytes())),
             })
         })
         .collect()
@@ -327,11 +330,13 @@ pub fn to_markdown(pack: &Pack) -> String {
         for l in it.snippet.lines() {
             out += &format!("> {l}\n");
         }
-        out += &format!(
-            "\nSHA-256 of the source chunk: `{}`{}\n",
-            it.sha256_of_source_chunk,
-            if it.masked { " (excerpt masked)" } else { "" }
-        );
+        out += &match &it.sha256_of_source_chunk {
+            Some(h) => format!(
+                "\nSHA-256 of the source chunk: `{h}`{}\n",
+                if it.masked { " (section masked)" } else { "" }
+            ),
+            None => "\nExcerpt masked, so it carries no source hash.\n".to_owned(),
+        };
     }
     out
 }
@@ -404,6 +409,25 @@ mod tests {
             .unwrap();
         assert!(stanza.ends_with(format!(" {WORK_FACTOR}").as_bytes()));
         assert_eq!(open(&sealed, &pass(PASS)).unwrap(), pack);
+    }
+
+    /// A header asking work factor 21 (2 GiB of scrypt memory) is refused before scrypt runs.
+    #[test]
+    fn a_header_asking_work_factor_21_is_refused_at_once() {
+        let sealed = seal_fast(&sample(), &pass(PASS));
+        let text = String::from_utf8_lossy(&sealed).into_owned();
+        let stanza = text.lines().find(|l| l.starts_with("-> scrypt ")).unwrap();
+        let raised = format!("{} {}", stanza.rsplit_once(' ').unwrap().0, 21);
+        let at = sealed
+            .windows(stanza.len())
+            .position(|w| w == stanza.as_bytes())
+            .unwrap();
+        let mut bad = sealed[..at].to_vec();
+        bad.extend_from_slice(raised.as_bytes());
+        bad.extend_from_slice(&sealed[at + stanza.len()..]);
+        let started = std::time::Instant::now();
+        assert!(matches!(open(&bad, &pass(PASS)), Err(PackError::Corrupt)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 
     #[test]
@@ -517,16 +541,12 @@ mod tests {
         };
         assert!(!plain.masked);
         assert_eq!(
-            hex(&Sha256::digest(plain.snippet.as_bytes())),
+            Some(hex(&Sha256::digest(plain.snippet.as_bytes()))),
             plain.sha256_of_source_chunk
         );
         assert!(masked.masked);
         assert!(masked.snippet.contains("[REDACTED:EMAIL]"));
         assert!(!masked.snippet.contains("zq.tester@example.com"));
-        assert_ne!(
-            hex(&Sha256::digest(masked.snippet.as_bytes())),
-            masked.sha256_of_source_chunk
-        );
         // The same chunk cited twice keeps its label and hash.
         assert_eq!(
             (
@@ -542,6 +562,23 @@ mod tests {
         assert!(!it.masked && it.snippet == unmasked.text);
     }
 
+    /// The masked value must not be recoverable by hashing guesses against the stored hash.
+    #[test]
+    fn a_masked_snippet_carries_no_hash_of_its_unmasked_text() {
+        let d = detail(1, "Synthetic: call 010-2345-6789 after noon.", None, None);
+        let it = &items(&[&d], true, false).unwrap()[0];
+        assert!(it.masked && !it.snippet.contains("2345"));
+        assert_eq!(it.sha256_of_source_chunk, None);
+        let md = to_markdown(&Pack::new(
+            String::new(),
+            String::new(),
+            vec![it.clone()],
+            0,
+        ));
+        assert!(!md.contains(&hex(&Sha256::digest(d.text.as_bytes()))));
+        assert!(md.contains("Excerpt masked, so it carries no source hash."));
+    }
+
     #[test]
     fn a_section_with_pii_is_masked_too() {
         let d = detail(
@@ -553,6 +590,11 @@ mod tests {
         let it = &items(&[&d], true, false).unwrap()[0];
         assert!(it.masked);
         assert_eq!(it.section.as_deref(), Some("Contact [REDACTED:EMAIL]"));
+        // The snippet itself is whole, so its hash stays.
+        assert_eq!(
+            it.sha256_of_source_chunk,
+            Some(hex(&Sha256::digest(b"Synthetic text.")))
+        );
     }
 
     #[test]
@@ -635,8 +677,9 @@ mod tests {
             "\n## [1] Document A, p.7\n\n> Synthetic clause: notice is thirty (30) days.\n"
         ));
         assert!(md.contains("\n## [2] Document B, Zq Terms > Notices\n"));
-        assert!(md.contains(&pack.items[0].sha256_of_source_chunk));
-        assert!(md.contains("(excerpt masked)"));
+        let hash = pack.items[0].sha256_of_source_chunk.as_deref().unwrap();
+        assert!(md.contains(&format!("SHA-256 of the source chunk: `{hash}`\n")));
+        assert!(md.contains("Excerpt masked, so it carries no source hash."));
     }
 
     #[test]

@@ -17,6 +17,8 @@ snippet: string,
  */
 masked: boolean, 
 /**
- * SHA-256 of the unmasked chunk text (`chunks.sha256`), lowercase hex.
+ * SHA-256 of the chunk text (`chunks.sha256`), lowercase hex, and so of `snippet`. None when
+ * the snippet is masked: with the rest of the text known, a hash of the unmasked chunk
+ * gives a short masked value (a phone number) back to a brute-force search.
  */
-sha256_of_source_chunk: string, };
+sha256_of_source_chunk: string | null, };
