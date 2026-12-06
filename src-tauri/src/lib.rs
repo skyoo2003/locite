@@ -294,6 +294,28 @@ fn start_indexing<R: Runtime>(
         }
     };
     let queue = Arc::new(queue);
+    let (bg_db, bg_queue) = (db.clone(), queue.clone());
+    // Writes the related-documents profiles that indexing did not (ADR-055), a few at a time.
+    let backfill = std::thread::Builder::new()
+        .name("doc-terms".into())
+        .spawn(move || loop {
+            let idle = std::time::Duration::from_secs(30);
+            if bg_queue.progress().paused {
+                std::thread::sleep(idle);
+                continue;
+            }
+            match bg_db.refresh_stale_doc_terms(16) {
+                Ok(0) => std::thread::sleep(idle),
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "document profile backfill failed");
+                    std::thread::sleep(idle);
+                }
+            }
+        });
+    if let Err(e) = backfill {
+        tracing::warn!(error = %e, "document profile backfill did not start");
+    }
     use ingest::scheduler::{self, Scheduler, SCHEDULE_EVENT};
     let (q, emitter) = (queue.clone(), app.clone());
     let scheduler = match Scheduler::start(

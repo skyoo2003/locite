@@ -533,6 +533,7 @@ impl Db {
             }
             if !chunks.is_empty() {
                 place_page_chunks(&tx, page, chunks, embeddings)?;
+                tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [doc])?;
             }
             tx.execute(
                 "DELETE FROM ocr_pages WHERE doc_id = ?1 AND page = ?2",
@@ -630,6 +631,7 @@ impl Db {
         self.write(|c| {
             let tx = c.transaction()?;
             tx.execute("DELETE FROM chunks WHERE doc_id = ?1", [doc.0])?;
+            tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [doc.0])?;
             insert_chunks(&tx, doc, chunks, embeddings)?;
             tx.execute(
                 "UPDATE documents SET sha256 = ?2, size = ?3, mtime = ?4, status = 'indexed',

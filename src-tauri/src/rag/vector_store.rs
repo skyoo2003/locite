@@ -12,6 +12,7 @@ use crate::ingest::chunker::Chunk;
 use crate::storage::analyzer::query_terms;
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::insert_chunks;
+use crate::storage::error::StorageError;
 
 /// Embedding width; tied to `vec_chunks ... float[384]` in migration 0001.
 pub const DIM: usize = 384;
@@ -169,6 +170,24 @@ pub(crate) fn to_blob(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
+/// Plain mean of `DIM`-wide vector blobs; `None` when there are none.
+pub(crate) fn mean_vector(blobs: &[Vec<u8>]) -> Result<Option<Vec<f32>>, StorageError> {
+    if blobs.is_empty() {
+        return Ok(None);
+    }
+    let mut sum = vec![0f32; DIM];
+    for b in blobs {
+        if b.len() != DIM * 4 {
+            return Err(StorageError::EmbeddingShape);
+        }
+        for (s, x) in sum.iter_mut().zip(b.as_chunks::<4>().0) {
+            *s += f32::from_le_bytes(*x);
+        }
+    }
+    let n = blobs.len() as f32;
+    Ok(Some(sum.into_iter().map(|s| s / n).collect()))
+}
+
 fn sql_int(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
@@ -209,6 +228,7 @@ impl Db {
             let tx = c.transaction()?;
             // The chunks_ad trigger clears the matching fts and vec rows.
             tx.execute("DELETE FROM chunks WHERE doc_id = ?1", [doc.0])?;
+            tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [doc.0])?;
             insert_chunks(&tx, doc, chunks, embeddings)?;
             tx.commit()
         })?;
@@ -355,20 +375,7 @@ impl Db {
             .query_map([doc.0], |r| r.get(0))?
             .collect()
         })?;
-        if blobs.is_empty() {
-            return Ok(None);
-        }
-        let mut sum = vec![0f32; DIM];
-        for b in &blobs {
-            if b.len() != DIM * 4 {
-                return Err(RagError::EmbeddingShape);
-            }
-            for (s, x) in sum.iter_mut().zip(b.as_chunks::<4>().0) {
-                *s += f32::from_le_bytes(*x);
-            }
-        }
-        let n = blobs.len() as f32;
-        Ok(Some(sum.into_iter().map(|s| s / n).collect()))
+        mean_vector(&blobs).map_err(|_| RagError::EmbeddingShape)
     }
 
     /// The chunk joined with up to `before` and `after` neighbors of its document (at most
