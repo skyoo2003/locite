@@ -13,7 +13,7 @@ encrypted to a single passphrase (scrypt) recipient. Locite requires a passphras
 characters, to export and to open.
 
 Locite seals every pack at scrypt work factor 18 (log2 N), the default of the reference age
-implementations, and opens a pack whose work factor is at most 22. A reader should accept at least 18.
+implementations, and opens a pack whose work factor is at most 20 (ADR-052). A reader should accept at least 18.
 
 The plaintext is a tar archive (ustar headers) with exactly two regular files, in this order:
 
@@ -67,7 +67,7 @@ An array of 1 to 100 items, ordered by `cite_no` from 1 with no gaps:
     "section": null,
     "snippet": "Either party may terminate this agreement with thirty (30) days written notice.",
     "masked": false,
-    "sha256_of_source_chunk": "<64 lowercase hex digits>"
+    "sha256_of_source_chunk": "<64 lowercase hex digits, or null when the snippet is masked>"
   }
 ]
 ```
@@ -80,16 +80,18 @@ An array of 1 to 100 items, ordered by `cite_no` from 1 with no gaps:
 | `section` | string or null | The heading path of the excerpt, when the source has one. |
 | `snippet` | string | The full text of the source chunk. |
 | `masked` | boolean | True when at least one value in `snippet` or `section` was replaced by `[REDACTED:<KIND>]` (for example `[REDACTED:EMAIL]`). |
-| `sha256_of_source_chunk` | string | SHA-256 of the chunk text before masking, in lowercase hex. |
+| `sha256_of_source_chunk` | string or null | SHA-256 of the chunk text, in lowercase hex. Null when a value in `snippet` was masked. |
 
 Unknown keys are an error.
 
 ### Verifying an excerpt
 
-When `masked` is false, `sha256(snippet)` (over its UTF-8 bytes) equals `sha256_of_source_chunk`.
-A reader who indexes the same document version gets the same chunk hash, so they can confirm the
-excerpt is unchanged. A masked snippet does not hash to the stored value; the hash still lets a
-holder of the original confirm which chunk it was.
+When `sha256_of_source_chunk` is present, it equals `sha256(snippet)` over the snippet's UTF-8
+bytes. A reader who indexes the same document version gets the same chunk hash, so they can confirm
+the excerpt is unchanged. A masked snippet carries no hash. The rest of its text is known, so a hash
+of the unmasked chunk would let anyone recover a short masked value, such as a phone number, by
+hashing guesses (ADR-052). An item whose `section` alone was masked keeps its hash, and `masked` is
+true.
 
 ## Never in a pack
 

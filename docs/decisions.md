@@ -1764,8 +1764,8 @@ UC-08 lets a user hand cited evidence to someone else without handing over the d
 
 ### Decision
 
-- **Format.** An age v1 file (binary, one scrypt passphrase recipient) whose plaintext is a tar with exactly `manifest.json` and `items.json`, every header zeroed (mtime, uid, gid, user and group names; mode 0644). docs/locitepack-format.md is the public spec. Labels are `Document A`, `B`, ... `AA` in order of first appearance unless the user includes file names, and then only the last path component. A snippet is the whole chunk text, PII-masked with `pii_guard::mask(MaskStyle::Label)` by default (section paths too), and each item carries the SHA-256 of the unmasked chunk text, which equals `chunks.sha256`. No paths, folder names or labels, ids, vectors, or device or user details. Readers reject unknown versions and keys, other tar entries, count mismatches, more than 100 items, and files over 16 MiB encrypted or decrypted.
-- **Why age.** A reviewed, specified format with a passphrase mode (scrypt, ChaCha20-Poly1305 in 64 KiB authenticated chunks), so a truncated or altered file never decrypts, and anyone can open a pack with the `age` CLI. Every pack is sealed at scrypt work factor 18 (`locitepack::WORK_FACTOR`), and opening accepts up to 22 (`MAX_WORK_FACTOR`).
+- **Format.** An age v1 file (binary, one scrypt passphrase recipient) whose plaintext is a tar with exactly `manifest.json` and `items.json`, every header zeroed (mtime, uid, gid, user and group names; mode 0644). docs/locitepack-format.md is the public spec. Labels are `Document A`, `B`, ... `AA` in order of first appearance unless the user includes file names, and then only the last path component. A snippet is the whole chunk text, PII-masked with `pii_guard::mask(MaskStyle::Label)` by default (section paths too), and each item whose snippet is unmasked carries the SHA-256 of the chunk text, which equals `chunks.sha256` (a masked snippet carries none, ADR-052). No paths, folder names or labels, ids, vectors, or device or user details. Readers reject unknown versions and keys, other tar entries, count mismatches, more than 100 items, and files over 16 MiB encrypted or decrypted.
+- **Why age.** A reviewed, specified format with a passphrase mode (scrypt, ChaCha20-Poly1305 in 64 KiB authenticated chunks), so a truncated or altered file never decrypts, and anyone can open a pack with the `age` CLI. Every pack is sealed at scrypt work factor 18 (`locitepack::WORK_FACTOR`), and opening accepts up to 20 (`MAX_WORK_FACTOR`, ADR-052).
 - **Code.** `rag::locitepack` builds items, seals, opens, and renders Markdown in memory and knows nothing about the file system. The passphrase is held only as `age::secrecy::SecretString` (zeroized on drop, no Debug or Display output) and must be at least 12 characters.
 - **IPC (main window only).** `pack_preview(chunkIds, maskPii, includeFileNames) -> PackItem[]`; `export_locitepack(request, passphrase) -> bool` and `export_pack_markdown(request) -> bool` open the save panel in Rust and write the picked file directly with `fs::write` (no temp file, rule 4), false when cancelled. `open_locitepack() -> bool` opens the panel in Rust and reads the picked file through `ScopedPath` with its parent as the root (as `ModelManager::import` does) into memory, ciphertext only; `unlock_locitepack(passphrase) -> Pack` decrypts it in memory, keeps the ciphertext after a wrong passphrase for a retry, and drops it on success. An opened pack is shown read-only in the main window's `/pack` route and never enters the index or the DB. Copies from it go through `CopySource::Pack`. These replace `export_pack` and ADR-029's pack window and `read_pack`.
 - **Amended 2026-12-06: fixed work factor.** The first version used age's calibration, which targets one second on the machine and build that seals. A real-app run of a debug build sealed at 14, a slow Mac would seal low too, and a reader accepted only its own target + 4, so a slow Mac could refuse a pack from a fast one. 18 is the reference age implementations' default; 22 bounds a hostile header at about 16 times an export's cost. `scrypt` and `salsa20` build with `opt-level = 3` in the dev profile, since unoptimized a seal and an open took 57 s in a test build (2.6 s optimized).
@@ -1842,3 +1842,38 @@ What limits each result:
 - The DoD holds for the default. MRR rises from 0.810 to 0.890 on en and from 0.720 to 0.836 on ko, with ja and zh as in `eval/README.md`. p95 is 269 and 235 ms. No experimental setting was added.
 - A typed search on a slow Mac, or the first search after the model idled out (the reload counts toward the deadline), shows the fused order, with `reranked: false` on its hits. The next keystroke reranks once the model is warm.
 - Two-phase display (fused first, reordered when the reranker finishes) would let a deeper rerank help without blocking. It needs an event channel and is not built.
+
+## ADR-052. Security review of 2026-11-30 to 2026-12-06: pack hashes, the scrypt cap, the passphrase over IPC, migration headers
+
+- Date: 2026-12-06
+- Status: Accepted
+- Review: `d53bbad^..1fdc279` (#82 to #136) against the absolute rules and the open source rules; #72 to #109 were reviewed in ADR-046
+- Amends: ADR-050 (item hash, maximum work factor)
+
+### Context
+
+The weekly review found these problems. `.locitepack` export is not in a release yet (no tag contains `5227e2f`), so format v1 changes in place.
+
+1. A pack item held its PII-masked snippet beside the SHA-256 of the unmasked chunk. With the rest of the text known, a recipient could hash every candidate for a short masked value and compare: `010-XXXX-XXXX` is 10^8 guesses. The Markdown export, which is not encrypted, printed the same hash. Masking was undone for anyone holding the file.
+2. Opening accepted scrypt work factors up to 22. age runs scrypt with r = 8, which needs 2^(N + 10) bytes: 4 GiB at 22. A hostile pack's header could make every unlock attempt allocate 4 GiB before the passphrase was checked, and a wrong passphrase keeps the file for another try.
+3. The pack passphrase reaches Rust as a `String` IPC argument (rule 6).
+4. Migrations 0001 to 0007 have no SPDX header, and `scripts/check-spdx.sh` exempted them by name. A shipped migration is never edited.
+
+### Decisions
+
+1. **A masked snippet carries no hash.** `PackItem.sha256_of_source_chunk` is `Option<String>`, and None when a value in the snippet was masked. When present it is the hash of the snippet, which then equals `chunks.sha256`. An item whose section alone was masked keeps its hash. The Markdown export prints "Excerpt masked, so it carries no source hash." in its place.
+2. **Opening accepts work factor 20 at most.** That is 1 GiB and 4 times an export's cost, so a pack from any Mac still opens on any other. age refuses a higher factor before scrypt runs.
+3. **The passphrase over IPC is accepted as it is.** It becomes a `SecretString` as soon as the command runs, by a move, not a copy. The JSON body Tauri parsed it from, and the webview's input, are outside Rust's reach, so a `Deserialize` newtype would hide no copy that matters. The webview already clears the field after an export or unlock, on close, and when the sheet opens again.
+4. **Shipped migrations carry their header in a REUSE sidecar.** `000N_*.sql.license` holds the SPDX line, and `check-spdx.sh` accepts a sidecar instead of exempting the files by name. Migrations load by explicit `include_str!`, so a sidecar never runs as one.
+
+Decisions 1, 2, and 4 have a check that failed first: a masked phone number with no hash in the item or the Markdown, a header asking 21 refused in under a second, and `check-spdx.sh` failing with one sidecar removed.
+
+### Confirmed, no change
+
+- Rules 1, 2, 3, 4, 5, 8, 9, and 10 hold across the range: no new network code or telemetry, model URLs on `huggingface.co` at pinned revisions, the pack file read through `ScopedPath` from a panel opened in Rust, counts-only logs with fixed error messages, no reference to sponsorship outside the sponsor UI, and the pack extension from `brand::PACK_EXT`.
+- `cargo deny check licenses` passes, and every installed npm package has an allowed license.
+
+### Open
+
+- `bge-small-en-v1.5`, `multilingual-e5-small`, and `bge-reranker-v2-m3` are marked `redistributable`, while ADR-047 marked mmarco not redistributable for its MS MARCO training data. Whether ADR-047's reasoning reaches them is for the lead maintainer.
+- ADR-043's check that the linked binary has no cpp-httplib symbol was not repeated on this range's release build.

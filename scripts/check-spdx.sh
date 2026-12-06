@@ -12,6 +12,8 @@ fix=false
 missing=0
 while IFS= read -r f; do
   head -n 3 "$f" | grep -qF "$ID" && continue
+  # A file that cannot change (a shipped migration) carries its header in a REUSE sidecar.
+  [ -f "$f.license" ] && grep -qF "$ID" "$f.license" && continue
   if ! $fix; then
     echo "$f"
     missing=1
@@ -27,10 +29,8 @@ while IFS= read -r f; do
   cat "$tmp" >"$f" # keeps the file's mode
   rm -f "$tmp"
   echo "fixed: $f"
-# Migrations 0001-0007 shipped without the header, and a shipped migration is never edited.
 done < <(git ls-files -- '*.rs' '*.ts' '*.tsx' '*.js' '*.mjs' '*.swift' '*.sh' '*.sql' \
-  ':!src/ipc/*' ':!src/brand.ts' ':!src/ui/shortcuts.ts' ':!*.d.ts' \
-  ':!src-tauri/src/storage/migrations/000[1-7]_*.sql')
+  ':!src/ipc/*' ':!src/brand.ts' ':!src/ui/shortcuts.ts' ':!*.d.ts')
 
 if [ "$missing" -ne 0 ]; then
   echo "check-spdx: files above lack '$ID'; run scripts/check-spdx.sh --fix" >&2

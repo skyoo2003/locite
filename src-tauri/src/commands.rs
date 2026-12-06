@@ -2062,7 +2062,7 @@ mod tests {
             section: None,
             snippet: "Synthetic.".into(),
             masked: false,
-            sha256_of_source_chunk: "0".repeat(64),
+            sha256_of_source_chunk: Some("0".repeat(64)),
         };
         let pack = Pack::new(String::new(), String::new(), vec![item], 0);
         let sealed = locitepack::seal_with(&pack, &right(), 2).unwrap();
