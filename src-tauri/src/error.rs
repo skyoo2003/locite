@@ -59,6 +59,18 @@ pub enum ErrorCode {
     SnapshotNameInvalid,
     /// Compare was given fewer than 2 or more than 5 documents, or one twice.
     CompareDocsInvalid,
+    /// A pack passphrase is shorter than 12 characters.
+    PackPassphraseTooShort,
+    /// The passphrase does not open this pack.
+    PackPassphraseWrong,
+    /// The file is damaged, truncated, or not a pack.
+    PackCorrupt,
+    /// The pack was made by a newer format version.
+    PackVersionUnsupported,
+    /// The pack is over 16 MiB or 100 items.
+    PackTooLarge,
+    /// A pack request has no chunks or more than 100, or a title or note over its limit.
+    PackRequestInvalid,
 }
 
 impl AppError {

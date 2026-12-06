@@ -68,7 +68,9 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_embedding_model,
         commands::set_reranker,
         commands::import_model_file,
-        commands::export_pack,
+        commands::pack_preview,
+        commands::export_locitepack,
+        commands::export_pack_markdown,
         commands::check_for_update,
         commands::install_update,
         commands::export_diagnostics,
@@ -425,11 +427,6 @@ mod tests {
         assert!(msg.contains("not allowed"), "unexpected rejection: {msg}");
     }
 
-    fn assert_not_implemented(res: Result<tauri::ipc::InvokeResponseBody, serde_json::Value>) {
-        let err = res.expect_err("expected AppError");
-        assert_eq!(err["code"], "not_implemented", "got {err}");
-    }
-
     #[test]
     fn acl_separates_windows() {
         // Real config and capabilities; `test = true` only skips the macOS Info.plist symbol,
@@ -482,7 +479,9 @@ mod tests {
             "open_source",
             "preview_copy",
             "commit_copy",
-            "export_pack",
+            "pack_preview",
+            "export_locitepack",
+            "export_pack_markdown",
             "dismiss_sponsor_banner",
             "set_menu_context",
             "open_settings",
@@ -556,7 +555,23 @@ mod tests {
         ] {
             assert_acl_denied(invoke(&quick, cmd));
         }
-        assert_not_implemented(invoke(&main, "export_pack"));
+        // Packs are exported from the library alone. These fail before any Db or save panel.
+        let short = tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "request": { "chunkIds": [1], "title": "", "note": "", "maskPii": true,
+                         "includeFileNames": false },
+            "passphrase": "short",
+        }));
+        let err = invoke_with(&main, "export_locitepack", short).expect_err("short passphrase");
+        assert_eq!(err["code"], "pack_passphrase_too_short", "got {err}");
+        let empty = tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "request": { "chunkIds": [], "title": "", "note": "", "maskPii": true,
+                         "includeFileNames": false },
+        }));
+        let err = invoke_with(&main, "export_pack_markdown", empty).expect_err("no items");
+        assert_eq!(err["code"], "pack_request_invalid", "got {err}");
+        for cmd in ["pack_preview", "export_locitepack", "export_pack_markdown"] {
+            assert_acl_denied(invoke(&quick, cmd));
+        }
 
         // Onboarding adds a folder, gets the model, sets the shortcut, and searches; nothing else.
         let onboarding = window(&app, "onboarding");
@@ -571,6 +586,9 @@ mod tests {
             "open_source",
             "preview_copy",
             "commit_copy",
+            "pack_preview",
+            "export_locitepack",
+            "export_pack_markdown",
             "set_pii_warning",
             "expand_context",
             "check_for_update",
@@ -652,6 +670,11 @@ mod tests {
             }
             tauri::ipc::InvokeBody::Json(args)
         };
+        let preview = tauri::ipc::InvokeBody::Json(
+            serde_json::json!({ "chunkIds": [1], "maskPii": true, "includeFileNames": false }),
+        );
+        let err = invoke_with(&main, "pack_preview", preview).expect_err("no chunk 1");
+        assert_eq!(err["code"], "source_not_found", "got {err}");
         for window in [&quick, &main] {
             let err = invoke_with(window, "expand_context", chunk()).expect_err("no chunk 1");
             assert_eq!(err["code"], "source_not_found", "got {err}");

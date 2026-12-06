@@ -25,8 +25,9 @@ use crate::ingest::scheduler::{self, ScheduleSettings, ScheduleStatus, Scheduler
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
 use crate::rag::compare::{self, CompareResult};
-use crate::rag::error::{ModelError, RagError};
+use crate::rag::error::{ModelError, PackError, RagError};
 use crate::rag::hybrid::{self, CopyText, SearchMode, SearchResults, SearchService};
+use crate::rag::locitepack::{self, Pack, PackItem, Passphrase};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
@@ -1527,9 +1528,173 @@ pub fn set_menu_context<R: Runtime>(app: AppHandle<R>, context: desktop::menu::M
     desktop::menu::update(&app, move |c| c.page = Some(context));
 }
 
+/// What goes into a pack: cited chunks in citation order, and the export choices.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct PackRequest {
+    #[cfg_attr(test, ts(type = "number[]"))]
+    pub chunk_ids: Vec<i64>,
+    pub title: String,
+    pub note: String,
+    pub mask_pii: bool,
+    pub include_file_names: bool,
+}
+
+const MAX_PACK_TITLE_CHARS: usize = 120;
+const MAX_PACK_NOTE_CHARS: usize = 2000;
+
+fn pack_error(e: PackError) -> AppError {
+    let code = match e {
+        PackError::PassphraseTooShort => ErrorCode::PackPassphraseTooShort,
+        PackError::WrongPassphrase => ErrorCode::PackPassphraseWrong,
+        PackError::Corrupt => ErrorCode::PackCorrupt,
+        PackError::UnsupportedVersion(_) => ErrorCode::PackVersionUnsupported,
+        PackError::TooLarge | PackError::TooManyItems => ErrorCode::PackTooLarge,
+        PackError::Pii => ErrorCode::Internal,
+    };
+    AppError {
+        code,
+        message: e.to_string(),
+    }
+}
+
+/// 1 to `MAX_ITEMS` chunks; checked before anything is read.
+fn check_pack_ids(chunk_ids: &[i64]) -> Result<(), AppError> {
+    if (1..=locitepack::MAX_ITEMS).contains(&chunk_ids.len()) {
+        Ok(())
+    } else {
+        Err(AppError {
+            code: ErrorCode::PackRequestInvalid,
+            message: "a pack holds 1 to 100 items".into(),
+        })
+    }
+}
+
+fn check_pack_request(r: &PackRequest) -> Result<(), AppError> {
+    check_pack_ids(&r.chunk_ids)?;
+    if r.title.chars().count() > MAX_PACK_TITLE_CHARS
+        || r.note.chars().count() > MAX_PACK_NOTE_CHARS
+    {
+        return Err(AppError {
+            code: ErrorCode::PackRequestInvalid,
+            message: "pack title or note is too long".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Pack items for `chunk_ids`, in that order. Every id must resolve, as in
+/// `CopySource::Citations`, so the numbers never shift against the ones on screen.
+fn pack_items(
+    db: &Db,
+    chunk_ids: &[i64],
+    mask_pii: bool,
+    include_file_names: bool,
+) -> Result<Vec<PackItem>, AppError> {
+    check_pack_ids(chunk_ids)?;
+    let ids: Vec<ChunkId> = chunk_ids.iter().map(|&id| ChunkId(id)).collect();
+    let details = db
+        .chunk_details(&ids)
+        .map_err(|_| AppError::internal("source could not be read"))?;
+    let shown = ids
+        .iter()
+        .map(|id| details.get(id))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(source_not_found)?;
+    locitepack::items(&shown, mask_pii, include_file_names).map_err(pack_error)
+}
+
+/// The items a pack of `chunk_ids` would hold, for the export sheet's preview.
 #[tauri::command]
-pub fn export_pack() -> Result<(), AppError> {
-    Err(AppError::not_implemented())
+pub async fn pack_preview<R: Runtime>(
+    app: AppHandle<R>,
+    chunk_ids: Vec<i64>,
+    mask_pii: bool,
+    include_file_names: bool,
+) -> Result<Vec<PackItem>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        pack_items(&db, &chunk_ids, mask_pii, include_file_names)
+    })
+    .await
+    .map_err(|_| AppError::internal("pack preview task failed"))?
+}
+
+/// Builds the pack, asks where to save it (the panel opens in Rust, so the webview never sees
+/// the path), and writes `render`'s bytes straight to the picked file. False when cancelled.
+fn save_pack<R: Runtime>(
+    app: &AppHandle<R>,
+    request: &PackRequest,
+    ext: &str,
+    render: impl FnOnce(&Pack) -> Result<Vec<u8>, AppError>,
+) -> Result<bool, AppError> {
+    check_pack_request(request)?;
+    let db = app
+        .try_state::<Arc<Db>>()
+        .ok_or_else(|| AppError::internal("storage is not open"))?;
+    let items = pack_items(
+        &db,
+        &request.chunk_ids,
+        request.mask_pii,
+        request.include_file_names,
+    )?;
+    let pack = Pack::new(
+        request.title.clone(),
+        request.note.clone(),
+        items,
+        unix_now(),
+    );
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_file_name(format!("{}.{ext}", brand::APP_SLUG))
+        .add_filter(brand::APP_NAME, &[ext])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let failed = || AppError::internal("pack could not be saved");
+    let dest = picked.into_path().map_err(|_| failed())?;
+    std::fs::write(dest, render(&pack)?).map_err(|_| failed())?;
+    // Counts only (rule 5).
+    tracing::info!(items = pack.items.len(), "pack exported");
+    Ok(true)
+}
+
+/// Saves the cited chunks as an encrypted pack (ADR-050). False when the save panel was
+/// cancelled.
+#[tauri::command]
+pub async fn export_locitepack<R: Runtime>(
+    app: AppHandle<R>,
+    request: PackRequest,
+    passphrase: String,
+) -> Result<bool, AppError> {
+    let passphrase = Passphrase::new(passphrase).map_err(pack_error)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        save_pack(&app, &request, brand::PACK_EXT, |pack| {
+            locitepack::seal(pack, &passphrase).map_err(pack_error)
+        })
+    })
+    .await
+    .map_err(|_| AppError::internal("pack export task failed"))?
+}
+
+/// Saves the same items as unencrypted Markdown. False when the save panel was cancelled.
+#[tauri::command]
+pub async fn export_pack_markdown<R: Runtime>(
+    app: AppHandle<R>,
+    request: PackRequest,
+) -> Result<bool, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        save_pack(&app, &request, "md", |pack| {
+            Ok(locitepack::to_markdown(pack).into_bytes())
+        })
+    })
+    .await
+    .map_err(|_| AppError::internal("pack export task failed"))?
 }
 
 /// Saves a diagnostics zip where the user picks (see `diagnostics::export`). Nothing is sent.
@@ -1683,6 +1848,93 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8(out.stdout).unwrap(), text);
+    }
+
+    fn pack_request(chunk_ids: Vec<i64>, title: &str, note: &str) -> PackRequest {
+        PackRequest {
+            chunk_ids,
+            title: title.into(),
+            note: note.into(),
+            mask_pii: true,
+            include_file_names: false,
+        }
+    }
+
+    #[test]
+    fn a_pack_request_needs_1_to_100_chunks_and_short_text() {
+        let code = |r: PackRequest| check_pack_request(&r).err().map(|e| e.code);
+        assert_eq!(code(pack_request(vec![1], "", "")), None);
+        assert_eq!(
+            code(pack_request(
+                vec![1; 100],
+                &"t".repeat(120),
+                &"한".repeat(2000)
+            )),
+            None
+        );
+        for bad in [
+            pack_request(vec![], "", ""),
+            pack_request(vec![1; 101], "", ""),
+            pack_request(vec![1], &"t".repeat(121), ""),
+            pack_request(vec![1], "", &"n".repeat(2001)),
+        ] {
+            assert_eq!(code(bad), Some(ErrorCode::PackRequestInvalid));
+        }
+    }
+
+    #[test]
+    fn pack_items_follow_the_given_order_and_need_every_chunk() {
+        use crate::rag::embedder::FakeEmbedder;
+        use crate::rag::hybrid::tests::add_doc;
+        let (_dir, db) = crate::storage::db::tests::temp_db();
+        let f = db.upsert_folder("/zq-root", "zq-root").unwrap();
+        add_doc(&db, f, "a.txt", &["Synthetic alpha."], &FakeEmbedder);
+        add_doc(
+            &db,
+            f,
+            "b.txt",
+            &["Synthetic beta zq@example.com."],
+            &FakeEmbedder,
+        );
+        let ids: Vec<i64> = db
+            .read(|c| {
+                c.prepare("SELECT id FROM chunks ORDER BY id")?
+                    .query_map([], |r| r.get(0))?
+                    .collect()
+            })
+            .unwrap();
+        let items = pack_items(&db, &[ids[1], ids[0]], true, false).unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|i| (i.cite_no, i.file_label.as_str(), i.masked))
+                .collect::<Vec<_>>(),
+            [(1, "Document A", true), (2, "Document B", false)]
+        );
+        let err = pack_items(&db, &[ids[0], 9999], true, false).unwrap_err();
+        assert_eq!(err.code, ErrorCode::SourceNotFound);
+        let err = pack_items(&db, &[], true, false).unwrap_err();
+        assert_eq!(err.code, ErrorCode::PackRequestInvalid);
+    }
+
+    #[test]
+    fn pack_errors_map_to_their_codes() {
+        for (e, code) in [
+            (
+                PackError::PassphraseTooShort,
+                ErrorCode::PackPassphraseTooShort,
+            ),
+            (PackError::WrongPassphrase, ErrorCode::PackPassphraseWrong),
+            (PackError::Corrupt, ErrorCode::PackCorrupt),
+            (
+                PackError::UnsupportedVersion(2),
+                ErrorCode::PackVersionUnsupported,
+            ),
+            (PackError::TooLarge, ErrorCode::PackTooLarge),
+            (PackError::TooManyItems, ErrorCode::PackTooLarge),
+        ] {
+            assert_eq!(pack_error(e).code, code);
+        }
     }
 
     #[test]
