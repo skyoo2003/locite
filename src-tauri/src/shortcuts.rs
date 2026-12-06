@@ -48,12 +48,8 @@ pub const CLOSE_WINDOWS: Shortcut = Shortcut {
     accel: "CmdOrCtrl+Q",
     sheet: false,
 };
-/// Disabled until pack export exists (roadmap week 11), so not in the sheet.
-pub const EXPORT_PACK: Shortcut = Shortcut {
-    id: "exportPack",
-    accel: "Shift+CmdOrCtrl+E",
-    sheet: false,
-};
+/// Compare's result, or the marked search results, as a pack.
+pub const EXPORT_PACK: Shortcut = sheet("exportPack", "Shift+CmdOrCtrl+E");
 /// Copies the selected hit's citation, or quick search's answer, with every PII match masked,
 /// without the preview.
 pub const COPY_MASKED: Shortcut = sheet("copyMasked", "Shift+CmdOrCtrl+C");

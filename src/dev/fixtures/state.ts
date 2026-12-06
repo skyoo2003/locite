@@ -239,6 +239,7 @@ export function baseFixture(): Fixture {
 		sponsorQr: { kind: "qr", url: SPONSOR_URLS[0], svg: QR_SVG },
 		update: { version: "0.2.0" },
 		addResult: null,
+		saveResult: true,
 		fail: {},
 		hang: [],
 		events: [],

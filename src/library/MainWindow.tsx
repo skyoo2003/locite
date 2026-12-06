@@ -55,6 +55,7 @@ import {
 import { IndexFooter } from "./IndexFooter";
 import { ChangesPage } from "./ChangesPage";
 import { ComparePage } from "./ComparePage";
+import { type PackDraft, PackSheet } from "./PackSheet";
 import { PlannedPage } from "./PlannedPage";
 import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "./ShortcutTable";
@@ -105,6 +106,9 @@ export function MainWindow() {
 	const [compareRequest, setCompareRequest] = useState<CompareRequest | null>(
 		null,
 	);
+	// What Compare can export, and the export sheet's draft while it is open.
+	const [comparePack, setComparePack] = useState<PackDraft | null>(null);
+	const [packDraft, setPackDraft] = useState<PackDraft | null>(null);
 	const [notice, setNotice] = useState<{
 		tone: "info" | "error";
 		text: string;
@@ -199,6 +203,9 @@ export function MainWindow() {
 	// Actions from the native menu bar reach this window.
 	const searchRef = useRef(search);
 	searchRef.current = search;
+	const exportable = route.kind === "compare" ? comparePack : null;
+	const exportableRef = useRef(exportable);
+	exportableRef.current = exportable;
 	useEffect(() => {
 		const unlisten = listen<MenuAction>(MENU_EVENT, ({ payload: a }) => {
 			switch (a.kind) {
@@ -226,6 +233,9 @@ export function MainWindow() {
 				case "show_shortcuts":
 					setShortcutsOpen(true);
 					break;
+				case "export_pack":
+					if (exportableRef.current) setPackDraft(exportableRef.current);
+					break;
 			}
 		});
 		return () => {
@@ -242,9 +252,10 @@ export function MainWindow() {
 			folderId: route.kind === "folder" ? route.id : null,
 			hasSelectedHit,
 			sidebarVisible,
+			canExportPack: exportable !== null,
 		};
 		invoke("set_menu_context", { context }).catch(() => {});
-	}, [route, hasSelectedHit, sidebarVisible]);
+	}, [route, hasSelectedHit, sidebarVisible, exportable]);
 
 	// ⌘[ and ⌘] as in Finder; the menu bar has no Go menu.
 	useEffect(() => {
@@ -417,7 +428,11 @@ export function MainWindow() {
 				{/* Kept mounted once used, so back and forward return to the same result. */}
 				{(route.kind === "compare" || compareRequest) && (
 					<div className="compare-route" hidden={route.kind !== "compare"}>
-						<ComparePage request={compareRequest} />
+						<ComparePage
+							request={compareRequest}
+							onPackChange={setComparePack}
+							onExportPack={setPackDraft}
+						/>
 					</div>
 				)}
 				{route.kind === "changes" && <ChangesPage folders={folders ?? []} />}
@@ -467,6 +482,7 @@ export function MainWindow() {
 						}
 					/>
 				</Sheet>
+				<PackSheet draft={packDraft} onClose={() => setPackDraft(null)} />
 				<Toast
 					open={finished !== null}
 					onOpenChange={(open) => !open && setFinished(null)}

@@ -539,3 +539,76 @@
 	gap: var(--space-4);
 	min-width: 0;
 }
+
+/* The pack export sheet and the pack viewer's excerpts. */
+.pack-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+}
+
+.pack-note {
+	width: 100%;
+	padding: var(--space-4) var(--space-8);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-control);
+	background: var(--bg-content);
+	color: var(--fg-primary);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	resize: vertical;
+}
+
+.pack-options {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+}
+
+/* Whole chunks are long: the preview scrolls inside the sheet. */
+.pack-preview {
+	max-height: 120px;
+	overflow-y: auto;
+	padding: var(--space-8);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-control);
+	background: var(--bg-content);
+}
+
+.pack-items {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.pack-item-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-4);
+	font-weight: var(--text-headline-weight);
+}
+
+.pack-item-snippet {
+	margin: var(--space-4) 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.pack-strength {
+	display: flex;
+	align-items: center;
+	gap: var(--space-8);
+}
+
+.pack-strength .progress-bar {
+	flex: 1 1 auto;
+}
+
+.pack-strength-text {
+	min-width: 6em;
+	color: var(--fg-secondary);
+}

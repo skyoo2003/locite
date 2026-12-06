@@ -37,6 +37,8 @@ import type { MenuContext } from "../ipc/MenuContext";
 import type { ModelInfo } from "../ipc/ModelInfo";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { OpenMode } from "../ipc/OpenMode";
+import type { PackItem } from "../ipc/PackItem";
+import type { PackRequest } from "../ipc/PackRequest";
 import type { ScheduleSettings } from "../ipc/ScheduleSettings";
 import type { ScheduleStatus } from "../ipc/ScheduleStatus";
 import type { SearchResults } from "../ipc/SearchResults";
@@ -125,6 +127,13 @@ export type Commands = {
 	read_legal_text: (a: { which: LegalText }) => string;
 	open_settings: (a: { pane: SettingsPane }) => null;
 	set_menu_context: (a: { context: MenuContext }) => null;
+	pack_preview: (a: {
+		chunkIds: number[];
+		maskPii: boolean;
+		includeFileNames: boolean;
+	}) => PackItem[];
+	export_locitepack: (a: { request: PackRequest; passphrase: string }) => boolean;
+	export_pack_markdown: (a: { request: PackRequest }) => boolean;
 };
 export type Command = keyof Commands;
 
@@ -173,6 +182,8 @@ export type Fixture = {
 	update: AvailableUpdate | null;
 	/** What the folder picker "picks"; null is a cancelled picker. */
 	addResult: AddedFolder | null;
+	/** What the save panel "picks"; false is a cancelled panel. */
+	saveResult: boolean;
 	/** Commands that reject with this error code; "*" for every command. */
 	fail: Partial<Record<Command | "*", ErrorCode>>;
 	/** Commands that never answer, for loading states. */
@@ -247,6 +258,36 @@ function copyPreview(
 		})),
 	);
 	return { text, matches, warn: f.settings.piiWarning };
+}
+
+/** As `rag::locitepack::items`: "Document A".. per document unless names are asked for, the
+ * snippet masked with labels. The hash is a stand-in. */
+function packItems(
+	shown: Map<number, SearchHit>,
+	chunkIds: number[],
+	maskPii: boolean,
+	includeFileNames: boolean,
+): PackItem[] {
+	if (chunkIds.length < 1 || chunkIds.length > 100)
+		throw { code: "pack_request_invalid", message: "mock" } satisfies AppError;
+	const docs: number[] = [];
+	return chunkIds.map((id, i) => {
+		const h = shown.get(id);
+		if (!h) throw { code: "source_not_found", message: "mock" } satisfies AppError;
+		if (!docs.includes(h.docId)) docs.push(h.docId);
+		const masked = maskPii && h.snippet.search(EMAIL) !== -1;
+		return {
+			cite_no: i + 1,
+			file_label: includeFileNames
+				? h.fileName
+				: `Document ${String.fromCharCode(64 + docs.indexOf(h.docId) + 1)}`,
+			page: h.page,
+			section: h.sectionPath,
+			snippet: masked ? h.snippet.replace(EMAIL, "[REDACTED:EMAIL]") : h.snippet,
+			masked,
+			sha256_of_source_chunk: "0".repeat(64),
+		};
+	});
 }
 
 function handlers(f: Fixture): Commands {
@@ -461,6 +502,18 @@ function handlers(f: Fixture): Commands {
 		read_legal_text: () => f.legal,
 		open_settings: () => null,
 		set_menu_context: () => null,
+		pack_preview: ({ chunkIds, maskPii, includeFileNames }) =>
+			packItems(shown, chunkIds, maskPii, includeFileNames),
+		export_locitepack: ({ request, passphrase }) => {
+			if ([...passphrase].length < 12)
+				throw { code: "pack_passphrase_too_short", message: "mock" } satisfies AppError;
+			packItems(shown, request.chunkIds, request.maskPii, request.includeFileNames);
+			return f.saveResult;
+		},
+		export_pack_markdown: ({ request }) => {
+			packItems(shown, request.chunkIds, request.maskPii, request.includeFileNames);
+			return f.saveResult;
+		},
 	};
 }
 

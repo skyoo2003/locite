@@ -21,6 +21,9 @@ beforeEach(() => {
 	invoke = vi.spyOn(internals, "invoke");
 });
 
+const Compare = ({ request }: { request: CompareRequest | null }) => (
+	<ComparePage request={request} onPackChange={() => {}} onExportPack={() => {}} />
+);
 const request = (docIds: number[] | null = null): CompareRequest => ({
 	query: "termination notice period",
 	filter: "",
@@ -30,7 +33,7 @@ const columns = () =>
 	within(screen.getByRole("group", { name: "Documents" })).getAllByRole("region");
 
 it("shows each contract's source in its own column (DoD)", async () => {
-	render(<ComparePage request={request()} />);
+	render(<Compare request={request()} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	expect(calls("compare")).toEqual([
 		expect.objectContaining({ query: "termination notice period", docIds: null, filter: null }),
@@ -52,12 +55,12 @@ it("shows each contract's source in its own column (DoD)", async () => {
 	);
 	expect(screen.getByRole("button", { name: `Export .${PACK_EXT}… ⇧⌘E` })).toHaveProperty(
 		"disabled",
-		true,
+		false,
 	);
 });
 
 it("says a document has nothing on the question instead of showing a snippet", async () => {
-	render(<ComparePage request={request([101, 102, 104])} />);
+	render(<Compare request={request([101, 102, 104])} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	const delta = columns()[2] as HTMLElement;
 	expect(within(delta).getByRole("status").textContent).toBe("Not found in the provided local documents");
@@ -73,7 +76,7 @@ it("never shows a sentence whose citations name no shown source (rule 7)", async
 		diffNotes: [{ text: "Uncited claim.", citations: [999] }],
 	});
 	installMockIpc("main", f);
-	render(<ComparePage request={request()} />);
+	render(<Compare request={request()} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	expect(screen.queryByText(/Uncited claim/)).toBeNull();
 	expect(screen.queryByText("How they differ")).toBeNull();
@@ -81,7 +84,7 @@ it("never shows a sentence whose citations name no shown source (rule 7)", async
 
 it("moves between columns with ← → and opens a column's source with Return", async () => {
 	const user = userEvent.setup();
-	render(<ComparePage request={request()} />);
+	render(<Compare request={request()} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	const [a, b, c] = columns() as [HTMLElement, HTMLElement, HTMLElement];
 	expect(document.activeElement).toBe(a);
@@ -97,7 +100,7 @@ it("moves between columns with ← → and opens a column's source with Return",
 
 it("copies every citation, numbered as on screen, through the copy guard", async () => {
 	const user = userEvent.setup();
-	render(<ComparePage request={request()} />);
+	render(<Compare request={request()} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	await user.click(screen.getByRole("button", { name: "Copy All Citations" }));
 	const source = { kind: "citations", chunkIds: [1010, 1020, 1030] };
@@ -107,7 +110,7 @@ it("copies every citation, numbered as on screen, through the copy guard", async
 
 it("asks a new question about the same documents from its field", async () => {
 	const user = userEvent.setup();
-	render(<ComparePage request={request([101, 104])} />);
+	render(<Compare request={request([101, 104])} />);
 	await waitFor(() => expect(columns()).toHaveLength(2));
 	const field = screen.getByRole("searchbox", { name: "Question to compare on" });
 	await user.clear(field);
@@ -122,7 +125,7 @@ it("asks a new question about the same documents from its field", async () => {
 });
 
 it("shows how to start when nothing was asked", () => {
-	render(<ComparePage request={null} />);
+	render(<Compare request={null} />);
 	expect(screen.getByText("Compare documents side by side")).toBeTruthy();
 	expect(calls("compare")).toEqual([]);
 });
@@ -145,7 +148,7 @@ it("shows each column's evidence level and summarizes weak documents only when a
 	).__TAURI_INTERNALS__;
 	invoke = vi.spyOn(internals, "invoke");
 	const user = userEvent.setup();
-	render(<ComparePage request={request()} />);
+	render(<Compare request={request()} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	expect(
 		columns().map((c) => c.querySelector(".evidence")?.textContent),
@@ -169,7 +172,7 @@ it("shows each column's evidence level and summarizes weak documents only when a
 
 it("a possible-conflict badge opens both sources side by side with the values marked", async () => {
 	const user = userEvent.setup();
-	render(<ComparePage request={request()} />);
+	render(<Compare request={request()} />);
 	await waitFor(() => expect(columns()).toHaveLength(3));
 	const summary = screen.getByRole("region", { name: "Summary of differences" });
 	expect(summary.textContent).toContain("Automatic detection can miss conflicts or flag false ones.");
@@ -193,7 +196,7 @@ it("a possible-conflict badge opens both sources side by side with the values ma
 });
 
 it("shows no conflict badge when no values differ", async () => {
-	render(<ComparePage request={request([101, 104])} />);
+	render(<Compare request={request([101, 104])} />);
 	await waitFor(() => expect(columns()).toHaveLength(2));
 	expect(screen.queryByText(/possible conflict/i)).toBeNull();
 });

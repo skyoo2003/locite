@@ -20,7 +20,7 @@ export const SHORTCUTS = {
 	settings: { accel: "CmdOrCtrl+,", sheet: true },
 	help: { accel: "CmdOrCtrl+/", sheet: true },
 	close: { accel: "CmdOrCtrl+W", sheet: true },
-	exportPack: { accel: "Shift+CmdOrCtrl+E", sheet: false },
+	exportPack: { accel: "Shift+CmdOrCtrl+E", sheet: true },
 	copyMasked: { accel: "Shift+CmdOrCtrl+C", sheet: true },
 } as const;
 export type ShortcutId = keyof typeof SHORTCUTS;

@@ -752,6 +752,18 @@ export const SCENARIOS: Scenario[] = [
 			{ wait: ".compare-conflict-pair" },
 		],
 	},
+	{
+		...compareScenario(
+			"compare-export",
+			"Compare: the export sheet with the three excerpts, masking on and file names off",
+			null,
+		),
+		steps: [
+			{ wait: ".compare-column[data-evidence]" },
+			{ click: ".compare-actions .btn:last-child" },
+			{ wait: ".pack-items" },
+		],
+	},
 	compareScenario(
 		"compare-not-found",
 		"Compare: one of the three marked documents says nothing on the question",

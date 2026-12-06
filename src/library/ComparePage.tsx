@@ -8,6 +8,7 @@ import {
 	type KeyboardEvent,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -47,6 +48,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { SourceChip } from "../ui/SourceChip";
 import { Text } from "../ui/Text";
 import { Toast } from "../ui/Toast";
+import type { PackDraft } from "./PackSheet";
 
 type Run =
 	| { kind: "idle" }
@@ -63,8 +65,15 @@ const errorText = (e: unknown) =>
 const byChunk = (r: CompareResult) =>
 	new Map(r.columns.flatMap((c) => c.hits.map((h) => [h.hit.chunkId, h])));
 
+type Props = {
+	request: CompareRequest | null;
+	/** Every shown hit in citation order, or null with no result: File › Export reads it. */
+	onPackChange(draft: PackDraft | null): void;
+	onExportPack(draft: PackDraft): void;
+};
+
 /** Each run of the same request (a new event) runs again; `request` is a new object each time. */
-export function ComparePage({ request }: { request: CompareRequest | null }) {
+export function ComparePage({ request, onPackChange, onExportPack }: Props) {
 	const [question, setQuestion] = useState(request?.query ?? "");
 	const [run, setRun] = useState<Run>({ kind: "idle" });
 	const [status, setStatus] = useState<string | null>(null);
@@ -165,6 +174,15 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 	const cited = result ? byChunk(result) : new Map<number, CitedHit>();
 	const allHits = result?.columns.flatMap((c) => c.hits) ?? [];
 	columns.current.length = result?.columns.length ?? 0;
+	const pack = useMemo(() => {
+		const hits = result?.columns.flatMap((c) => c.hits) ?? [];
+		if (hits.length === 0) return null;
+		const chunkIds = hits
+			.sort((a, b) => a.citation - b.citation)
+			.map((c) => c.hit.chunkId);
+		return { chunkIds, title: last.current?.query ?? "" };
+	}, [result]);
+	useEffect(() => onPackChange(pack), [pack, onPackChange]);
 
 	/** `[n] file · place`, or `[n] place` inside the file's own column. */
 	const chip = (c: CitedHit, inColumn: boolean) => (
@@ -354,12 +372,11 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 									/>
 								)}
 							</Popover>
-							{/* shortcut: disabled until pack export exists (roadmap week 11), like the menu item. */}
 							<Button
 								size="small"
 								icon={PackageOpen}
-								disabled
-								title={t("compare.packLater")}
+								disabled={!pack}
+								onClick={() => pack && onExportPack(pack)}
 							>
 								{t("compare.exportPack", { ext: PACK_EXT })}
 								<KeyboardShortcut
