@@ -12,6 +12,9 @@ The file is an [age v1](https://age-encryption.org/v1) file in binary form (not 
 encrypted to a single passphrase (scrypt) recipient. Locite requires a passphrase of at least 12
 characters, to export and to open.
 
+Locite seals every pack at scrypt work factor 18 (log2 N), the default of the reference age
+implementations, and opens a pack whose work factor is at most 22. A reader should accept at least 18.
+
 The plaintext is a tar archive (ustar headers) with exactly two regular files, in this order:
 
 1. `manifest.json`

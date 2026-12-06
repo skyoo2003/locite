@@ -83,3 +83,11 @@ objc2-vision = { version = "0.3", default-features = false, features = ["std", "
 [lints.clippy]
 # One module layout: `foo.rs` beside `foo/`, never `foo/mod.rs`.
 mod_module_files = "deny"
+
+# Packs are sealed at scrypt work factor 18 (ADR-050). Unoptimized, sealing and opening one pack took
+# 57 s in a test build; optimized, 2.6 s.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3
