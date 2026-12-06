@@ -29,6 +29,8 @@ pub enum Section {
     Compare,
     Changes,
     Folder,
+    /// The read-only pack viewer.
+    Pack,
 }
 
 /// What the main window shows, as it reports it.
@@ -57,6 +59,7 @@ pub enum MenuAction {
     CopyMasked,
     ShowShortcuts,
     ExportPack,
+    OpenPack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,6 +217,7 @@ pub fn install<R: Runtime>(
             )?,
             &quick_search,
             &sep()?,
+            &item("open_pack", S::OpenPack, None, true)?,
             &export_pack,
             &sep()?,
             &PredefinedMenuItem::close_window(app, Some(&t(S::CloseWindow)))?,
@@ -324,6 +328,7 @@ fn section_name(section: Section) -> &'static str {
         Section::Compare => "compare",
         Section::Changes => "changes",
         Section::Folder => "folder",
+        Section::Pack => "pack",
     }
 }
 
@@ -411,6 +416,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "copy_citation" => emit_main(app, MenuAction::CopyCitation),
         "copy_masked" => emit_main(app, MenuAction::CopyMasked),
         "export_pack" => emit_main(app, MenuAction::ExportPack),
+        "open_pack" => emit_main(app, MenuAction::OpenPack),
         "find" => emit_main(app, MenuAction::Find),
         "toggle_sidebar" => emit_main(app, MenuAction::ToggleSidebar),
         "shortcuts" => super::show_shortcuts(app),
@@ -567,5 +573,9 @@ mod tests {
             serde_json::json!({"kind": "navigate", "section": "compare"})
         );
         assert_eq!(j(MenuAction::Find), serde_json::json!({"kind": "find"}));
+        assert_eq!(
+            j(MenuAction::OpenPack),
+            serde_json::json!({"kind": "open_pack"})
+        );
     }
 }

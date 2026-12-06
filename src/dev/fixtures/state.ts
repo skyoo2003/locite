@@ -3,6 +3,7 @@
 // model, and Air-Gap on. Scenarios change pieces of it.
 import { APP_NAME, SPONSOR_URLS } from "../../brand";
 import type { ModelInfo } from "../../ipc/ModelInfo";
+import type { Pack } from "../../ipc/Pack";
 import type { Fixture } from "../mockIpc";
 import {
 	DOCUMENTS,
@@ -127,6 +128,51 @@ export function llm(installed: boolean): ModelInfo {
 const QR_SVG =
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 7"><path d="M0 0h3v3H0zM4 0h3v3H4zM0 4h3v3H0zM4 4h1v1H4zM6 6h1v1H6z"/></svg>';
 
+/** The passphrase of the synthetic pack the open panel "picks". */
+export const PACK_PASSPHRASE = "correct horse battery";
+
+/** A synthetic pack: three excerpts from two documents. One shows the masked badge, and one
+ * keeps an email so Copy shows the PII preview (a real pack masks all or none). */
+const PACK: Pack = {
+	manifest: {
+		version: 1,
+		created_at: "2026-11-20T09:30:00Z",
+		app_version: "0.1.5",
+		title: "Notice periods across supplier contracts",
+		note: "For the Thursday review. Excerpts only; ask me for the full contracts.",
+		items: 3,
+	},
+	items: [
+		{
+			cite_no: 1,
+			file_label: "Document A",
+			page: 7,
+			section: null,
+			snippet: "Termination: either party may end this agreement with 30 days' written notice period.",
+			masked: false,
+			sha256_of_source_chunk: "a".repeat(64),
+		},
+		{
+			cite_no: 2,
+			file_label: "Document B",
+			page: null,
+			section: "12. Term and Termination",
+			snippet: "Either party may terminate on 60 days' written notice; send notices to [REDACTED:EMAIL].",
+			masked: true,
+			sha256_of_source_chunk: "b".repeat(64),
+		},
+		{
+			cite_no: 3,
+			file_label: "Document A",
+			page: 9,
+			section: null,
+			snippet: "Notices go by registered mail or to legal@alpha-supplies.example.",
+			masked: false,
+			sha256_of_source_chunk: "c".repeat(64),
+		},
+	],
+};
+
 export function baseFixture(): Fixture {
 	return {
 		settings: {
@@ -240,6 +286,7 @@ export function baseFixture(): Fixture {
 		update: { version: "0.2.0" },
 		addResult: null,
 		saveResult: true,
+		pack: { pack: PACK, passphrase: PACK_PASSPHRASE },
 		fail: {},
 		hang: [],
 		events: [],
