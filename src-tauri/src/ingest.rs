@@ -11,4 +11,5 @@ pub mod pipeline;
 pub mod queue;
 pub mod scanner;
 pub mod scheduler;
+pub mod source;
 pub mod watcher;

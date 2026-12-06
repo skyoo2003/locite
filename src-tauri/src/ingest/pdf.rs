@@ -356,7 +356,14 @@ pub(crate) mod tests {
         doc.save_to_bytes().unwrap()
     }
 
-    fn text(doc: &mut PdfDocument, page: &mut PdfPage, x: f32, y: f32, s: &str, size: f32) {
+    pub(crate) fn text(
+        doc: &mut PdfDocument,
+        page: &mut PdfPage,
+        x: f32,
+        y: f32,
+        s: &str,
+        size: f32,
+    ) {
         let font = doc.fonts_mut().helvetica();
         page.objects_mut()
             .create_text_object(pt(x), pt(y), s, font, pt(size))
@@ -494,6 +501,158 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// Page 1 of the synthetic contract: a title and eight numbered clauses, pre-wrapped.
+    pub(crate) const CONTRACT_PAGE_1: &[&[&str]] = &[
+        &["SERVICE AGREEMENT"],
+        &[
+            "1. Parties. This agreement is made between Alder Systems Ltd. (the Provider) and",
+            "Birch Media Co. (the Client), each a party and together the parties, as of the",
+            "effective date written on the signature page of this agreement.",
+        ],
+        &[
+            "2. Services. The Provider will host, monitor, and maintain the archive platform",
+            "described in Schedule A, apply security patches within ten business days of their",
+            "release, and keep a written record of every change made to the production systems",
+            "for the whole term of this agreement and twelve months after it ends.",
+        ],
+        &[
+            "3. Fees and Payment. The Client will pay the monthly fee in Schedule A within",
+            "thirty days of each invoice. Late amounts carry interest at one percent per month",
+            "from the due date until paid. Fees are fixed for the first year and may then rise",
+            "by no more than the published consumer price index for the previous year.",
+        ],
+        &[
+            "4. Term. This agreement starts on the effective date and runs for two years. It",
+            "renews for further one-year terms unless either party gives written notice at",
+            "least ninety days before the end of the current term.",
+        ],
+        &[
+            "5. Confidentiality. Each party will keep the other party's confidential records",
+            "secret, use them only to perform this agreement, and share them only with staff",
+            "and advisers who need them and are bound by duties of confidence at least as",
+            "strict as these. This clause survives the end of the agreement by five years.",
+        ],
+        &[
+            "6. Liability. Neither party is liable for indirect or consequential loss. Each",
+            "party's total liability in any contract year is capped at the fees paid in that",
+            "year, except for breach of confidentiality, fraud, or death or personal injury",
+            "caused by negligence, which are not limited by this agreement in any way.",
+        ],
+        &[
+            "7. Termination. Either party may end this agreement with sixty days written",
+            "notice if the other party commits a material breach and fails to cure it within",
+            "thirty days of receiving notice describing the breach in reasonable detail.",
+        ],
+        &[
+            "8. Governing Law. This agreement is governed by the laws of the place where the",
+            "Provider is registered, and its courts have exclusive jurisdiction over disputes.",
+        ],
+    ];
+
+    /// Page 2, landscape, scanned sideways and stored with /Rotate 90.
+    pub(crate) const CONTRACT_PAGE_2: &[&[&str]] = &[
+        &["SCHEDULE A - PAYMENT TERMS"],
+        &[
+            "A1. Monthly fee. The fee for the archive platform is fixed per calendar month and is",
+            "invoiced on the first business day of each month, in advance, by electronic mail.",
+        ],
+        &[
+            "A2. Service credits. If availability in a month falls below the agreed level, the",
+            "Provider credits five percent of that month's fee for each full hour of shortfall.",
+        ],
+    ];
+
+    /// Draws `paras` from the top left of `page`: a 16 pt title, then 10 pt lines.
+    fn draw_paragraphs(d: &mut PdfDocument, p: &mut PdfPage, paras: &[&[&str]]) {
+        let mut y = p.height().value - 70.0;
+        for (i, para) in paras.iter().enumerate() {
+            let size = if i == 0 { 16.0 } else { 10.0 };
+            for line in *para {
+                text(d, p, 60.0, y, line, size);
+                y -= size * 1.45;
+            }
+            y -= 9.0;
+        }
+    }
+
+    /// Renders `page` of a one-page `bytes` at `px` wide, like a 200 dpi scanner would.
+    fn scan(bytes: Vec<u8>, px: u16) -> image::RgbaImage {
+        let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+        let doc = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
+        let page = doc.pages().get(0).unwrap();
+        let config = PdfRenderConfig::new().set_target_width(px.into());
+        let img = page
+            .render_with_config(&config)
+            .unwrap()
+            .as_image()
+            .unwrap()
+            .into_rgba8();
+        img
+    }
+
+    /// The text lines of a one-page `bytes` with their boxes, normalized to the page.
+    fn drawn_lines(bytes: &[u8]) -> Vec<crate::ingest::ocr::OcrLine> {
+        let doc = parse_with(bytes, Arc::new(NoopOcr));
+        let unit = &doc.units[0];
+        // words_to_lines splits a row at a wide gap after a clause number; a drawn line is the row.
+        let mut rows: Vec<crate::ingest::ocr::OcrLine> = Vec::new();
+        for l in layout::words_to_lines(&unit.text, &unit.spans) {
+            let cy = (l.bbox[1] + l.bbox[3]) / 2.0;
+            match rows.iter_mut().find(|r| r.bbox[1] <= cy && cy <= r.bbox[3]) {
+                Some(r) => {
+                    r.text = format!("{} {}", r.text, l.text);
+                    r.bbox = [
+                        r.bbox[0].min(l.bbox[0]),
+                        r.bbox[1].min(l.bbox[1]),
+                        r.bbox[2].max(l.bbox[2]),
+                        r.bbox[3].max(l.bbox[3]),
+                    ];
+                }
+                None => rows.push(l),
+            }
+        }
+        rows
+    }
+
+    /// A two-page image-only contract, the way a scanner makes one, and per page the lines
+    /// as drawn on the page as displayed. Page 2 is a landscape page stored portrait with
+    /// /Rotate 90, so its image is turned a quarter counter-clockwise.
+    pub(crate) fn scanned_contract() -> (Vec<u8>, [Vec<crate::ingest::ocr::OcrLine>; 2]) {
+        let page = |paras: &'static [&'static [&'static str]], landscape: bool| {
+            let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+            let mut doc = pdfium.create_new_pdf().unwrap();
+            let size = PdfPagePaperSize::a4();
+            let size = if landscape { size.landscape() } else { size };
+            let mut p = doc.pages_mut().create_page_at_end(size).unwrap();
+            draw_paragraphs(&mut doc, &mut p, paras);
+            drop(p);
+            doc.save_to_bytes().unwrap()
+        };
+        let (one, two) = (page(CONTRACT_PAGE_1, false), page(CONTRACT_PAGE_2, true));
+        let lines = [drawn_lines(&one), drawn_lines(&two)];
+        let images = [
+            scan(one, 1654),
+            image::imageops::rotate270(&scan(two, 2339)),
+        ];
+        let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+        let mut doc = pdfium.create_new_pdf().unwrap();
+        for (i, img) in images.iter().enumerate() {
+            let mut p = doc
+                .pages_mut()
+                .create_page_at_end(PdfPagePaperSize::a4())
+                .unwrap();
+            let dynamic = image::DynamicImage::ImageRgba8(img.clone());
+            let (w, h) = (p.width(), p.height());
+            p.objects_mut()
+                .create_image_object(pt(0.0), pt(0.0), &dynamic, Some(w), Some(h))
+                .unwrap();
+            if i == 1 {
+                p.set_rotation(PdfPageRenderRotation::Degrees90);
+            }
+        }
+        (doc.save_to_bytes().unwrap(), lines)
     }
 
     pub(crate) fn image_page(page: &mut PdfPage, img: &image::RgbaImage) {

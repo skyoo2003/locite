@@ -28,6 +28,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::ask,
         commands::cancel_ask,
         commands::open_source,
+        commands::source_view,
+        commands::read_source_bytes,
         commands::preview_copy,
         commands::commit_copy,
         commands::expand_context,
@@ -57,6 +59,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_shortcut,
         commands::set_theme,
         commands::set_pii_warning,
+        commands::set_open_method,
+        commands::get_open_method,
         commands::set_accent,
         commands::set_text_size,
         commands::get_appearance,
@@ -465,6 +469,8 @@ mod tests {
             "set_shortcut",
             "set_theme",
             "set_pii_warning",
+            "set_open_method",
+            "get_open_method",
             "set_accent",
             "set_text_size",
             "open_sponsor",
@@ -485,6 +491,9 @@ mod tests {
         }
         for cmd in [
             "open_source",
+            "source_view",
+            "read_source_bytes",
+            "get_open_method",
             "preview_copy",
             "commit_copy",
             "pack_preview",
@@ -526,6 +535,9 @@ mod tests {
             "set_schedule",
             "set_theme",
             "set_pii_warning",
+            "set_open_method",
+            "source_view",
+            "read_source_bytes",
             "set_accent",
             "set_text_size",
             "dismiss_sponsor_banner",
@@ -615,6 +627,10 @@ mod tests {
             "open_locitepack",
             "unlock_locitepack",
             "set_pii_warning",
+            "set_open_method",
+            "get_open_method",
+            "source_view",
+            "read_source_bytes",
             "expand_context",
             "check_for_update",
             "install_update",
@@ -680,6 +696,8 @@ mod tests {
         app.manage(net::Client::new(Arc::new(guard)).unwrap());
         let air_gap = invoke(&quick, "get_air_gap").unwrap();
         assert!(air_gap.deserialize::<bool>().unwrap());
+        let method = invoke(&quick, "get_open_method").unwrap();
+        assert_eq!(method.deserialize::<String>().unwrap(), "viewer");
         let chunk = || {
             tauri::ipc::InvokeBody::Json(
                 serde_json::json!({ "chunkId": 1, "before": 1, "after": 1 }),
@@ -1118,6 +1136,22 @@ mod tests {
         tempfile::TempDir,
         std::path::PathBuf,
     ) {
+        indexed_app_with(
+            &ingest::parser::ParserRegistry::new(),
+            &[("plan.txt", b"The launch date moved to March.")],
+        )
+    }
+
+    /// `files` indexed with `registry` in `<tmp>/Notes`, next to `<tmp>/outside/secret.txt`.
+    fn indexed_app_with(
+        registry: &ingest::parser::ParserRegistry,
+        files: &[(&str, &[u8])],
+    ) -> (
+        tauri::App<MockRuntime>,
+        tempfile::TempDir,
+        tempfile::TempDir,
+        std::path::PathBuf,
+    ) {
         let app = builder(mock_builder())
             .build(tauri::generate_context!(test = true))
             .unwrap();
@@ -1126,11 +1160,13 @@ mod tests {
         let root = dir.path().join("Notes");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(dir.path().join("outside")).unwrap();
-        std::fs::write(root.join("plan.txt"), "The launch date moved to March.").unwrap();
+        for (name, bytes) in files {
+            std::fs::write(root.join(name), bytes).unwrap();
+        }
         std::fs::write(dir.path().join("outside/secret.txt"), "secret").unwrap();
         ingest::pipeline::index_folder_once(
             &db,
-            &ingest::parser::ParserRegistry::new(),
+            registry,
             &root,
             &ingest::chunker::ChunkerConfig::default(),
             &ingest::chunker::CharApprox,
@@ -1148,12 +1184,248 @@ mod tests {
             .unwrap();
     }
 
+    fn view(
+        w: &WebviewWindow<MockRuntime>,
+        chunk: i64,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": chunk }));
+        invoke_with(w, "source_view", body).map(|r| r.deserialize().unwrap())
+    }
+
+    fn source_bytes(
+        w: &WebviewWindow<MockRuntime>,
+        chunk: i64,
+    ) -> Result<Vec<u8>, serde_json::Value> {
+        let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": chunk }));
+        invoke_with(w, "read_source_bytes", body).map(|r| match r {
+            tauri::ipc::InvokeResponseBody::Raw(bytes) => bytes,
+            tauri::ipc::InvokeResponseBody::Json(_) => panic!("expected raw bytes"),
+        })
+    }
+
+    /// `(id, text)` of each chunk whose text holds every one of `needles`, in order.
+    fn chunks_with(app: &tauri::App<MockRuntime>, needles: &[&str]) -> Vec<(i64, String)> {
+        let all: Vec<(i64, String)> = app
+            .state::<Arc<storage::db::Db>>()
+            .read(|c| {
+                c.prepare("SELECT id, text FROM chunks ORDER BY id")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect()
+            })
+            .unwrap();
+        all.into_iter()
+            .filter(|(_, t)| needles.iter().all(|n| t.contains(n)))
+            .collect()
+    }
+
+    fn sha_hex(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        sha2::Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// A file just over the viewer's cap, sparse so it takes no disk.
+    fn too_large(path: &std::path::Path) {
+        let f = std::fs::File::create(path).unwrap();
+        f.set_len(ingest::parser::MAX_FILE_BYTES + 1).unwrap();
+    }
+
+    #[test]
+    fn text_view_marks_the_chunk_until_the_file_changes() {
+        let md = "# 머리말\n\n소개 문단 😀 입니다. Nothing here yet.\n\n## Launch\n\nThe launch 🚀 date moved to 3월, after the 가나다 review.\n";
+        let (app, _db_dir, _dir, root) = indexed_app_with(
+            &ingest::parser::ParserRegistry::new(),
+            &[("plan.md", md.as_bytes())],
+        );
+        let main = window(&app, "main");
+        let [(chunk, chunk_text)] = chunks_with(&app, &["launch"]).try_into().unwrap();
+
+        let v = view(&main, chunk).unwrap();
+        assert_eq!(
+            (&v["kind"], &v["fileName"], &v["stale"]),
+            (&"text".into(), &"plan.md".into(), &false.into())
+        );
+        let units: Vec<u16> = v["text"].as_str().unwrap().encode_utf16().collect();
+        let range: Vec<usize> = serde_json::from_value(v["range"].clone()).unwrap();
+        assert!(range[0] > 0, "the chunk is not at the start: {range:?}");
+        assert_eq!(
+            String::from_utf16(&units[range[0]..range[1]]).unwrap(),
+            chunk_text
+        );
+        assert!(v["section"].as_str().unwrap().ends_with("Launch"));
+        // A text file has no bytes to draw.
+        let err = source_bytes(&main, chunk).expect_err("text");
+        assert_eq!(err["code"], "internal", "got {err}");
+
+        std::fs::write(root.join("plan.md"), format!("Added on top.\n\n{md}")).unwrap();
+        let v = view(&main, chunk).unwrap();
+        assert_eq!(
+            (&v["stale"], &v["range"]),
+            (&true.into(), &serde_json::Value::Null)
+        );
+        assert!(v["text"].as_str().unwrap().starts_with("Added on top."));
+        assert!(v["section"].as_str().unwrap().ends_with("Launch"));
+
+        too_large(&root.join("plan.md"));
+        let err = view(&main, chunk).expect_err("over the cap");
+        assert_eq!(err["code"], "source_too_large", "got {err}");
+    }
+
+    #[test]
+    fn open_source_in_app_sends_the_chunk_and_terms_to_the_library() {
+        let (app, _db_dir, _dir, _root) = indexed_app();
+        let quick = window(&app, "quick-search");
+        let [(chunk, _)] = chunks_with(&app, &["launch"]).try_into().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen_any("viewer://open", move |e| {
+            tx.send(e.payload().to_owned()).unwrap();
+        });
+        let body = tauri::ipc::InvokeBody::Json(
+            serde_json::json!({ "chunkId": chunk, "mode": "in_app", "terms": ["launch"] }),
+        );
+        invoke_with(&quick, "open_source", body).unwrap();
+        let payload: serde_json::Value =
+            serde_json::from_str(&rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap())
+                .unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({ "chunkId": chunk, "terms": ["launch"] })
+        );
+    }
+
+    #[test]
+    fn pdf_view_carries_the_indexed_hash_so_an_edit_shows() {
+        use ingest::pdf::tests::{build, parser, text};
+        let bytes = build(&[&|d, p| {
+            text(
+                d,
+                p,
+                72.0,
+                760.0,
+                "Page one. The quick brown fox jumps over the lazy dog",
+                12.0,
+            )
+        }]);
+        let registry = ingest::parser::ParserRegistry::new().with_parser(
+            Some(ingest::pdf::PDF_MAGIC),
+            parser(Arc::new(ingest::ocr::NoopOcr)),
+        );
+        let (app, _db_dir, _dir, root) = indexed_app_with(&registry, &[("doc.pdf", &bytes)]);
+        let main = window(&app, "main");
+        let [(chunk, _)] = chunks_with(&app, &["quick brown"]).try_into().unwrap();
+
+        let v = view(&main, chunk).unwrap();
+        assert_eq!((&v["kind"], &v["page"]), (&"pdf".into(), &1.into()));
+        assert_eq!(v["sha256"], sha_hex(&bytes));
+        let rects: Vec<[f32; 4]> = serde_json::from_value(v["rects"].clone()).unwrap();
+        assert!(!rects.is_empty() && rects[0][1] < 0.15, "{rects:?}");
+        assert_eq!(source_bytes(&main, chunk).unwrap(), bytes);
+
+        // Edited after indexing: the indexed hash stays, so the bytes no longer match it.
+        let mut edited = bytes.clone();
+        edited.extend_from_slice(b"\n%edited\n");
+        std::fs::write(root.join("doc.pdf"), &edited).unwrap();
+        let v = view(&main, chunk).unwrap();
+        let now = source_bytes(&main, chunk).unwrap();
+        assert_eq!(now, edited);
+        assert_eq!(v["sha256"], sha_hex(&bytes));
+        assert_ne!(v["sha256"], sha_hex(&now));
+
+        too_large(&root.join("doc.pdf"));
+        let err = source_bytes(&main, chunk).expect_err("over the cap");
+        assert_eq!(err["code"], "source_too_large", "got {err}");
+    }
+
+    /// The DoD: a scanned contract indexed through OCR highlights a clause where the scan
+    /// shows it, on an upright page and on a page stored with /Rotate 90. With
+    /// `LOCITE_VIEWER_FIXTURE=1` it also writes the PDF and its views for the UI harness.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_scanned_contract_highlights_the_clause_where_it_was_drawn() {
+        use ingest::pdf::tests::{parser, scanned_contract, CONTRACT_PAGE_1, CONTRACT_PAGE_2};
+        const TOL: f32 = 0.01;
+        let (bytes, drawn) = scanned_contract();
+        let registry = ingest::parser::ParserRegistry::new().with_parser(
+            Some(ingest::pdf::PDF_MAGIC),
+            parser(Arc::new(ingest::ocr::VisionOcr)),
+        );
+        let (app, _db_dir, _dir, _root) = indexed_app_with(&registry, &[("contract.pdf", &bytes)]);
+        let main = window(&app, "main");
+        let head = |line: &str| line.chars().take(24).collect::<String>();
+        let mut views = Vec::new();
+        for (page, paras, clause, elsewhere) in [
+            (1, CONTRACT_PAGE_1, 7, Some(1)),
+            (2, CONTRACT_PAGE_2, 2, None),
+        ] {
+            let lines: Vec<String> = paras[clause].iter().map(|l| head(l)).collect();
+            let needles: Vec<&str> = lines.iter().map(String::as_str).collect();
+            let found = chunks_with(&app, &needles);
+            let (chunk, _) = found
+                .first()
+                .unwrap_or_else(|| panic!("page {page}: no chunk"));
+            let v = view(&main, *chunk).unwrap();
+            assert_eq!((&v["kind"], &v["page"]), (&"pdf".into(), &page.into()));
+            let rects: Vec<[f32; 4]> = serde_json::from_value(v["rects"].clone()).unwrap();
+            let line_box = |text: &str| {
+                drawn[page - 1]
+                    .iter()
+                    .find(|l| l.text.starts_with(&head(text)))
+                    .unwrap_or_else(|| panic!("{text:?} not drawn"))
+                    .bbox
+            };
+            for line in paras[clause] {
+                let l = line_box(line);
+                assert!(
+                    rects.iter().any(|r| r[0] <= l[0] + TOL
+                        && r[1] <= l[1] + TOL
+                        && r[2] >= l[2] - TOL
+                        && r[3] >= l[3] - TOL),
+                    "page {page}: {line:?} drawn at {l:?}, rects {rects:?}"
+                );
+            }
+            // No box floats off the text: each starts on a drawn line's top and ends on one's bottom.
+            let on = |v: f32, edge: usize| {
+                drawn[page - 1]
+                    .iter()
+                    .any(|l| (l.bbox[edge] - v).abs() < TOL)
+            };
+            for r in &rects {
+                assert!(
+                    on(r[1], 1) && on(r[3], 3),
+                    "page {page}: {r:?} is off the lines"
+                );
+            }
+            if let Some(other) = elsewhere {
+                for line in paras[other] {
+                    let l = line_box(line);
+                    let (cx, cy) = ((l[0] + l[2]) / 2.0, (l[1] + l[3]) / 2.0);
+                    assert!(
+                        !rects
+                            .iter()
+                            .any(|r| r[0] <= cx && cx <= r[2] && r[1] <= cy && cy <= r[3]),
+                        "page {page}: clause {other} is not in the chunk, yet lit: {rects:?}"
+                    );
+                }
+            }
+            views.push(v);
+        }
+        if std::env::var_os("LOCITE_VIEWER_FIXTURE").is_some() {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/dev/fixtures");
+            std::fs::write(dir.join("scanned-contract.pdf"), &bytes).unwrap();
+            let json = serde_json::to_string_pretty(&views).unwrap();
+            std::fs::write(dir.join("scanned-contract.json"), json + "\n").unwrap();
+        }
+    }
+
     #[test]
     fn open_source_rejects_a_row_that_points_outside_its_folder() {
         let (app, _db_dir, _dir, root) = indexed_app();
         std::os::unix::fs::symlink(root.join("../outside/secret.txt"), root.join("link.txt"))
             .unwrap();
         let quick = window(&app, "quick-search");
+        let main = window(&app, "main");
         let chunk: i64 = app
             .state::<Arc<storage::db::Db>>()
             .read(|c| c.query_row("SELECT id FROM chunks", [], |r| r.get(0)))
@@ -1166,12 +1438,17 @@ mod tests {
             "link.txt".to_owned(),
         ] {
             sql(&app, &format!("UPDATE documents SET rel_path = '{rel}'"));
-            for mode in ["open", "reveal"] {
+            for mode in ["open", "reveal", "in_app"] {
                 let body = tauri::ipc::InvokeBody::Json(
                     serde_json::json!({ "chunkId": chunk, "mode": mode }),
                 );
                 let err = invoke_with(&quick, "open_source", body).expect_err("tampered row");
                 assert_eq!(err["code"], "source_not_found", "{rel} {mode}: {err}");
+            }
+            for cmd in ["source_view", "read_source_bytes"] {
+                let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": chunk }));
+                let err = invoke_with(&main, cmd, body).expect_err("tampered row");
+                assert_eq!(err["code"], "source_not_found", "{rel} {cmd}: {err}");
             }
         }
         // A tampered folder root is outside too, because the document's path no longer resolves.
@@ -1384,6 +1661,16 @@ mod tests {
         assert_eq!(s["piiWarning"], false);
         let s = call("set_pii_warning", serde_json::json!({ "on": true }));
         assert_eq!(s["piiWarning"], true);
+        assert_eq!(
+            call("get_settings", serde_json::json!({}))["openMethod"],
+            "viewer"
+        );
+        let s = call("set_open_method", serde_json::json!({ "method": "app" }));
+        assert_eq!(s["openMethod"], "app");
+        assert_eq!(
+            call("get_settings", serde_json::json!({}))["openMethod"],
+            "app"
+        );
 
         // Every theme is open to everyone.
         let s = call("set_theme", serde_json::json!({ "theme": "terminal" }));

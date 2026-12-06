@@ -25,6 +25,8 @@ pub enum ErrorCode {
     FolderUnreadable,
     /// The result's file was moved or deleted, or is no longer inside its folder.
     SourceNotFound,
+    /// The result's file is over the 200 MiB the viewer reads.
+    SourceTooLarge,
     /// The citation could not be put on the clipboard.
     ClipboardFailed,
     /// The quick-search shortcut could not be parsed.
