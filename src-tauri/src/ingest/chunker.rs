@@ -54,7 +54,7 @@ pub struct Chunk {
     pub start_offset: u32,
     /// `char` index into `doc_text`, exclusive.
     pub end_offset: u32,
-    /// At most 8 rects, `[x0, y0, x1, y1]` normalized, top-left origin. `None` without spans.
+    /// One rect per text line, `[x0, y0, x1, y1]` normalized, top-left origin. `None` without spans.
     pub bbox: Option<Vec<[f32; 4]>>,
     pub text: String,
     pub sha256: [u8; 32],
@@ -83,8 +83,6 @@ pub fn doc_text(doc: &ParsedDocument) -> String {
     let texts: Vec<&str> = doc.units.iter().map(|u| u.text.as_str()).collect();
     texts.join("\n")
 }
-
-const MAX_RECTS: usize = 8;
 
 /// A char-indexed view of the doc text.
 struct Text<'a> {
@@ -384,7 +382,8 @@ fn union(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// One rect per line of the spans in `a..b`, merged into at most `MAX_RECTS` groups.
+/// One rect per line of the spans in `a..b`. Lines are never merged: lines next to each other in
+/// reading order can sit far apart on the page (columns, captions), and their union covers both.
 fn bbox(
     doc: &ParsedDocument,
     bases: &[usize],
@@ -409,16 +408,7 @@ fn bbox(
             }
         }
     }
-    if lines.is_empty() {
-        return None;
-    }
-    let per = lines.len().div_ceil(MAX_RECTS);
-    Some(
-        lines
-            .chunks(per)
-            .map(|g| g[1..].iter().fold(g[0], |r, l| union(r, *l)))
-            .collect(),
-    )
+    (!lines.is_empty()).then_some(lines)
 }
 
 #[cfg(test)]
@@ -553,20 +543,22 @@ mod tests {
     }
 
     #[test]
-    fn bbox_merges_lines_into_at_most_eight() {
-        // 20 lines of one word each, two words per line.
+    fn bbox_keeps_each_line_where_it_is_on_the_page() {
+        // Two columns read top to bottom: 10 lines on the left, then 10 on the right.
         let mut text = String::new();
         let mut spans = Vec::new();
-        for l in 0..20u32 {
+        for (x, l) in [0.05f32, 0.55]
+            .iter()
+            .flat_map(|x| (0..10u32).map(move |l| (*x, l)))
+        {
             for w in 0..2u32 {
                 let s = text.chars().count() as u32;
                 text.push_str("word ");
-                let y = l as f32 / 25.0;
-                let x = w as f32 / 4.0;
+                let (x, y) = (x + w as f32 * 0.2, l as f32 / 12.0);
                 spans.push(Span {
                     char_start: s,
                     char_end: s + 4,
-                    bbox: [x, y, x + 0.2, y + 0.03],
+                    bbox: [x, y, x + 0.18, y + 0.03],
                 });
             }
             text.push('\n');
@@ -579,8 +571,13 @@ mod tests {
         let c = run(&d);
         assert_eq!(c.len(), 1);
         let rects = c[0].bbox.clone().unwrap();
-        assert_eq!(rects.len(), 7); // 20 lines, 3 per group
-        assert_eq!(rects[0], [0.0, 0.0, 0.45, 2.0 / 25.0 + 0.03]);
+        assert_eq!(rects.len(), 20);
+        assert_eq!(rects[0], [0.05, 0.0, 0.43, 0.03]);
+        assert_eq!(rects[10], [0.55, 0.0, 0.93, 0.03]);
+        for r in &rects {
+            assert!(r[0] > 0.5 || r[2] < 0.5, "{r:?} crosses the gutter");
+            assert!(r[3] - r[1] <= 0.031, "{r:?} is taller than a line");
+        }
     }
 
     // Generated documents: tokens carry their own separators.
@@ -714,7 +711,6 @@ mod tests {
                 }));
                 prop_assert_eq!(c.bbox.is_some(), any_span);
                 if let Some(rects) = &c.bbox {
-                    prop_assert!(rects.len() <= 8);
                     prop_assert!(rects.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
                 }
             }
