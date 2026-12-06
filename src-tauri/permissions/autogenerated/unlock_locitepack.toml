@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-unlock-locitepack"
+description = "Enables the unlock_locitepack command without any pre-configured scope."
+commands.allow = ["unlock_locitepack"]
+
+[[permission]]
+identifier = "deny-unlock-locitepack"
+description = "Denies the unlock_locitepack command without any pre-configured scope."
+commands.deny = ["unlock_locitepack"]

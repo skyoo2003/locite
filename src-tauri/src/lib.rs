@@ -71,6 +71,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::pack_preview,
         commands::export_locitepack,
         commands::export_pack_markdown,
+        commands::open_locitepack,
+        commands::unlock_locitepack,
         commands::check_for_update,
         commands::install_update,
         commands::export_diagnostics,
@@ -96,6 +98,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     // No window is granted an updater permission either. `update.rs` fetches through `net::Client`.
     .plugin(tauri_plugin_updater::Builder::new().build())
     .manage(update::Pending::default())
+    .manage(commands::OpenedPack::default())
     .on_window_event(desktop::on_window_event)
     .setup(|app| {
         let log_dir = app.path().app_log_dir()?;
@@ -482,6 +485,8 @@ mod tests {
             "pack_preview",
             "export_locitepack",
             "export_pack_markdown",
+            "open_locitepack",
+            "unlock_locitepack",
             "dismiss_sponsor_banner",
             "set_menu_context",
             "open_settings",
@@ -569,7 +574,20 @@ mod tests {
         }));
         let err = invoke_with(&main, "export_pack_markdown", empty).expect_err("no items");
         assert_eq!(err["code"], "pack_request_invalid", "got {err}");
-        for cmd in ["pack_preview", "export_locitepack", "export_pack_markdown"] {
+        // Allowed: a short passphrase is refused, then nothing is open to unlock.
+        let unlock = |p: &str| tauri::ipc::InvokeBody::Json(serde_json::json!({ "passphrase": p }));
+        let err = invoke_with(&main, "unlock_locitepack", unlock("short")).expect_err("short");
+        assert_eq!(err["code"], "pack_passphrase_too_short", "got {err}");
+        let err = invoke_with(&main, "unlock_locitepack", unlock("zq-long-enough-7731"))
+            .expect_err("nothing open");
+        assert_eq!(err["code"], "internal", "got {err}");
+        for cmd in [
+            "pack_preview",
+            "export_locitepack",
+            "export_pack_markdown",
+            "open_locitepack",
+            "unlock_locitepack",
+        ] {
             assert_acl_denied(invoke(&quick, cmd));
         }
 
@@ -589,6 +607,8 @@ mod tests {
             "pack_preview",
             "export_locitepack",
             "export_pack_markdown",
+            "open_locitepack",
+            "unlock_locitepack",
             "set_pii_warning",
             "expand_context",
             "check_for_update",
