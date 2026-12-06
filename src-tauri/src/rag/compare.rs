@@ -69,6 +69,9 @@ pub struct CompareResult {
     pub diff_notes: Vec<AnswerSentence>,
     /// Always empty until the conflict detector (UC-06) exists.
     pub conflicts: Vec<AnswerSentence>,
+    /// The answer model is installed and a `Weak` column was not summarized, because the
+    /// caller did not ask anyway: the UI offers "Summarize Anyway".
+    pub weak_skipped: bool,
 }
 
 /// Compares `docs` (the caller checks there are `MIN_DOCS..=MAX_DOCS`, no repeats), or the
@@ -181,11 +184,14 @@ pub fn compare(
         }
     }
 
+    let weak_skipped =
+        llm.is_some() && !anyway && columns.iter().any(|c| c.evidence == EvidenceLevel::Weak);
     Ok(CompareResult {
         query: query.to_owned(),
         columns,
         diff_notes,
         conflicts: Vec::new(),
+        weak_skipped,
     })
 }
 
@@ -364,6 +370,7 @@ mod tests {
             .all(|c| c.evidence == EvidenceLevel::Strong));
         assert!(r.columns.iter().all(|c| c.summary.is_none()));
         assert!(r.diff_notes.is_empty() && r.conflicts.is_empty());
+        assert!(!r.weak_skipped, "nothing to summarize with");
     }
 
     #[test]
@@ -426,6 +433,7 @@ mod tests {
             ]
         );
         assert!(r.columns[0].summary.is_none());
+        assert!(r.weak_skipped);
         assert!(!r.columns[0].hits.is_empty(), "weak hits are still shown");
         assert!(r.columns[1].summary.is_some());
         assert!(
@@ -435,6 +443,7 @@ mod tests {
 
         let r = ask(true);
         assert!(r.columns.iter().all(|c| c.summary.is_some()));
+        assert!(!r.weak_skipped);
     }
 
     #[test]

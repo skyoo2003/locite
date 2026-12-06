@@ -11,4 +11,9 @@ diffNotes: Array<AnswerSentence>,
 /**
  * Always empty until the conflict detector (UC-06) exists.
  */
-conflicts: Array<AnswerSentence>, };
+conflicts: Array<AnswerSentence>, 
+/**
+ * The answer model is installed and a `Weak` column was not summarized, because the
+ * caller did not ask anyway: the UI offers "Summarize Anyway".
+ */
+weakSkipped: boolean, };
