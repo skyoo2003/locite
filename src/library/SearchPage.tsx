@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { invoke } from "@tauri-apps/api/core";
-import { FolderPlus, Hourglass, SearchX, TextSearch } from "lucide-react";
+import {
+	FolderPlus,
+	Hourglass,
+	PackageOpen,
+	SearchX,
+	TextSearch,
+} from "lucide-react";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { SearchResultCard } from "../components/SearchResultCard";
 import { t } from "../i18n";
@@ -9,6 +15,8 @@ import type { SearchHit } from "../ipc/SearchHit";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { accelKeys, KeyboardShortcut } from "../ui/KeyboardShortcut";
+import { SHORTCUTS } from "../ui/shortcuts";
 import { ProgressBar } from "../ui/ProgressBar";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Skeleton } from "../ui/Skeleton";
@@ -30,6 +38,8 @@ type Props = {
 	onAddFolder?: () => void;
 	/** Set while an empty library indexes for the first time. The page shows it in place of the hint. */
 	firstIndex?: FirstIndex | null;
+	/** Opens the export sheet with the marked results. */
+	onExportMarks(): void;
 };
 
 const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
@@ -43,6 +53,7 @@ export function SearchPage({
 	pending,
 	onAddFolder,
 	firstIndex,
+	onExportMarks,
 }: Props) {
 	const {
 		update,
@@ -56,6 +67,8 @@ export function SearchPage({
 		selected,
 		setSelected,
 		current,
+		marks,
+		toggleMark,
 		act,
 		error,
 		status,
@@ -109,6 +122,9 @@ export function SearchPage({
 				selected={i === selected}
 				onOpen={() => setSelected(i)}
 				onDoubleClick={() => void act("open", hit)}
+				marked={marks.has(hit.chunkId)}
+				onMark={() => toggleMark(hit)}
+				markedLabel={t("search.marked")}
 				{...extra}
 			/>
 		);
@@ -155,6 +171,19 @@ export function SearchPage({
 				<div className="search-columns">
 					<div className="search-list-pane">
 						<div className="search-list-head">
+							{marks.size > 0 && (
+								<Button
+									size="small"
+									icon={PackageOpen}
+									className="search-export"
+									onClick={onExportMarks}
+								>
+									{t("search.exportMarked", { count: marks.size })}
+									<KeyboardShortcut
+										keys={accelKeys(SHORTCUTS.exportPack.accel)}
+									/>
+								</Button>
+							)}
 							<SegmentedControl<Sort>
 								size="small"
 								label={t("search.sort")}

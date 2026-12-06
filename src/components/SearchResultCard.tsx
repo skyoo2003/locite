@@ -71,9 +71,11 @@ type Props = {
 	versions?: { count: number; expanded: boolean; onToggle(): void };
 	/** A version shown under its row. */
 	nested?: boolean;
-	/** Marked for Compare (quick search). ⌘-click marks or unmarks instead of opening. */
+	/** Marked for Compare (quick search) or a pack (library). ⌘-click marks or unmarks instead
+	 * of opening. `markedLabel` tells screen readers what for. */
 	marked?: boolean;
 	onMark?: () => void;
+	markedLabel?: string;
 };
 
 /** Two fixed-height lines: file, location, and date; then the snippet, at most two lines. */
@@ -88,6 +90,7 @@ export function SearchResultCard({
 	nested,
 	marked,
 	onMark,
+	markedLabel = t("compare.marked"),
 }: Props) {
 	const Icon = marked ? CircleCheck : iconFor(hit.fileName);
 	const date = hitDate(hit);
@@ -111,7 +114,7 @@ export function SearchResultCard({
 			onMouseMove={selected ? undefined : onHover}
 		>
 			<Icon className="hit-icon" size={14} strokeWidth={1.5} aria-hidden />
-			{marked && <VisuallyHidden.Root>{t("compare.marked")}</VisuallyHidden.Root>}
+			{marked && <VisuallyHidden.Root>{markedLabel}</VisuallyHidden.Root>}
 			<div className="hit-line">
 				<span className="hit-name" title={hit.fileName}>
 					<span className="hit-name-stem">
