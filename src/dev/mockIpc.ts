@@ -37,6 +37,7 @@ import type { MenuContext } from "../ipc/MenuContext";
 import type { ModelInfo } from "../ipc/ModelInfo";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { OpenMode } from "../ipc/OpenMode";
+import type { Pack } from "../ipc/Pack";
 import type { PackItem } from "../ipc/PackItem";
 import type { PackRequest } from "../ipc/PackRequest";
 import type { ScheduleSettings } from "../ipc/ScheduleSettings";
@@ -134,6 +135,8 @@ export type Commands = {
 	}) => PackItem[];
 	export_locitepack: (a: { request: PackRequest; passphrase: string }) => boolean;
 	export_pack_markdown: (a: { request: PackRequest }) => boolean;
+	open_locitepack: () => boolean;
+	unlock_locitepack: (a: { passphrase: string }) => Pack;
 };
 export type Command = keyof Commands;
 
@@ -184,6 +187,8 @@ export type Fixture = {
 	addResult: AddedFolder | null;
 	/** What the save panel "picks"; false is a cancelled panel. */
 	saveResult: boolean;
+	/** The pack the open panel "picks", null for a cancelled panel, and its passphrase. */
+	pack: { pack: Pack; passphrase: string } | null;
 	/** Commands that reject with this error code; "*" for every command. */
 	fail: Partial<Record<Command | "*", ErrorCode>>;
 	/** Commands that never answer, for loading states. */
@@ -509,6 +514,16 @@ function handlers(f: Fixture): Commands {
 				throw { code: "pack_passphrase_too_short", message: "mock" } satisfies AppError;
 			packItems(shown, request.chunkIds, request.maskPii, request.includeFileNames);
 			return f.saveResult;
+		},
+		// As commands.rs: a wrong passphrase keeps the file for another try.
+		open_locitepack: () => f.pack !== null,
+		unlock_locitepack: ({ passphrase }) => {
+			if ([...passphrase].length < 12)
+				throw { code: "pack_passphrase_too_short", message: "mock" } satisfies AppError;
+			if (!f.pack) throw { code: "internal", message: "mock" } satisfies AppError;
+			if (passphrase !== f.pack.passphrase)
+				throw { code: "pack_passphrase_wrong", message: "mock" } satisfies AppError;
+			return f.pack.pack;
 		},
 		export_pack_markdown: ({ request }) => {
 			packItems(shown, request.chunkIds, request.maskPii, request.includeFileNames);

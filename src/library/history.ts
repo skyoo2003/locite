@@ -8,6 +8,7 @@ export type Route =
 	| { kind: "ask" }
 	| { kind: "compare" }
 	| { kind: "changes" }
+	| { kind: "pack" }
 	| { kind: "folder"; id: number };
 
 export type History = { stack: readonly Route[]; index: number };
@@ -45,7 +46,11 @@ export const routeKey = (r: Route) => (r.kind === "folder" ? `folder:${r.id}` : 
 
 export function routeFromKey(key: string): Route | null {
 	if (key.startsWith("folder:")) return { kind: "folder", id: Number(key.slice(7)) };
-	return key === "search" || key === "ask" || key === "compare" || key === "changes"
+	return key === "search" ||
+		key === "ask" ||
+		key === "compare" ||
+		key === "changes" ||
+		key === "pack"
 		? { kind: key }
 		: null;
 }
