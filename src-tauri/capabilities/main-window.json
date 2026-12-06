@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Main window (library): search, the change history and its snapshots, read a hit in context, and cite sources through the PII preview, folders and their failed files, index status, Air-Gap and theme read-only, sponsor banner, pack export, open Settings, menu context.",
+  "description": "Main window (library): search, the change history and its snapshots, read a hit in context, and cite sources through the PII preview, folders and their failed files, index status, Air-Gap and theme read-only, sponsor banner, pack export and the read-only pack viewer, open Settings, menu context.",
   "windows": [
     "main"
   ],
@@ -28,6 +28,8 @@
     "allow-pack-preview",
     "allow-export-locitepack",
     "allow-export-pack-markdown",
+    "allow-open-locitepack",
+    "allow-unlock-locitepack",
     "allow-open-settings",
     "allow-set-menu-context",
     "core:event:allow-listen",

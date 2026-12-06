@@ -223,6 +223,13 @@ function copyPreview(
 			add(h.snippet.split(/\s+/).join(" "), true);
 			add('"');
 		});
+	else if (source.kind === "pack")
+		source.items.forEach((it, i) => {
+			const at = it.page !== null ? `p.${it.page}` : it.section;
+			add(`${i ? "\n" : ""}[${it.cite_no}] [${it.file_label}${at ? `, ${at}` : ""}] "`);
+			add(it.snippet.split(/\s+/).join(" "), true);
+			add('"');
+		});
 	else
 		for (const s of source.sentences) {
 			if (text) add(" ");

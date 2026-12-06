@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::embedder::Embedder;
 use super::error::RagError;
+use super::locitepack::PackItem;
 use super::query_parser::QueryFilter;
 use super::revisions;
 use super::synthesizer::AnswerSentence;
@@ -459,6 +460,31 @@ pub fn numbered_citations(details: &[&ChunkDetail]) -> CopyText {
     out
 }
 
+/// An opened pack's items as `[n] [file label, p.X] "snippet"` lines, numbered by `cite_no`. The
+/// snippet and a section in place of a missing page are scanned, as in a citation.
+pub fn pack_citations(items: &[PackItem]) -> CopyText {
+    let mut out = CopyText::default();
+    for (i, it) in items.iter().enumerate() {
+        if i > 0 {
+            out.push("\n", false);
+        }
+        out.push(&format!("[{}] [{}", it.cite_no, it.file_label), false);
+        match (it.page, &it.section) {
+            (Some(p), _) => out.push(&format!(", p.{p}]"), false),
+            (None, Some(s)) => {
+                out.push(", ", false);
+                out.push(s, true);
+                out.push("]", false);
+            }
+            (None, None) => out.push("]", false),
+        }
+        out.push(" \"", false);
+        out.push(&collapse(&it.snippet), true);
+        out.push("\"", false);
+    }
+    out
+}
+
 /// As [`citation`] for the hit with its expanded context: the whole text, uncut, and the pages
 /// it spans (`p.3–4`).
 pub fn context_citation(d: &ChunkDetail, ctx: &ExpandedContext) -> CopyText {
@@ -755,6 +781,38 @@ pub(crate) mod tests {
         let found = c.scan().unwrap();
         assert_eq!(found.len(), 1);
         assert!(c.text.ends_with(" [ops@example.com.txt, p.1]"));
+    }
+
+    #[test]
+    fn a_pack_copy_numbers_by_cite_no_and_scans_snippets_and_sections_only() {
+        let item = |cite_no, page, section: Option<&str>, snippet: &str| PackItem {
+            cite_no,
+            file_label: "zq.label@example.com".into(),
+            page,
+            section: section.map(Into::into),
+            snippet: snippet.into(),
+            masked: false,
+            sha256_of_source_chunk: "0".repeat(64),
+        };
+        let c = pack_citations(&[
+            item(1, Some(7), Some("Zq Terms"), "Synthetic\n  clause."),
+            item(2, None, Some("Mail a@example.com"), "Write b@example.com."),
+            item(3, None, None, "Synthetic."),
+        ]);
+        assert_eq!(
+            c.text,
+            "[1] [zq.label@example.com, p.7] \"Synthetic clause.\"\n\
+             [2] [zq.label@example.com, Mail a@example.com] \"Write b@example.com.\"\n\
+             [3] [zq.label@example.com] \"Synthetic.\""
+        );
+        let found: Vec<_> = c
+            .scan()
+            .unwrap()
+            .into_iter()
+            .map(|m| &c.text[m.range])
+            .collect();
+        // The label, like a file name in a citation head, is copied as it is.
+        assert_eq!(found, ["a@example.com", "b@example.com"]);
     }
 
     fn service(e: impl Embedder + 'static) -> SearchService {

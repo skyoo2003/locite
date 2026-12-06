@@ -7,7 +7,7 @@ Locite is a Tauri v2 app. A Rust backend (`src-tauri/`) does all the work, and a
 | Module | Job | Must not |
 | --- | --- | --- |
 | `ingest/` | Turns a file into a `ParsedDocument` and then `Vec<Chunk>`. Holds the scanner, the folder watcher, the index queue and its scheduler, the PDF and image parsers, OCR, and the chunker. | Touch the DB, except `ingest/pipeline.rs`, which calls `Db` methods. All SQL stays in `storage/`. |
-| `rag/` | The model catalog, embeddings (`CandleEmbedder`, BERT and Qwen3 on candle), the vector store, the search-operator parser, hybrid search (vector + keyword, fused by RRF), and the cross-encoder reranker. Answer synthesis and `.locitepack` come later. | Touch the file system. |
+| `rag/` | The model catalog, embeddings (`CandleEmbedder`, BERT and Qwen3 on candle), the vector store, the search-operator parser, hybrid search (vector + keyword, fused by RRF), and the cross-encoder reranker. Cited answers (`synthesizer`) and evidence packs (`locitepack`, ADR-050), built and opened in memory. | Touch the file system. |
 | `storage/` | The SQLCipher connection, migrations, FTS5, sqlite-vec, the keyword analyzer (Lindera with ko-dic, IPADIC, and Jieba, plus English Snowball stemming), change history, and the keychain key. | Write anything outside the one encrypted DB. |
 | `security/` | `AirGapGuard`, `ScopedPath`, and the PII guard. | Depend on any other app module. |
 | `net.rs` | The only HTTP client. Every request passes `AirGapGuard::check(NetPurpose)` first. | Carry document content, chunks, embeddings, queries, or paths. |

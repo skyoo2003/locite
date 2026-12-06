@@ -57,6 +57,8 @@ const COMMANDS: &[&str] = &[
     "pack_preview",
     "export_locitepack",
     "export_pack_markdown",
+    "open_locitepack",
+    "unlock_locitepack",
     "check_for_update",
     "install_update",
     "export_diagnostics",

@@ -38,6 +38,7 @@ const COPIED = {
 	citation: "search.copied",
 	answer: "answer.copied",
 	citations: "compare.copied",
+	pack: "compare.copied",
 } as const satisfies Record<CopySource["kind"], MessageKey>;
 
 /** The status line after a copy. */

@@ -197,7 +197,7 @@ pub fn seal(pack: &Pack, passphrase: &Passphrase) -> Result<Vec<u8>, PackError> 
 }
 
 /// `log_n` overrides the scrypt work factor, so tests run fast.
-fn seal_with(
+pub(crate) fn seal_with(
     pack: &Pack,
     passphrase: &Passphrase,
     log_n: Option<u8>,
