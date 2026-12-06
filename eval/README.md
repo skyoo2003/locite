@@ -20,6 +20,8 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 `--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Reranker weights go in `models/{id}/` like the embedding models.
 
+`ms-marco-MiniLM-L6-v2` and `jina-reranker-v1-tiny-en` also load for `--rerank` and `rerank_bench`, from `models/{id}/` without catalog pins (`examples/shared/bert_reranker.rs`). They are English-only and not in the app. ADR-051 holds their numbers.
+
 `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf` adds Hybrid runs with that fusion over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. The app uses RRF with k = 60 (ADR-041).
 
 The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.

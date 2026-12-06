@@ -27,6 +27,7 @@ const hit = (n: number, snippet = "a budget line", highlights: Array<[number, nu
 	highlights,
 	score: 1,
 	matchKind: "both",
+	reranked: false,
 	modified: null,
 });
 const results = (hits: SearchHit[]): SearchResults => ({

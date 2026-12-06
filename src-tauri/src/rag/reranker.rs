@@ -100,9 +100,25 @@ impl CrossEncoderReranker {
     /// One relevance logit per passage; higher is more relevant. One pair per forward pass:
     /// batching was no faster on CPU and would pad every pair to the longest.
     pub fn score(&self, query: &str, passages: &[String]) -> Result<Vec<f32>, RagError> {
+        self.score_until(query, passages, &|| false)
+    }
+
+    /// `score`, checking `stop` before the model loads and before each pair.
+    fn score_until(
+        &self,
+        query: &str,
+        passages: &[String],
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<f32>, RagError> {
+        if stop() {
+            return Err(RagError::RerankStopped);
+        }
         let model = self.model.get(|| self.reload_model())?;
         let mut out = Vec::with_capacity(passages.len());
         for p in passages {
+            if stop() {
+                return Err(RagError::RerankStopped);
+            }
             let enc = self
                 .tokenizer
                 .encode((query, p.as_str()), true)
@@ -117,7 +133,12 @@ impl CrossEncoderReranker {
 }
 
 impl Reranker for CrossEncoderReranker {
-    fn rerank(&self, query: &str, candidates: &mut Vec<Candidate>) -> Result<(), RagError> {
+    fn rerank(
+        &self,
+        query: &str,
+        candidates: &mut Vec<Candidate>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), RagError> {
         let n = candidates.len().min(self.top_n);
         let passages: Vec<String> = candidates[..n]
             .iter()
@@ -130,9 +151,10 @@ impl Reranker for CrossEncoderReranker {
                 )
             })
             .collect();
-        let scores = self.score(query, &passages)?;
+        let scores = self.score_until(query, &passages, stop)?;
         for (c, s) in candidates.iter_mut().zip(scores) {
             c.score = s;
+            c.reranked = true;
         }
         // Stable, so equal scores keep their fused order.
         candidates[..n].sort_by(|a, b| b.score.total_cmp(&a.score));

@@ -1783,3 +1783,62 @@ UC-08 lets a user hand cited evidence to someone else without handing over the d
 - A pack opened elsewhere needs only `age` and `tar`; no Locite code is required.
 - Markdown export is plaintext and says so in the export sheet. It holds the same items and no paths.
 - A pack's snippets are whole chunks, so a pack can carry more text around the matched sentence than a copied citation does.
+
+## ADR-051. Reranker candidates for 30 candidates, and a deadline on typed searches
+
+- Date: 2026-12-06
+- Status: Accepted
+- Amends: ADR-040 (a failing or slow rerank keeps the fused order)
+
+### Context
+
+The brief for this work (where it was called "ADR-006", a number the parsers ADR already holds) asked for a cross-encoder in the Reranker slot. It was to compare `jina-reranker-v1-tiny-en`, `ms-marco-MiniLM-L-6-v2`, and `bge-reranker-v2-m3` on license, time for 30 candidates on an M1 (target 150 ms), size, and eval gain, and to rerank the top 30 fused candidates. A rerank slower than 300 ms should fall back to the fused order, and a new input should cancel the previous rerank. Done when MRR improves and p95 is 400 ms or less. ADR-040 had already put `mmarco-mMiniLMv2-L12-H384-v1` in the slot at top 5.
+
+### Decisions
+
+1. **The default stays mmarco, top 5.** No candidate beats it in every language within the budget (Results).
+2. **A typed search never waits on the reranker.** `SearchService::search_typed`, which the `search` command uses, stops reranking once `RERANK_DEADLINE` (300 ms) has passed since reranking began, or once a newer typed search starts. Either way the hits keep the fused order. `Reranker::rerank` takes a `stop` check, and the cross-encoder calls it before loading the model and before each pair, so it stops at most one pair (about 40 ms at 512 tokens) after the signal. A stop is `RagError::RerankStopped`, logged at debug level and not as a failure. Ask and Compare call the unbounded `search`, because the evidence gate (ADR-048) needs the logits.
+3. **Each hit says whether it was reranked.** `SearchHit.reranked` is true when its `score` is a reranker logit. `SearchResults.reranked` is now the top hit's flag, which replaces `Reranker::scores_relevance`.
+4. **The two English models stay out of the catalog.** `examples/shared/bert_reranker.rs` loads them for the eval and `rerank_bench` only, without catalog pins. candle's JinaBERT always adds token type 0, so the loader appends `word + (type1 − type0)` rows to the word table and shifts passage ids into them.
+
+### Results
+
+`examples/eval.rs --rerank <id>:<top n>:512`, measured on an Apple M4 (10 cores, 16 GB). There is no M1 here, and an M1 will be slower. p95 is the whole search, reranking included. Without a reranker it is 13 to 14 ms.
+
+| Set | Run | Recall@5 | MRR@10 | nDCG@10 | p95 (ms) |
+| --- | --- | --- | --- | --- | --- |
+| en (41) | Hybrid | 0.939 | 0.810 | 0.836 | 13 |
+| | + mmarco L12, top 5 (default) | 0.976 | 0.890 | 0.913 | 269 |
+| | + mmarco L12, top 30 | 1.000 | 0.902 | 0.928 | 1,394 |
+| | + ms-marco L6, top 5 | 0.976 | **0.935** | 0.945 | **148** |
+| | + ms-marco L6, top 30 | 1.000 | 0.955 | 0.967 | 751 |
+| | + jina tiny, top 5 | 0.976 | 0.870 | 0.897 | 176 |
+| | + jina tiny, top 30 | 0.976 | 0.868 | 0.896 | 891 |
+| ko (51) | Hybrid | 0.833 | 0.720 | 0.756 | 13 |
+| | + mmarco L12, top 5 (default) | 0.863 | 0.836 | 0.852 | 235 |
+| | + mmarco L12, top 30 | 0.961 | 0.893 | 0.915 | 1,266 |
+| | + ms-marco L6, top 5 | 0.686 | 0.511 | 0.563 | 234 |
+| | + ms-marco L6, top 30 | 0.275 | 0.199 | 0.241 | 1,321 |
+| | + jina tiny, top 5 | 0.735 | 0.540 | 0.594 | 233 |
+| | + jina tiny, top 30 | 0.500 | 0.369 | 0.407 | 1,209 |
+
+`bge-reranker-v2-m3` took 7,031 to 10,101 ms at top 30 in ADR-040 and was not run again. ja and zh were not run for the two English models. Their vocabularies are English, as the ko rows show.
+
+| Model | Weights | License | Redistributable | Languages |
+| --- | --- | --- | --- | --- |
+| `cross-encoder/ms-marco-MiniLM-L6-v2` @ 233902d | 91 MB (fp32) | Apache-2.0 card; trained on MS MARCO | No, for the reason ADR-047 gives for mmarco | English |
+| `jinaai/jina-reranker-v1-tiny-en` @ aca45de | 66 MB (bf16) | Apache-2.0 | Yes | English |
+| `BAAI/bge-reranker-v2-m3` @ 953dc6f | 2.29 GB | Apache-2.0 | Yes | Multilingual |
+
+What limits each result:
+
+- **Top 30 fails for every model.** p95 is 751 to 1,394 ms at 512 tokens. Scoring runs one pair at a time, so time grows with candidates × tokens (ADR-040). Under the 300 ms deadline, a typed top-30 search would almost always show the fused order, which would make the deeper rerank useless in the app.
+- **ms-marco L6 at top 5 is the best English result.** It raised MRR from 0.890 to 0.935 at a p95 of 148 ms, which meets the 150 ms target on this M4. It breaks Korean: MRR fell to 0.511, below 0.720 with no reranker. Its uncased English WordPiece vocabulary splits Hangul into pieces it was never trained on (inferred). One reranker serves every query, and a query's language is not known before search, so it cannot be the default. Its training data also keeps it out of the offline kit.
+- **jina tiny is slower than L6 despite 4 layers instead of 6.** Its GEGLU projection is twice L6's intermediate width, and candle's JinaBERT adds an ALiBi bias in every layer (inferred, not profiled). It was below mmarco on English too.
+- **Checking the loaders.** For three fixed pairs, the L6 logits matched Hugging Face transformers (fp32) to within 1e-3. The JinaBERT loader could not be checked against its reference, because that model needs `trust_remote_code`, which this work did not run. It ranks the fixed pairs correctly, and its English eval is close to mmarco's.
+
+### Consequences
+
+- The DoD holds for the default. MRR rises from 0.810 to 0.890 on en and from 0.720 to 0.836 on ko, with ja and zh as in `eval/README.md`. p95 is 269 and 235 ms. No experimental setting was added.
+- A typed search on a slow Mac, or the first search after the model idled out (the reload counts toward the deadline), shows the fused order, with `reranked: false` on its hits. The next keystroke reranks once the model is warm.
+- Two-phase display (fused first, reordered when the reranker finishes) would let a deeper rerank help without blocking. It needs an event channel and is not built.

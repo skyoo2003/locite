@@ -28,6 +28,7 @@ const hit = (
 	highlights: [],
 	score: 0,
 	matchKind: "both",
+	reranked: false,
 	modified,
 	versionGroup,
 });

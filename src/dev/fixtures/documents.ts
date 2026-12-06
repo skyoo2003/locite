@@ -10,7 +10,7 @@ import type { DocChange } from "../../ipc/DocChange";
 import type { SearchHit } from "../../ipc/SearchHit";
 import type { SearchResults } from "../../ipc/SearchResults";
 
-type Doc = Omit<SearchHit, "chunkId" | "highlights" | "score" | "matchKind">;
+type Doc = Omit<SearchHit, "chunkId" | "highlights" | "score" | "matchKind" | "reranked">;
 
 // 2026-01-05 to 2026-11-20, fixed so dates render the same on every run.
 const day = (d: number) => Date.UTC(2026, 0, 5) + d * 86_400_000;
@@ -367,6 +367,7 @@ export function searchFixtures(query: string): SearchResults {
 				highlights: marks,
 				score: 0,
 				matchKind: marks.length ? "both" : "vector",
+				reranked: false,
 			},
 		];
 	}).map((h, i, all) => ({ ...h, score: 1 - i / (all.length + 1) }));
@@ -497,6 +498,7 @@ export function compareFixture(
 			highlights: marks,
 			score: 1,
 			matchKind: "both",
+			reranked: false,
 			versionGroup: docId,
 		};
 		return {
