@@ -72,6 +72,8 @@ it("copies an item and all items through the copy guard, with the PII preview", 
 	expect(first.source.kind).toBe("pack");
 	expect(first.source.items.map((i) => i.cite_no)).toEqual([1]);
 	await waitFor(() => expect(calls("commit_copy")).toHaveLength(1));
+	expect(await screen.findByText("Citation copied")).toBeTruthy();
+	expect(screen.queryByText("Citations copied")).toBeNull();
 
 	// Item 3 holds an email: the preview asks first.
 	await user.click(screen.getByRole("button", { name: "Copy All" }));
