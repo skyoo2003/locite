@@ -72,6 +72,15 @@ describe("keyboard", () => {
     ).toBe("copyMasked");
   });
 
+  it("reads ⌥Enter as the other open method, and ⌘Enter still reveals", () => {
+    expect(keyCommand({ key: "Enter", metaKey: false, altKey: true }, false)).toBe(
+      "openOther",
+    );
+    expect(keyCommand({ key: "Enter", metaKey: true, altKey: true }, false)).toBe(
+      "reveal",
+    );
+  });
+
   it("leaves Cmd+C to the input when it has selected text", () => {
     expect(keyCommand(key("c", true), true)).toBeNull();
   });

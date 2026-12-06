@@ -36,7 +36,8 @@ const root = document.documentElement;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function waitFor(selector: string): Promise<HTMLElement> {
-	for (let i = 0; i < 150; i++) {
+	// 8 s: pdf.js in the viewer states starts its worker and draws a page first.
+	for (let i = 0; i < 400; i++) {
 		const el = document.querySelector<HTMLElement>(selector);
 		if (el) return el;
 		await sleep(20);

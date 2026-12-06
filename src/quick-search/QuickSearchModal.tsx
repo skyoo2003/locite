@@ -45,7 +45,13 @@ import {
 	moveSelection,
 	type SearchUpdate,
 } from "../search";
-import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import {
+	actOnHit,
+	type HitCommand,
+	runSearch,
+	searchErrorKey,
+} from "../searchCommands";
+import type { OpenMethod } from "../ipc/OpenMethod";
 import { citationSource, useCopyGuard } from "../copyGuard";
 import type { CopySource } from "../ipc/CopySource";
 import { PiiPreview } from "../components/PiiPreview";
@@ -112,6 +118,8 @@ export function QuickSearchModal() {
 	const [preview, setPreview] = useState(false);
 	const [pending, setPending] = useState(0);
 	const [airGap, setAirGap] = useState<boolean | null>(null);
+	// Settings is another window, so this is read again each time the panel shows.
+	const [openMethod, setOpenMethod] = useState<OpenMethod>("viewer");
 	/** The status toast's text after a copy. */
 	const [copied, setCopied] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
@@ -197,9 +205,13 @@ export function QuickSearchModal() {
 			void invoke<FilterSuggestion[]>("suggest_filters", {
 				utcOffsetMinutes: -new Date().getTimezoneOffset(),
 			}).then(setSuggestions, () => {});
+		const loadOpenMethod = () =>
+			void invoke<OpenMethod>("get_open_method").then(setOpenMethod, () => {});
 		loadSuggestions();
+		loadOpenMethod();
 		const onFocus = () => {
 			loadSuggestions();
+			loadOpenMethod();
 			input.current?.select();
 			const el = panel.current;
 			if (!el) return;
@@ -289,12 +301,12 @@ export function QuickSearchModal() {
 		void invoke("hide_window");
 	};
 
-	const act = async (cmd: "open" | "reveal", hit: SearchHit) => {
+	const act = async (cmd: HitCommand, hit: SearchHit) => {
 		setCopyChoice(false);
 		try {
-			await actOnHit(cmd, hit);
+			await actOnHit(cmd, hit, openMethod);
 			setActionError(null);
-			if (cmd === "open") hide();
+			if (cmd !== "reveal") hide();
 		} catch (e) {
 			setActionError(t(searchErrorKey(e)));
 		}
@@ -493,7 +505,7 @@ export function QuickSearchModal() {
 			return;
 		}
 		const cmd = keyCommand(
-			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey },
+			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey },
 			textSelected,
 		);
 		if (cmd === "close") return palette ? undefined : hide();

@@ -9,6 +9,7 @@ export const SHORTCUTS = {
 	back: { accel: "CmdOrCtrl+[", sheet: true },
 	forward: { accel: "CmdOrCtrl+]", sheet: true },
 	open: { accel: "Enter", sheet: true },
+	openOther: { accel: "Alt+Enter", sheet: true },
 	reveal: { accel: "CmdOrCtrl+Enter", sheet: true },
 	copy: { accel: "CmdOrCtrl+C", sheet: true },
 	versions: { accel: "ArrowRight", sheet: true },

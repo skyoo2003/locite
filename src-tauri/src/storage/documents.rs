@@ -268,6 +268,22 @@ pub struct DocFile {
     pub mtime: Option<i64>,
 }
 
+/// Where a chunk sits in its file, for the in-app viewer. No Debug, because it holds text.
+pub struct ChunkSource {
+    pub file: DocFile,
+    pub ext: String,
+    pub page: Option<u32>,
+    pub section_path: Option<String>,
+    /// `char` range into `chunker::doc_text`.
+    pub start_offset: u32,
+    pub end_offset: u32,
+    /// Normalized to the page or image as displayed; empty without boxes.
+    pub rects: Vec<[f32; 4]>,
+    pub text: String,
+    /// The file's hash when the chunks were made: the latest `doc_versions` row.
+    pub sha256: Option<[u8; 32]>,
+}
+
 /// Settings key for the model that produced the stored vectors.
 const EMBEDDING_MODEL_KEY: &str = "embedding_model_id";
 /// Settings key for the layout algorithm version behind the stored table pages.
@@ -660,6 +676,47 @@ impl Db {
     /// Where the document holding `chunk` lives; `None` when the chunk is gone.
     pub fn chunk_file(&self, chunk: ChunkId) -> Result<Option<DocFile>, StorageError> {
         self.doc_file("JOIN chunks c ON c.doc_id = d.id WHERE c.id = ?1", chunk.0)
+    }
+
+    /// The viewer's view of `chunk`; `None` when the chunk is gone.
+    pub fn chunk_source(&self, chunk: ChunkId) -> Result<Option<ChunkSource>, StorageError> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT d.folder_id, f.path, d.rel_path, f.enabled, d.mtime, d.ext, c.page,
+                        c.section_path, c.start_offset, c.end_offset, c.bbox_json, c.text,
+                        (SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.id
+                         ORDER BY v.id DESC LIMIT 1)
+                 FROM chunks c
+                 JOIN documents d ON d.id = c.doc_id
+                 JOIN folders f ON f.id = d.folder_id
+                 WHERE c.id = ?1",
+                [chunk.0],
+                |r| {
+                    let bbox: Option<String> = r.get(10)?;
+                    let sha: Option<Vec<u8>> = r.get(12)?;
+                    Ok(ChunkSource {
+                        file: DocFile {
+                            folder_id: r.get(0)?,
+                            root: r.get(1)?,
+                            rel_path: r.get(2)?,
+                            enabled: r.get(3)?,
+                            mtime: r.get(4)?,
+                        },
+                        ext: r.get(5)?,
+                        page: r.get(6)?,
+                        section_path: r.get(7)?,
+                        start_offset: r.get(8)?,
+                        end_offset: r.get(9)?,
+                        rects: bbox
+                            .and_then(|b| serde_json::from_str(&b).ok())
+                            .unwrap_or_default(),
+                        text: r.get(11)?,
+                        sha256: sha.and_then(|s| s.try_into().ok()),
+                    })
+                },
+            )
+            .optional()
+        })
     }
 
     /// Where `doc` lives; `None` when the document is gone.

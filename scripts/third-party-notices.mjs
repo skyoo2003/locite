@@ -59,6 +59,21 @@ for (const p of pkgs) {
   }
 }
 
+// The viewer serves pdf.js's CMaps, standard fonts, and decoder fallbacks (vite.config.ts), each with
+// its own notice beside pdfjs-dist's Apache-2.0 license above.
+parts.push(`\n${rule}pdf.js data files served by the viewer\n${rule}`);
+const pdfjs = join(root, "node_modules", "pdfjs-dist");
+for (const f of [
+  "cmaps/LICENSE",
+  "standard_fonts/LICENSE_FOXIT",
+  "wasm/LICENSE_JBIG2",
+  "wasm/LICENSE_PDFJS_JBIG2",
+  "wasm/LICENSE_OPENJPEG",
+  "wasm/LICENSE_PDFJS_OPENJPEG",
+]) {
+  parts.push(`${"-".repeat(80)}\npdfjs-dist/${f}\n\n${read(join(pdfjs, f))}\n`);
+}
+
 parts.push(`\n${rule}PDFium (libpdfium.dylib)\n${rule}`);
 const pdfium = join(tauri, "vendor", "pdfium");
 parts.push(`${read(join(pdfium, "LICENSE"))}\n`);

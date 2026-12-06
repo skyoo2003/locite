@@ -67,6 +67,7 @@ export type KeyCommand =
   | "up"
   | "down"
   | "open"
+  | "openOther"
   | "reveal"
   | "copy"
   | "copyMasked"
@@ -85,9 +86,9 @@ type Key = {
 export function keyCommand(e: Key, textSelected: boolean): KeyCommand | null {
   // Enter and arrows during IME composition (Korean, Japanese) belong to the IME.
   if (e.isComposing) return null;
-  // Enter opens and ⌘Enter reveals whatever else is held, as before the shortcut table.
+  // Enter opens, ⌥Enter opens the other way, and ⌘Enter reveals whatever else is held.
   if (e.key === accelKeys(SHORTCUTS.open.accel).key)
-    return e.metaKey ? "reveal" : "open";
+    return e.metaKey ? "reveal" : e.altKey ? "openOther" : "open";
   // Exact matches, so Shift+Cmd+C never falls back to the unmasked copy.
   if (matchesAccel(e, SHORTCUTS.copy.accel)) return textSelected ? null : "copy";
   if (matchesAccel(e, SHORTCUTS.copyMasked.accel)) return "copyMasked";

@@ -141,6 +141,8 @@
 	--duration-normal: 180ms;
 	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 	--focus-ring-width: 3px;
+	/* A document page in the viewer: white paper in every theme, as in Preview. */
+	--bg-paper: var(--prim-white);
 
 	/* Semantic: light (the default) */
 	color-scheme: light;

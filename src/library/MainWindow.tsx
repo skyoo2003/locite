@@ -27,6 +27,7 @@ import type { IndexStatus } from "../ipc/IndexStatus";
 import type { MenuAction } from "../ipc/MenuAction";
 import type { MenuContext } from "../ipc/MenuContext";
 import type { Settings } from "../ipc/Settings";
+import type { ViewerRequest } from "../ipc/ViewerRequest";
 import { formatShortcut } from "../shortcut";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Banner } from "../ui/Banner";
@@ -62,6 +63,7 @@ import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "./ShortcutTable";
 import { useLibrarySearch } from "./useLibrarySearch";
 import { useStoredNumber } from "./useStoredNumber";
+import { ViewerPage } from "../viewer/ViewerPage";
 import { accelKeys } from "../ui/KeyboardShortcut";
 import { SHORTCUTS } from "../ui/shortcuts";
 import "./library.css";
@@ -72,6 +74,8 @@ const MENU_EVENT = "menu://action";
 const AIR_GAP_EVENT = "settings://air-gap";
 // Must match `commands::COMPARE_EVENT`: quick search's marked results or `/compare <question>`.
 const COMPARE_EVENT = "compare://request";
+// Must match `commands::VIEWER_EVENT`: a result opened in the viewer, from either window.
+const VIEWER_EVENT = "viewer://open";
 
 const SECTIONS: SidebarItem[] = [
 	{ id: "search", label: t("nav.search"), icon: Search },
@@ -102,7 +106,8 @@ export function MainWindow() {
 	);
 	const [sidebarVisible, setSidebarVisible] = useState(true);
 	const [query, setQuery] = useState("");
-	const search = useLibrarySearch(query);
+	const openMethod = settings?.openMethod ?? "viewer";
+	const search = useLibrarySearch(query, openMethod);
 	const [shortcutsOpen, setShortcutsOpen] = useState(false);
 	const [compareRequest, setCompareRequest] = useState<CompareRequest | null>(
 		null,
@@ -163,13 +168,17 @@ export function MainWindow() {
 		const compare = listen<CompareRequest>(COMPARE_EVENT, (e) =>
 			setCompareRequest(e.payload),
 		);
+		const viewer = listen<ViewerRequest>(VIEWER_EVENT, ({ payload: v }) =>
+			navigate({ kind: "viewer", chunkId: v.chunkId, terms: v.terms }),
+		);
 		return () => {
 			void compare.then((f) => f());
+			void viewer.then((f) => f());
 			window.removeEventListener("focus", onFocus);
 			void progress.then((f) => f());
 			void airGap.then((f) => f());
 		};
-	}, [loadFolders, loadSettings]);
+	}, [loadFolders, loadSettings, navigate]);
 
 	// A folder removed in Settings leaves history too.
 	useEffect(() => {
@@ -447,10 +456,20 @@ export function MainWindow() {
 							request={compareRequest}
 							onPackChange={setComparePack}
 							onExportPack={setPackDraft}
+							openMethod={openMethod}
 						/>
 					</div>
 				)}
-				{route.kind === "changes" && <ChangesPage folders={folders ?? []} />}
+				{route.kind === "changes" && (
+					<ChangesPage folders={folders ?? []} openMethod={openMethod} />
+				)}
+				{route.kind === "viewer" && (
+					<ViewerPage
+						key={route.chunkId}
+						chunkId={route.chunkId}
+						terms={route.terms}
+					/>
+				)}
 				{/* Kept mounted once opened, so an unlocked pack survives back and forward until Close Pack. */}
 				{(route.kind === "pack" || openPack > 0) && (
 					<div className="pack-route" hidden={route.kind !== "pack"}>

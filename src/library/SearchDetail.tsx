@@ -14,13 +14,14 @@ import { Button } from "../ui/Button";
 import { Popover } from "../ui/Popover";
 import { SourceChip } from "../ui/SourceChip";
 import { Text } from "../ui/Text";
+import type { HitCommand } from "../searchCommands";
 import { hitFolder } from "./resultList";
 
 type Props = {
 	hit: SearchHit;
 	/** The hit's place in the list, 1-based, as its chip shows it. */
 	index: number;
-	act(cmd: "open" | "reveal", hit: SearchHit): void;
+	act(cmd: HitCommand, hit: SearchHit): void;
 	onCopy(): void;
 	/** Its preview opens from the Copy button. */
 	guard: CopyGuard;
