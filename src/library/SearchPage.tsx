@@ -237,6 +237,7 @@ export function SearchPage({
 							act={act}
 							onCopy={() => void search.copy(current)}
 							guard={search.guard}
+							openMethod={search.openMethod}
 						/>
 					)}
 				</div>

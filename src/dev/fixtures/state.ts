@@ -10,6 +10,7 @@ import {
 	changeFixtures,
 	compareFixture,
 	contextFixture,
+	relatedFixture,
 	searchFixtures,
 } from "./documents";
 
@@ -283,6 +284,7 @@ export function baseFixture(): Fixture {
 			{ id: 1, name: "Before review", createdAt: Math.floor(Date.now() / 1000) - 2 * 86_400 },
 		],
 		context: contextFixture,
+		related: relatedFixture,
 		sponsorQr: { kind: "qr", url: SPONSOR_URLS[0], svg: QR_SVG },
 		update: { version: "0.2.0" },
 		addResult: null,

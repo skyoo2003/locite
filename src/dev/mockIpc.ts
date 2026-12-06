@@ -15,6 +15,7 @@ import type { CopySource } from "../ipc/CopySource";
 import type { DocChange } from "../ipc/DocChange";
 import type { Snapshot } from "../ipc/Snapshot";
 import type { PiiKind } from "../ipc/PiiKind";
+import type { RelatedDoc } from "../ipc/RelatedDoc";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { Appearance } from "../ipc/Appearance";
 import type { ExpandedContext } from "../ipc/ExpandedContext";
@@ -89,6 +90,7 @@ export type Commands = {
 		before: number;
 		after: number;
 	}) => ExpandedContext;
+	related_docs: (a: { docId: number; k?: number }) => RelatedDoc[];
 	parse_filter: (a: { token: string }) => FilterChip | null;
 	suggest_filters: (a: { utcOffsetMinutes: number }) => FilterSuggestion[];
 	run_palette_command: (a: { command: PaletteCommand }) => null;
@@ -189,6 +191,8 @@ export type Fixture = {
 	snapshots: Snapshot[];
 	/** `expand_context` for a chunk; null is a chunk that no longer exists. */
 	context: (chunkId: number, level: number) => ExpandedContext | null;
+	/** `related_docs` for a document. */
+	related: (docId: number) => RelatedDoc[];
 	sponsorQr: SponsorLink;
 	update: AvailableUpdate | null;
 	/** What the folder picker "picks"; null is a cancelled picker. */
@@ -400,6 +404,7 @@ function handlers(f: Fixture): Commands {
 			if (!ctx) throw { code: "source_not_found", message: "mock" } satisfies AppError;
 			return ctx;
 		},
+		related_docs: ({ docId }) => f.related(docId),
 		parse_filter: ({ token }) => mockFilter(token),
 		suggest_filters: () =>
 			[
