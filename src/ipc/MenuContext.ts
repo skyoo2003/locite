@@ -4,4 +4,8 @@ import type { Section } from "./Section";
 /**
  * What the main window shows, as it reports it.
  */
-export type MenuContext = { section: Section, folderId: number | null, hasSelectedHit: boolean, sidebarVisible: boolean, };
+export type MenuContext = { section: Section, folderId: number | null, hasSelectedHit: boolean, sidebarVisible: boolean, 
+/**
+ * Compare with a result, or Search with marked results: File › Export as a pack.
+ */
+canExportPack: boolean, };

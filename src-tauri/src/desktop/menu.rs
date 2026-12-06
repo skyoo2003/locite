@@ -41,6 +41,8 @@ pub struct MenuContext {
     pub folder_id: Option<i64>,
     pub has_selected_hit: bool,
     pub sidebar_visible: bool,
+    /// Compare with a result, or Search with marked results: File › Export as a pack.
+    pub can_export_pack: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -54,6 +56,7 @@ pub enum MenuAction {
     CopyCitation,
     CopyMasked,
     ShowShortcuts,
+    ExportPack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +83,7 @@ pub struct Enabled {
     pub main_items: bool,
     /// Copy Citation and Copy Masked.
     pub copy_citation: bool,
+    pub export_pack: bool,
     pub pause: bool,
     pub index_now: bool,
     pub rescan: bool,
@@ -93,6 +97,7 @@ pub fn enabled(c: &Ctx) -> Enabled {
         quick_search: c.shortcut_registered,
         main_items: main,
         copy_citation: page.is_some_and(|p| p.has_selected_hit),
+        export_pack: page.is_some_and(|p| p.can_export_pack),
         pause: c.schedule.is_some(),
         index_now: reason.is_some_and(|r| !matches!(r, Reason::UserPaused | Reason::UserRunNow)),
         rescan: page.is_some_and(|p| p.section == Section::Folder && p.folder_id.is_some()),
@@ -110,6 +115,7 @@ struct Items<R: Runtime> {
     quick_search: MenuItem<R>,
     copy_citation: MenuItem<R>,
     copy_masked: MenuItem<R>,
+    export_pack: MenuItem<R>,
     sidebar: MenuItem<R>,
     nav: Vec<CheckMenuItem<R>>,
     pause: MenuItem<R>,
@@ -144,6 +150,12 @@ pub fn install<R: Runtime>(
         "copy_masked",
         S::CopyMasked,
         Some(shortcuts::COPY_MASKED.accel),
+        false,
+    )?;
+    let export_pack = item(
+        "export_pack",
+        S::ExportPack,
+        Some(shortcuts::EXPORT_PACK.accel),
         false,
     )?;
     let sidebar = item(
@@ -202,13 +214,7 @@ pub fn install<R: Runtime>(
             )?,
             &quick_search,
             &sep()?,
-            // Disabled until pack export exists (roadmap week 11).
-            &item(
-                "export_pack",
-                S::ExportPack,
-                Some(shortcuts::EXPORT_PACK.accel),
-                false,
-            )?,
+            &export_pack,
             &sep()?,
             &PredefinedMenuItem::close_window(app, Some(&t(S::CloseWindow)))?,
         ],
@@ -292,6 +298,7 @@ pub fn install<R: Runtime>(
             quick_search,
             copy_citation,
             copy_masked,
+            export_pack,
             sidebar,
             nav,
             pause,
@@ -345,6 +352,7 @@ fn apply<R: Runtime>(i: &Items<R>, c: &Ctx) {
     let _ = i.quick_search.set_enabled(e.quick_search);
     let _ = i.copy_citation.set_enabled(e.copy_citation);
     let _ = i.copy_masked.set_enabled(e.copy_citation);
+    let _ = i.export_pack.set_enabled(e.export_pack);
     let _ = i.sidebar.set_enabled(e.main_items);
     let visible = c.page.is_none_or(|p| p.sidebar_visible);
     let _ = i.sidebar.set_text(s(
@@ -402,6 +410,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "quick_search" => super::toggle_quick_search(app),
         "copy_citation" => emit_main(app, MenuAction::CopyCitation),
         "copy_masked" => emit_main(app, MenuAction::CopyMasked),
+        "export_pack" => emit_main(app, MenuAction::ExportPack),
         "find" => emit_main(app, MenuAction::Find),
         "toggle_sidebar" => emit_main(app, MenuAction::ToggleSidebar),
         "shortcuts" => super::show_shortcuts(app),
@@ -462,6 +471,7 @@ mod tests {
             folder_id,
             has_selected_hit: hit,
             sidebar_visible: true,
+            can_export_pack: false,
         })
     }
 
@@ -503,6 +513,22 @@ mod tests {
         assert!(!enabled(&c(page(Section::Folder, None, false))).rescan);
         assert!(!enabled(&c(page(Section::Search, Some(3), false))).rescan);
         assert!(!enabled(&c(page(Section::Folder, Some(3), false))).copy_citation);
+    }
+
+    #[test]
+    fn export_pack_follows_the_page_in_the_key_window() {
+        let mut c = Ctx {
+            key: Some(Key::Main),
+            page: page(Section::Compare, None, false),
+            ..Ctx::default()
+        };
+        assert!(!enabled(&c).export_pack);
+        if let Some(p) = c.page.as_mut() {
+            p.can_export_pack = true;
+        }
+        assert!(enabled(&c).export_pack);
+        c.key = Some(Key::Settings);
+        assert!(!enabled(&c).export_pack);
     }
 
     #[test]
