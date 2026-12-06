@@ -81,3 +81,23 @@ impl From<zip::result::ZipError> for ModelError {
         }
     }
 }
+
+/// Evidence pack errors (ADR-050). Messages never carry pack content or paths.
+#[derive(Debug, thiserror::Error)]
+pub enum PackError {
+    #[error("passphrase is shorter than 12 characters")]
+    PassphraseTooShort,
+    #[error("wrong passphrase")]
+    WrongPassphrase,
+    /// Tampered, truncated, not an age file, a bad tar or JSON, a count mismatch, extra entries.
+    #[error("pack is damaged or not a pack")]
+    Corrupt,
+    #[error("pack format version {0} is not supported")]
+    UnsupportedVersion(u32),
+    #[error("pack is larger than 16 MiB")]
+    TooLarge,
+    #[error("a pack holds 1 to 100 items")]
+    TooManyItems,
+    #[error("sensitive details could not be checked")]
+    Pii,
+}

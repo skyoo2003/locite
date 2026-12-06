@@ -53,6 +53,9 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false }
 tauri-plugin-window-state = "2"
 rust-stemmers = "1.2.0"
 llama-cpp-2 = { version = "0.1.161", default-features = false }
+# .locitepack (ADR-050): passphrase encryption and its plaintext container; no plugins, no xattr.
+age = { version = "0.13", default-features = false }
+tar = { version = "0.4.46", default-features = false }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
