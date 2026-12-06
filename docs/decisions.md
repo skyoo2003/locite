@@ -1551,7 +1551,7 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 
 | Crate | Reason | License | Network |
 | --- | --- | --- | --- |
-| `llama-cpp-2` 0.1.161 (+ `llama-cpp-sys-2`, vendored llama.cpp) | GGUF inference with Metal; ADR-018's speeds were measured with llama.cpp, so the app runs the engine that was measured | MIT OR Apache-2.0 (llama.cpp: MIT) | None. Default features are off (`common`, `openmp`), and the build script sets `LLAMA_CURL=OFF`, so llama.cpp's model downloader is not compiled. |
+| `llama-cpp-2` 0.1.161 (+ `llama-cpp-sys-2`, vendored llama.cpp) | GGUF inference with Metal; ADR-018's speeds were measured with llama.cpp, so the app runs the engine that was measured | MIT OR Apache-2.0 (llama.cpp: MIT) | None. `llama-cpp-2` turns on `llama-cpp-sys-2`'s default `common` feature, so llama.cpp's common library and its vendored cpp-httplib are compiled, but the app calls neither and the linked binary holds no httplib symbol (`nm`). The build script sets `LLAMA_CURL=OFF`, and `src-tauri/.cargo/config.toml` sets `CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON`, so cpp-httplib has no HTTPS and the build does not depend on the host's OpenSSL. |
 
 ### Not done or not measured
 
