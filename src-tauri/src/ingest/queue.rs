@@ -2,9 +2,11 @@
 //! Index jobs, deduplicated by path, run by `parse_workers` threads (stat, hash, parse,
 //! chunk) feeding one embed-and-commit thread through a bounded channel. Each path is in
 //! the queue or in flight at most once. A job submitted while its path runs is held and
-//! runs after it.
+//! runs after it. With no file job due, a worker takes the next page from the OCR queue
+//! (`ocr_pages`, in `Db::next_ocr_pages` order), so OCR shares the concurrency budget and
+//! each page is searchable once its own commit lands.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -13,7 +15,7 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::task::{Context, Wake, Waker};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -21,15 +23,18 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use super::chunker::{ChunkerConfig, TokenCounter};
 use super::error::PipelineError;
 use super::parser::ParserRegistry;
-use super::pipeline::{self, Commit, Parsed, Prepared};
+use super::pipeline::{self, Commit, Parsed, ParsedPage, Prepared, PreparedPage};
 use super::scanner::{self, ScanPlan};
 use crate::rag::embedder::Embedder;
 use crate::security::error::SecurityError;
-use crate::storage::db::Db;
+use crate::storage::db::{Db, DocId};
+use crate::storage::documents::OcrPage;
 
 pub const PROGRESS_EVENT: &str = "index://progress";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_RETRIES: u32 = 3;
+/// Documents modified this recently go first in the OCR queue.
+const RECENT_FOR_OCR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -140,7 +145,6 @@ enum Stage {
     Embed,
 }
 
-#[derive(Default)]
 struct State {
     order: VecDeque<Key>,
     /// Retries waiting for their backoff.
@@ -154,6 +158,32 @@ struct State {
     paused: bool,
     /// Parsed documents wait for the embedder while this is set.
     embed_paused: bool,
+    /// OCR pages taken by a worker, until their commit or drop.
+    ocr_running: HashSet<(DocId, u32)>,
+    /// Documents whose folder root went missing; their pages wait until the next rescan.
+    ocr_blocked: HashSet<DocId>,
+    /// The OCR queue may hold a page no worker has; false after a look found none.
+    ocr_maybe: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            order: VecDeque::new(),
+            delayed: Vec::new(),
+            slots: HashMap::new(),
+            running: 0,
+            embedding: 0,
+            done: 0,
+            failed: 0,
+            paused: false,
+            embed_paused: false,
+            ocr_running: HashSet::new(),
+            ocr_blocked: HashSet::new(),
+            // Pages queued by an earlier run wait in the database.
+            ocr_maybe: true,
+        }
+    }
 }
 
 impl State {
@@ -199,6 +229,21 @@ impl State {
     }
 }
 
+/// What a parse worker takes next.
+enum Task {
+    File(IndexJob, u32),
+    Page(OcrPage),
+}
+
+/// How an OCR page ended. A failed page leaves the queue and keeps its text layer.
+enum PageEnd {
+    Done,
+    /// The folder root is missing; the page stays queued.
+    Blocked,
+    /// Cancelled; the page stays queued for the next run.
+    Dropped,
+}
+
 /// How a job ended, before retries are applied.
 enum Settle {
     Done,
@@ -238,7 +283,10 @@ impl Wake for CancelWaker {
     }
 }
 
-type Work = (IndexJob, u32, Parsed);
+enum Work {
+    File(IndexJob, u32, Parsed),
+    Page(ParsedPage),
+}
 
 impl IndexQueue {
     /// Spawns the workers and the progress thread. `emit` is called at most every 250 ms,
@@ -328,6 +376,13 @@ impl IndexQueue {
             folder_id,
             root,
         )?;
+        {
+            // A rescan follows a root coming back; its blocked pages may run again.
+            let mut st = self.shared.lock();
+            st.ocr_blocked.clear();
+            st.ocr_maybe = true;
+            self.shared.changed(st);
+        }
         let root: Arc<Path> = root.into();
         let jobs = [
             (&plan.new, Reason::New),
@@ -412,12 +467,12 @@ impl IndexQueue {
         &self.shared.svc.registry
     }
 
-    /// Waits until nothing is queued or running. Returns false on timeout.
+    /// Waits until nothing is queued or running, OCR pages included. Returns false on timeout.
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let end = Instant::now() + timeout;
         let mut st = self.shared.lock();
         loop {
-            if st.slots.is_empty() {
+            if st.slots.is_empty() && st.ocr_running.is_empty() && !st.ocr_maybe {
                 return true;
             }
             let now = Instant::now();
@@ -456,14 +511,16 @@ impl Shared {
         self.wake.notify_all();
     }
 
-    /// The next due job for parse worker `i`, or `None` once cancelled.
-    fn next(&self, i: usize) -> Option<(IndexJob, u32)> {
+    /// The next due job for parse worker `i`, then the next OCR page; `None` once cancelled.
+    fn next(&self, i: usize) -> Option<Task> {
         let mut st = self.lock();
         loop {
             if self.cancel.is_cancelled() {
                 st.order.clear();
                 st.delayed.clear();
                 st.slots.retain(|_, s| matches!(s, Slot::Running { .. }));
+                // Queued pages stay in the database for the next run.
+                st.ocr_maybe = false;
                 self.changed(st);
                 return None;
             }
@@ -475,9 +532,24 @@ impl Shared {
                     if let Some(Slot::Queued(e)) = slot {
                         st.running += 1;
                         self.changed(st);
-                        return Some((e.job, e.attempts));
+                        return Some(Task::File(e.job, e.attempts));
                     }
                     continue;
+                }
+                if st.ocr_maybe {
+                    match self.claim_page(&st) {
+                        Some(page) => {
+                            st.ocr_running.insert((page.doc_id, page.page));
+                            st.running += 1;
+                            self.changed(st);
+                            return Some(Task::Page(page));
+                        }
+                        None => {
+                            st.ocr_maybe = false;
+                            // `wait_idle` waits for this.
+                            self.wake.notify_all();
+                        }
+                    }
                 }
             }
             // Nothing is delayed, so block until a submit, resume, budget change, or cancel.
@@ -493,8 +565,34 @@ impl Shared {
         }
     }
 
+    /// The first queued OCR page that no worker holds and whose root is not missing.
+    // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
+    fn claim_page(&self, st: &State) -> Option<OcrPage> {
+        let recent = SystemTime::now()
+            .checked_sub(RECENT_FOR_OCR)
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+        let limit = st.ocr_running.len() + st.ocr_blocked.len() + 1;
+        match self.svc.db.next_ocr_pages(limit, recent) {
+            Ok(pages) => pages.into_iter().find(|p| {
+                !st.ocr_running.contains(&(p.doc_id, p.page)) && !st.ocr_blocked.contains(&p.doc_id)
+            }),
+            Err(e) => {
+                tracing::warn!(error = %e, "OCR queue read failed");
+                None
+            }
+        }
+    }
+
     fn parse_loop(&self, i: usize, tx: SyncSender<Work>) {
-        while let Some((job, attempts)) = self.next(i) {
+        while let Some(task) = self.next(i) {
+            let (job, attempts) = match task {
+                Task::File(job, attempts) => (job, attempts),
+                Task::Page(page) => {
+                    self.ocr(page, &tx);
+                    continue;
+                }
+            };
             let svc = &self.svc;
             let result = match job.reason {
                 Reason::Delete => self.delete(&job).map(|()| Settle::Done),
@@ -514,7 +612,7 @@ impl Shared {
                         self.changed(st);
                         // The embed worker settles it. It only exits after every sender
                         // is gone, so a send never fails.
-                        let _ = tx.send((job, attempts, parsed));
+                        let _ = tx.send(Work::File(job, attempts, parsed));
                         continue;
                     }
                     Err(
@@ -529,20 +627,88 @@ impl Shared {
         }
     }
 
+    /// OCRs one page and hands it to the embed worker, or settles it here.
+    fn ocr(&self, page: OcrPage, tx: &SyncSender<Work>) {
+        let svc = &self.svc;
+        let result = match pipeline::prepare_page(
+            &svc.db,
+            &svc.registry,
+            page,
+            &svc.chunker,
+            svc.counter.as_ref(),
+        ) {
+            Ok(PreparedPage::Ready(parsed)) => {
+                let mut st = self.lock();
+                st.embedding += 1;
+                self.changed(st);
+                let _ = tx.send(Work::Page(parsed));
+                return;
+            }
+            Ok(PreparedPage::Gone) => Ok(PageEnd::Done),
+            Ok(PreparedPage::Unavailable) => Ok(PageEnd::Blocked),
+            Err(e) => Err(e),
+        };
+        self.settle_page(page, result, Stage::Parse);
+    }
+
     fn embed_loop(&self, rx: Receiver<Work>) {
-        for (job, attempts, parsed) in rx {
+        for work in rx {
             let mut st = self.lock();
             while st.embed_paused && !self.cancel.is_cancelled() {
                 st = self.wake.wait(st).unwrap_or_else(|e| e.into_inner());
             }
             drop(st);
-            let result = if self.cancel.is_cancelled() {
-                Ok(Settle::Dropped)
-            } else {
-                self.embed_and_commit(parsed)
-            };
-            self.settle(job, attempts, result, Stage::Embed);
+            let cancelled = self.cancel.is_cancelled();
+            match work {
+                Work::File(job, attempts, parsed) => {
+                    let result = match cancelled {
+                        true => Ok(Settle::Dropped),
+                        false => self.embed_and_commit(parsed),
+                    };
+                    self.settle(job, attempts, result, Stage::Embed);
+                }
+                Work::Page(parsed) => {
+                    let page = *parsed.page();
+                    let result = match cancelled {
+                        true => Ok(PageEnd::Dropped),
+                        false => self.embed_and_finish(&parsed),
+                    };
+                    self.settle_page(page, result, Stage::Embed);
+                }
+            }
         }
+    }
+
+    fn embed_and_finish(&self, parsed: &ParsedPage) -> Result<PageEnd, PipelineError> {
+        let embeddings = pipeline::embed_page(parsed, self.svc.embedder.as_ref())?;
+        if self.cancel.is_cancelled() {
+            return Ok(PageEnd::Dropped);
+        }
+        // False means the document was reindexed meanwhile, which queued its pages again.
+        pipeline::finish_page(&self.svc.db, parsed, &embeddings)?;
+        Ok(PageEnd::Done)
+    }
+
+    fn settle_page(&self, page: OcrPage, result: Result<PageEnd, PipelineError>, stage: Stage) {
+        let blocked = matches!(result, Ok(PageEnd::Blocked));
+        if let Err(e) = result {
+            // PipelineError messages carry no paths or content.
+            tracing::warn!(error = %e, page = page.page, "OCR page failed; keeping its text layer");
+            if let Err(e) = pipeline::drop_page(&self.svc.db, &page) {
+                tracing::warn!(error = %e, "OCR page could not leave the queue");
+            }
+        }
+        let mut st = self.lock();
+        st.running -= 1;
+        if stage == Stage::Embed {
+            st.embedding -= 1;
+        }
+        st.ocr_running.remove(&(page.doc_id, page.page));
+        if blocked {
+            st.ocr_blocked.insert(page.doc_id);
+        }
+        st.ocr_maybe = !self.cancel.is_cancelled();
+        self.changed(st);
     }
 
     fn embed_and_commit(&self, parsed: Parsed) -> Result<Settle, PipelineError> {
@@ -579,6 +745,8 @@ impl Shared {
         st.running -= 1;
         if stage == Stage::Embed {
             st.embedding -= 1;
+            // The commit may have queued OCR pages.
+            st.ocr_maybe = !self.cancel.is_cancelled();
         }
         let key = job.key();
         let rerun = match st.slots.remove(&key) {
@@ -827,6 +995,95 @@ mod tests {
         assert_eq!(embedder.calls.load(Ordering::SeqCst), 1);
         assert_eq!(q.progress().done, 1);
         assert_eq!(count(&f.db, "SELECT count(*) FROM doc_versions"), 1);
+    }
+
+    /// One line per call; the second call waits until `release` sends.
+    struct GatedOcr {
+        calls: AtomicUsize,
+        release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl crate::ingest::ocr::OcrEngine for GatedOcr {
+        fn recognize(
+            &self,
+            _: &image::RgbaImage,
+            _: &[crate::ingest::ocr::OcrLang],
+        ) -> Result<Vec<crate::ingest::ocr::OcrLine>, crate::ingest::error::OcrError> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst);
+            if n == 1 {
+                if let Some(rx) = self.release.lock().unwrap().take() {
+                    let _ = rx.recv();
+                }
+            }
+            let word = ["saffron", "cobalt"][n.min(1)];
+            Ok(vec![crate::ingest::ocr::OcrLine {
+                text: format!("{word} ledger on a scanned page"),
+                bbox: [0.1, 0.1, 0.9, 0.15],
+            }])
+        }
+    }
+
+    #[test]
+    fn an_ocr_page_is_searchable_before_the_rest_of_its_document() {
+        use crate::ingest::pdf::tests::{build, image_page, parser};
+        use crate::rag::vector_store::SearchFilter;
+        let gray = image::RgbaImage::from_pixel(200, 100, image::Rgba([180, 180, 180, 255]));
+        let scan: &crate::ingest::pdf::tests::PageFn = &|_, p| image_page(p, &gray);
+        let f = fixture(&[]);
+        std::fs::write(f.root.join("scan.pdf"), build(&[scan, scan])).unwrap();
+        let (release, rx) = std::sync::mpsc::channel();
+        let ocr = Arc::new(GatedOcr {
+            calls: AtomicUsize::new(0),
+            release: Mutex::new(Some(rx)),
+        });
+        let svc = Services {
+            db: f.db.clone(),
+            registry: ParserRegistry::new()
+                .with_parser(Some(crate::ingest::pdf::PDF_MAGIC), parser(ocr)),
+            chunker: ChunkerConfig::default(),
+            counter: Arc::new(CharApprox),
+            embedder: Arc::new(FakeEmbedder),
+        };
+        let cfg = QueueConfig {
+            parse_workers: 1,
+            retry_backoff: Duration::from_millis(1),
+        };
+        let q = IndexQueue::start(svc, cfg, CancellationToken::new(), |_| {}).unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        let hits = |w: &str| f.db.keyword(w, 10, &SearchFilter::default()).unwrap().len();
+        let end = Instant::now() + WAIT;
+        while hits("saffron") == 0 {
+            assert!(Instant::now() < end, "page 1 never became searchable");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Page 2 is inside OCR now, and still queued.
+        assert_eq!(hits("cobalt"), 0);
+        assert_eq!(
+            count(&f.db, "SELECT count(*) FROM ocr_pages WHERE page = 2"),
+            1
+        );
+        assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 1);
+
+        release.send(()).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(hits("cobalt"), 1);
+        assert_eq!(count(&f.db, "SELECT count(*) FROM ocr_pages"), 0);
+        assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 0);
+        assert_eq!(count(&f.db, "SELECT page_count FROM documents"), 2);
+        let order: Vec<(i64, i64, i64)> =
+            f.db.read(|c| {
+                c.prepare(
+                    "SELECT chunk_index, page, start_offset FROM chunks ORDER BY chunk_index",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+            })
+            .unwrap();
+        assert_eq!(
+            order.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>(),
+            [(0, 1), (1, 2)]
+        );
+        assert!(order[0].2 < order[1].2);
     }
 
     #[test]

@@ -35,7 +35,7 @@ pub struct ParsedDocument {
     pub kind: DocKind,
     pub units: Vec<TextUnit>,
     pub meta: DocMeta,
-    /// One per PDF page, including pages that yield no unit. Empty for other kinds.
+    /// One per PDF page, including pages that yield no unit; one for an image. Empty for other kinds.
     pub pages: Vec<PageInfo>,
 }
 
@@ -79,10 +79,22 @@ pub enum Locator {
     Image,
 }
 
+/// One page's OCR result. No Debug, because it holds document text.
+pub struct PageOcr {
+    /// The page's text when OCR read more than its text layer; `None` keeps the text layer.
+    pub unit: Option<TextUnit>,
+    pub has_tables: bool,
+}
+
 pub trait Parser: Send + Sync {
     /// `ext` is lower-cased, without the dot.
     fn supports(&self, ext: &str) -> bool;
+    /// Everything but OCR: pages that need it come back with `PageInfo::needs_ocr`.
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError>;
+    /// OCR of one page that `parse` marked `needs_ocr`, 1-based.
+    fn ocr_page(&self, _path: &ScopedPath, _page: u32) -> Result<PageOcr, ParseError> {
+        Err(ParseError::UnsupportedType)
+    }
 }
 
 /// A parser and the magic prefix its files must start with, if any.
@@ -149,6 +161,15 @@ impl ParserRegistry {
     }
 
     pub fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
+        self.parser_for(path)?.parse(path)
+    }
+
+    pub fn ocr_page(&self, path: &ScopedPath, page: u32) -> Result<PageOcr, ParseError> {
+        self.parser_for(path)?.ocr_page(path, page)
+    }
+
+    /// The parser for the path's extension, once the file starts with its magic.
+    fn parser_for(&self, path: &ScopedPath) -> Result<&dyn Parser, ParseError> {
         let ext = path
             .as_path()
             .extension()
@@ -172,7 +193,7 @@ impl ParserRegistry {
                 Err(e) => return Err(ParseError::Io(e)),
             }
         }
-        parser.parse(path)
+        Ok(parser.as_ref())
     }
 }
 

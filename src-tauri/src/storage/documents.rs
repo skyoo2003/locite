@@ -11,6 +11,7 @@ use super::db::{ChunkId, Db, DocId};
 use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
 use crate::ingest::hash::{FileStat, FileState};
+use crate::ingest::parser::PageInfo;
 use crate::rag::vector_store::{shape_ok, to_blob};
 
 pub(crate) fn now() -> i64 {
@@ -76,6 +77,63 @@ pub(crate) fn insert_chunks(
             index_text(&ch.text)
         ])?;
     }
+    Ok(())
+}
+
+/// Replaces the page's chunks with `chunks`, whose offsets count from the page's start. They
+/// go after the pages before, the pages after move past them if needed, and `chunk_index` is
+/// renumbered by offset.
+fn place_page_chunks(
+    tx: &rusqlite::Transaction,
+    page: &OcrPage,
+    chunks: &[Chunk],
+    embeddings: &[Vec<f32>],
+) -> rusqlite::Result<()> {
+    let (doc, number) = (page.doc_id.0, page.page);
+    tx.execute(
+        "DELETE FROM chunks WHERE doc_id = ?1 AND (page = ?2 OR page IS NULL)",
+        params![doc, number],
+    )?;
+    let base: i64 = tx.query_row(
+        "SELECT coalesce(max(end_offset) + 1, 0) FROM chunks WHERE doc_id = ?1 AND page < ?2",
+        params![doc, number],
+        |r| r.get(0),
+    )?;
+    let base = u32::try_from(base).unwrap_or(u32::MAX);
+    // Out of 0.. while the new rows go in.
+    tx.execute(
+        "UPDATE chunks SET chunk_index = -1 - chunk_index WHERE doc_id = ?1",
+        [doc],
+    )?;
+    let placed: Vec<Chunk> = chunks
+        .iter()
+        .map(|ch| Chunk {
+            start_offset: ch.start_offset.saturating_add(base),
+            end_offset: ch.end_offset.saturating_add(base),
+            ..ch.clone()
+        })
+        .collect();
+    insert_chunks(tx, page.doc_id, &placed, embeddings)?;
+    let end = placed.iter().map(|ch| ch.end_offset).max().unwrap_or(base);
+    tx.execute(
+        "UPDATE chunks SET start_offset = start_offset + shift, end_offset = end_offset + shift
+         FROM (SELECT ?3 + 1 - min(start_offset) AS shift FROM chunks
+               WHERE doc_id = ?1 AND page > ?2)
+         WHERE doc_id = ?1 AND page > ?2 AND shift > 0",
+        params![doc, number, end],
+    )?;
+    // Two passes, so no row takes an index another row still holds.
+    tx.execute(
+        "UPDATE chunks SET chunk_index = -1000000000 - r.k
+         FROM (SELECT id, row_number() OVER (ORDER BY start_offset, id) - 1 AS k
+               FROM chunks WHERE doc_id = ?1) AS r
+         WHERE chunks.id = r.id",
+        [doc],
+    )?;
+    tx.execute(
+        "UPDATE chunks SET chunk_index = -1000000000 - chunk_index WHERE doc_id = ?1",
+        [doc],
+    )?;
     Ok(())
 }
 
@@ -212,6 +270,17 @@ pub struct DocFile {
 
 /// Settings key for the model that produced the stored vectors.
 const EMBEDDING_MODEL_KEY: &str = "embedding_model_id";
+/// Settings key for the layout algorithm version behind the stored table pages.
+const LAYOUT_VERSION_KEY: &str = "layout_version";
+
+/// A page waiting in the OCR queue, with the document hash it was queued under.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OcrPage {
+    pub doc_id: DocId,
+    /// 1-based.
+    pub page: u32,
+    pub sha256: [u8; 32],
+}
 
 impl Db {
     /// Every document row in `folder_id` with its relative path and its last indexed stat.
@@ -355,6 +424,115 @@ impl Db {
         Ok(true)
     }
 
+    /// Records the layout algorithm version. When an earlier one is stored, the same
+    /// transaction clears the sha256 of every document with tables, so the next scan parses
+    /// them again. A database that never stored one was just created or migrated, and its
+    /// PDFs and images already wait to be parsed. Returns whether documents were reset.
+    pub fn sync_layout_version(&self, version: u32) -> Result<bool, StorageError> {
+        let version = version.to_string();
+        let stored = self.setting(LAYOUT_VERSION_KEY)?;
+        if stored.as_deref() == Some(version.as_str()) {
+            return Ok(false);
+        }
+        self.write(|c| {
+            let tx = c.transaction()?;
+            if stored.is_some() {
+                tx.execute(
+                    "UPDATE documents SET sha256 = NULL WHERE has_tables = 1",
+                    [],
+                )?;
+            }
+            tx.execute(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [LAYOUT_VERSION_KEY, version.as_str()],
+            )?;
+            tx.commit()
+        })?;
+        Ok(stored.is_some())
+    }
+
+    /// Up to `limit` queued OCR pages in the order they should run: documents modified at or
+    /// after `recent_ns` first, then documents with tables, then shorter documents; pages in
+    /// order. Pages of disabled or unavailable folders and of unindexed documents wait.
+    pub fn next_ocr_pages(
+        &self,
+        limit: usize,
+        recent_ns: i64,
+    ) -> Result<Vec<OcrPage>, StorageError> {
+        let rows: Vec<(i64, u32, Vec<u8>)> = self.read(|c| {
+            c.prepare_cached(
+                "SELECT o.doc_id, o.page, d.sha256 FROM ocr_pages o
+                 JOIN documents d ON d.id = o.doc_id
+                 JOIN folders f ON f.id = d.folder_id
+                 WHERE f.enabled = 1 AND f.status = 'active' AND d.sha256 IS NOT NULL
+                 ORDER BY d.mtime >= ?1 DESC, d.has_tables DESC, d.page_count, d.mtime DESC,
+                          o.doc_id, o.page
+                 LIMIT ?2",
+            )?
+            .query_map(params![recent_ns, sql_int(limit)], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect()
+        })?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(doc, page, sha)| {
+                Some(OcrPage {
+                    doc_id: DocId(doc),
+                    page,
+                    sha256: sha.try_into().ok()?,
+                })
+            })
+            .collect())
+    }
+
+    /// Takes `page` off the OCR queue. Non-empty `chunks` replace the page's chunks (an
+    /// image's chunks have no page) and go between the pages around it, so offsets and
+    /// `chunk_index` keep reading order. Returns false, writing nothing, when the page left
+    /// the queue or the document changed since `page` was taken.
+    pub fn finish_ocr_page(
+        &self,
+        page: &OcrPage,
+        chunks: &[Chunk],
+        embeddings: &[Vec<f32>],
+        has_tables: bool,
+    ) -> Result<bool, StorageError> {
+        if !shape_ok(chunks, embeddings) {
+            return Err(StorageError::EmbeddingShape);
+        }
+        let (doc, number) = (page.doc_id.0, page.page);
+        self.write(|c| {
+            let tx = c.transaction()?;
+            let queued = tx
+                .query_row(
+                    "SELECT 1 FROM ocr_pages o JOIN documents d ON d.id = o.doc_id
+                     WHERE o.doc_id = ?1 AND o.page = ?2 AND d.sha256 = ?3",
+                    params![doc, number, &page.sha256[..]],
+                    |_| Ok(()),
+                )
+                .optional()?;
+            if queued.is_none() {
+                return Ok(false);
+            }
+            if !chunks.is_empty() {
+                place_page_chunks(&tx, page, chunks, embeddings)?;
+            }
+            tx.execute(
+                "DELETE FROM ocr_pages WHERE doc_id = ?1 AND page = ?2",
+                params![doc, number],
+            )?;
+            tx.execute(
+                "UPDATE documents SET has_tables = has_tables OR ?2,
+                        needs_ocr = EXISTS (SELECT 1 FROM ocr_pages WHERE doc_id = ?1)
+                 WHERE id = ?1",
+                params![doc, has_tables],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
     /// The document's id and its last indexed state; the state is `None` until the first index.
     pub fn document_state(
         &self,
@@ -418,13 +596,14 @@ impl Db {
         Ok(())
     }
 
-    /// In one transaction, the doc's chunks and their vectors are replaced, the doc is marked
-    /// indexed, and one version row is added. A shape mismatch writes nothing.
+    /// In one transaction, the doc's chunks and their vectors are replaced, its pages that
+    /// need OCR replace its queued OCR pages, the doc is marked indexed, and one version row
+    /// is added. A shape mismatch writes nothing.
     pub fn replace_chunks(
         &self,
         doc: DocId,
         state: &FileState,
-        needs_ocr: bool,
+        pages: &[PageInfo],
         chunks: &[Chunk],
         embeddings: &[Vec<f32>],
     ) -> Result<(), StorageError> {
@@ -438,10 +617,26 @@ impl Db {
             insert_chunks(&tx, doc, chunks, embeddings)?;
             tx.execute(
                 "UPDATE documents SET sha256 = ?2, size = ?3, mtime = ?4, status = 'indexed',
-                        error_code = NULL, indexed_at = ?5, needs_ocr = ?6
+                        error_code = NULL, indexed_at = ?5, needs_ocr = ?6, has_tables = ?7,
+                        page_count = ?8
                  WHERE id = ?1",
-                params![doc.0, &state.sha256[..], size, mtime, now, needs_ocr],
+                params![
+                    doc.0,
+                    &state.sha256[..],
+                    size,
+                    mtime,
+                    now,
+                    pages.iter().any(|p| p.needs_ocr),
+                    pages.iter().any(|p| p.has_tables),
+                    sql_int(pages.len()),
+                ],
             )?;
+            tx.execute("DELETE FROM ocr_pages WHERE doc_id = ?1", [doc.0])?;
+            let mut queue = tx.prepare("INSERT INTO ocr_pages(doc_id, page) VALUES (?1, ?2)")?;
+            for p in pages.iter().filter(|p| p.needs_ocr) {
+                queue.execute(params![doc.0, p.number])?;
+            }
+            drop(queue);
             tx.execute(
                 "INSERT INTO doc_versions(doc_id, sha256, size, mtime, seen_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![doc.0, &state.sha256[..], size, mtime, now],
@@ -509,6 +704,161 @@ impl Db {
 mod tests {
     use super::*;
     use crate::storage::db::tests::temp_db;
+
+    /// An indexed document with `pages` pages and `queued` pages in the OCR queue.
+    fn doc(
+        db: &Db,
+        folder: i64,
+        mtime: i64,
+        has_tables: bool,
+        pages: u32,
+        queued: &[u32],
+    ) -> DocId {
+        db.write(|c| {
+            c.execute(
+                "INSERT INTO documents(folder_id, rel_path, ext, sha256, mtime, status, has_tables,
+                                       page_count)
+                 VALUES (?1, 'd' || ?2 || '-' || ?3 || '.pdf', 'pdf', zeroblob(32), ?2, 'indexed',
+                         ?4, ?3)",
+                params![folder, mtime, pages, has_tables],
+            )?;
+            let id = c.last_insert_rowid();
+            for p in queued {
+                c.execute(
+                    "INSERT INTO ocr_pages(doc_id, page) VALUES (?1, ?2)",
+                    params![id, p],
+                )?;
+            }
+            Ok(DocId(id))
+        })
+        .unwrap()
+    }
+
+    fn folder(db: &Db, path: &str) -> i64 {
+        db.upsert_folder(path, "f").unwrap()
+    }
+
+    #[test]
+    fn ocr_queue_runs_recent_then_tables_then_shorter_documents() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/root");
+        let tables = doc(&db, f, 1, true, 9, &[2, 1]);
+        let small = doc(&db, f, 1, false, 2, &[1]);
+        let big = doc(&db, f, 2, false, 9, &[1]);
+        let recent = doc(&db, f, 100, false, 50, &[3]);
+        let off = folder(&db, "/off");
+        doc(&db, off, 200, true, 1, &[1]);
+        db.set_folder_enabled(off, false).unwrap();
+        let unindexed = doc(&db, f, 300, true, 1, &[1]);
+        db.write(|c| {
+            c.execute(
+                "UPDATE documents SET sha256 = NULL WHERE id = ?1",
+                [unindexed.0],
+            )
+        })
+        .unwrap();
+
+        let order: Vec<(DocId, u32)> = db
+            .next_ocr_pages(10, 50)
+            .unwrap()
+            .iter()
+            .map(|p| (p.doc_id, p.page))
+            .collect();
+        assert_eq!(
+            order,
+            [(recent, 3), (tables, 1), (tables, 2), (small, 1), (big, 1)]
+        );
+        assert_eq!(db.next_ocr_pages(1, 50).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_stale_ocr_page_writes_nothing() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/root");
+        doc(&db, f, 1, false, 1, &[1]);
+        let mut page = db.next_ocr_pages(1, 0).unwrap()[0];
+        page.sha256[0] = 1;
+        assert!(!db.finish_ocr_page(&page, &[], &[], true).unwrap());
+        page.sha256[0] = 0;
+        assert!(db.finish_ocr_page(&page, &[], &[], true).unwrap());
+        assert!(db.next_ocr_pages(1, 0).unwrap().is_empty());
+        assert!(!db.finish_ocr_page(&page, &[], &[], true).unwrap());
+        let flags: (bool, bool) = db
+            .read(|c| {
+                c.query_row("SELECT has_tables, needs_ocr FROM documents", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+            })
+            .unwrap();
+        assert_eq!(flags, (true, false));
+    }
+
+    #[test]
+    fn an_ocr_page_goes_between_its_neighbours() {
+        use crate::rag::vector_store::DIM;
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/root");
+        let id = doc(&db, f, 1, false, 3, &[2]);
+        let chunk = |i: u32, page: u32, start: u32, text: &str| Chunk {
+            doc_id: id,
+            chunk_index: i,
+            page: Some(page),
+            section_path: None,
+            start_offset: start,
+            end_offset: start + text.chars().count() as u32,
+            bbox: None,
+            text: text.into(),
+            sha256: [0; 32],
+        };
+        // Text layers of pages 1 and 3, as `replace_chunks` would have written them.
+        db.write(|c| {
+            let tx = c.transaction()?;
+            let layer = [chunk(0, 1, 0, "first page"), chunk(1, 3, 11, "third page")];
+            insert_chunks(&tx, id, &layer, &[vec![0.0; DIM], vec![0.0; DIM]])?;
+            tx.commit()
+        })
+        .unwrap();
+        let page = db.next_ocr_pages(1, 0).unwrap()[0];
+        let ocr = [chunk(0, 2, 0, "second page, read by OCR")];
+        assert!(db
+            .finish_ocr_page(&page, &ocr, &[vec![0.0; DIM]], false)
+            .unwrap());
+
+        let rows: Vec<(u32, u32, u32, u32)> = db
+            .read(|c| {
+                c.prepare(
+                    "SELECT chunk_index, page, start_offset, end_offset FROM chunks
+                     ORDER BY chunk_index",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect()
+            })
+            .unwrap();
+        assert_eq!(rows, [(0, 1, 0, 10), (1, 2, 11, 35), (2, 3, 36, 46)]);
+    }
+
+    #[test]
+    fn a_layout_change_resets_only_documents_with_tables() {
+        let (_dir, db) = temp_db();
+        assert!(!db.sync_layout_version(1).unwrap());
+        let f = folder(&db, "/root");
+        let tables = doc(&db, f, 1, true, 1, &[]);
+        let plain = doc(&db, f, 2, false, 1, &[]);
+        assert!(!db.sync_layout_version(1).unwrap());
+        assert!(db.sync_layout_version(2).unwrap());
+        let reset = |d: DocId| -> bool {
+            db.read(|c| {
+                c.query_row(
+                    "SELECT sha256 IS NULL FROM documents WHERE id = ?1",
+                    [d.0],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+        };
+        assert!(reset(tables) && !reset(plain));
+        assert!(!db.sync_layout_version(2).unwrap());
+    }
 
     #[test]
     fn chunk_file_finds_the_folder_and_relative_path() {

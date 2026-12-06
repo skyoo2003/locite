@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0006_stem_latin.sql"),
     include_str!("migrations/0007_cjk_terms.sql"),
     include_str!("migrations/0008_change_history.sql"),
+    include_str!("migrations/0009_ocr_pages.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -28,7 +29,7 @@ const READERS: usize = 4;
 // shortcut: fixed 1 GiB (~600k vectors, ADR-001 estimate); derive from physical RAM if 8 GB Macs swap.
 const CACHE_BUDGET_KIB: i64 = 1 << 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DocId(pub i64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

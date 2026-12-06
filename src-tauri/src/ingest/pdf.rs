@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Turns a PDF into a `ParsedDocument` through PDFium, with per-word spans, scan detection,
-//! and OCR fallback. Synchronous on purpose, because callers run it in `spawn_blocking`.
+//! and table pages in layout order; OCRs one scanned page at a time for the OCR queue.
+//! Synchronous on purpose, because callers run it on worker threads.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -8,9 +9,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use pdfium_render::prelude::*;
 
 use super::error::ParseError;
-use super::ocr::{self, OcrEngine, OcrLang};
+use super::layout;
+use super::ocr::{OcrEngine, OcrLang};
 use super::parser::{
-    read_capped, DocKind, Locator, PageInfo, ParsedDocument, Parser, Span, TextUnit,
+    read_capped, DocKind, Locator, PageInfo, PageOcr, ParsedDocument, Parser, Span, TextUnit,
 };
 use crate::security::paths::ScopedPath;
 
@@ -84,25 +86,15 @@ impl Parser for PdfParser {
             let (w, h) = (page.width().value, page.height().value);
             let (mut text, mut spans) = text_layer(&page, w, h)?;
             let needs_ocr = needs_ocr(&text, &spans);
-            if needs_ocr {
-                let image = render(&page, w, h)?;
-                // One page's OCR failure keeps that page's text layer instead of dropping the document.
-                match self.ocr.recognize(&image, &self.langs) {
-                    Ok(lines) => {
-                        let (t, s) = ocr::join_lines(lines);
-                        if non_ws(&t) > non_ws(&text) {
-                            (text, spans) = (t, s);
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!(page = number, error = %e, "OCR failed; keeping text layer")
-                    }
-                }
+            let has_tables = has_grid(&page, w, h);
+            if has_tables && !needs_ocr {
+                let a = layout::arrange(layout::words_to_lines(&text, &spans));
+                (text, spans) = (a.text, a.spans);
             }
             pages.push(PageInfo {
                 number,
                 needs_ocr,
-                has_tables: has_grid(&page, w, h),
+                has_tables,
             });
             if !text.trim().is_empty() {
                 units.push(TextUnit {
@@ -117,6 +109,29 @@ impl Parser for PdfParser {
             units,
             meta,
             pages,
+        })
+    }
+
+    // shortcut: reads and loads the whole PDF for each page; keep the last document per worker if long scans show it.
+    fn ocr_page(&self, path: &ScopedPath, number: u32) -> Result<PageOcr, ParseError> {
+        let (bytes, _) = read_capped(path)?;
+        let doc = self.pdfium.load_pdf_from_byte_vec(bytes, None)?;
+        let index = number
+            .checked_sub(1)
+            .and_then(|i| PdfPageIndex::try_from(i).ok())
+            .ok_or(ParseError::Corrupt("PDF page out of range"))?;
+        let page = doc.pages().get(index)?;
+        let (w, h) = (page.width().value, page.height().value);
+        let (text, _) = text_layer(&page, w, h)?;
+        let a = layout::arrange(self.ocr.recognize(&render(&page, w, h)?, &self.langs)?);
+        let better = non_ws(&a.text) > non_ws(&text);
+        Ok(PageOcr {
+            has_tables: has_grid(&page, w, h) || (better && a.has_table),
+            unit: better.then_some(TextUnit {
+                locator: Locator::Page(number),
+                text: a.text,
+                spans: a.spans,
+            }),
         })
     }
 }
@@ -271,10 +286,10 @@ pub(crate) mod tests {
         PdfPoints::new(v)
     }
 
-    type PageFn<'a> = dyn Fn(&mut PdfDocument, &mut PdfPage) + 'a;
+    pub(crate) type PageFn<'a> = dyn Fn(&mut PdfDocument, &mut PdfPage) + 'a;
 
     /// One A4 page per closure call; returns the saved PDF bytes.
-    fn build(pages: &[&PageFn]) -> Vec<u8> {
+    pub(crate) fn build(pages: &[&PageFn]) -> Vec<u8> {
         let pdfium = parser(Arc::new(NoopOcr)).pdfium;
         let mut doc = pdfium.create_new_pdf().unwrap();
         for f in pages {
@@ -354,7 +369,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn image_page(page: &mut PdfPage, img: &image::RgbaImage) {
+    pub(crate) fn image_page(page: &mut PdfPage, img: &image::RgbaImage) {
         let dynamic = image::DynamicImage::ImageRgba8(img.clone());
         let w = page.width().value - 40.0;
         let h = w * img.height() as f32 / img.width() as f32;
@@ -385,18 +400,23 @@ pub(crate) mod tests {
             &self,
             _: &image::RgbaImage,
             _: &[OcrLang],
-        ) -> Result<Vec<ocr::OcrLine>, crate::ingest::error::OcrError> {
+        ) -> Result<Vec<crate::ingest::ocr::OcrLine>, crate::ingest::error::OcrError> {
             Err(crate::ingest::error::OcrError::Engine("test"))
         }
     }
 
     #[test]
-    fn pdf_ocr_failure_keeps_document() {
+    fn pdf_parse_never_runs_ocr_and_a_page_failure_is_that_page_only() {
         let gray = image::RgbaImage::from_pixel(200, 100, image::Rgba([180, 180, 180, 255]));
         let bytes = build(&[&|_, p| image_page(p, &gray)]);
         let doc = parse_with(&bytes, Arc::new(FailingOcr));
         assert!(doc.units.is_empty());
         assert!(doc.pages.len() == 1 && doc.pages[0].needs_ocr);
+        let (_d, path) = fixture(&bytes, "doc.pdf");
+        let p = parser(Arc::new(FailingOcr));
+        assert!(matches!(p.ocr_page(&path, 1), Err(ParseError::Ocr(_))));
+        assert!(matches!(p.ocr_page(&path, 2), Err(ParseError::Pdfium(_))));
+        assert!(matches!(p.ocr_page(&path, 0), Err(ParseError::Corrupt(_))));
     }
 
     #[test]
@@ -433,9 +453,29 @@ pub(crate) mod tests {
                 )
                 .unwrap();
             }
+            cells(d, p, 90.0, 640.0, 100.0, 100.0, 12.0);
         }]);
         let doc = parse_with(&bytes, Arc::new(NoopOcr));
         assert!(doc.pages[0].has_tables && !doc.pages[0].needs_ocr);
+        let text = &doc.units[0].text;
+        assert!(text.starts_with("Quarterly figures by region and product\n"));
+        assert!(text.contains("\nRegion: North; Spring: 120; Summer: 135; Total: 255\n"));
+        assert!(text.ends_with("\nRegion: South; Spring: 98; Summer: 110; Total: 208"));
+    }
+
+    const CELLS: [[&str; 4]; 3] = [
+        ["Region", "Spring", "Summer", "Total"],
+        ["North", "120", "135", "255"],
+        ["South", "98", "110", "208"],
+    ];
+
+    /// `CELLS` with its first cell at (x, y) points, columns `dx` and rows `dy` apart.
+    fn cells(d: &mut PdfDocument, p: &mut PdfPage, x: f32, y: f32, dx: f32, dy: f32, size: f32) {
+        for (r, row) in CELLS.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                text(d, p, x + dx * c as f32, y - dy * r as f32, cell, size);
+            }
+        }
     }
 
     #[test]
@@ -473,8 +513,9 @@ pub(crate) mod tests {
         let lines = VisionOcr
             .recognize(&hello_image(), &[OcrLang::EnUs])
             .unwrap();
-        let (joined, _) = ocr::join_lines(lines.clone());
-        assert!(joined.contains(&hello_text()));
+        assert!(crate::ingest::layout::arrange(lines.clone())
+            .text
+            .contains(&hello_text()));
         for l in &lines {
             let [x0, y0, x1, y1] = l.bbox;
             assert!(l.bbox.iter().all(|v| (0.0..=1.0).contains(v)));
@@ -488,11 +529,96 @@ pub(crate) mod tests {
         use crate::ingest::ocr::VisionOcr;
         let hello = hello_image();
         let bytes = build(&[&|_, p| image_page(p, &hello)]);
-        let doc = parse_with(&bytes, Arc::new(VisionOcr));
-        assert!(doc.pages[0].needs_ocr);
-        assert_eq!(doc.units.len(), 1);
-        assert!(doc.units[0].locator == Locator::Page(1));
-        assert!(doc.units[0].text.contains(crate::brand::APP_NAME));
-        assert!(!doc.units[0].spans.is_empty());
+        assert!(parse_with(&bytes, Arc::new(VisionOcr)).pages[0].needs_ocr);
+        let (_d, path) = fixture(&bytes, "doc.pdf");
+        let unit = parser(Arc::new(VisionOcr))
+            .ocr_page(&path, 1)
+            .unwrap()
+            .unit
+            .unwrap();
+        assert!(unit.locator == Locator::Page(1));
+        assert!(unit.text.contains(crate::brand::APP_NAME));
+        assert!(!unit.spans.is_empty());
+    }
+
+    /// A synthetic scan: the A4 page rendered, cropped to the band from `top` down to
+    /// `bottom` (PDF points from the bottom edge) to keep Vision's work small, then laid out.
+    #[cfg(target_os = "macos")]
+    fn vision_band_text(page: &PageFn, top: f32, bottom: f32) -> String {
+        use crate::ingest::ocr::VisionOcr;
+        let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+        let doc = pdfium.load_pdf_from_byte_vec(build(&[page]), None).unwrap();
+        let page = doc.pages().get(0).unwrap();
+        let (w, h) = (page.width().value, page.height().value);
+        let full = render(&page, w, h).unwrap();
+        let k = full.height() as f32 / h;
+        let (y0, y1) = (((h - top) * k) as u32, ((h - bottom) * k) as u32);
+        let band = image::imageops::crop_imm(&full, 0, y0, full.width(), y1 - y0).to_image();
+        let lines = VisionOcr.recognize(&band, &[OcrLang::EnUs]).unwrap();
+        layout::arrange(lines).text
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn vision_two_column_scan_reads_column_by_column() {
+        const WORDS: [&str; 5] = ["one", "two", "three", "four", "five"];
+        let page: &PageFn = &|d, p| {
+            text(d, p, 230.0, 780.0, "Annual Report", 16.0);
+            for (i, w) in WORDS.iter().enumerate() {
+                let y = 720.0 - 22.0 * i as f32;
+                text(
+                    d,
+                    p,
+                    40.0,
+                    y,
+                    &format!("Left {w} column text fills this whole line wide"),
+                    11.0,
+                );
+                text(
+                    d,
+                    p,
+                    310.0,
+                    y,
+                    &format!("Right {w} column text fills this whole line wide"),
+                    11.0,
+                );
+            }
+        };
+        let read = vision_band_text(page, 810.0, 610.0);
+        let at = |s: &str| {
+            read.find(s)
+                .unwrap_or_else(|| panic!("{s:?} not in {read:?}"))
+        };
+        assert!(at("Annual Report") < at("Left one"));
+        for pair in WORDS.windows(2) {
+            assert!(at(&format!("Left {}", pair[0])) < at(&format!("Left {}", pair[1])));
+            assert!(at(&format!("Right {}", pair[0])) < at(&format!("Right {}", pair[1])));
+        }
+        assert!(at("Left five") < at("Right one"), "{read:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn vision_table_scan_extracts_cell_values() {
+        let page: &PageFn = &|d, p| {
+            text(
+                d,
+                p,
+                60.0,
+                780.0,
+                "Sales by region in thousands of units",
+                14.0,
+            );
+            cells(d, p, 60.0, 700.0, 130.0, 40.0, 14.0);
+        };
+        let read = vision_band_text(page, 810.0, 600.0);
+        assert!(
+            read.contains("Region: North; Spring: 120; Summer: 135; Total: 255"),
+            "{read:?}"
+        );
+        assert!(
+            read.contains("Region: South; Spring: 98; Summer: 110; Total: 208"),
+            "{read:?}"
+        );
     }
 }

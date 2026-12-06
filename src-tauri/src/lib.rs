@@ -261,6 +261,11 @@ fn start_indexing<R: Runtime>(
         tracing::warn!(error = %e, "embedding model check failed; indexing is off");
         return;
     }
+    // A changed layout algorithm clears the hashes of documents with tables the same way.
+    if let Err(e) = db.sync_layout_version(ingest::layout::LAYOUT_VERSION) {
+        tracing::warn!(error = %e, "layout version check failed; indexing is off");
+        return;
+    }
     let svc = Services {
         db: db.clone(),
         registry: ingest::parser::ParserRegistry::full(&pdfium_path()),
