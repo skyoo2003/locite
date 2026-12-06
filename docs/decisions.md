@@ -1748,3 +1748,35 @@ ADR-043 gated answers on one number, the reranker's top logit at −4.5. It had 
 ### Held-out evaluation (2026-12-06)
 
 On `eval/conflicts.jsonl` (20 pairs, written before the detector, unseen by its author): precision 1.00, recall 1.00. Each flag names the intended values (`thirty (30) days` vs `sixty (60) days`, `30일` vs `60일`, `$48,000` vs `$52,000`, …). The pairs are short, parallel clauses; the number says the detector is precise on clean clause pairs, not on long chunks with many numbers, which this set does not contain. Precision is at or above 0.8, so the badge is on by default. The test fails below 0.8, so a regression forces the default-off decision.
+
+## ADR-050. .locitepack v1: age with a passphrase over a two-file tar
+
+- Date: 2026-12-06
+- Status: Accepted
+- Amends: ADR-029 (the .locitepack contract)
+- Spec: docs/locitepack-format.md
+
+### Context
+
+UC-08 lets a user hand cited evidence to someone else without handing over the documents or the folder they live in. ADR-029 sketched `pack_preview` and `export_pack` and a separate pack window. (The brief for this work called the decision "ADR-007"; that number is the PDF parsing ADR, so this one is ADR-050.)
+
+### Decision
+
+- **Format.** An age v1 file (binary, one scrypt passphrase recipient) whose plaintext is a tar with exactly `manifest.json` and `items.json`, every header zeroed (mtime, uid, gid, user and group names; mode 0644). docs/locitepack-format.md is the public spec. Labels are `Document A`, `B`, ... `AA` in order of first appearance unless the user includes file names, and then only the last path component. A snippet is the whole chunk text, PII-masked with `pii_guard::mask(MaskStyle::Label)` by default (section paths too), and each item carries the SHA-256 of the unmasked chunk text, which equals `chunks.sha256`. No paths, folder names or labels, ids, vectors, or device or user details. Readers reject unknown versions and keys, other tar entries, count mismatches, more than 100 items, and files over 16 MiB encrypted or decrypted.
+- **Why age.** A reviewed, specified format with a passphrase mode (scrypt, ChaCha20-Poly1305 in 64 KiB authenticated chunks), so a truncated or altered file never decrypts, and anyone can open a pack with the `age` CLI. The work factor is age's own calibration (about one second on the exporting Mac); opening accepts up to 16× that.
+- **Code.** `rag::locitepack` builds items, seals, opens, and renders Markdown in memory and knows nothing about the file system. The passphrase is held only as `age::secrecy::SecretString` (zeroized on drop, no Debug or Display output) and must be at least 12 characters.
+- **IPC (main window only).** `pack_preview(chunkIds, maskPii, includeFileNames) -> PackItem[]`; `export_locitepack(request, passphrase) -> bool` and `export_pack_markdown(request) -> bool` open the save panel in Rust and write the picked file directly with `fs::write` (no temp file, rule 4), false when cancelled. `open_locitepack() -> bool` opens the panel in Rust and reads the picked file through `ScopedPath` with its parent as the root (as `ModelManager::import` does) into memory, ciphertext only; `unlock_locitepack(passphrase) -> Pack` decrypts it in memory, keeps the ciphertext after a wrong passphrase for a retry, and drops it on success. An opened pack is shown read-only in the main window's `/pack` route and never enters the index or the DB. Copies from it go through `CopySource::Pack`. These replace `export_pack` and ADR-029's pack window and `read_pack`.
+- **Errors.** `pack_passphrase_too_short`, `pack_passphrase_wrong`, `pack_corrupt`, `pack_version_unsupported`, `pack_too_large`. Messages carry no content; logs carry counts only.
+
+### Crates
+
+| Crate | Reason | License | Network |
+| --- | --- | --- | --- |
+| `age` 0.13 (`default-features = false`: no `plugin`, `ssh`, `cli-common`, `web-sys`, `armor`) | Passphrase encryption of the pack. Its `rust-embed` reads age's own message files from the crate folder in debug builds and embeds them in release; Locite never formats age's errors. | MIT OR Apache-2.0 | None |
+| `tar` 0.4.46 (already in the lockfile; `default-features = false`, no `xattr`) | The plaintext container. | MIT OR Apache-2.0 | None |
+
+### Consequences
+
+- A pack opened elsewhere needs only `age` and `tar`; no Locite code is required.
+- Markdown export is plaintext and says so in the export sheet. It holds the same items and no paths.
+- A pack's snippets are whole chunks, so a pack can carry more text around the matched sentence than a copied citation does.
