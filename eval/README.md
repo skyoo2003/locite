@@ -106,3 +106,7 @@ Laws are not protected under Article 5 of the Copyright Law of the People's Repu
 | `中华人民共和国劳动合同法.md` | 2012-12-28 |
 | `中华人民共和国消费者权益保护法.md` | 2013-10-25 |
 | `中华人民共和国数据安全法.md` | 2021-06-10 |
+
+## Conflict eval
+
+`conflicts.jsonl` holds 20 synthetic clause pairs in English and Korean, 10 that state different values of one unit (`"conflict": true`) and 10 that do not: same value in another format, different subjects, section numbers, unrelated clauses. They were written before the ConflictDetector existed and are never tuned against. `cargo test held_out_conflict -- --nocapture` (from `src-tauri/`) prints precision and recall of `synthesizer::conflicts_between`, and fails below 0.8 precision, the point at which the [Possible conflict] badge must default to off (ADR-049).

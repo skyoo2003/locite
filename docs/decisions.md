@@ -1744,3 +1744,7 @@ ADR-043 gated answers on one number, the reranker's top logit at −4.5. It had 
 
 - The rules favor precision: paraphrases below 0.4 similarity, values written only in words, and one-sided differences ("license €5,000, support €1,000" against "support €1,000") are not flagged.
 - The verdict prompt has not been measured on Phi-4-mini.
+
+### Held-out evaluation (2026-12-06)
+
+On `eval/conflicts.jsonl` (20 pairs, written before the detector, unseen by its author): precision 1.00, recall 1.00. Each flag names the intended values (`thirty (30) days` vs `sixty (60) days`, `30일` vs `60일`, `$48,000` vs `$52,000`, …). The pairs are short, parallel clauses; the number says the detector is precise on clean clause pairs, not on long chunks with many numbers, which this set does not contain. Precision is at or above 0.8, so the badge is on by default. The test fails below 0.8, so a regression forces the default-off decision.

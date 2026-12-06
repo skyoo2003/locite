@@ -2341,6 +2341,39 @@ mod tests {
         assert_eq!(String::from_utf16(&units[s..e]).unwrap(), "$1,200");
     }
 
+    /// The held-out set in `eval/conflicts.jsonl`, written before the detector and never tuned
+    /// against: 10 conflicting and 10 consistent clause pairs. Below 0.8 precision the
+    /// [Possible conflict] badge must default to off, so this fails first.
+    #[test]
+    fn held_out_conflict_eval_keeps_precision_at_or_above_0_8() {
+        #[derive(Deserialize)]
+        struct Pair {
+            id: String,
+            conflict: bool,
+            a: String,
+            b: String,
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../eval/conflicts.jsonl");
+        let (mut tp, mut fp, mut missed) = (0, 0, Vec::new());
+        for line in std::fs::read_to_string(path).unwrap().lines() {
+            let p: Pair = serde_json::from_str(line).unwrap();
+            match (p.conflict, !conflicts_between(&p.a, &p.b).is_empty()) {
+                (true, true) => tp += 1,
+                (false, true) => fp += 1,
+                (true, false) => missed.push(p.id),
+                (false, false) => {}
+            }
+        }
+        let precision = tp as f64 / (tp + fp).max(1) as f64;
+        let recall = tp as f64 / (tp + missed.len()) as f64;
+        println!("conflicts: precision {precision:.2}, recall {recall:.2}, missed {missed:?}");
+        assert_eq!(tp + missed.len(), 10);
+        assert!(
+            precision >= 0.8,
+            "precision {precision:.2}: turn the badge off by default"
+        );
+    }
+
     #[test]
     fn labelled_pairs_are_flagged_only_when_they_conflict() {
         let pairs: &[(&str, &str, bool)] = &[
