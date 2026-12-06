@@ -45,8 +45,11 @@ const COPIED = {
 export const copiedText = (masked: number, source: CopySource) =>
 	masked > 0
 		? t("pii.count", { count: masked })
-		: t(COPIED[source.kind]);
-
+		: t(
+				source.kind === "pack" && source.items.length === 1
+					? "search.copied"
+					: COPIED[source.kind],
+			);
 
 /** `onCopied` gets the status line for the copy; `onError` the AppError. */
 export function useCopyGuard(
