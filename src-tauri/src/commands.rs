@@ -2055,7 +2055,7 @@ mod tests {
             sha256_of_source_chunk: "0".repeat(64),
         };
         let pack = Pack::new(String::new(), String::new(), vec![item], 0);
-        let sealed = locitepack::seal_with(&pack, &right(), Some(2)).unwrap();
+        let sealed = locitepack::seal_with(&pack, &right(), 2).unwrap();
         let opened = OpenedPack(Mutex::new(Some(sealed)));
         let held = || opened.0.lock().unwrap().is_some();
 

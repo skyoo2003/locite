@@ -21,6 +21,12 @@ pub const MIN_PASSPHRASE_CHARS: usize = 12;
 pub const MAX_ITEMS: usize = 100;
 /// Cap on a pack's encrypted and decrypted size.
 pub const MAX_PACK_BYTES: u64 = 16 << 20;
+/// scrypt log2(N) for every export: the reference age implementations' default. age's own
+/// calibration would follow the machine and the build, so a debug build or a slow Mac sealed weaker.
+pub const WORK_FACTOR: u8 = 18;
+/// The highest scrypt log2(N) a pack may ask for, about 16 times an export's cost, so any Mac
+/// opens a pack from any other and a hostile header cannot stall the viewer for long.
+pub const MAX_WORK_FACTOR: u8 = 22;
 
 const MANIFEST: &str = "manifest.json";
 const ITEMS: &str = "items.json";
@@ -191,25 +197,23 @@ fn tar(pack: &Pack) -> Result<Vec<u8>, PackError> {
     tar.into_inner().map_err(|_| PackError::Corrupt)
 }
 
-/// The pack's file bytes: age, encrypted to `passphrase` with age's calibrated work factor.
+/// The pack's file bytes: age, encrypted to `passphrase` at [`WORK_FACTOR`].
 pub fn seal(pack: &Pack, passphrase: &Passphrase) -> Result<Vec<u8>, PackError> {
-    seal_with(pack, passphrase, None)
+    seal_with(pack, passphrase, WORK_FACTOR)
 }
 
-/// `log_n` overrides the scrypt work factor, so tests run fast.
+/// [`seal`] at scrypt work factor `log_n`, so tests run fast.
 pub(crate) fn seal_with(
     pack: &Pack,
     passphrase: &Passphrase,
-    log_n: Option<u8>,
+    log_n: u8,
 ) -> Result<Vec<u8>, PackError> {
     if pack.items.len() > MAX_ITEMS {
         return Err(PackError::TooManyItems);
     }
     let plain = tar(pack)?;
     let mut recipient = age::scrypt::Recipient::new(passphrase.0.clone());
-    if let Some(log_n) = log_n {
-        recipient.set_work_factor(log_n);
-    }
+    recipient.set_work_factor(log_n);
     let encryptor =
         age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
             .map_err(|_| PackError::Corrupt)?;
@@ -235,7 +239,8 @@ pub fn open(bytes: &[u8], passphrase: &Passphrase) -> Result<Pack, PackError> {
         age::DecryptError::DecryptionFailed => PackError::WrongPassphrase,
         _ => PackError::Corrupt,
     };
-    let identity = age::scrypt::Identity::new(passphrase.0.clone());
+    let mut identity = age::scrypt::Identity::new(passphrase.0.clone());
+    identity.set_max_work_factor(MAX_WORK_FACTOR);
     let mut reader = age::Decryptor::new_buffered(bytes)
         .map_err(decrypt_error)?
         .decrypt(std::iter::once(&identity as &dyn age::Identity))
@@ -375,7 +380,7 @@ mod tests {
     }
 
     fn seal_fast(pack: &Pack, p: &Passphrase) -> Vec<u8> {
-        seal_with(pack, p, Some(2)).unwrap()
+        seal_with(pack, p, 2).unwrap()
     }
 
     #[test]
@@ -386,6 +391,18 @@ mod tests {
         assert_eq!(pack.manifest.app_version, env!("CARGO_PKG_VERSION"));
         let sealed = seal_fast(&pack, &pass(PASS));
         assert!(sealed.starts_with(b"age-encryption.org/v1\n"));
+        assert_eq!(open(&sealed, &pass(PASS)).unwrap(), pack);
+    }
+
+    #[test]
+    fn an_export_is_sealed_at_the_fixed_work_factor_and_opens() {
+        let pack = sample();
+        let sealed = seal(&pack, &pass(PASS)).unwrap();
+        let stanza = sealed
+            .split(|&b| b == b'\n')
+            .find(|l| l.starts_with(b"-> scrypt "))
+            .unwrap();
+        assert!(stanza.ends_with(format!(" {WORK_FACTOR}").as_bytes()));
         assert_eq!(open(&sealed, &pass(PASS)).unwrap(), pack);
     }
 
