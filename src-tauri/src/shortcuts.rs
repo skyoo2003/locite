@@ -28,6 +28,8 @@ pub const CHANGES: Shortcut = sheet("changes", "CmdOrCtrl+4");
 pub const BACK: Shortcut = sheet("back", "CmdOrCtrl+[");
 pub const FORWARD: Shortcut = sheet("forward", "CmdOrCtrl+]");
 pub const OPEN: Shortcut = sheet("open", "Enter");
+/// Opens with the method Settings does not pick: the viewer or the default app.
+pub const OPEN_OTHER: Shortcut = sheet("openOther", "Alt+Enter");
 pub const REVEAL: Shortcut = sheet("reveal", "CmdOrCtrl+Enter");
 pub const COPY: Shortcut = sheet("copy", "CmdOrCtrl+C");
 pub const VERSIONS: Shortcut = sheet("versions", "ArrowRight");
@@ -64,6 +66,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     BACK,
     FORWARD,
     OPEN,
+    OPEN_OTHER,
     REVEAL,
     COPY,
     VERSIONS,

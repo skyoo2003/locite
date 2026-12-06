@@ -36,7 +36,10 @@ import type { MenuAction } from "../ipc/MenuAction";
 import type { MenuContext } from "../ipc/MenuContext";
 import type { ModelInfo } from "../ipc/ModelInfo";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
+import type { OpenMethod } from "../ipc/OpenMethod";
 import type { OpenMode } from "../ipc/OpenMode";
+import type { SourceView } from "../ipc/SourceView";
+import type { ViewerRequest } from "../ipc/ViewerRequest";
 import type { Pack } from "../ipc/Pack";
 import type { PackItem } from "../ipc/PackItem";
 import type { PackRequest } from "../ipc/PackRequest";
@@ -70,7 +73,11 @@ export type Commands = {
 		summarizeAnyway: boolean;
 	}) => Answer;
 	cancel_ask: (a: { askId: number }) => boolean;
-	open_source: (a: { chunkId: number; mode: OpenMode }) => null;
+	open_source: (a: { chunkId: number; mode: OpenMode; terms?: string[] }) => null;
+	source_view: (a: { chunkId: number }) => SourceView;
+	read_source_bytes: (a: { chunkId: number }) => Promise<ArrayBuffer>;
+	get_open_method: () => OpenMethod;
+	set_open_method: (a: { method: OpenMethod }) => Settings;
 	preview_copy: (a: { source: CopySource }) => CopyPreview;
 	commit_copy: (a: {
 		source: CopySource;
@@ -151,6 +158,7 @@ export type Events = {
 	"ui://appearance": Appearance;
 	"menu://action": MenuAction;
 	"compare://request": CompareRequest;
+	"viewer://open": ViewerRequest;
 	"settings://pane": SettingsPane;
 	"settings://air-gap": boolean;
 	"settings://link-qr": SponsorLink;
@@ -189,6 +197,8 @@ export type Fixture = {
 	saveResult: boolean;
 	/** The pack the open panel "picks", null for a cancelled panel, and its passphrase. */
 	pack: { pack: Pack; passphrase: string } | null;
+	/** `source_view` by chunk id, and the file `read_source_bytes` returns for it. */
+	sources: Record<number, { view: SourceView; file: () => Promise<ArrayBuffer> }>;
 	/** Commands that reject with this error code; "*" for every command. */
 	fail: Partial<Record<Command | "*", ErrorCode>>;
 	/** Commands that never answer, for loading states. */
@@ -366,6 +376,18 @@ function handlers(f: Fixture): Commands {
 		},
 		cancel_ask: () => false,
 		open_source: () => null,
+		source_view: ({ chunkId }) => {
+			const s = f.sources[chunkId];
+			if (!s) throw { code: "source_not_found", message: "mock" } satisfies AppError;
+			return s.view;
+		},
+		read_source_bytes: async ({ chunkId }) => {
+			const s = f.sources[chunkId];
+			if (!s) throw { code: "source_not_found", message: "mock" } satisfies AppError;
+			return s.file();
+		},
+		get_open_method: () => f.settings.openMethod,
+		set_open_method: ({ method }) => settings({ openMethod: method }),
 		preview_copy: ({ source }) => copyPreview(f, shown, source),
 		commit_copy: ({ source, masked, keep }) =>
 			masked

@@ -95,7 +95,9 @@ it("moves between columns with ← → and opens a column's source with Return",
 	expect(document.activeElement).toBe(b);
 	expect([a, b, c].map((x) => x.tabIndex)).toEqual([-1, 0, -1]);
 	await user.keyboard("{Enter}");
-	expect(calls("open_source")).toEqual([{ chunkId: 1020, mode: "open" }]);
+	expect(calls("open_source")).toEqual([
+		{ chunkId: 1020, mode: "in_app", terms: ["notice", "period"] },
+	]);
 });
 
 it("copies every citation, numbered as on screen, through the copy guard", async () => {

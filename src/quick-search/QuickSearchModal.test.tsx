@@ -71,8 +71,36 @@ it("searches, moves, previews, cites, and opens without a mouse", async () => {
 
 	await user.keyboard("{Enter}");
 	await waitFor(() => expect(calls("hide_window")).toHaveLength(1));
-	expect(calls("open_source")).toEqual([{ chunkId: 30, mode: "open" }]);
+	expect(calls("open_source")).toEqual([
+		{ chunkId: 30, mode: "in_app", terms: ["budget"] },
+	]);
 	expect((field as HTMLInputElement).value).toBe("");
+});
+
+it("follows the open method from Settings, and ⌥Return opens the other way", async () => {
+	const f = baseFixture();
+	f.settings.openMethod = "app";
+	installMockIpc("quick-search", f);
+	invoke = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await waitFor(() => expect(calls("get_open_method")).toHaveLength(1));
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{Enter}");
+	await waitFor(() => expect(calls("hide_window")).toHaveLength(1));
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{Alt>}{Enter}{/Alt}");
+	await waitFor(() => expect(calls("hide_window")).toHaveLength(2));
+	expect(calls("open_source").map((a) => (a as { mode: string }).mode)).toEqual([
+		"open",
+		"in_app",
+	]);
 });
 
 it("Esc hides the panel", async () => {

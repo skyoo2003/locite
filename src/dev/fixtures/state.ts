@@ -288,6 +288,7 @@ export function baseFixture(): Fixture {
 		addResult: null,
 		saveResult: true,
 		pack: { pack: PACK, passphrase: PACK_PASSPHRASE },
+		sources: {},
 		fail: {},
 		hang: [],
 		events: [],

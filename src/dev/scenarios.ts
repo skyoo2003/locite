@@ -3,6 +3,10 @@
 // that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
 import { DOCUMENTS } from "./fixtures/documents";
 import { llm, models, PACK_PASSPHRASE } from "./fixtures/state";
+import { CONTRACT_VIEWS, contractFile, NOTES_VIEW } from "./fixtures/viewer";
+import type { SourceView } from "../ipc/SourceView";
+
+type PdfView = Extract<SourceView, { kind: "pdf" }>;
 import type { Accent } from "../ipc/Accent";
 import type { MenuAction } from "../ipc/MenuAction";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
@@ -275,6 +279,28 @@ const overlay = (
 	note,
 	steps: [...open, { wait }],
 });
+/** The library after a result was opened in the viewer, as `open_source` mode in_app sends it. */
+const viewer = (
+	state: string,
+	note: string,
+	view: SourceView,
+	wait: string,
+	file = contractFile,
+): Scenario => ({
+	screen: "main",
+	state,
+	note,
+	setup: (f) => {
+		f.sources[7001] = { view, file };
+		f.events.push({
+			event: "viewer://open",
+			payload: { chunkId: 7001, terms: ["termination", "notice", "fee"] },
+		});
+	},
+	steps: [{ wait }],
+});
+const [CONTRACT_P1, CONTRACT_P2] = CONTRACT_VIEWS as [PdfView, PdfView];
+
 const keyOpen = (id: string): Step[] => [{ focus: id }, { key: "Enter" }];
 
 export const SCENARIOS: Scenario[] = [
@@ -749,6 +775,31 @@ export const SCENARIOS: Scenario[] = [
 		kind: "navigate",
 		section: "compare",
 	}),
+	viewer(
+		"viewer-pdf",
+		"A scanned contract's clause 7 lit on page 1, boxes from the Rust DoD test's OCR",
+		CONTRACT_P1,
+		'.viewer-page[data-page="1"][data-rendered] .viewer-highlight',
+	),
+	viewer(
+		"viewer-pdf-rotated",
+		"Schedule A on page 2, a page stored with /Rotate 90",
+		CONTRACT_P2,
+		'.viewer-page[data-page="2"][data-rendered] .viewer-highlight',
+	),
+	viewer(
+		"viewer-stale",
+		"The PDF changed after indexing: warning, page 1, no boxes",
+		{ ...CONTRACT_P1, sha256: "0".repeat(64) },
+		'.viewer-page[data-page="1"][data-rendered]',
+	),
+	viewer("viewer-text", "A Markdown note with the chunk marked", NOTES_VIEW, ".viewer-chunk"),
+	viewer(
+		"viewer-text-stale",
+		"The note changed after indexing: warning, scrolled to its section",
+		{ ...(NOTES_VIEW as Extract<SourceView, { kind: "text" }>), range: null, stale: true },
+		".viewer-stale",
+	),
 	compareScenario(
 		"compare",
 		"Compare: “termination notice period” across three contracts, a source in each column",
@@ -1016,7 +1067,7 @@ export const SCENARIOS: Scenario[] = [
 		state: "general-update-available",
 		setup: airGapOff,
 		steps: [
-			{ click: "#pane-general .btn" },
+			{ click: "#pane-general .form-group:nth-child(2) .btn" },
 			{ wait: "#pane-general .btn-primary" },
 		],
 	}),
@@ -1026,7 +1077,7 @@ export const SCENARIOS: Scenario[] = [
 			airGapOff(f);
 			f.fail.check_for_update = "update_failed";
 		},
-		steps: [{ click: "#pane-general .btn" }],
+		steps: [{ click: "#pane-general .form-group:nth-child(2) .btn" }],
 	}),
 	pane("general", "Delete all indexes: destructive alert", {
 		state: "general-delete-confirm",
@@ -1041,8 +1092,8 @@ export const SCENARIOS: Scenario[] = [
 			f.fail.export_diagnostics = "internal";
 		},
 		steps: [
-			{ click: "#pane-general .form-group:nth-child(2) .btn" },
-			{ wait: "#pane-general .form-group:nth-child(2) [role=status]" },
+			{ click: "#pane-general .form-group:nth-child(3) .btn" },
+			{ wait: "#pane-general .form-group:nth-child(3) [role=status]" },
 		],
 	}),
 	pane("folders", "Folders & Indexing: active, paused, unavailable folders"),

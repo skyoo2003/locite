@@ -26,6 +26,7 @@ import type { AnswerSentence } from "../ipc/AnswerSentence";
 import type { AppError } from "../ipc/AppError";
 import type { CitedHit } from "../ipc/CitedHit";
 import type { CompareColumn } from "../ipc/CompareColumn";
+import type { OpenMethod } from "../ipc/OpenMethod";
 import type { CompareRequest } from "../ipc/CompareRequest";
 import type { CompareResult } from "../ipc/CompareResult";
 import type { ConflictSide } from "../ipc/ConflictSide";
@@ -70,10 +71,17 @@ type Props = {
 	/** Every shown hit in citation order, or null with no result: File › Export reads it. */
 	onPackChange(draft: PackDraft | null): void;
 	onExportPack(draft: PackDraft): void;
+	/** Where a hit opens; Settings picks it. */
+	openMethod?: OpenMethod;
 };
 
 /** Each run of the same request (a new event) runs again; `request` is a new object each time. */
-export function ComparePage({ request, onPackChange, onExportPack }: Props) {
+export function ComparePage({
+	request,
+	onPackChange,
+	onExportPack,
+	openMethod = "viewer",
+}: Props) {
 	const [question, setQuestion] = useState(request?.query ?? "");
 	const [run, setRun] = useState<Run>({ kind: "idle" });
 	const [status, setStatus] = useState<string | null>(null);
@@ -131,7 +139,7 @@ export function ComparePage({ request, onPackChange, onExportPack }: Props) {
 	useEffect(() => () => void gen.current++, []);
 
 	const open = (hit: SearchHit) =>
-		actOnHit("open", hit).then(
+		actOnHit("open", hit, openMethod).then(
 			() => setActionError(null),
 			(e) => setActionError(t(searchErrorKey(e))),
 		);

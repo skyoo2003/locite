@@ -2,6 +2,7 @@
 // Search state for the library window. The toolbar field drives it, and the Search page shows it.
 import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { t } from "../i18n";
+import type { OpenMethod } from "../ipc/OpenMethod";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { SearchResults } from "../ipc/SearchResults";
 import {
@@ -11,7 +12,12 @@ import {
 	type SearchUpdate,
 } from "../search";
 import { MARK_ACCEL } from "../quickSearch";
-import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import {
+	actOnHit,
+	type HitCommand,
+	runSearch,
+	searchErrorKey,
+} from "../searchCommands";
 import { matchesAccel } from "../ui/KeyboardShortcut";
 import { citationSource, useCopyGuard } from "../copyGuard";
 import {
@@ -24,7 +30,8 @@ import {
 
 export type LibrarySearch = ReturnType<typeof useLibrarySearch>;
 
-export function useLibrarySearch(query: string) {
+/** `openMethod`: where Return and a double-click open a hit; ⌥Return uses the other one. */
+export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 	const [update, setUpdate] = useState<SearchUpdate<SearchResults>>({
 		kind: "idle",
 	});
@@ -101,9 +108,9 @@ export function useLibrarySearch(query: string) {
 		}
 	};
 
-	const act = async (cmd: "open" | "reveal", hit: SearchHit) => {
+	const act = async (cmd: HitCommand, hit: SearchHit) => {
 		try {
-			await actOnHit(cmd, hit);
+			await actOnHit(cmd, hit, openMethod);
 			setActionError(null);
 			setStatus(null);
 		} catch (e) {
@@ -123,7 +130,7 @@ export function useLibrarySearch(query: string) {
 	const copyMasked = (hit: SearchHit) => guard.copyMasked(citationSource(hit));
 
 	/** The toolbar field's keys: ↑↓ select, → and ← show and hide other versions, Return opens,
-	 * ⌘Return reveals, ⌘C cites, ⇧⌘C cites masked, ⌘X (no text selected) marks, as in quick search. */
+	 * ⌥Return opens the other way, ⌘Return reveals, ⌘C cites, ⇧⌘C cites masked, ⌘X (no text selected) marks, as in quick search. */
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
 		const el = e.currentTarget;
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -158,6 +165,7 @@ export function useLibrarySearch(query: string) {
 				key: e.key,
 				metaKey: e.metaKey,
 				shiftKey: e.shiftKey,
+				altKey: e.altKey,
 				isComposing: e.nativeEvent.isComposing,
 			},
 			el.selectionStart !== el.selectionEnd,

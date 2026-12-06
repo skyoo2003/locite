@@ -28,6 +28,7 @@ import { ShortcutSetting } from "./ShortcutSetting";
 import { type Qr, QrLink } from "../components/QrLink";
 import { SponsorPanel } from "./SponsorPanel";
 import { ThemeSetting } from "./ThemeSetting";
+import { OpenMethodSetting } from "./OpenMethodSetting";
 import { type MessageKey, t } from "../i18n";
 import type { Settings } from "../ipc/Settings";
 import type { SettingsPane } from "../ipc/SettingsPane";
@@ -119,6 +120,7 @@ export function SettingsWindow() {
 	const panes: Record<SettingsPane, React.ReactNode> = {
 		general: (
 			<>
+				<OpenMethodSetting />
 				<UpdatePanel airGap={airGap} />
 				<DataPanel />
 			</>

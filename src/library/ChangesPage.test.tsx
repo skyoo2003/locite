@@ -40,7 +40,7 @@ it("opens a changed file with Return", async () => {
 	rows()[0]?.focus();
 	await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
 	expect(calls("open_source")).toEqual([
-		{ chunkId: fixture.changes[0]?.chunkId, mode: "open" },
+		{ chunkId: fixture.changes[0]?.chunkId, mode: "in_app" },
 	]);
 });
 
