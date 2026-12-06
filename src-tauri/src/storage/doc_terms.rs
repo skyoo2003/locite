@@ -244,7 +244,8 @@ impl Db {
     }
 
     /// Refreshes up to `limit` indexed documents with no row, or whose IDF was computed against
-    /// fewer than half of today's chunks. Returns how many rows were written.
+    /// fewer than half of today's chunks. Returns how many rows were written; a document whose
+    /// refresh fails is logged by id and skipped, and the next call retries it.
     pub fn refresh_stale_doc_terms(&self, limit: usize) -> Result<usize, StorageError> {
         let stale: Vec<i64> = self.read(|c| {
             c.prepare_cached(
@@ -258,7 +259,11 @@ impl Db {
         })?;
         let mut written = 0;
         for id in stale {
-            written += usize::from(self.refresh_doc_terms(DocId(id))?);
+            // One document that keeps failing must not hold back the rest of the batch.
+            match self.refresh_doc_terms(DocId(id)) {
+                Ok(w) => written += usize::from(w),
+                Err(e) => tracing::warn!(doc_id = id, error = %e, "document profile not refreshed"),
+            }
         }
         Ok(written)
     }
