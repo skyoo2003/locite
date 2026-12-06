@@ -84,7 +84,7 @@ impl Parser for PdfParser {
         for (i, page) in doc.pages().iter().enumerate() {
             let number = u32::try_from(i + 1).unwrap_or(u32::MAX);
             let (w, h) = (page.width().value, page.height().value);
-            let (mut text, mut spans) = text_layer(&page, w, h)?;
+            let (mut text, mut spans) = text_layer(&page)?;
             let needs_ocr = needs_ocr(&text, &spans);
             let has_tables = has_grid(&page, w, h);
             if has_tables && !needs_ocr {
@@ -122,7 +122,7 @@ impl Parser for PdfParser {
             .ok_or(ParseError::Corrupt("PDF page out of range"))?;
         let page = doc.pages().get(index)?;
         let (w, h) = (page.width().value, page.height().value);
-        let (text, _) = text_layer(&page, w, h)?;
+        let (text, _) = text_layer(&page)?;
         let a = layout::arrange(self.ocr.recognize(&render(&page, w, h)?, &self.langs)?);
         let better = non_ws(&a.text) > non_ws(&text);
         Ok(PageOcr {
@@ -148,20 +148,74 @@ fn needs_ocr(text: &str, spans: &[Span]) -> bool {
     non_ws(text) < MIN_TEXT_CHARS || area < MIN_TEXT_AREA_RATIO
 }
 
-/// Converts PDF points (bottom-left origin) to normalized top-left `[x0, y0, x1, y1]`.
-// shortcut: assumes an unrotated page whose box starts at (0, 0); handle /Rotate and offset boxes when such PDFs show up.
-fn normalize(r: &PdfRect, w: f32, h: f32) -> [f32; 4] {
-    [
-        r.left().value / w,
-        1.0 - r.top().value / h,
-        r.right().value / w,
-        1.0 - r.bottom().value / h,
-    ]
-    .map(|v| v.clamp(0.0, 1.0))
+/// The page as displayed: its crop box in PDF user space and its /Rotate.
+#[derive(Clone, Copy)]
+struct Frame {
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32,
+    rotation: PdfPageRenderRotation,
+}
+
+impl Frame {
+    /// The crop box, else the media box, else `(0, 0)` with the page's unrotated size.
+    fn of(page: &PdfPage) -> Self {
+        let rotation = page.rotation().unwrap_or(PdfPageRenderRotation::None);
+        let b = page.boundaries();
+        let r = b.crop().or_else(|_| b.media()).map(|x| x.bounds);
+        let (left, bottom, right, top) = match r {
+            Ok(r) => (
+                r.left().value,
+                r.bottom().value,
+                r.right().value,
+                r.top().value,
+            ),
+            Err(_) => {
+                let (w, h) = (page.width().value, page.height().value);
+                match rotation {
+                    PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270 => {
+                        (0.0, 0.0, h, w)
+                    }
+                    _ => (0.0, 0.0, w, h),
+                }
+            }
+        };
+        Self {
+            left,
+            bottom,
+            right,
+            top,
+            rotation,
+        }
+    }
+}
+
+/// Converts a rect in PDF user space (bottom-left origin) to `[x0, y0, x1, y1]` normalized to
+/// the page as displayed: crop-box relative, top-left origin, /Rotate applied clockwise.
+/// OCR boxes come from a render of the displayed page, so both land in the same frame.
+fn normalize(r: &PdfRect, f: &Frame) -> [f32; 4] {
+    let (w, h) = (
+        (f.right - f.left).max(f32::MIN_POSITIVE),
+        (f.top - f.bottom).max(f32::MIN_POSITIVE),
+    );
+    let u = [
+        (r.left().value - f.left) / w,
+        (r.right().value - f.left) / w,
+    ];
+    let v = [(f.top - r.top().value) / h, (f.top - r.bottom().value) / h];
+    let (x, y) = match f.rotation {
+        PdfPageRenderRotation::None => (u, v),
+        PdfPageRenderRotation::Degrees90 => ([1.0 - v[1], 1.0 - v[0]], u),
+        PdfPageRenderRotation::Degrees180 => ([1.0 - u[1], 1.0 - u[0]], [1.0 - v[1], 1.0 - v[0]]),
+        PdfPageRenderRotation::Degrees270 => (v, [1.0 - u[1], 1.0 - u[0]]),
+    };
+    [x[0], y[0], x[1], y[1]].map(|v| v.clamp(0.0, 1.0))
 }
 
 /// The page's text with `\r\n` folded to `\n`, and one span per maximal non-whitespace run.
-fn text_layer(page: &PdfPage, w: f32, h: f32) -> Result<(String, Vec<Span>), ParseError> {
+fn text_layer(page: &PdfPage) -> Result<(String, Vec<Span>), ParseError> {
+    let frame = Frame::of(page);
     let page_text = page.text()?;
     let page_chars = page_text.chars();
     let chars: Vec<_> = page_chars
@@ -193,7 +247,7 @@ fn text_layer(page: &PdfPage, w: f32, h: f32) -> Result<(String, Vec<Span>), Par
         } else {
             let start = word.get_or_insert((n, None));
             if let Ok(r) = c.tight_bounds() {
-                let b = normalize(&r, w, h);
+                let b = normalize(&r, &frame);
                 start.1 = Some(match start.1 {
                     Some(a) => [
                         a[0].min(b[0]),
@@ -366,6 +420,79 @@ pub(crate) mod tests {
                 .spans
                 .iter()
                 .all(|s| s.char_end <= unit.text.chars().count() as u32));
+        }
+    }
+
+    #[test]
+    fn normalize_maps_user_space_to_the_displayed_page() {
+        // A 100 x 200 pt crop box at (50, 20); the rect covers u 0.1..0.3, v 0.25..0.5 unrotated.
+        let r = PdfRect::new_from_values(120.0, 60.0, 170.0, 80.0);
+        let at = |rotation| {
+            let f = Frame {
+                left: 50.0,
+                bottom: 20.0,
+                right: 150.0,
+                top: 220.0,
+                rotation,
+            };
+            normalize(&r, &f).map(|v| (v * 100.0).round() / 100.0)
+        };
+        use PdfPageRenderRotation as R;
+        assert_eq!(at(R::None), [0.1, 0.25, 0.3, 0.5]);
+        assert_eq!(at(R::Degrees90), [0.5, 0.1, 0.75, 0.3]);
+        assert_eq!(at(R::Degrees180), [0.7, 0.5, 0.9, 0.75]);
+        assert_eq!(at(R::Degrees270), [0.25, 0.7, 0.5, 0.9]);
+        let outside = PdfRect::new_from_values(0.0, 0.0, 500.0, 500.0);
+        let f = Frame {
+            left: 50.0,
+            bottom: 20.0,
+            right: 150.0,
+            top: 220.0,
+            rotation: R::None,
+        };
+        assert_eq!(normalize(&outside, &f), [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    /// Bounding box of the dark pixels, normalized to the image.
+    fn ink(img: &image::RgbaImage) -> [f32; 4] {
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for (x, y, p) in img.enumerate_pixels() {
+            if p[0] < 128 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        [x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h]
+    }
+
+    #[test]
+    fn text_spans_sit_where_pdfium_draws_them_on_rotated_and_cropped_pages() {
+        use PdfPageRenderRotation as R;
+        for rotation in [R::None, R::Degrees90, R::Degrees180, R::Degrees270] {
+            for crop in [
+                None,
+                Some(PdfRect::new_from_values(300.0, 40.0, 820.0, 500.0)),
+            ] {
+                let bytes = build(&[&|d, p| {
+                    text(d, p, 100.0, 600.0, "Quartz", 24.0);
+                    if let Some(c) = crop {
+                        p.boundaries_mut().set_crop(c).unwrap();
+                    }
+                    p.set_rotation(rotation);
+                }]);
+                let doc = parse_with(&bytes, Arc::new(NoopOcr));
+                let b = doc.units[0].spans[0].bbox;
+                let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+                let pdf = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
+                let page = pdf.pages().get(0).unwrap();
+                let drawn = ink(&render(&page, page.width().value, page.height().value).unwrap());
+                for i in 0..4 {
+                    assert!(
+                        (b[i] - drawn[i]).abs() < 0.01,
+                        "{rotation:?} crop {crop:?}: span {b:?} drawn {drawn:?}"
+                    );
+                }
+            }
         }
     }
 
