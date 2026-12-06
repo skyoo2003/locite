@@ -6,6 +6,7 @@ pub mod hybrid;
 pub mod locitepack;
 pub mod models;
 pub mod query_parser;
+pub mod related;
 pub mod reranker;
 pub mod revisions;
 pub mod synthesizer;

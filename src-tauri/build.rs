@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "preview_copy",
     "commit_copy",
     "expand_context",
+    "related_docs",
     "parse_filter",
     "suggest_filters",
     "changes_since",

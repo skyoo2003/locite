@@ -32,6 +32,7 @@ use crate::rag::locitepack::{self, Pack, PackItem, Passphrase};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
+use crate::rag::related::{self, RelatedDoc};
 use crate::rag::synthesizer::{self, Answer, AnswerSentence, EvidenceLevel};
 use crate::rag::vector_store::{ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
@@ -724,6 +725,32 @@ pub async fn commit_copy<R: Runtime>(
     })
     .await
     .map_err(|_| AppError::internal("copy task failed"))?
+}
+
+/// Up to `k` documents related to `doc_id` (8 by default, 50 at most), best first, for the
+/// library's Related documents panel.
+#[tauri::command]
+pub async fn related_docs<R: Runtime>(
+    app: AppHandle<R>,
+    doc_id: i64,
+    k: Option<u32>,
+) -> Result<Vec<RelatedDoc>, AppError> {
+    let k = k.map_or(related::DEFAULT_K, |k| {
+        (k as usize).clamp(1, related::MAX_K)
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        related::related_docs(&db, DocId(doc_id), k)
+            .map_err(|e| {
+                tracing::warn!(doc_id, error = %e, "related documents failed");
+                AppError::internal("related documents could not be read")
+            })?
+            .ok_or_else(source_not_found)
+    })
+    .await
+    .map_err(|_| AppError::internal("related documents task failed"))?
 }
 
 /// A hit's chunk joined with up to `before` and `after` neighbors (3 at most), for a preview.
