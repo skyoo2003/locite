@@ -4,6 +4,23 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-06
+
+### Added
+
+- Export cited excerpts as an encrypted `.locitepack`: from Compare's **Export** button, from library search results you mark with ⌘X or ⌘-click (then ⇧⌘E), or with File > Export as .locitepack. A pack is sealed with a passphrase of 12 or more characters. Personal data is masked and file names are left out by default. Markdown export is offered too, with a warning that it is not encrypted.
+- File > Open .locitepack… shows a pack read-only once you enter its passphrase. The pack stays in memory and never joins the library. Copying from it goes through the same personal-data check as citations.
+- Evidence levels: questions and Compare rate their evidence Strong, Weak, or None. On Weak evidence the answer model runs only if you click **Summarize Anyway**, and each Compare column shows its level.
+- Compare flags a possible conflict when documents give different numbers or units for the same thing. The badge opens both sources side by side. Automatic detection can miss a conflict or flag a false one.
+
+### Changed
+
+- Typed searches no longer wait on reranking. After 300 ms, or as soon as you type more, results show in their hybrid order. Questions and Compare still rerank in full.
+
+### Security
+
+- The copy check now catches local phone numbers with no area code, such as `555-0100` and `1234-5678`.
+
 ## [0.1.4] - 2026-12-06
 
 ### Added
