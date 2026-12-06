@@ -2,7 +2,7 @@
 // Compare (UC-01): what 2–5 documents each say about one question, one column a document. The
 // request comes from quick search (marked results or `/compare <question>`) or the field here.
 import { invoke } from "@tauri-apps/api/core";
-import { Columns2, Copy, PackageOpen } from "lucide-react";
+import { Columns2, Copy, PackageOpen, TriangleAlert } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
 import {
 	type KeyboardEvent,
@@ -27,10 +27,12 @@ import type { CitedHit } from "../ipc/CitedHit";
 import type { CompareColumn } from "../ipc/CompareColumn";
 import type { CompareRequest } from "../ipc/CompareRequest";
 import type { CompareResult } from "../ipc/CompareResult";
+import type { ConflictSide } from "../ipc/ConflictSide";
 import type { SearchHit } from "../ipc/SearchHit";
 import { splitHighlights } from "../search";
 import { actOnHit, searchErrorKey } from "../searchCommands";
 import { AiLabel } from "../ui/AiLabel";
+import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -39,6 +41,7 @@ import { KeyboardShortcut, accelKeys } from "../ui/KeyboardShortcut";
 import { NotFoundState } from "../ui/NotFoundState";
 import { Popover } from "../ui/Popover";
 import { SearchField } from "../ui/SearchField";
+import { Sheet } from "../ui/Sheet";
 import { SHORTCUTS } from "../ui/shortcuts";
 import { Skeleton } from "../ui/Skeleton";
 import { SourceChip } from "../ui/SourceChip";
@@ -67,6 +70,7 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 	const [status, setStatus] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [active, setActive] = useState(0);
+	const [conflictsOpen, setConflictsOpen] = useState(false);
 	const gen = useRef(0);
 	const field = useRef<HTMLInputElement>(null);
 	const columns = useRef<Array<HTMLElement | null>>([]);
@@ -189,6 +193,23 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 				</span>
 			));
 	const notes = result ? sentences(result.diffNotes) : [];
+	const conflicts = result?.conflicts ?? [];
+
+	/** One source of a possible conflict: its chip and the excerpt with the value marked. */
+	const conflictSide = (side: ConflictSide) => {
+		const c = cited.get(side.chunkId);
+		return (
+			<div className="compare-conflict-side">
+				{c && chip(c, false)}
+				<p className="compare-snippet" data-selectable>
+					<Marked
+						segments={splitHighlights(side.excerpt, [side.value])}
+						as="mark"
+					/>
+				</p>
+			</div>
+		);
+	};
 
 	return (
 		<div className="compare-page">
@@ -273,6 +294,24 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 							>
 								{t("compare.weak")}
 							</Banner>
+						)}
+						{conflicts.length > 0 && (
+							<p className="compare-notes">
+								<button
+									type="button"
+									className="compare-conflict-badge"
+									aria-haspopup="dialog"
+									onClick={() => setConflictsOpen(true)}
+								>
+									<Badge tone="warning">
+										<TriangleAlert size={12} aria-hidden />{" "}
+										{t("compare.conflicts", { count: conflicts.length })}
+									</Badge>
+								</button>{" "}
+								<Text as="span" variant="callout" tone="secondary">
+									{t("compare.conflictsNote")}
+								</Text>
+							</p>
 						)}
 						{notes.length > 0 && (
 							<p className="compare-notes">
@@ -404,6 +443,32 @@ export function ComparePage({ request }: { request: CompareRequest | null }) {
 					</div>
 				</>
 			)}
+			<Sheet
+				open={conflictsOpen && conflicts.length > 0}
+				onOpenChange={setConflictsOpen}
+				title={t("compare.conflictsTitle")}
+				description={t("compare.conflictsNote")}
+				footer={
+					<Button variant="primary" onClick={() => setConflictsOpen(false)}>
+						{t("ui.close")}
+					</Button>
+				}
+			>
+				{conflicts.map((f) => (
+					<section
+						key={`${f.a.chunkId}-${f.b.chunkId}-${f.a.value[0]}`}
+						className="compare-conflict"
+					>
+						{f.aiChecked && (
+							<AiLabel label={t("compare.conflictChecked")} />
+						)}
+						<div className="compare-conflict-pair">
+							{conflictSide(f.a)}
+							{conflictSide(f.b)}
+						</div>
+					</section>
+				))}
+			</Sheet>
 			<Toast
 				open={status !== null}
 				onOpenChange={(o) => !o && setStatus(null)}

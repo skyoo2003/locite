@@ -166,3 +166,34 @@ it("shows each column's evidence level and summarizes weak documents only when a
 		docIds: null,
 	});
 });
+
+it("a possible-conflict badge opens both sources side by side with the values marked", async () => {
+	const user = userEvent.setup();
+	render(<ComparePage request={request()} />);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	const summary = screen.getByRole("region", { name: "Summary of differences" });
+	expect(summary.textContent).toContain("Automatic detection can miss conflicts or flag false ones.");
+
+	await user.click(within(summary).getByRole("button", { name: /3 possible conflicts/ }));
+	const sheet = await screen.findByRole("dialog", { name: "Possible Conflicts" });
+	expect(sheet.textContent).toContain("Automatic detection can miss conflicts or flag false ones.");
+	const pairs = sheet.querySelectorAll(".compare-conflict-pair");
+	expect(pairs).toHaveLength(3);
+	const first = pairs[0] as HTMLElement;
+	expect([...first.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["30 days", "60 days"]);
+	expect(
+		within(first)
+			.getAllByRole("button")
+			.map((b) => b.textContent),
+	).toEqual(["[1]Alpha supply agreement.pdf· p.7", expect.stringMatching(/^\[2\]Beta service contract/)]);
+	expect(sheet.textContent).not.toContain("Checked by the answer model");
+
+	await user.click(within(sheet).getByRole("button", { name: "Close" }));
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("shows no conflict badge when no values differ", async () => {
+	render(<ComparePage request={request([101, 104])} />);
+	await waitFor(() => expect(columns()).toHaveLength(2));
+	expect(screen.queryByText(/possible conflict/i)).toBeNull();
+});
