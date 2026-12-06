@@ -727,6 +727,20 @@ export const SCENARIOS: Scenario[] = [
 		note: "⌘C on the selected hit copied its citation",
 		steps: [...query(BUDGET), results, { key: "c", meta: true }],
 	},
+	{
+		screen: "main",
+		state: "search-marked",
+		note: "Two results marked with ⌘X and ⌘-click, and Export 2… above the list",
+		steps: [
+			...query(BUDGET),
+			results,
+			{ key: "x", meta: true },
+			{ key: "ArrowDown" },
+			{ key: "ArrowDown" },
+			{ key: "x", meta: true },
+			{ wait: ".search-export" },
+		],
+	},
 	menu("ask", "Ask: not in this version yet", {
 		kind: "navigate",
 		section: "ask",

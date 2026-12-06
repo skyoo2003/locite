@@ -203,7 +203,13 @@ export function MainWindow() {
 	// Actions from the native menu bar reach this window.
 	const searchRef = useRef(search);
 	searchRef.current = search;
-	const exportable = route.kind === "compare" ? comparePack : null;
+	// What File › Export takes: Compare's result, or the marked search results.
+	const exportable =
+		route.kind === "compare"
+			? comparePack
+			: route.kind === "search" && search.markedIds.length > 0
+				? { chunkIds: search.markedIds, title: query.trim() }
+				: null;
 	const exportableRef = useRef(exportable);
 	exportableRef.current = exportable;
 	useEffect(() => {
@@ -246,16 +252,17 @@ export function MainWindow() {
 	// This window sets which menu bar items are enabled.
 	const hasSelectedHit =
 		route.kind === "search" && search.current !== undefined;
+	const canExportPack = exportable !== null;
 	useEffect(() => {
 		const context: MenuContext = {
 			section: section(route),
 			folderId: route.kind === "folder" ? route.id : null,
 			hasSelectedHit,
 			sidebarVisible,
-			canExportPack: exportable !== null,
+			canExportPack,
 		};
 		invoke("set_menu_context", { context }).catch(() => {});
-	}, [route, hasSelectedHit, sidebarVisible, exportable]);
+	}, [route, hasSelectedHit, sidebarVisible, canExportPack]);
 
 	// ⌘[ and ⌘] as in Finder; the menu bar has no Go menu.
 	useEffect(() => {
@@ -422,6 +429,7 @@ export function MainWindow() {
 							folders?.length === 0 ? () => void addFolder() : undefined
 						}
 						firstIndex={first}
+						onExportMarks={() => setPackDraft(exportable)}
 					/>
 				)}
 				{route.kind === "ask" && <PlannedPage kind="ask" />}

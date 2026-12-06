@@ -10,7 +10,9 @@ import {
 	moveSelection,
 	type SearchUpdate,
 } from "../search";
+import { MARK_ACCEL } from "../quickSearch";
 import { actOnHit, runSearch, searchErrorKey } from "../searchCommands";
+import { matchesAccel } from "../ui/KeyboardShortcut";
 import { citationSource, useCopyGuard } from "../copyGuard";
 import {
 	foldVersions,
@@ -32,6 +34,8 @@ export function useLibrarySearch(query: string) {
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
 	const [status, setStatus] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
+	// Chunk ids marked for a pack, cleared with each new result.
+	const [marks, setMarks] = useState<ReadonlySet<number>>(new Set());
 
 	const searcher = useMemo(
 		() =>
@@ -39,6 +43,7 @@ export function useLibrarySearch(query: string) {
 				setUpdate(u);
 				setSelectedId(null);
 				setExpanded(new Set());
+				setMarks(new Set());
 			}),
 		[],
 	);
@@ -68,6 +73,18 @@ export function useLibrarySearch(query: string) {
 	};
 	const rowOf = (hit: SearchHit): Row | undefined =>
 		rows.find((r) => r.lead === hit || r.versions.includes(hit));
+
+	const toggleMark = (hit: SearchHit) =>
+		setMarks((m) => {
+			const next = new Set(m);
+			if (!next.delete(hit.chunkId)) next.add(hit.chunkId);
+			return next;
+		});
+	/** Marked hits in list order, versions folded or not. */
+	const markedIds = rows
+		.flatMap((r) => [r.lead, ...r.versions])
+		.filter((h) => marks.has(h.chunkId))
+		.map((h) => h.chunkId);
 
 	const toggleVersions = (row: Row) => {
 		const open = expanded.has(row.lead.chunkId);
@@ -106,7 +123,7 @@ export function useLibrarySearch(query: string) {
 	const copyMasked = (hit: SearchHit) => guard.copyMasked(citationSource(hit));
 
 	/** The toolbar field's keys: ↑↓ select, → and ← show and hide other versions, Return opens,
-	 * ⌘Return reveals, ⌘C cites, ⇧⌘C cites masked. */
+	 * ⌘Return reveals, ⌘C cites, ⇧⌘C cites masked, ⌘X (no text selected) marks, as in quick search. */
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
 		const el = e.currentTarget;
 		const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -125,6 +142,15 @@ export function useLibrarySearch(query: string) {
 		if (toggle) {
 			e.preventDefault();
 			toggleVersions(row);
+			return;
+		}
+		if (
+			current &&
+			el.selectionStart === el.selectionEnd &&
+			matchesAccel(e, MARK_ACCEL)
+		) {
+			e.preventDefault();
+			toggleMark(current);
 			return;
 		}
 		const cmd = keyCommand(
@@ -164,6 +190,9 @@ export function useLibrarySearch(query: string) {
 		selected,
 		setSelected,
 		current,
+		marks,
+		markedIds,
+		toggleMark,
 		act,
 		copy,
 		copyMasked,

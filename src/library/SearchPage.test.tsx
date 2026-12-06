@@ -241,3 +241,45 @@ it("a preview that arrives after the selection or the query changed stays away",
 	await user.keyboard("{Enter}");
 	expect(calls("commit_copy")).toEqual([]);
 });
+
+it("marks results with ⌘X or ⌘-click and exports them as a pack in list order", async () => {
+	const user = userEvent.setup();
+	render(<MainWindow />);
+	field().focus();
+	await user.keyboard("budget");
+	const options = await screen.findAllByRole("option", {}, { timeout: 2000 });
+	expect(screen.queryByRole("button", { name: /^Export \d/ })).toBeNull();
+
+	await user.keyboard("{Meta>}x{/Meta}");
+	await user.keyboard("{Meta>}");
+	await user.click(options[2] as HTMLElement);
+	await user.keyboard("{/Meta}");
+	expect(screen.getAllByRole("option").map((o) => o.hasAttribute("data-marked")).slice(0, 3)).toEqual([true, false, true]);
+	// ⌘-click marks; it does not select.
+	expect(field().getAttribute("aria-activedescendant")).toBe("hit-0");
+	await waitFor(() =>
+		expect(calls("set_menu_context").at(-1)).toMatchObject({
+			context: { section: "search", canExportPack: true },
+		}),
+	);
+
+	await user.click(screen.getByRole("button", { name: "Export 2… ⇧⌘E" }));
+	const sheet = await screen.findByRole("dialog", { name: /^Export as \./ });
+	await within(sheet).findByRole("list", { name: "2 excerpts" });
+	await user.type(within(sheet).getByLabelText("Passphrase"), "twelve chars!");
+	await user.click(within(sheet).getByRole("button", { name: "Export…" }));
+	await waitFor(() => expect(calls("export_locitepack")).toHaveLength(1));
+	const { request } = calls("export_locitepack")[0] as { request: { chunkIds: number[]; title: string } };
+	// The top hit first, as listed.
+	expect(request.chunkIds).toHaveLength(2);
+	expect(request.chunkIds[0]).toBe(10);
+	expect(request.title).toBe("budget");
+
+	// ⌘X again unmarks, and a new query starts with no marks.
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	field().focus();
+	await user.keyboard("{Meta>}x{/Meta}");
+	expect(screen.getByRole("button", { name: "Export 1… ⇧⌘E" })).toBeTruthy();
+	await user.keyboard(" plan");
+	await waitFor(() => expect(screen.queryByRole("button", { name: /^Export \d/ })).toBeNull());
+});
