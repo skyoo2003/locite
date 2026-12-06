@@ -2,19 +2,20 @@
 //! Turns one file into stored chunks: scope, stat, hash, parse, chunk, embed, write.
 //! Synchronous on purpose, because callers run it in `spawn_blocking` or a worker thread.
 //! This is the one ingest file that calls storage. `prepare`, `embed`, and `commit` are the
-//! stages the queue runs on separate workers; `process_file` runs them in a row.
+//! stages the queue runs on separate workers; `process_file` runs them in a row. Pages that
+//! need OCR wait in the OCR queue and go through `prepare_page`, `embed_page`, `finish_page`.
 
 use std::path::Path;
 
 use super::chunker::{self, Chunk, ChunkerConfig, TokenCounter};
 use super::error::{ParseError, PipelineError};
 use super::hash::{self, Decision, FileState};
-use super::parser::ParserRegistry;
+use super::parser::{DocKind, DocMeta, PageInfo, ParsedDocument, ParserRegistry};
 use super::scanner;
 use crate::rag::embedder::Embedder;
 use crate::security::paths::ScopedPath;
 use crate::storage::db::{Db, DocId};
-use crate::storage::documents::FailReason;
+use crate::storage::documents::{FailReason, OcrPage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -39,7 +40,7 @@ pub struct Parsed {
     state: FileState,
     change: Change,
     chunks: Vec<Chunk>,
-    needs_ocr: bool,
+    pages: Vec<PageInfo>,
 }
 
 pub enum Prepared {
@@ -112,7 +113,8 @@ pub fn prepare(
     };
     Ok(Prepared::Ready(Parsed {
         chunks: chunker::chunk(doc_id, &doc, cfg, counter),
-        needs_ocr: doc.pages.iter().any(|p| p.needs_ocr),
+        // After `chunk`, which borrows `doc`.
+        pages: doc.pages,
         root: root.to_path_buf(),
         path,
         doc_id,
@@ -142,23 +144,114 @@ pub fn embed(
     parsed: &Parsed,
     embedder: &dyn Embedder,
 ) -> Result<Vec<Vec<f32>>, PipelineError> {
-    // The title leads, so a chunk that never names its file or section still embeds near them.
-    // shortcut: the chunker sizes chunks without the title, so a chunk near max_tokens with a long
-    // title loses its tail to truncation (the next chunk's overlap repeats it); budget the title in
-    // the chunker if titles grow.
-    let path = parsed.path.as_path().to_string_lossy();
-    let inputs: Vec<String> = parsed
-        .chunks
-        .iter()
-        .map(|c| format!("{}\n{}", c.title(&path), c.text))
-        .collect();
-    let texts: Vec<&str> = inputs.iter().map(String::as_str).collect();
-    embedder.embed_passages(&texts).map_err(|e| {
+    embed_chunks(&parsed.path, &parsed.chunks, embedder).map_err(|e| {
         match db.mark_error(parsed.doc_id, FailReason::EmbedFailed) {
             Ok(()) => PipelineError::Embed(e),
             Err(s) => s.into(),
         }
     })
+}
+
+fn embed_chunks(
+    path: &ScopedPath,
+    chunks: &[Chunk],
+    embedder: &dyn Embedder,
+) -> Result<Vec<Vec<f32>>, crate::rag::error::RagError> {
+    // The title leads, so a chunk that never names its file or section still embeds near them.
+    // shortcut: the chunker sizes chunks without the title, so a chunk near max_tokens with a long
+    // title loses its tail to truncation (the next chunk's overlap repeats it); budget the title in
+    // the chunker if titles grow.
+    let path = path.as_path().to_string_lossy();
+    let inputs: Vec<String> = chunks
+        .iter()
+        .map(|c| format!("{}\n{}", c.title(&path), c.text))
+        .collect();
+    let texts: Vec<&str> = inputs.iter().map(String::as_str).collect();
+    embedder.embed_passages(&texts)
+}
+
+/// One OCR'd page, chunked, waiting for its embeddings and `finish_page`. Empty `chunks`
+/// keep the page's text layer.
+pub struct ParsedPage {
+    page: OcrPage,
+    path: ScopedPath,
+    chunks: Vec<Chunk>,
+    has_tables: bool,
+}
+
+impl ParsedPage {
+    pub fn page(&self) -> &OcrPage {
+        &self.page
+    }
+}
+
+pub enum PreparedPage {
+    Ready(ParsedPage),
+    /// The document row is gone; so is its queued page.
+    Gone,
+    /// The folder root is missing (an unplugged drive); the page stays queued.
+    Unavailable,
+}
+
+/// OCRs one queued page and chunks its text. Reads nothing when the root is missing.
+pub fn prepare_page(
+    db: &Db,
+    registry: &ParserRegistry,
+    page: OcrPage,
+    cfg: &ChunkerConfig,
+    counter: &dyn TokenCounter,
+) -> Result<PreparedPage, PipelineError> {
+    let Some(file) = db.document_file(page.doc_id)? else {
+        return Ok(PreparedPage::Gone);
+    };
+    let root = Path::new(&file.root);
+    if !root.exists() {
+        return Ok(PreparedPage::Unavailable);
+    }
+    let path = ScopedPath::new(root, Path::new(&file.rel_path))?;
+    let ocr = registry.ocr_page(&path, page.page)?;
+    let doc = ParsedDocument {
+        // The chunker reads only the units.
+        kind: DocKind::Pdf,
+        units: ocr.unit.into_iter().collect(),
+        meta: DocMeta {
+            title: None,
+            created: None,
+            modified: None,
+        },
+        pages: Vec::new(),
+    };
+    Ok(PreparedPage::Ready(ParsedPage {
+        chunks: chunker::chunk(page.doc_id, &doc, cfg, counter),
+        page,
+        path,
+        has_tables: ocr.has_tables,
+    }))
+}
+
+pub fn embed_page(
+    parsed: &ParsedPage,
+    embedder: &dyn Embedder,
+) -> Result<Vec<Vec<f32>>, PipelineError> {
+    if parsed.chunks.is_empty() {
+        return Ok(Vec::new());
+    }
+    embed_chunks(&parsed.path, &parsed.chunks, embedder).map_err(PipelineError::Embed)
+}
+
+/// Stores the page and takes it off the OCR queue; false when the document changed since.
+pub fn finish_page(
+    db: &Db,
+    parsed: &ParsedPage,
+    embeddings: &[Vec<f32>],
+) -> Result<bool, PipelineError> {
+    Ok(db.finish_ocr_page(&parsed.page, &parsed.chunks, embeddings, parsed.has_tables)?)
+}
+
+/// Takes a page whose OCR failed off the queue; the page keeps its text layer.
+pub fn drop_page(db: &Db, page: &OcrPage) -> Result<(), PipelineError> {
+    db.finish_ocr_page(page, &[], &[], false)?;
+    Ok(())
 }
 
 /// Re-stats the file, then writes the chunks in one transaction only if the stat still
@@ -180,7 +273,7 @@ pub fn commit(db: &Db, parsed: Parsed, embeddings: &[Vec<f32>]) -> Result<Commit
     db.replace_chunks(
         parsed.doc_id,
         &parsed.state,
-        parsed.needs_ocr,
+        &parsed.pages,
         &parsed.chunks,
         embeddings,
     )?;
@@ -258,6 +351,7 @@ pub fn index_folder_once(
     embedder: &dyn Embedder,
 ) -> Result<IndexReport, PipelineError> {
     db.sync_embedding_model(embedder.model_id())?;
+    db.sync_layout_version(super::layout::LAYOUT_VERSION)?;
     let (folder_id, root) = register_folder(db, root)?;
     let plan = scanner::scan(db, registry, folder_id, &root)?;
     let mut report = IndexReport {
@@ -282,6 +376,19 @@ pub fn index_folder_once(
         if let Some((doc, _)) = db.document_state(folder_id, rel)? {
             db.delete_document(doc)?;
             report.removed += 1;
+        }
+    }
+    // Each queued OCR page once; a page that fails keeps its text layer.
+    for page in db.next_ocr_pages(usize::MAX, 0)? {
+        let done = match prepare_page(db, registry, page, cfg, counter) {
+            Ok(PreparedPage::Ready(p)) => {
+                embed_page(&p, embedder).and_then(|e| finish_page(db, &p, &e).map(drop))
+            }
+            Ok(PreparedPage::Gone | PreparedPage::Unavailable) => Ok(()),
+            Err(e) => Err(e),
+        };
+        if done.is_err() {
+            drop_page(db, &page)?;
         }
     }
     Ok(report)

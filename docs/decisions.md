@@ -1877,3 +1877,28 @@ Decisions 1, 2, and 4 have a check that failed first: a masked phone number with
 
 - `bge-small-en-v1.5`, `multilingual-e5-small`, and `bge-reranker-v2-m3` are marked `redistributable`, while ADR-047 marked mmarco not redistributable for its MS MARCO training data. Whether ADR-047's reasoning reaches them is for the lead maintainer.
 - ADR-043's check that the linked binary has no cpp-httplib symbol was not repeated on this range's release build.
+
+
+## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables
+
+- Date: 2026-12-06
+- Status: Accepted
+
+### Context
+
+OCR ran inside `PdfParser::parse`, so a 200-page scan held a parse worker for minutes and nothing in it was searchable until the last page was read. `ocr::join_lines` sorted lines by row only, which interleaved the columns of a two-column page and flattened a table's cells into one row of words with no column names.
+
+### Decisions
+
+1. **The OCR queue is a table.** Migration 0009 adds `ocr_pages(doc_id, page)` and `documents.has_tables` and `documents.page_count`. `Db::replace_chunks` writes a row for each page that needs OCR, along with the text-layer chunks. Pages survive a restart, a document's pages go with its row, and `Db::next_ocr_pages` orders them in SQL. Documents modified in the last 7 days go first, then documents with tables, then documents with fewer pages.
+2. **OCR runs on the parse workers, after file jobs.** A worker with no file job due takes the next page, under the same `i < budget` check, pause, and cancel. The scheduler's concurrency budget therefore covers OCR without a second knob. The page goes to the embed thread like a file, and `Db::finish_ocr_page` replaces only that page's chunks. It places them between the neighbouring pages' offsets and renumbers `chunk_index`, so context previews read in page order. A page whose document changed since it was taken writes nothing. A page whose OCR fails leaves the queue and keeps its text layer, as before. A page under a missing root waits for the next rescan.
+3. **Layout from projection gaps and row alignment** (`ingest/layout.rs`). Lines group into rows. Each run of rows with two or more boxes is tested as a table: gutters are empty bands, at least 1.5% of the width, in the run's x projection, and a run is a table when its cells fill under 65% of their column pitch (45% for two columns, because two ragged text columns are the usual false table). Other rows are text. Their gutters come from lines narrower than half the page, with up to a tenth of the lines allowed to cross them (a centered title), and each column needs 3 lines. Text is written band by band between lines that cross a gutter, one column after another. A table writes its header row, then one `header: value; header: value` line per row.
+4. **Text PDFs use the same code on ruled pages.** Pages with `has_grid` group their word spans into lines with `layout::words_to_lines` (a gap under 0.8 line heights joins words) and go through `layout::arrange`. Other text pages keep their word spans unchanged.
+5. **`LAYOUT_VERSION` reindexes documents with tables.** `Db::sync_layout_version` runs at startup next to `sync_embedding_model`. When the stored version differs, it clears the hash of every document with `has_tables = 1`, and the next scan parses them again. Migration 0009 clears the hash of every PDF and image once, because their stored text predates the layout code and the new columns.
+
+### Consequences
+
+- Multi-column scans without tables are not reprocessed when `LAYOUT_VERSION` changes, because only `has_tables` documents are reset. Clear `needs_ocr` documents too if a column change matters.
+- Spans on laid-out pages are one per line or cell, not one per word.
+- Each OCR page reads and loads its whole PDF again.
+- Pending OCR pages are not in `IndexProgress.queued`, so the progress UI does not count them.

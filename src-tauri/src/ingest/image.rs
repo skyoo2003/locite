@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns a PNG or JPEG into a `ParsedDocument` through OCR. Decoding stays in memory.
+//! Turns a PNG or JPEG into a one-page `ParsedDocument` whose page waits for OCR, and runs
+//! that OCR. Decoding stays in memory.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -7,8 +8,11 @@ use std::sync::Arc;
 use image::{ImageFormat, ImageReader, Limits};
 
 use super::error::ParseError;
-use super::ocr::{self, OcrEngine, OcrLang};
-use super::parser::{read_capped, DocKind, Locator, ParsedDocument, Parser, TextUnit};
+use super::layout;
+use super::ocr::{OcrEngine, OcrLang};
+use super::parser::{
+    read_capped, DocKind, DocMeta, Locator, PageInfo, PageOcr, ParsedDocument, Parser, TextUnit,
+};
 use crate::security::paths::ScopedPath;
 
 pub const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -51,7 +55,37 @@ impl Parser for ImageParser {
         }
     }
 
+    /// Decodes to reject a damaged file now; the text comes from `ocr_page`.
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
+        let (_, meta) = self.decode(path)?;
+        Ok(ParsedDocument {
+            kind: DocKind::Image,
+            units: Vec::new(),
+            meta,
+            pages: vec![PageInfo {
+                number: 1,
+                needs_ocr: true,
+                has_tables: false,
+            }],
+        })
+    }
+
+    fn ocr_page(&self, path: &ScopedPath, _page: u32) -> Result<PageOcr, ParseError> {
+        let (image, _) = self.decode(path)?;
+        let a = layout::arrange(self.ocr.recognize(&image, &self.langs)?);
+        Ok(PageOcr {
+            unit: (!a.text.is_empty()).then_some(TextUnit {
+                locator: Locator::Image,
+                text: a.text,
+                spans: a.spans,
+            }),
+            has_tables: a.has_table,
+        })
+    }
+}
+
+impl ImageParser {
+    fn decode(&self, path: &ScopedPath) -> Result<(image::RgbaImage, DocMeta), ParseError> {
         let (bytes, meta) = read_capped(path)?;
         let mut limits = Limits::default();
         limits.max_image_width = Some(MAX_IMAGE_SIDE);
@@ -59,23 +93,7 @@ impl Parser for ImageParser {
         limits.max_alloc = Some(MAX_DECODE_BYTES);
         let mut reader = ImageReader::with_format(Cursor::new(bytes), self.format);
         reader.limits(limits);
-        let image = reader.decode()?.to_rgba8();
-        let (text, spans) = ocr::join_lines(self.ocr.recognize(&image, &self.langs)?);
-        let units = if text.is_empty() {
-            Vec::new()
-        } else {
-            vec![TextUnit {
-                locator: Locator::Image,
-                text,
-                spans,
-            }]
-        };
-        Ok(ParsedDocument {
-            kind: DocKind::Image,
-            units,
-            meta,
-            pages: Vec::new(),
-        })
+        Ok((reader.decode()?.to_rgba8(), meta))
     }
 }
 
@@ -126,7 +144,8 @@ mod tests {
         assert!(parse(&png[..png.len() / 2], "d.png").is_err());
         assert!(parse(&jpeg[..jpeg.len() / 2], "e.jpeg").is_err());
         let blank = parse(&png, "f.PNG").unwrap();
-        assert!(blank.kind == DocKind::Image && blank.units.is_empty() && blank.pages.is_empty());
+        assert!(blank.kind == DocKind::Image && blank.units.is_empty());
+        assert!(blank.pages.len() == 1 && blank.pages[0].needs_ocr);
     }
 
     #[test]
@@ -144,11 +163,11 @@ mod tests {
     fn png_is_recognized_with_vision() {
         let png = encode(&crate::ingest::pdf::tests::hello_image(), ImageFormat::Png);
         let (_d, p) = fixture(&png, "hello.png");
-        let doc = registry(Arc::new(crate::ingest::ocr::VisionOcr))
-            .parse(&p)
+        let page = registry(Arc::new(crate::ingest::ocr::VisionOcr))
+            .ocr_page(&p, 1)
             .unwrap();
-        assert_eq!(doc.units.len(), 1);
-        assert!(doc.units[0].locator == Locator::Image);
-        assert!(doc.units[0].text.contains(crate::brand::APP_NAME));
+        let unit = page.unit.unwrap();
+        assert!(unit.locator == Locator::Image);
+        assert!(unit.text.contains(crate::brand::APP_NAME));
     }
 }
