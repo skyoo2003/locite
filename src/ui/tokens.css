@@ -131,6 +131,8 @@
 	/* Native window corners (the quick-search window's vibrancy radius in tauri.conf.json); the OS
 	 * draws them, so they stay round. */
 	--radius-window: 12px;
+	/* The one rounded control: a square switch reads as a checkbox or a button. */
+	--radius-switch: 4px;
 	--toolbar-height: 52px;
 	/* Quick-search panel: 680 wide, 56 with the input alone, never taller than 520. */
 	--quick-width: 680px;
