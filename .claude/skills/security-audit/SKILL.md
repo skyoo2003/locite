@@ -10,9 +10,13 @@ Review the changes as a security reviewer who has never seen this code. Do not e
 
 ## 1. Pick the range
 
-- `$ARGUMENTS` of the form `base..head`: use it as given.
+The argument is `$ARGUMENTS`. It may be free text around the ref ("run it from v0.1.5"): take the commit, tag, branch, or `base..head` out of it.
+
+- `base..head`: use it as given.
 - A single commit, tag, or branch: audit `<it>..HEAD`. For a release, pass the previous release tag.
-- Empty: audit this week, from the parent of the first commit since Monday 00:00.
+- No ref: audit this week, from the parent of the first commit since Monday 00:00.
+
+Check each ref with `git rev-parse --verify -q <ref>` after `git fetch -q --tags origin`. If a tag does not exist, use the latest release tag (`git tag --sort=-v:refname | head -1`) and say so at the top of the report. If any other ref does not exist, stop and ask.
 
 ```sh
 monday=$(date -v-$(( ($(date +%u)+6)%7 ))d +%Y-%m-%d)   # macOS date
