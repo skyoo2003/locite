@@ -1,33 +1,35 @@
 # Quick search popup
 
-From anywhere in macOS, `Cmd+Shift+Space` shows a small always-on-top Locite popup with its search field focused. Escape clears the query and hides the popup. The next time it opens, the field is empty.
+From anywhere in macOS, `Cmd+Shift+Space` shows a small always-on-top Locite popup with its search field focused. Escape clears the query and hides the popup, so the next open starts empty. Pressing the shortcut again, or clicking elsewhere, hides it but keeps the query, which comes back selected. Tab switches the field between Search and Ask (cited answers), and `/` opens a command palette.
 
 ## Sub-features
 
-- `qs-show` shows the hidden popup and makes it frontmost with the shortcut.
-- `qs-type` sends typed text into the `Search` field.
-- `qs-escape` makes Escape clear the field and hide the popup (through the `hide_window` command).
-- `qs-reopen-empty` opens the popup again with an empty field.
-- `qs-toggle` hides the visible popup when the shortcut is pressed again (the query is kept, unlike Escape).
+- `qs-show` shows the hidden popup and makes it frontmost with the shortcut. The popup shrinks its height to its content (520 at most).
+- `qs-type` sends typed text into the `Search` field. A Clear button appears.
+- `qs-escape` makes Escape clear the field, chips, Ask mode, and preview, then hide the popup (through the `hide_window` command). With the shortcut sheet, a copy prompt, or the `/` palette open, Escape closes that first.
+- `qs-reopen-empty` opens the popup again with an empty field after Escape.
+- `qs-toggle` hides the visible popup when the shortcut is pressed again. The query is kept and comes back on the next open.
+- `qs-ask` switches to Ask mode with Tab (placeholder "Ask about your documents"). Return asks. See search-results.md for the answer states.
+- `qs-palette` lists commands when the field starts with `/`: Add Folder, pause indexing, Air-Gap Settings… (or Turn Air-Gap On while it is off), Ask, Compare.
 
 ## How to get to it (user POV)
 
-- Press `Cmd+Shift+Space` from any app.
-- There is no menu or main-window entry point yet.
+- Press `Cmd+Shift+Space` from any app. The shortcut can be changed in Settings > Shortcuts.
+- The tray's Search item and the menu bar's File > Open Quick Search open it too. The menu item is disabled when the shortcut is not registered.
 
 ## Driving it with System Events + AX
 
 Preconditions:
 
 - `doctor.sh` prints `doctor: ok`, and `windows.swift` shows `quick-search 0`.
-- The log has no `quick-search shortcut not registered` line since launch.
+- The log has no `quick-search shortcut not registered` line since launch, and the user has not changed the shortcut from the default.
 
 - **Whole journey.** Run `$S/journey-quick-search.sh`. Expect exit 0 and a last line of `PASS: quick-search show/type/escape/clear/toggle`. Evidence: `quick-search.txt`, `quick-search-ax.txt`, `quick-search-typed.png`, `quick-search-reopen-ax.txt`, and `quick-search-reopened.png` in `.verify/current/`.
 - **Show.** Run `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'`. `windows.swift` shows `quick-search 1`, and the frontmost pid equals `.verify/current/pid`.
 - **Type.** Run `osascript -e 'tell application "System Events" to keystroke "20261122"'`. `ax.swift` (polled) contains `AXComboBox title=Search desc=Search value=20261122`.
 - **Escape.** Run `osascript -e 'tell application "System Events" to key code 53'`. `windows.swift` shows `quick-search 0`.
 - **Reopen empty.** Press the shortcut again. `ax.swift` shows `AXComboBox title=Search` with no `value=`. Press Escape to restore the baseline.
-- **Toggle.** With the popup visible, press the shortcut. `windows.swift` shows `quick-search 0`. The journey covers this as step 5.
+- **Toggle keeps the query.** Type the probe, press the shortcut (popup hides), and press it again. `ax.swift` shows `value=20261122` again. Press Escape to clear it.
 - **Privacy check.** After the journey, `grep 20261122` on the new log lines must find nothing (rule 5).
 
 ## Gotchas
@@ -35,5 +37,6 @@ Preconditions:
 - Typing a word (for example `verify-probe`) pops up the macOS autocorrect bubble, and the first Escape only closes the bubble. Use digits.
 - The first `ax.swift` call after the popup shows often returns only `AXGroup`, because WebKit builds the AX tree lazily. Poll with `ax_until` from `lib.sh`.
 - A hidden popup is missing from the AX window list entirely. Use `windows.swift` for visibility, not AX.
-- If the shortcut does nothing, check the log for `quick-search shortcut not registered` before blaming the frontend.
-- Keystrokes go to the frontmost app. If Locite is not frontmost, stop. Typing would land in the user's other apps.
+- If the shortcut does nothing, check the log for `quick-search shortcut not registered`, and check whether the user changed the shortcut, before blaming the frontend.
+- Keystrokes go to the frontmost app. If Locite is not frontmost, stop. Typing would land in the user's other apps. Parse `lsappinfo` the way the journey's `front()` does. Newer macOS prints `pid = N`, and a naive parse reads that as "not frontmost".
+- Labels follow the UI language (`검색` on a Korean Mac). Launch with `-- -AppleLanguages '(en)'`, or match roles, not labels.

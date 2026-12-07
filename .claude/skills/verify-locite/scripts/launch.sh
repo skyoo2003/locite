@@ -22,6 +22,8 @@ fi
 dir="$RUNS/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$dir"
 ln -sfn "$dir" "$RUN"
+# Kept so a journey's relaunch starts with the same args (an English UI stays English).
+[ $# -eq 0 ] || printf '%s\0' "$@" > "$dir/args"
 mkdir -p "$LOG_DIR"; touch "$LOG"
 wc -l < "$LOG" | tr -d ' ' > "$dir/log-start"
 # dev-sign.sh re-signs with $LOCITE_DEV_SIGN_IDENTITY (if set) so the keychain stops re-prompting, then execs.
