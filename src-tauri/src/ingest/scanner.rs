@@ -50,6 +50,8 @@ pub struct ScanPlan {
     pub skipped: usize,
     /// Entries the walk could not read.
     pub failed: usize,
+    /// Cloud placeholders among `new` and `reindex`, whose bytes are not on disk (`is_placeholder`).
+    pub placeholders: usize,
     /// No read errors, so every unseen document is really gone.
     pub complete: bool,
 }
@@ -63,6 +65,34 @@ pub fn scan(
     registry: &ParserRegistry,
     folder_id: i64,
     root: &Path,
+) -> Result<ScanPlan, PipelineError> {
+    scan_with(db, registry, folder_id, root, &is_placeholder)
+}
+
+/// Whether `md` is a cloud placeholder: a file synced away whose bytes download when read, such as
+/// an iCloud Drive file after "Remove Download". macOS marks it `SF_DATALESS`.
+pub fn is_placeholder(_path: &Path, md: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        const SF_DATALESS: u32 = 0x4000_0000;
+        md.st_flags() & SF_DATALESS != 0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = md;
+        false
+    }
+}
+
+/// `scan` with `placeholder` in place of `is_placeholder`, so tests can mark files as cloud
+/// placeholders, which no script can make.
+pub fn scan_with(
+    db: &Db,
+    registry: &ParserRegistry,
+    folder_id: i64,
+    root: &Path,
+    placeholder: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
 ) -> Result<ScanPlan, PipelineError> {
     let excludes = filter(db, root)?.excludes;
     let mut known: HashMap<String, Option<hash::FileStat>> = db
@@ -97,15 +127,23 @@ pub fn scan(
             .strip_prefix(root)
             .ok()
             .and_then(|r| r.to_str());
-        let stat = entry.metadata().ok().and_then(|md| hash::stat_of(&md).ok());
-        let (Some(rel), Some(stat)) = (rel, stat) else {
+        let md = entry.metadata().ok();
+        let stat = md.as_ref().and_then(|md| hash::stat_of(md).ok());
+        let (Some(rel), Some(md), Some(stat)) = (rel, md, stat) else {
             fail();
             continue;
         };
-        match known.remove(rel) {
-            None | Some(None) => plan.new.push(rel.to_owned()),
-            Some(Some(prev)) if prev == stat => plan.unchanged += 1,
-            Some(Some(_)) => plan.reindex.push(rel.to_owned()),
+        let queued = match known.remove(rel) {
+            None | Some(None) => &mut plan.new,
+            Some(Some(prev)) if prev == stat => {
+                plan.unchanged += 1;
+                continue;
+            }
+            Some(Some(_)) => &mut plan.reindex,
+        };
+        queued.push(rel.to_owned());
+        if placeholder(entry.path(), &md) {
+            plan.placeholders += 1;
         }
     }
     if plan.complete {
@@ -361,9 +399,26 @@ mod tests {
                 unchanged: 1,
                 skipped: 0,
                 failed: 0,
+                placeholders: 0,
                 complete: true,
             }
         );
+    }
+
+    #[test]
+    fn placeholders_are_counted_through_the_probe() {
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        for f in ["here.txt", "cloud.txt"] {
+            std::fs::write(dir.path().join(f), "x").unwrap();
+        }
+        let (folder, root) = register_folder(&db, dir.path()).unwrap();
+        let reg = ParserRegistry::new();
+        let cloud = |p: &Path, _: &std::fs::Metadata| p.ends_with("cloud.txt");
+        let plan = scan_with(&db, &reg, folder, &root, &cloud).unwrap();
+        assert_eq!((plan.new.len(), plan.placeholders), (2, 1));
+        // A file written here has its bytes on disk.
+        assert_eq!(scan(&db, &reg, folder, &root).unwrap().placeholders, 0);
     }
 
     #[test]

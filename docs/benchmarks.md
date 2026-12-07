@@ -53,6 +53,77 @@ One false alarm is worth knowing about. A first version of this check ran `PRAGM
 - Korean text and the multilingual model.
 - Search while this set is indexing (the scheduler benchmark below covers that for `.txt`).
 
+## Trap set: files that break indexers (2026-12-08)
+
+Each trap is a folder under `traps/` whose name starts with its ID. A prompt that changes how one is indexed names the row it changes, then updates the row here with a new run.
+
+- Build: `cargo run --release --example make_corpus -- <out> --traps [--full]` writes `<out>/traps`. Deterministic: the same bytes on every run with the same PDFium build. `--full` adds T09 and T12.
+- Run: `/usr/bin/time -l cargo run --release --example stress_bench -- <out> <work> traps [--full] [--fake-embedder]`. It rewrites `<out>/traps`, indexes it, moves T15's file and renames T16's, rescans, and prints each file's outcome by trap ID, kind, and doc_id. It never prints a file name, so its output can go into an issue.
+- CI: `cargo test` runs the stress bench's tests (`test = true` in `Cargo.toml`). One writes the small set twice and compares every byte. The other runs `traps` on the small set with `FakeEmbedder` and the CI PDFium, and fails if a file is left pending or the moved and renamed files are not indexed at their new paths.
+
+| ID | Files | What it tests |
+|---|---|---|
+| T01 | A `.txt` and a `.png` screenshot named like a macOS screenshot, with U+202F before "PM" | A path that round-trips through the DB, the watcher, open, and reveal |
+| T02 | `회의록.txt` with an NFD (decomposed) name | An NFD name on disk against NFC queries and events |
+| T03 | An Arabic name, and a name with U+202E (right-to-left override) | Names that display reversed or spoofed |
+| T04 | `-rf.txt`, `--help.md` | A path a subprocess could read as a flag |
+| T05a | A `.docx` whose zip headers claim 2 GiB uncompressed for a 1 KB paragraph | Trusting a size a header claims |
+| T05b | A `.docx` of about 2 MB whose `document.xml` really inflates to 2 GiB | A zip bomb |
+| T06 | A `.docx` that is an OLE compound file (D0 CF 11 E0 A1 B1 1A E1) | An encrypted Office file |
+| T07 | A `.docx` cut off before its central directory | A truncated zip |
+| T08 | A text PDF of 2,000 pages, about 1.5 KB each | A long document |
+| T09 | A text PDF of 5,000 pages (`--full` only) | A longer document |
+| T10 | A Hangul page: the right image (`tests/fixtures/udhr1-ko.jpg`) under an invisible text layer whose /ToUnicode yields conjoining jamo, initial and vowel swapped in every third syllable | A garbled text layer that NFC repairs only in part |
+| T11 | The same for Arabic: letters extract as `?` and U+FFFD | A garbled text layer with letters lost |
+| T12 | A 5 GiB sparse `.txt` (`--full` only) | A huge file |
+| T13 | `clip_000000.txt` … `clip_000599.txt`, about 120 bytes each | Many tiny machine-named files |
+| T14 | `IMG_0001.jpg` … `IMG_0024.jpg`, 1280x800 screenshots of English text | OCR throughput on images |
+| T15 | A file moved to another subfolder between the two scans | Move |
+| T16 | A file renamed in place between the two scans | Rename |
+| T17 | A cloud placeholder (by hand only, below) | A file whose bytes are not on disk |
+
+### Baseline (v0.1.6 + this change)
+
+- Machine: Apple M4, 10 cores, 16 GB, on AC power. Queue defaults. Model bge-small-en-v1.5 on candle CPU. OCR is the macOS Vision engine.
+- Full set (`--full`), 642 files: first scan 1,390 s, second scan 4.3 s, peak RSS 2.09 GB, 10,300 chunks, `integrity_check` and the FTS5 check `ok`.
+- The same set with `--fake-embedder`: first scan 24.5 s, peak RSS 0.87 GB. Embedding is about 98% of the time, nearly all of it T08 and T09's chunks at about 7.4 chunks/s on the one embed thread.
+- The small set (no T09 or T12) with `--fake-embedder`: first scan 15.9 s, second scan 0.1 s, peak RSS 1.01 GB. Peak RSS without the model moves by about 0.15 GB between runs, so do not compare those two numbers.
+
+"Now" is what this run did. "Later" says what a change to the row would look like. A prompt that changes a row updates both.
+
+| ID | Kind | Now | Later |
+|---|---|---|---|
+| T01 | txt, png | indexed | Find it by name with a plain space typed for U+202F |
+| T02 | txt | indexed | Find it by an NFC name query; the watcher pairs NFD events with the stored row |
+| T03 | txt ×2 | indexed | Names shown with bidi isolation, so U+202E cannot spoof an extension |
+| T04 | txt, md | indexed | Stays indexed; any new subprocess gets `--` or an absolute path (E05 on Windows and Linux) |
+| T05a | docx | **indexed**: the zip crate reads the real 1 KB and ignores the 2 GiB claim | Stays indexed, or failed `corrupted` if the size mismatch is checked |
+| T05b | docx | failed `too_large`, after reading up to the 512 MiB budget into one buffer (`max_unzipped_bytes`; from the code, not measured alone) | Rejected before it holds 512 MiB in memory |
+| T06 | docx | failed **`corrupted`** (no zip magic) | failed `encrypted` |
+| T07 | docx | failed `corrupted` | Unchanged |
+| T08 | pdf, 2,000 pages | indexed | Lower peak RSS and time; progress by page |
+| T09 | pdf, 5,000 pages | indexed | Same as T08 |
+| T10 | pdf | **indexed with garbled text**: conjoining jamo, a third of syllables misordered | Garbled layer detected; NFC, or OCR of the page instead |
+| T11 | pdf | **indexed with garbled text**: `?` and U+FFFD in place of letters | Garbled layer detected and flagged or OCR'd (Arabic OCR is not in the OCR languages today) |
+| T12 | txt, 5 GiB sparse | failed `too_large`, **after hashing all 5 GiB on every scan**: the second scan took 4.3 s instead of 0.1 s | Size checked before the hash; no rehash of a known too-large file |
+| T13 | txt ×600 | indexed | Grouped or batched as one source of noise |
+| T14 | jpg ×24 | indexed through OCR | OCR scheduling and throughput |
+| T15 | txt, moved | **indexed under a new doc_id**; the old row is deleted | Same doc_id and change history after the move |
+| T16 | txt, renamed | **indexed under a new doc_id**; the old row is deleted | Same as T15 |
+| T17 | placeholder | Not run. Counted by `ScanPlan::placeholders`, then indexed, which downloads it | Skipped and shown as "in the cloud" with no read (E02) |
+
+Bold marks the behavior a later prompt is expected to change.
+
+### Making a cloud placeholder by hand (T17)
+
+No script can make one, because only the sync provider can. On a Mac signed in to iCloud Drive with "Optimize Mac Storage" on:
+
+1. Copy a text file of made-up content into a folder in iCloud Drive and wait until it shows as uploaded.
+2. In Finder, Control-click it and choose "Remove Download". `ls -lO` now shows the `dataless` flag, and `du` shows 0 bytes.
+3. Add that folder in the app, or run `stress_bench <folder> <work> full`.
+
+Reading the file makes macOS download it. In tests, `scanner::scan_with` takes a probe that marks any file as a placeholder; `scanner::is_placeholder` is the real one (`SF_DATALESS`). Today a scan only counts placeholders in `ScanPlan::placeholders` and indexes them like other files.
+
 ## Search latency while indexing (index scheduler, ADR-019)
 
 - Date: 2026-11-25

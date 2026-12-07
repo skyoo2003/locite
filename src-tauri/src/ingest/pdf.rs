@@ -41,22 +41,25 @@ pub struct PdfParser {
     pub langs: Vec<OcrLang>,
 }
 
+/// The process-wide PDFium, bound from `library` on first use; later calls ignore `library`.
+pub fn pdfium(library: &Path) -> Result<&'static Pdfium, ParseError> {
+    if let Some(p) = PDFIUM.get() {
+        return Ok(p);
+    }
+    let _guard = BIND.lock().map_err(|_| ParseError::PdfiumUnavailable)?;
+    match PDFIUM.get() {
+        Some(p) => Ok(p),
+        None => {
+            let bindings = Pdfium::bind_to_library(library)?;
+            Ok(PDFIUM.get_or_init(|| Pdfium::new(bindings)))
+        }
+    }
+}
+
 impl PdfParser {
     /// Binds PDFium from `library` on first use; later calls reuse that binding and ignore `library`.
     pub fn new(library: &Path, ocr: Arc<dyn OcrEngine>) -> Result<Self, ParseError> {
-        let pdfium = match PDFIUM.get() {
-            Some(p) => p,
-            None => {
-                let _guard = BIND.lock().map_err(|_| ParseError::PdfiumUnavailable)?;
-                match PDFIUM.get() {
-                    Some(p) => p,
-                    None => {
-                        let bindings = Pdfium::bind_to_library(library)?;
-                        PDFIUM.get_or_init(|| Pdfium::new(bindings))
-                    }
-                }
-            }
-        };
+        let pdfium = pdfium(library)?;
         Ok(Self {
             pdfium,
             ocr,
