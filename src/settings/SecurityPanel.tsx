@@ -77,6 +77,7 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 	return (
 		<Group title={t("settings.privacy")}>
 			<Row
+				label={t("security.airGapLabel")}
 				note={
 					<>
 						<p>
@@ -90,6 +91,7 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 			>
 				<Switch
 					label={t("security.airGapLabel")}
+					className="form-switch-only"
 					checked={airGap.on ?? true}
 					disabled={airGap.on === null || toggling}
 					onCheckedChange={(v) => void toggle(v)}
@@ -125,9 +127,10 @@ function PiiWarningRow() {
 	};
 	return (
 		<>
-			<Row note={t("pii.warningNote")}>
+			<Row label={t("pii.warningLabel")} note={t("pii.warningNote")}>
 				<Switch
 					label={t("pii.warningLabel")}
+					className="form-switch-only"
 					checked={on ?? true}
 					disabled={on === null}
 					onCheckedChange={(v) => void toggle(v)}
@@ -299,7 +302,6 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 							{m.kind === "reranker" && m.installed ? (
 								<Switch
 									label={t("models.rerank")}
-									size="small"
 									checked={m.active}
 									disabled={reranking}
 									onCheckedChange={(on) => void rerank(m.id, on)}
