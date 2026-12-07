@@ -6,6 +6,27 @@
 :root {
 	--text-scale: 1.25;
 	--site-width: 1080px;
+	/* Swiss style: square corners, flat surfaces, rules instead of boxes, more white space. These
+	 * override the app's tokens for the site only; the app keeps its own values. */
+	--radius-control: 0;
+	--radius-card: 0;
+	--radius-panel: 0;
+	--radius-pill: 0;
+	--space-48: 48px;
+	--space-64: 64px;
+	--space-96: 96px;
+	--rule-width: 2px;
+	--rule-strong: var(--fg-primary);
+	--text-display-size: clamp(var(--text-large-title-size), 9vw, calc(var(--text-large-title-size) * 1.75));
+	--text-display-line: 1.05;
+	--tracking-tight: -0.02em;
+	--tracking-label: 0.08em;
+}
+/* Specificity matches tokens.css's dark-mode rule, so the flat page holds in both modes. */
+:root:is(*, [data-theme]) {
+	--bg-window: var(--bg-content);
+	--shadow-panel: none;
+	--shadow-popover: none;
 }
 
 *,
@@ -46,15 +67,16 @@ h3 {
 	text-wrap: balance;
 }
 h1 {
-	font-size: var(--text-large-title-size);
-	line-height: var(--text-large-title-line);
+	font-size: var(--text-display-size);
+	line-height: var(--text-display-line);
 	font-weight: 700;
-	letter-spacing: -0.01em;
+	letter-spacing: var(--tracking-tight);
 }
 h2 {
 	font-size: var(--text-title1-size);
 	line-height: var(--text-title1-line);
 	font-weight: 700;
+	letter-spacing: var(--tracking-tight);
 }
 h3 {
 	font-size: var(--text-title3-size);
@@ -89,7 +111,8 @@ kbd {
 }
 a {
 	color: var(--accent-text);
-	text-underline-offset: 2px;
+	text-underline-offset: 0.2em;
+	transition: color var(--duration-normal) var(--ease-out), background-color var(--duration-normal) var(--ease-out);
 }
 :focus-visible {
 	outline: var(--focus-ring-width) solid var(--focus-ring);
@@ -125,7 +148,7 @@ video {
 
 /* Header and footer */
 .top {
-	border-bottom: 1px solid var(--border-subtle);
+	border-bottom: var(--rule-width) solid var(--rule-strong);
 	background: var(--bg-content);
 }
 .top nav,
@@ -171,7 +194,7 @@ main,
 	text-decoration: none;
 }
 .foot {
-	border-top: 1px solid var(--border-subtle);
+	border-top: var(--rule-width) solid var(--rule-strong);
 	color: var(--fg-secondary);
 	font-size: var(--text-callout-size);
 	padding-block: var(--space-24);
@@ -187,6 +210,8 @@ main,
 .foot h2 {
 	font-size: var(--text-callout-size);
 	line-height: inherit;
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
 	color: var(--fg-primary);
 	margin-bottom: var(--space-8);
 }
@@ -207,7 +232,7 @@ main,
 
 /* Sections */
 main > section {
-	padding-block: var(--space-32);
+	padding-block: var(--space-64);
 	scroll-margin-top: var(--space-16);
 }
 main > section + section {
@@ -233,9 +258,9 @@ main > section + section {
 .hero {
 	display: grid;
 	grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-	gap: var(--space-32);
-	align-items: center;
-	padding-block: calc(var(--space-32) * 2);
+	gap: var(--space-48);
+	align-items: end;
+	padding-block: var(--space-96) var(--space-64);
 }
 .actions {
 	display: flex;
@@ -247,9 +272,9 @@ main > section + section {
 	display: inline-flex;
 	align-items: center;
 	min-height: 44px;
-	padding: 0 var(--space-20);
+	padding: 0 var(--space-24);
 	border-radius: var(--radius-control);
-	border: 1px solid var(--border-strong);
+	border: var(--rule-width) solid var(--rule-strong);
 	background: var(--bg-content);
 	color: var(--fg-primary);
 	font-weight: 600;
@@ -257,7 +282,8 @@ main > section + section {
 	cursor: pointer;
 }
 .button:hover {
-	background: var(--bg-hover);
+	background: var(--fg-primary);
+	color: var(--bg-content);
 }
 .button.primary {
 	background: var(--accent);
@@ -265,7 +291,9 @@ main > section + section {
 	color: var(--fg-on-accent);
 }
 .button.primary:hover {
-	filter: brightness(1.08);
+	background: var(--fg-primary);
+	border-color: var(--fg-primary);
+	color: var(--bg-content);
 }
 .install .label {
 	display: block;
@@ -289,6 +317,7 @@ main > section + section {
 .split picture img {
 	border-radius: var(--radius-panel);
 	box-shadow: var(--shadow-panel);
+	border: 1px solid var(--border-subtle);
 	background: var(--bg-content);
 }
 .demo-video {
@@ -302,13 +331,12 @@ main > section + section {
 	margin-top: var(--space-12);
 	color: var(--fg-secondary);
 	font-size: var(--text-callout-size);
-	text-align: center;
 }
 
 /* Cards */
 .cards {
 	display: grid;
-	gap: var(--space-16);
+	gap: var(--space-32) var(--space-24);
 	margin: var(--space-20) 0;
 	padding: 0;
 	list-style: none;
@@ -323,10 +351,8 @@ main > section + section {
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .card {
-	background: var(--bg-content);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-card);
-	padding: var(--space-20);
+	border-top: var(--rule-width) solid var(--rule-strong);
+	padding-top: var(--space-16);
 }
 .card p:last-child {
 	margin-bottom: 0;
@@ -421,12 +447,14 @@ mark {
 /* Hero eyebrow, stats, steps */
 .eyebrow {
 	display: inline-block;
-	margin-bottom: var(--space-16);
-	padding: var(--space-4) var(--space-12);
-	border: 1px solid var(--border-strong);
-	border-radius: var(--radius-pill);
+	margin-bottom: var(--space-24);
+	padding-block: var(--space-4);
+	border-bottom: var(--rule-width) solid var(--rule-strong);
 	color: var(--fg-secondary);
 	font-size: var(--text-callout-size);
+	font-weight: 600;
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
 	text-decoration: none;
 }
 .eyebrow:hover {
@@ -442,6 +470,7 @@ mark {
 	font-size: var(--text-large-title-size);
 	line-height: var(--text-large-title-line);
 	font-weight: 700;
+	letter-spacing: var(--tracking-tight);
 	font-variant-numeric: tabular-nums;
 }
 .stats dd {
@@ -459,7 +488,7 @@ mark {
 }
 .steps li {
 	counter-increment: step;
-	border-top: 2px solid var(--accent);
+	border-top: var(--rule-width) solid var(--accent);
 	padding-top: var(--space-12);
 }
 .steps li::before {
@@ -596,22 +625,14 @@ mark {
 	font-weight: 600;
 }
 
-/* Closing call to action */
-.closing {
-	text-align: center;
-}
-.closing .actions {
-	justify-content: center;
-}
-
 /* FAQ */
 details {
-	background: var(--bg-content);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-card);
-	padding: var(--space-12) var(--space-20);
-	margin-bottom: var(--space-12);
+	border-top: 1px solid var(--border-strong);
+	padding-block: var(--space-12);
 	max-width: var(--measure-reading);
+}
+main details:last-of-type {
+	border-bottom: 1px solid var(--border-strong);
 }
 summary {
 	font-weight: 600;
@@ -648,7 +669,10 @@ details p {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.hero {
-		padding-block: var(--space-32);
+		padding-block: var(--space-48) var(--space-32);
+	}
+	main > section {
+		padding-block: var(--space-48);
 	}
 }
 @media (max-width: 520px) {
@@ -675,6 +699,9 @@ details p {
 @media (prefers-reduced-motion: reduce) {
 	html {
 		scroll-behavior: auto;
+	}
+	a {
+		transition: none;
 	}
 	.demo-video {
 		display: none;
