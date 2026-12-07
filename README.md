@@ -52,7 +52,7 @@ Or download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/r
 | What is next | [docs/roadmap.md](docs/roadmap.md) |
 | What changed in each release | [CHANGELOG.md](CHANGELOG.md) |
 | Architecture decisions (ADRs) | [docs/decisions.md](docs/decisions.md) |
-| Search quality and performance | [eval/README.md](eval/README.md), [docs/benchmarks.md](docs/benchmarks.md) |
+| Search quality and performance | [evals/README.md](evals/README.md), [docs/benchmarks.md](docs/benchmarks.md) |
 | Roles, decisions, and releases | [GOVERNANCE.md](GOVERNANCE.md) |
 | Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
 

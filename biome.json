@@ -2,8 +2,8 @@
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 	"overrides": [
 		{
-			"includes": ["src/**/*.tsx", "lint/fixtures/**", "!src/dev/**", "!**/*.test.tsx"],
-			"plugins": ["./lint/no-hardcoded-ui-strings.grit"]
+			"includes": ["src/**/*.tsx", "scripts/lint/fixtures/**", "!src/dev/**", "!**/*.test.tsx"],
+			"plugins": ["./scripts/lint/no-hardcoded-ui-strings.grit"]
 		}
 	]
 }

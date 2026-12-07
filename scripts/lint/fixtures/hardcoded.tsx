@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Each element has one hard-coded UI string the rule must flag (lint/no-hardcoded-ui-strings.test.ts).
+// Each element has one hard-coded UI string the rule must flag (scripts/lint/no-hardcoded-ui-strings.test.ts).
 declare const SplitView: (p: { dividerLabel: string }) => null;
 export const Bad = ({ n }: { n: number }) => (
 	<>

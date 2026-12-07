@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Records a typical quick search on mocked IPC as a video, for the landing page demo:
 // type a query, move down, open the preview, copy a citation, switch to Ask and back.
-//   pnpm ui:demo [light|dark] [en|ko]   -> ui-demo/quick-search-{theme}-{lang}.webm
+//   pnpm ui:demo [light|dark] [en|ko]   -> out/ui-demo/quick-search-{theme}-{lang}.webm
 import { mkdirSync, renameSync } from "node:fs";
 import { webkit } from "playwright";
 import { createServer } from "vite";
@@ -9,7 +9,7 @@ import { createServer } from "vite";
 const theme = process.argv[2] === "dark" ? "dark" : "light";
 const lang = process.argv[3] === "ko" ? "ko" : "en";
 const size = { width: 680, height: 520 };
-const out = new URL("../ui-demo/", import.meta.url).pathname;
+const out = new URL("../out/ui-demo/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 
 process.env.VITE_MOCK_IPC = "1";

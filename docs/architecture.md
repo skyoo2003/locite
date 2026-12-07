@@ -81,5 +81,5 @@ flowchart LR
 
 - `NetPurpose` has two variants, and `NetPurpose::host()` maps each to the one host its requests start at. Hosts are compared exactly, so subdomains do not match. `net::Client::get` follows at most 3 redirects itself. A ModelDownload redirect hop may reach a `*.hf.co` host (ADR-017). An UpdateCheck redirect hop may reach exactly `release-assets.githubusercontent.com` and no other host (ADR-022).
 - A response body stays in flight until it is read or dropped, so turning Air-Gap on stops a download mid-file.
-- Turning Air-Gap on cancels in-flight requests, and the setting survives a relaunch. This is model-checked with TLA+ in `verification/airgap/`.
+- Turning Air-Gap on cancels in-flight requests, and the setting survives a relaunch. This is model-checked with TLA+ in `tests/airgap/`.
 - There is no telemetry and no license or payment check, so nothing else needs the network.

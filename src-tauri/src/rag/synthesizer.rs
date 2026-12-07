@@ -2342,7 +2342,7 @@ mod tests {
         assert_eq!(String::from_utf16(&units[s..e]).unwrap(), "$1,200");
     }
 
-    /// The held-out set in `eval/conflicts.jsonl`, written before the detector and never tuned
+    /// The held-out set in `evals/conflicts.jsonl`, written before the detector and never tuned
     /// against: 10 conflicting and 10 consistent clause pairs. Below 0.8 precision the
     /// [Possible conflict] badge must default to off, so this fails first.
     #[test]
@@ -2354,7 +2354,7 @@ mod tests {
             a: String,
             b: String,
         }
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../eval/conflicts.jsonl");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../evals/conflicts.jsonl");
         let (mut tp, mut fp, mut missed) = (0, 0, Vec::new());
         for line in std::fs::read_to_string(path).unwrap().lines() {
             let p: Pair = serde_json::from_str(line).unwrap();

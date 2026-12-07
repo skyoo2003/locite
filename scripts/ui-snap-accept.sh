@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copies the screenshots CI's ui job took for a pull request into ui-baselines/, so an intended UI
+# Copies the screenshots CI's ui job took for a pull request into tests/ui-baselines/, so an intended UI
 # change is accepted without a local macOS 26 (ADR-035). Review and commit the result yourself.
 # Usage: pnpm ui:snap:accept <pr-number>
 set -euo pipefail
@@ -21,8 +21,8 @@ gh run download "$run" --name ui-snap-diff --dir "$tmp" ||
 n=0
 while IFS= read -r f; do
   rel=${f#"$tmp"/}
-  mkdir -p "ui-baselines/$(dirname "$rel")"
-  cp "$f" "ui-baselines/$rel"
+  mkdir -p "tests/ui-baselines/$(dirname "$rel")"
+  cp "$f" "tests/ui-baselines/$rel"
   echo "accepted $rel"
   n=$((n + 1))
 done < <(find "$tmp" -name '*.png' ! -name '*-baseline.png' ! -name '*-diff.png')

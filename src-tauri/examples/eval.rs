@@ -2,7 +2,7 @@
 //! Retrieval eval:
 //! `cargo run --example eval -- [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]...
 //! [--fusion <spec>]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
-//! Defaults to `eval/queries.jsonl` over `eval/corpus` and the first catalog embedding model
+//! Defaults to `evals/queries.jsonl` over `evals/corpus` and the first catalog embedding model
 //! (run `scripts/fetch-models.sh` first). Indexes every corpus dir into a throwaway encrypted
 //! DB, then prints nDCG@10, Recall@5, MRR@10 and p50/p95 latency per search mode and the
 //! top_score split and EvidenceGuard levels for no-answer queries (`EVAL_SIGNALS=1` lists each
@@ -137,8 +137,8 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         save: None,
         baseline: None,
         answer: false,
-        queries: Path::new(ROOT).join("eval/queries.jsonl"),
-        corpora: vec![Path::new(ROOT).join("eval/corpus")],
+        queries: Path::new(ROOT).join("evals/queries.jsonl"),
+        corpora: vec![Path::new(ROOT).join("evals/corpus")],
     };
     let mut rest = Vec::new();
     let mut it = std::env::args().skip(1);

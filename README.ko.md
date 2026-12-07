@@ -54,7 +54,7 @@ brew install --cask skyoo2003/tap/locite
 | 앞으로의 계획 | [docs/roadmap.md](docs/roadmap.md) |
 | 릴리스별 변경 사항 | [CHANGELOG.md](CHANGELOG.md) |
 | 아키텍처 결정 기록(ADR) | [docs/decisions.md](docs/decisions.md) |
-| 검색 품질과 성능 | [eval/README.md](eval/README.md), [docs/benchmarks.md](docs/benchmarks.md) |
+| 검색 품질과 성능 | [evals/README.md](evals/README.md), [docs/benchmarks.md](docs/benchmarks.md) |
 | 역할, 의사결정, 릴리스 절차 | [GOVERNANCE.md](GOVERNANCE.md) |
 | 취약점 제보 | [SECURITY.md](SECURITY.md) |
 

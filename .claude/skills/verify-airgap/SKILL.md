@@ -5,7 +5,7 @@ description: Model-check Locite's Air-Gap promise (no request leaves while Air-G
 
 # Verify the Air-Gap model
 
-`verification/airgap/AirGap.tla` is a small TLA+ model of Air-Gap mode. TLC checks every order in which these can happen: the user flipping the switch, outbound requests, DB writes that fail, and the app quitting or crashing at any step. Unit tests check one order per test. This model checks all of them, within the bounds below.
+`tests/airgap/AirGap.tla` is a small TLA+ model of Air-Gap mode. TLC checks every order in which these can happen: the user flipping the switch, outbound requests, DB writes that fail, and the app quitting or crashing at any step. Unit tests check one order per test. This model checks all of them, within the bounds below.
 
 ## The rules
 
@@ -45,7 +45,7 @@ Look for these changes in the diff: a new caller of `set_enabled`, `begin`, or `
 ## Run
 
 ```sh
-verification/airgap/run.sh        # about 6 s; -v also prints each counterexample
+tests/airgap/run.sh        # about 6 s; -v also prints each counterexample
 ```
 
 It needs Java 11 or later. The first run downloads `tla2tools.jar` v1.7.4 into `~/.cache/locite-tla/` and checks its SHA-256. The script checks each invariant separately on `AirGap.cfg`.

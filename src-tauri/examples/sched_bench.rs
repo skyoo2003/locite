@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Search latency while indexing: `cargo run --release --example sched_bench [-- <seconds>]`.
-//! Builds synthetic documents from the license texts in `eval/corpus`, indexes a 1,000-document
+//! Builds synthetic documents from the license texts in `evals/corpus`, indexes a 1,000-document
 //! seed folder, then for each plan indexes a fresh 1,000-document folder while searching every
 //! 150 ms for the window (default 60 s), and prints search p50/p95/p99. Needs the default
 //! embedding model in `models/` (run `scripts/fetch-models.sh`).
@@ -48,7 +48,7 @@ fn main() {
 /// Deterministic sentences shuffled from the eval corpus, so no real user documents.
 fn write_corpus(dir: &Path, salt: u64) -> Result<(), Box<dyn Error>> {
     let mut sentences = Vec::new();
-    for e in std::fs::read_dir(Path::new(ROOT).join("eval/corpus"))? {
+    for e in std::fs::read_dir(Path::new(ROOT).join("evals/corpus"))? {
         let text = std::fs::read_to_string(e?.path())?;
         sentences.extend(
             text.split(". ")
