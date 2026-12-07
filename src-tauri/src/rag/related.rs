@@ -325,6 +325,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "timing; run in release"]
     fn related_docs_for_two_thousand_documents_takes_under_100_ms() {
         use std::time::{Duration, Instant};
         let (_dir, db) = crate::storage::db::tests::temp_db();
