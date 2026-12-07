@@ -472,8 +472,7 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let glyph = tray_glyph(state);
     let icon = TrayIconBuilder::with_id("tray")
         .tooltip(tooltip(glyph))
-        .icon(Image::from_bytes(glyph_png(glyph))?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(glyph_png(glyph))?)
         .menu(&menu)
         .on_menu_event(|app, e| on_tray_menu(app, e.id().as_ref()))
         .build(app)?;
@@ -512,8 +511,7 @@ fn apply_tray_state<R: Runtime>(tray: &Tray<R>, change: impl FnOnce(&mut TraySta
         return;
     }
     if let Ok(image) = Image::from_bytes(glyph_png(glyph)) {
-        let _ = tray.icon.set_icon(Some(image));
-        let _ = tray.icon.set_icon_as_template(true);
+        let _ = tray.icon.set_icon_templated(Some(image));
     }
     let _ = tray.icon.set_tooltip(Some(tooltip(glyph)));
 }
