@@ -4,6 +4,13 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-08
+
+### Changed
+
+- A new look: square corners, flat surfaces with thin borders instead of shadows, and bolder titles. The quick-search panel keeps the rounded corners of its window.
+- Every switch in Settings now sits at the right edge of its row, at the same size, with slightly rounded corners so it reads as a switch. On Privacy & Air-Gap the switches used to sit next to their labels, and the reranker switch on Models was smaller than the rest.
+
 ## [0.1.6] - 2026-12-08
 
 ### Added
@@ -118,7 +125,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/skyoo2003/locite/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/skyoo2003/locite/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/skyoo2003/locite/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/skyoo2003/locite/compare/v0.1.3...v0.1.4
