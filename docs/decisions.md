@@ -1937,3 +1937,26 @@ Opening a result handed the file to its default app, which lands on the page at 
 | Package | Version | License | Network use | Why |
 |---|---|---|---|---|
 | pdfjs-dist | 6.5.438 | Apache-2.0 (data: BSD-3-Clause CMaps and Foxit fonts, BSD-2-Clause OpenJPEG, BSD-3-Clause JBIG2) | None; data files from the app's own origin | Renders PDF pages and the text layer in the viewer |
+
+## ADR-056. RustSec advisories: a pull request fails only on what it adds
+
+- Date: 2026-12-07
+- Status: Accepted
+
+### Context
+
+On 2026-12-06 RustSec published RUSTSEC-2026-0649 and RUSTSEC-2026-0650 against serde_json 1.0.154, which `main` locked. The next day the `deny` and `audit` jobs failed on all five open pull requests (#141 to #145). Three of them changed only GitHub Actions versions. Both jobs read the advisory database as it is when they run, so their result depended on the date as well as on the commit, and each pull request had to carry the same unrelated `Cargo.lock` fix to go green.
+
+### Decisions
+
+1. **Advisories leave `ci.yml`.** The `deny` job runs `check bans licenses sources`, which depend only on the commit. The `audit` job is removed.
+2. **`advisories.yml` runs `scripts/check-advisories.sh`** with cargo-deny (0.22.1, the version cargo-deny-action bundles) and cargo-audit, on pull requests, pushes to main, a daily schedule, and by hand.
+3. **A pull request fails only on advisories it adds.** The script checks the merge commit, then the base commit in a second worktree, against the database the first run fetched (`cargo deny --offline`, `cargo audit --no-fetch`). It fails on an advisory ID, or a cargo-deny error code, that the head has and the base lacks. One both have prints a warning. A tool that exits non-zero without naming an advisory fails the job, so a broken check never reads as "nothing new".
+4. **Main and the daily run fail on any advisory.** A newly published advisory against a crate already on main turns these runs red, and the fix is one pull request that updates `Cargo.lock`.
+
+### Consequences
+
+- Until that fix lands, main's runs stay red while pull requests pass with a warning that names the advisory.
+- A pull request that adds or updates a crate still fails on an advisory against the new version.
+- The pull request check fetches the base's crates and runs each tool twice, which adds about a minute.
+- A scheduled run's failure notifies only the person who last changed the workflow's `cron` line. Nothing opens an issue.

@@ -180,7 +180,7 @@ jobs:
 
   deny:
     # cargo-deny-action runs in Docker, which macOS runners lack. It reads metadata only, so Linux is fine.
-    # Its entrypoint installs the toolchain from rust-toolchain.toml.
+    # Its entrypoint installs the toolchain from rust-toolchain.toml. Advisories run in advisories.yml (ADR-056).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -189,22 +189,7 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           manifest-path: src-tauri/Cargo.toml
-          command: check advisories bans licenses sources
-
-  audit:
-    # cargo-deny checks the built graph. cargo-audit reads every Cargo.lock entry, so it also flags
-    # locked crates no build uses. Vulnerabilities fail, and unmaintained and unsound crates are warnings.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
-        with:
-          tool: cargo-audit
-      - run: rustup toolchain install
-      - run: cargo audit
-        working-directory: src-tauri
+          command: check bans licenses sources
 
   dco:
     # Dependabot cannot sign off. Keyed on the authenticated PR author, not the commit email anyone can set.
