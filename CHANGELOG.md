@@ -4,9 +4,19 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-08
+
 ### Added
 
+- In-app source viewer: opening a search result shows the source in the library window at the cited page, with the passage highlighted. It handles PDFs, images, DOCX, Markdown, and text. If the file changed since it was indexed, the viewer says so and opens the page without a highlight.
 - Related documents: the library's detail pane lists up to 8 documents like the selected result, each with why ("Same folder · Shared keywords: indemnity, schedule"). Click one to open it. Documents indexed before this version are added in the background.
+
+### Changed
+
+- Return on a search result now opens the in-app viewer, and ⌥Return opens the file in its default app. Settings > General > **Open results in** picks which one Return uses. ⌘Return still shows the file in Finder.
+- Scanned PDFs and images become searchable page by page as OCR reads them, instead of only after the last page. Files modified in the last 7 days and files with tables go first.
+- OCR and ruled text PDFs now read two-column pages column by column, and each table row keeps its column headers (`header: value; header: value`).
+- After the upgrade, every PDF and image is indexed once more in the background, so existing documents get the new layout and viewer highlights.
 
 ## [0.1.5] - 2026-12-06
 
@@ -108,7 +118,9 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/skyoo2003/locite/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/skyoo2003/locite/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/skyoo2003/locite/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/skyoo2003/locite/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/skyoo2003/locite/compare/v0.1.1...v0.1.2

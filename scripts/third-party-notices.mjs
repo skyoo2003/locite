@@ -73,6 +73,8 @@ for (const f of [
 ]) {
   parts.push(`${"-".repeat(80)}\npdfjs-dist/${f}\n\n${read(join(pdfjs, f))}\n`);
 }
+// The legacy build, which the viewer loads, inlines core-js 3.51.0 (MIT) in pdf.mjs and its worker.
+parts.push(`${"-".repeat(80)}\ncore-js 3.51.0 (MIT)\n\n${read(join(root, "scripts", "npm-licenses", "core-js.txt"))}\n`);
 
 parts.push(`\n${rule}PDFium (libpdfium.dylib)\n${rule}`);
 const pdfium = join(tauri, "vendor", "pdfium");
