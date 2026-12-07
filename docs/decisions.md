@@ -946,7 +946,7 @@ All commands take ids, never paths, and return only data the window may already 
 - **Changes (week 10, UC-05).** `list_changes(since: Option<i64>, snapshot: Option<i64>) -> Vec<ChangeEvent>` with `ChangeEvent { docId, fileName, folderLabel, kind: "new" | "changed" | "deleted", at }`, newest first. The page groups by day in the user's time zone. `list_snapshots() -> Vec<Snapshot { id, at, documentCount }>` backs the toolbar picker. The `changed:7d` shortcut is a search chip and needs no command.
 - **Viewer (week 12, UC-02).** `open_viewer(chunkId)` pushes the reserved `viewer` route. `viewer_document(docId) -> { pageCount, staleSinceIndex: bool }` (stale drives the warning `Banner`), `render_page(docId, page, scale) -> PNG bytes` (no temp file, rule 4; the page is drawn on white in both themes), `page_hits(docId, query) -> Vec<{ page, bbox: [f32; 4] }>` for ⌘G / ⇧⌘G and the `--overlay-bbox` outline. Coordinates come from week 2's PDF extraction.
 - **.locitepack (week 11, UC-08).** `pack_preview(chunkIds) -> Vec<PackItem>`, then `export_pack(items: Vec<i64>, maskPii: bool, includeFileNames: bool, passphrase: String) -> Result<(), AppError>`. The passphrase moves into `Zeroizing` as it is deserialized (rule 6). The save panel opens in Rust, so the web page never sees the target path. Masking depends on `pii_guard` (week 9). The pack window gets its own capability with `read_pack(packId) -> Pack { title, note, items: Vec<PackItem> }` and nothing else.
-- **Related documents (week 12, UC-07).** `related(docId) -> Vec<SearchHit>`, the top documents by mean chunk vector. "Versions" moves from the file-name heuristic (ADR-028) to change history when `list_changes` exists.
+- **Related documents (week 12, UC-07).** (Superseded by ADR-055: `related_docs(docId, k) -> Vec<RelatedDoc>`, scored on four signals.) `related(docId) -> Vec<SearchHit>`, the top documents by mean chunk vector. "Versions" moves from the file-name heuristic (ADR-028) to change history when `list_changes` exists.
 
 ### Consequences
 
@@ -1937,6 +1937,33 @@ Opening a result handed the file to its default app, which lands on the page at 
 | Package | Version | License | Network use | Why |
 |---|---|---|---|---|
 | pdfjs-dist | 6.5.438 | Apache-2.0 (data: BSD-3-Clause CMaps and Foxit fonts, BSD-2-Clause OpenJPEG, BSD-3-Clause JBIG2) | None; data files from the app's own origin | Renders PDF pages and the text layer in the viewer |
+
+## ADR-055. Related documents: doc_terms profiles and a four-signal score
+
+- Date: 2026-12-07
+- Status: Accepted
+- Supersedes: the related-documents bullet of ADR-029
+
+### Context
+
+The library's detail pane should list documents related to the selected result, each with a reason a person can check ("Same folder · Shared keywords: indemnity, schedule"). ADR-029 planned `related(docId) -> Vec<SearchHit>` on the mean chunk vector alone, which gives no reason and computes the mean on every call. Keywords need a per-document term list, which the FTS index does not keep.
+
+### Decisions
+
+1. **One profile row per document, in the SQLCipher DB.** Migration 0010 adds `doc_terms(doc_id, terms, corpus, embedding)`: the top 20 terms as JSON `[[term, shown], ...]`, the chunk count the IDF was computed against, and the mean of the document's chunk vectors (NULL without chunks). The mean uses the same code as `Db::doc_vector` (`vector_store::mean_vector`). Terms are derived document content, so they live only in this table (rule 4) and are never logged (rule 5).
+2. **Keywords are TF-IDF over analyzer terms.** `storage::analyzer::analyze` over each chunk; whole words only, no stopwords, at least one letter, two or more chars, and three or more for a Latin word. Weight (1 + ln tf) × ln(1 + corpus / max(df, 1)), ties by term. `shown` is the first occurrence as written, lowercased, for a Latin word ("indemnities" for the stem "indemn"), otherwise the term.
+3. **IDF from chunk-level df.** `df` comes from `chunks_terms_vocab`, an `fts5vocab(chunks_terms, row)` table, by `WHERE term = ?`. That lookup is indexed: 500 lookups took 45, 66, and 78 ms (debug) at 1,000, 5,000, and 21,000 chunks, while a full vocabulary scan grew linearly (5, 19, 38 ms each). `df` counts the title column too, so a file-name word reads as a little more common than it is.
+4. **Written at indexing, rewritten as the library grows, never stale.** `replace_chunks`, `finish_ocr_page` (with chunks), and `upsert_document_chunks` delete the row in their transactions. The pipeline calls `refresh_doc_terms` after it writes a document's chunks or an OCR page; a failure is logged by doc id and indexing goes on. A refresh reads, computes with no connection held, then upserts in one statement only while the document's hash and its chunks' ids and hashes are what it read. Chunk count alone is not enough: an OCR page can replace a page's chunks with the same number of new ones under the same file hash.
+5. **Background backfill.** A `doc-terms` thread started with indexing refreshes up to 16 documents at a time that are indexed with no row, or whose row's `corpus × 2` is below today's chunk count, so documents indexed into a near-empty library get their IDF redone as it grows. It sleeps 30 s when there is nothing to do, while the index queue is paused, and after an error.
+6. **The score.** 0.6 × cosine of the mean vectors (clamped to [0, 1]) + 0.15 × same folder + 0.1 × date proximity (1 − |Δmtime| / 30 days, floored at 0) + 0.15 × Jaccard of the two top-20 term sets. "Same folder" means the same directory of the same registered folder, not merely the same registered folder. A document that scores 0 is left out. The reason lists up to 3 shared terms in the selected document's rank order, as the related document writes them.
+7. **IPC.** `related_docs(doc_id, k?) -> Vec<RelatedDoc>` (k 8 by default, clamped to 1..=50), main window only, in `spawn_blocking`. A document with no row yet is refreshed on the call. A gone or chunkless document, or one in a disabled folder, is `source_not_found`. Scoring is brute force over every profile.
+
+### Consequences
+
+- With 2,000 documents, `related_docs` takes 39 ms median in a debug build (5 runs, 39.1 to 47.4 ms). The read is about 28 ms, of which SQL is 2.5 ms and the rest decoding the JSON terms and vector blobs; scoring is about 10 ms. Past roughly 50,000 documents, prefilter candidates with a vec0 KNN on the mean vector (`shortcut:` in `rag/related.rs`).
+- Indexing analyzes each chunk's text twice, once for the keyword index and once for the profile.
+- Upgraded databases list nothing related until the backfill reaches the documents; the selected document itself is profiled on the call.
+- A term the FTS tokenizer folds differently (an accented Latin word) finds no df and reads as rare.
 
 ## ADR-056. RustSec advisories: a pull request fails only on what it adds
 

@@ -208,5 +208,6 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 		onKeyDown,
 		error,
 		status,
+		openMethod,
 	};
 }

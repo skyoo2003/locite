@@ -33,6 +33,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::preview_copy,
         commands::commit_copy,
         commands::expand_context,
+        commands::related_docs,
         commands::parse_filter,
         commands::suggest_filters,
         commands::changes_since,
@@ -294,6 +295,28 @@ fn start_indexing<R: Runtime>(
         }
     };
     let queue = Arc::new(queue);
+    let (bg_db, bg_queue) = (db.clone(), queue.clone());
+    // Writes the related-documents profiles that indexing did not (ADR-055), a few at a time.
+    let backfill = std::thread::Builder::new()
+        .name("doc-terms".into())
+        .spawn(move || loop {
+            let idle = std::time::Duration::from_secs(30);
+            if bg_queue.progress().paused {
+                std::thread::sleep(idle);
+                continue;
+            }
+            match bg_db.refresh_stale_doc_terms(16) {
+                Ok(0) => std::thread::sleep(idle),
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "document profile backfill failed");
+                    std::thread::sleep(idle);
+                }
+            }
+        });
+    if let Err(e) = backfill {
+        tracing::warn!(error = %e, "document profile backfill did not start");
+    }
     use ingest::scheduler::{self, Scheduler, SCHEDULE_EVENT};
     let (q, emitter) = (queue.clone(), app.clone());
     let scheduler = match Scheduler::start(
@@ -493,6 +516,7 @@ mod tests {
             "open_source",
             "source_view",
             "read_source_bytes",
+            "related_docs",
             "get_open_method",
             "preview_copy",
             "commit_copy",
@@ -538,6 +562,7 @@ mod tests {
             "set_open_method",
             "source_view",
             "read_source_bytes",
+            "related_docs",
             "set_accent",
             "set_text_size",
             "dismiss_sponsor_banner",
@@ -631,6 +656,7 @@ mod tests {
             "get_open_method",
             "source_view",
             "read_source_bytes",
+            "related_docs",
             "expand_context",
             "check_for_update",
             "install_update",
@@ -717,6 +743,9 @@ mod tests {
             serde_json::json!({ "chunkIds": [1], "maskPii": true, "includeFileNames": false }),
         );
         let err = invoke_with(&main, "pack_preview", preview).expect_err("no chunk 1");
+        assert_eq!(err["code"], "source_not_found", "got {err}");
+        let doc = tauri::ipc::InvokeBody::Json(serde_json::json!({ "docId": 1 }));
+        let err = invoke_with(&main, "related_docs", doc).expect_err("no document 1");
         assert_eq!(err["code"], "source_not_found", "got {err}");
         for window in [&quick, &main] {
             let err = invoke_with(window, "expand_context", chunk()).expect_err("no chunk 1");
@@ -1271,6 +1300,59 @@ mod tests {
         too_large(&root.join("plan.md"));
         let err = view(&main, chunk).expect_err("over the cap");
         assert_eq!(err["code"], "source_too_large", "got {err}");
+    }
+
+    #[test]
+    fn related_docs_profiles_an_older_document_and_lists_its_neighbour() {
+        let (app, _db_dir, _dir, _root) = indexed_app_with(
+            &ingest::parser::ParserRegistry::new(),
+            &[
+                ("a.txt", b"The indemnity schedule covers the vendor."),
+                ("b.txt", b"An indemnity schedule for the landlord."),
+            ],
+        );
+        let main = window(&app, "main");
+        // As if indexed before profiles existed: the subject's row is written on the call.
+        sql(&app, "DELETE FROM doc_terms");
+        let doc: i64 = app
+            .state::<Arc<storage::db::Db>>()
+            .read(|c| {
+                c.query_row(
+                    "SELECT id FROM documents WHERE rel_path = 'a.txt'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        let ask = |doc: i64| {
+            let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "docId": doc, "k": 0 }));
+            invoke_with(&main, "related_docs", body)
+        };
+        // b.txt has no row yet, so nothing is related so far.
+        let got = ask(doc)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(got, serde_json::json!([]));
+        app.state::<Arc<storage::db::Db>>()
+            .refresh_stale_doc_terms(16)
+            .unwrap();
+        let got = ask(doc)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(got.as_array().unwrap().len(), 1, "k is at least 1: {got}");
+        assert_eq!(got[0]["fileName"], "b.txt");
+        assert_eq!(got[0]["sameFolder"], true);
+        assert_eq!(
+            got[0]["sharedTerms"],
+            serde_json::json!(["indemnity", "schedule"])
+        );
+        sql(&app, "UPDATE folders SET enabled = 0");
+        assert_eq!(
+            ask(doc).expect_err("folder off")["code"],
+            "source_not_found"
+        );
     }
 
     #[test]

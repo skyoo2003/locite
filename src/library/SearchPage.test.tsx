@@ -42,7 +42,7 @@ it("selects, shows versions, reads in context, and cites from the search field",
 	await user.keyboard("budget");
 	const options = await screen.findAllByRole("option", {}, { timeout: 2000 });
 	const count = options.length;
-	expect(within(detail()).getByRole("heading").textContent).toBe(
+	expect(within(detail()).getByRole("heading", { level: 2 }).textContent).toBe(
 		"2026 budget plan.pdf",
 	);
 	expect(options[0]?.textContent).toContain("Versions1");
@@ -88,9 +88,9 @@ it("sorts by date and keeps the selected hit", async () => {
 	await user.keyboard("budget");
 	await screen.findAllByRole("option", {}, { timeout: 2000 });
 	await user.keyboard("{ArrowDown}");
-	const picked = within(detail()).getByRole("heading").textContent;
+	const picked = within(detail()).getByRole("heading", { level: 2 }).textContent;
 	await user.click(screen.getByRole("radio", { name: "Date" }));
-	expect(within(detail()).getByRole("heading").textContent).toBe(picked);
+	expect(within(detail()).getByRole("heading", { level: 2 }).textContent).toBe(picked);
 	const dates = screen
 		.getAllByRole("option")
 		.map((o) => Date.parse(o.querySelector(".hit-date")?.textContent ?? ""));

@@ -245,7 +245,19 @@ pub fn finish_page(
     parsed: &ParsedPage,
     embeddings: &[Vec<f32>],
 ) -> Result<bool, PipelineError> {
-    Ok(db.finish_ocr_page(&parsed.page, &parsed.chunks, embeddings, parsed.has_tables)?)
+    let stored = db.finish_ocr_page(&parsed.page, &parsed.chunks, embeddings, parsed.has_tables)?;
+    if stored && !parsed.chunks.is_empty() {
+        refresh_terms(db, parsed.page.doc_id);
+    }
+    Ok(stored)
+}
+
+/// Rewrites the document's related-documents profile. A failure leaves the row missing, which
+/// the background backfill retries, so indexing goes on.
+fn refresh_terms(db: &Db, doc: DocId) {
+    if let Err(e) = db.refresh_doc_terms(doc) {
+        tracing::warn!(doc_id = doc.0, error = %e, "document profile not refreshed");
+    }
 }
 
 /// Takes a page whose OCR failed off the queue; the page keeps its text layer.
@@ -277,6 +289,7 @@ pub fn commit(db: &Db, parsed: Parsed, embeddings: &[Vec<f32>]) -> Result<Commit
         &parsed.chunks,
         embeddings,
     )?;
+    refresh_terms(db, parsed.doc_id);
     Ok(Commit::Done(Outcome {
         doc_id: parsed.doc_id,
         change: parsed.change,
@@ -477,6 +490,8 @@ mod tests {
             ),
             1
         );
+        // The related-documents profile is written with the chunks.
+        assert_eq!(count(&db, "SELECT count(*) FROM doc_terms"), 1);
 
         // Only the mtime changes. The file is skipped, and the new stat is stored so the next
         // run skips hashing.

@@ -9,12 +9,14 @@ import {
 	splitExtension,
 } from "../components/SearchResultCard";
 import { t } from "../i18n";
+import type { OpenMethod } from "../ipc/OpenMethod";
 import type { SearchHit } from "../ipc/SearchHit";
 import { Button } from "../ui/Button";
 import { Popover } from "../ui/Popover";
 import { SourceChip } from "../ui/SourceChip";
 import { Text } from "../ui/Text";
 import type { HitCommand } from "../searchCommands";
+import { RelatedDocs } from "./RelatedDocs";
 import { hitFolder } from "./resultList";
 
 type Props = {
@@ -25,6 +27,8 @@ type Props = {
 	onCopy(): void;
 	/** Its preview opens from the Copy button. */
 	guard: CopyGuard;
+	/** Where a related document opens. */
+	openMethod: OpenMethod;
 };
 
 const kind = (fileName: string) => {
@@ -35,7 +39,14 @@ const kind = (fileName: string) => {
 };
 
 /** The selected hit: file header, its chip, the passage in context, and what to do with it. */
-export function SearchDetail({ hit, index, act, onCopy, guard }: Props) {
+export function SearchDetail({
+	hit,
+	index,
+	act,
+	onCopy,
+	guard,
+	openMethod,
+}: Props) {
 	const date = hitDate(hit);
 	return (
 		<section className="search-detail" aria-label={t("detail.label")}>
@@ -108,6 +119,7 @@ export function SearchDetail({ hit, index, act, onCopy, guard }: Props) {
 				className="search-detail-text text text-reading"
 				label={t("detail.context")}
 			/>
+			<RelatedDocs docId={hit.docId} openMethod={openMethod} />
 		</section>
 	);
 }

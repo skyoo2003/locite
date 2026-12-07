@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Related documents: the library's detail pane lists up to 8 documents like the selected result, each with why ("Same folder · Shared keywords: indemnity, schedule"). Click one to open it. Documents indexed before this version are added in the background.
+
 ## [0.1.5] - 2026-12-06
 
 ### Added

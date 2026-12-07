@@ -6,6 +6,7 @@ import type { ConflictFlag } from "../../ipc/ConflictFlag";
 import type { ConflictSide } from "../../ipc/ConflictSide";
 import type { ExpandedContext } from "../../ipc/ExpandedContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
+import type { RelatedDoc } from "../../ipc/RelatedDoc";
 import type { DocChange } from "../../ipc/DocChange";
 import type { SearchHit } from "../../ipc/SearchHit";
 import type { SearchResults } from "../../ipc/SearchResults";
@@ -416,6 +417,36 @@ export function contextFixture(
 		before: level,
 		after: level,
 	};
+}
+
+const dirOf = (d: Doc) => d.relPath.slice(0, d.relPath.lastIndexOf("/"));
+const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{5,}/gu));
+
+/** A stand-in for `related_docs`: the three documents of the same folder label closest to it, the
+ * same directory first, then by date. Shared keywords are the long words both snippets hold. */
+export function relatedFixture(docId: number): RelatedDoc[] {
+	const doc = DOCUMENTS.find((d) => d.docId === docId);
+	if (!doc) return [];
+	const mine = words(doc.snippet);
+	const gap = (d: Doc) => Math.abs((d.modified ?? 0) - (doc.modified ?? 0));
+	return DOCUMENTS.filter(
+		(d) => d.docId !== docId && d.folderLabel === doc.folderLabel,
+	)
+		.sort(
+			(a, b) =>
+				Number(dirOf(b) === dirOf(doc)) - Number(dirOf(a) === dirOf(doc)) ||
+				gap(a) - gap(b),
+		)
+		.slice(0, 3)
+		.map((d, i) => ({
+			docId: d.docId,
+			chunkId: d.docId * 10,
+			fileName: d.fileName,
+			modified: d.modified,
+			score: 0.8 - i / 10,
+			sameFolder: dirOf(d) === dirOf(doc),
+			sharedTerms: [...words(d.snippet)].filter((w) => mine.has(w)).slice(0, 3),
+		}));
 }
 
 /** The change history relative to now, so "Past 7 days" always holds the first four. */
