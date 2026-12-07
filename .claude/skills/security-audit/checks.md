@@ -1,6 +1,6 @@
 # Review checks
 
-Shared by `weekly-audit` and `review-pr`. Each section lists what to look for in the diff and where it usually hides.
+Shared by `security-audit` and `review-pr`. Each section lists what to look for in the diff and where it usually hides.
 
 ## Absolute rules
 

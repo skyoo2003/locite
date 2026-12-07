@@ -22,7 +22,7 @@ CI already runs brand, SPDX, workflow, net-usage, npm and crate licenses, adviso
 
 ## 2. Blocking items
 
-Apply every section of [../weekly-audit/checks.md](../weekly-audit/checks.md) to the diff. Also check:
+Apply every section of [../security-audit/checks.md](../security-audit/checks.md) to the diff. Also check:
 
 - DCO: every commit in `commits` has a `Signed-off-by` matching its author.
 - New `.rs`, `.ts`, `.tsx`, `.sh`, `.mjs` files start with `SPDX-License-Identifier: GPL-3.0-or-later`.
