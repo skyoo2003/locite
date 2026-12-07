@@ -18,7 +18,7 @@
 	height: var(--switch-h);
 	padding: 0;
 	border: 0;
-	border-radius: calc(var(--switch-h) / 2);
+	border-radius: var(--radius-pill);
 	background: var(--border-subtle);
 	transition: background-color var(--duration-fast) var(--ease-out);
 }
@@ -50,7 +50,7 @@
 	left: 2px;
 	width: calc(var(--switch-h) - 4px);
 	height: calc(var(--switch-h) - 4px);
-	border-radius: 50%;
+	border-radius: var(--radius-pill);
 	background: var(--fg-on-accent);
 	box-shadow: 0 0 0 0.5px var(--border-strong);
 	transition: transform var(--duration-fast) var(--ease-out);

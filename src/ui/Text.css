@@ -8,11 +8,13 @@
 	font-size: var(--text-large-title-size);
 	line-height: var(--text-large-title-line);
 	font-weight: var(--text-large-title-weight);
+	letter-spacing: var(--tracking-tight);
 }
 .text-title1 {
 	font-size: var(--text-title1-size);
 	line-height: var(--text-title1-line);
 	font-weight: var(--text-title1-weight);
+	letter-spacing: var(--tracking-tight);
 }
 .text-title2 {
 	font-size: var(--text-title2-size);
