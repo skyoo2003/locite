@@ -18,12 +18,12 @@ description: Model-check Locite's Air-Gap promise (no request leaves while Air-G
 
 ## Does my change touch this?
 
-Covered code, last confirmed against the model at commit **`16cba8a`**:
+Covered code, last confirmed against the model at commit **`6357a8a`**:
 
 | Model action | Code |
 | --- | --- |
-| `ToggleStart` / `ToggleWrite` / `ToggleWriteFails` / `ToggleStore` | `src-tauri/src/security/airgap.rs` `AirGapGuard::set_enabled` (persist, then `on.send_replace`), called from `src-tauri/src/commands.rs` `apply_air_gap` by `set_air_gap` |
-| `LiftStart` / `LiftRestore` / `LiftDrain` | `AirGapGuard::lift` (count + 1, memory OFF, nothing saved) and `Lift::drop` (count - 1; the last one sets memory to the saved row, then drains like an ON toggle), both under the `toggle` Mutex, which holds the count. `commands::lifted` wraps `download_model`, `check_for_update`, and `install_update` in one. The `Lifts` constant lets two overlap. |
+| `ToggleStart` / `ToggleWrite` / `ToggleWriteFails` / `ToggleStore` | `src-tauri/src/security/airgap.rs` `AirGapGuard::set_enabled` (persist, then `on.send_replace`), called from `src-tauri/src/commands.rs` `apply_air_gap` by `set_air_gap` and by the quick-search palette command `AirGapOn` (ON only) |
+| `LiftStart` / `LiftRestore` / `LiftDrain` | `AirGapGuard::lift` (count + 1, memory OFF, nothing saved) and `Lift::drop` (count - 1; the last one sets memory to the saved row through `AirGapGuard::saved_on`, then drains like an ON toggle), both under the `toggle` Mutex, which holds the count. `commands::lifted` wraps `download_model`, `check_for_update`, and `install_update` in one. The `Lifts` constant lets two overlap. |
 | `ToggleDrain` | `AirGapGuard::set_enabled` with `on = true`: waits on `drained` until `in_flight` is 0, then returns |
 | `ToggleWrite` is one atomic step | `src-tauri/src/storage/db.rs` `Db::set_setting`: one upsert under the `writer` Mutex |
 | `RequestCheck` | `src-tauri/src/net.rs` `Client::get`: `self.guard.begin(purpose, host, hop)?`, which counts the request in `in_flight`, then calls `check`. Each redirect hop is another `RequestCheck`, after the previous hop's `InFlight` is dropped. |
@@ -37,7 +37,7 @@ Covered code, last confirmed against the model at commit **`16cba8a`**:
 To see whether a change touches covered code:
 
 ```sh
-git diff 16cba8a -- src-tauri/src/security/airgap.rs src-tauri/src/net.rs src-tauri/src/commands.rs src-tauri/src/lib.rs src-tauri/src/storage/db.rs
+git diff 6357a8a -- src-tauri/src/security/airgap.rs src-tauri/src/net.rs src-tauri/src/commands.rs src-tauri/src/lib.rs src-tauri/src/storage/db.rs
 ```
 
 Look for these changes in the diff: a new caller of `set_enabled`, `begin`, or `Client::get`, a change to the order inside any of them, a request path that skips the `turned_on` race, a new cache of the mode, or a new way to read the setting at startup. A change elsewhere in those files, such as a new table in `db.rs`, does not need a model change.
@@ -45,14 +45,14 @@ Look for these changes in the diff: a new caller of `set_enabled`, `begin`, or `
 ## Run
 
 ```sh
-tests/airgap/run.sh        # about 6 s; -v also prints each counterexample
+tests/airgap/run.sh        # about 10 s; -v also prints each counterexample
 ```
 
 It needs Java 11 or later. The first run downloads `tla2tools.jar` v1.7.4 into `~/.cache/locite-tla/` and checks its SHA-256. The script checks each invariant separately on `AirGap.cfg`.
 
-Bounds: 3 toggles with any ON/OFF values, one download lift per launch, 2 requests, 2 relaunches, and any starting row (`none`, `"0"`, `"1"`). Each row of output is `PASS` or `FAIL`, followed by `ok` when it matches the `EXPECTED` table in `run.sh`. Exit code 0 means everything matched.
+Bounds: 3 toggles with any ON/OFF values, 2 overlapping lifts per launch, 2 requests, 2 relaunches, and any starting row (`none`, `"0"`, `"1"`). Each row of output is `PASS` or `FAIL`, followed by `ok` when it matches the `EXPECTED` table in `run.sh`. Exit code 0 means everything matched.
 
-Read each result with the pstack `/statechart` skill. A violation comes out as its shortest path in plain words, and a pass comes out as a chart. If its TLC install fails, give it the jar that `run.sh` downloaded through its `TLA2TOOLS` and `JAVA` environment variables. The model has about 118k states, which is over the chart budget, so expect bug paths only. To get a full chart, run it on a copy of the config with smaller bounds.
+Read each result with the pstack `/statechart` skill. A violation comes out as its shortest path in plain words, and a pass comes out as a chart. If its TLC install fails, give it the jar that `run.sh` downloaded through its `TLA2TOOLS` and `JAVA` environment variables. The model has about 453k states, which is over the chart budget, so expect bug paths only. To get a full chart, run it on a copy of the config with smaller bounds.
 
 ## Fixed findings
 
@@ -86,7 +86,8 @@ When a row reads `UNEXPECTED`:
 - Host and scheme checks, and the purpose-to-host table. Unit tests cover them (`check_matrix`, `each_purpose_redirects_only_to_its_own_cdn_host`, and `blocked_requests_never_reach_reqwest`).
 - Whether content, queries, or paths ever reach a request body (absolute rule 1).
 - Network calls that bypass `net::Client`, including tauri-plugin-updater's own client. `scripts/check-net-usage.sh` covers them textually.
+- Whether a link opens the browser or shows a QR code. `desktop::air_gap_on` reads the saved row through `saved_on`, not the guard, and the browser is not `net::Client`. `a_link_shows_its_qr_code_while_a_download_lifts_air_gap` in `commands.rs` tests it.
 - A failed `AirGapGuard::load` at startup. Setup aborts, so no requests happen.
 - SQLite durability itself. The model assumes that a committed write survives a crash.
-- Bounds beyond 3 toggles, 2 requests, and 2 relaunches. A redirect chain counts one request per hop.
+- Bounds beyond 3 toggles, 2 lifts, 2 requests, and 2 relaunches. A redirect chain counts one request per hop.
 - Liveness, meaning that ON cancels a body instead of waiting for it to finish. `turning_air_gap_on_stops_a_download_mid_body` in `rag/models.rs` tests it.
