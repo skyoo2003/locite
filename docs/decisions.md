@@ -1950,7 +1950,7 @@ On 2026-12-06 RustSec published RUSTSEC-2026-0649 and RUSTSEC-2026-0650 against 
 ### Decisions
 
 1. **Advisories leave `ci.yml`.** The `deny` job runs `check bans licenses sources`, which depend only on the commit. The `audit` job is removed.
-2. **`advisories.yml` runs `scripts/check-advisories.sh`** with cargo-deny (0.22.1, the version cargo-deny-action bundles) and cargo-audit, on pull requests, pushes to main, a daily schedule, and by hand.
+2. **`advisories.yml` runs `scripts/check-advisories.sh`** with cargo-deny (the version cargo-deny-action bundles, 0.22.2 since its v2.1.5) and cargo-audit, on pull requests, pushes to main, a daily schedule, and by hand.
 3. **A pull request fails only on advisories it adds.** The script checks the merge commit, then the base commit in a second worktree, against the database the first run fetched (`cargo deny --offline`, `cargo audit --no-fetch`). It fails on an advisory ID, or a cargo-deny error code, that the head has and the base lacks. One both have prints a warning. A tool that exits non-zero without naming an advisory fails the job, so a broken check never reads as "nothing new".
 4. **Main and the daily run fail on any advisory.** A newly published advisory against a crate already on main turns these runs red, and the fix is one pull request that updates `Cargo.lock`.
 

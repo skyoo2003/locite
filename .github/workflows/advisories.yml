@@ -30,6 +30,6 @@ jobs:
       # cargo-deny matches the version in ci.yml's cargo-deny-action, so both read deny.toml the same way.
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
-          tool: cargo-deny@0.22.1,cargo-audit
+          tool: cargo-deny@0.22.2,cargo-audit
       - run: rustup toolchain install
       - run: bash scripts/check-advisories.sh ${{ github.event.pull_request.base.sha }}
