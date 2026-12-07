@@ -54,7 +54,7 @@ brew install --cask skyoo2003/tap/locite
 | 后续计划 | [docs/roadmap.md](docs/roadmap.md) |
 | 各版本的变更 | [CHANGELOG.md](CHANGELOG.md) |
 | 架构决策记录（ADR） | [docs/decisions.md](docs/decisions.md) |
-| 搜索质量与性能 | [eval/README.md](eval/README.md)、[docs/benchmarks.md](docs/benchmarks.md) |
+| 搜索质量与性能 | [evals/README.md](evals/README.md)、[docs/benchmarks.md](docs/benchmarks.md) |
 | 角色、决策和发布流程 | [GOVERNANCE.md](GOVERNANCE.md) |
 | 报告安全漏洞 | [SECURITY.md](SECURITY.md) |
 

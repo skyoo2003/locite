@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let r = CrossEncoderReranker::load(&models, &id)?;
         Box::new(move |q, p| Ok(r.score(q, p)?))
     };
-    let text = std::fs::read_to_string(Path::new(ROOT).join("eval/corpus/gpl-3.0.txt"))?;
+    let text = std::fs::read_to_string(Path::new(ROOT).join("evals/corpus/gpl-3.0.txt"))?;
     let words: Vec<&str> = text.split_whitespace().collect();
     let query = "Can I distribute modified versions of the program?";
     score(query, &["warm up".to_string()])?;

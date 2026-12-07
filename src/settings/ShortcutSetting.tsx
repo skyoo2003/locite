@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { invoke } from "@tauri-apps/api/core";
 import { type KeyboardEvent, useEffect, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import { Group, Row } from "../settings/Form";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import type { AppError } from "../ipc/AppError";
 import type { Settings } from "../ipc/Settings";
-import { formatShortcut, shortcutFromKey } from "../shortcut";
+import { formatShortcut, shortcutFromKey } from "../lib/shortcut";
 
 function errorText(e: unknown, shortcut: string): string {
   const keys = formatShortcut(shortcut);

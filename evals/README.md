@@ -6,16 +6,16 @@ The Korean set indexes the Korean statutes and the English corpus together, beca
 
 ```sh
 cargo run --release --example eval -- --model multilingual-e5-small \
-  ../eval/ko/queries.jsonl ../eval/ko/corpus ../eval/corpus
+  ../evals/ko/queries.jsonl ../evals/ko/corpus ../evals/corpus
 ```
 
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
 ```sh
 cargo run --release --example eval -- --model multilingual-e5-small \
-  ../eval/ja/queries.jsonl ../eval/ja/corpus ../eval/zh/corpus
+  ../evals/ja/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
 cargo run --release --example eval -- --model multilingual-e5-small \
-  ../eval/zh/queries.jsonl ../eval/ja/corpus ../eval/zh/corpus
+  ../evals/zh/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
 ```
 
 `--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Reranker weights go in `models/{id}/` like the embedding models.

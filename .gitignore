@@ -4,7 +4,4 @@ dist
 # Model weights: scripts/fetch-models.sh downloads them; only models/catalog.json is tracked.
 models/*/
 !models/licenses/
-ui-snapshots/
-ui-snapshots-before/
-ui-demo/
-ui-snap-diff/
+out/

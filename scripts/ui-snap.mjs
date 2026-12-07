@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Photographs every UI harness state (src/dev/scenarios.ts) in WebKit, the engine behind WKWebView:
-// ui-snapshots/{screen}/{state}-{theme}-{lang}.png. An argument keeps only names that start with it,
+// out/ui-snapshots/{screen}/{state}-{theme}-{lang}.png. An argument keeps only names that start with it,
 // for example `pnpm ui:snap quick-search/results`. Time, randomness, caret, and animations are frozen.
-//   --check   photographs the BASELINES and compares each with ui-baselines/ (committed). Writes
-//             {name}.png, {name}-baseline.png, and {name}-diff.png to ui-snap-diff/ for each that
+//   --check   photographs the BASELINES and compares each with tests/ui-baselines/ (committed). Writes
+//             {name}.png, {name}-baseline.png, and {name}-diff.png to out/ui-snap-diff/ for each that
 //             differs, and exits non-zero. CI runs this.
-//   --update  rewrites ui-baselines/ from the BASELINES. Use it to accept an intended change.
+//   --update  rewrites tests/ui-baselines/ from the BASELINES. Use it to accept an intended change.
 //   --landing photographs LANDING at 2x into site/assets/screens/ for the landing page.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -36,7 +36,7 @@ const MAX_RATIO = 0.0002;
 const flag = process.argv.find((a) => a.startsWith("--"));
 const only = process.argv.find((a) => !a.startsWith("--") && a !== process.argv[0] && a !== process.argv[1]) ?? "";
 const root = new URL("../", import.meta.url).pathname;
-const out = `${root}${{ "--check": "ui-snap-diff/current/", "--update": "ui-baselines/", "--landing": "site/assets/screens/" }[flag] ?? "ui-snapshots/"}`;
+const out = `${root}${{ "--check": "out/ui-snap-diff/current/", "--update": "tests/ui-baselines/", "--landing": "site/assets/screens/" }[flag] ?? "out/ui-snapshots/"}`;
 const list = { "--check": BASELINES, "--update": BASELINES, "--landing": LANDING }[flag];
 
 const { base, browser, close } = await openHarness();
@@ -66,7 +66,7 @@ try {
     .evaluateAll((as) => as.map((a) => ({ name: a.dataset.scenario, href: a.getAttribute("href") })));
   const todo = shots.filter((s) => (list ? list.includes(s.name) : s.name.startsWith(only)));
   if (list && todo.length !== list.length) throw new Error(`missing harness states: ${list.filter((n) => !todo.some((s) => s.name === n))}`);
-  if (flag === "--check") rmSync(`${root}ui-snap-diff`, { recursive: true, force: true });
+  if (flag === "--check") rmSync(`${root}out/ui-snap-diff`, { recursive: true, force: true });
   if (todo.length === 0) throw new Error(`no harness state starts with "${only}"`);
 
   for (const { name, href } of todo) {
@@ -90,14 +90,14 @@ try {
   if (flag === "--check") {
     for (const { name } of todo) {
       if (failures.some((f) => f.startsWith(`${name}:`))) continue;
-      const baseline = `${root}ui-baselines/${name}.png`;
+      const baseline = `${root}tests/ui-baselines/${name}.png`;
       const current = `${out}${name}.png`;
       const d = await diff(page, readFileSync(baseline, { encoding: "base64" }), readFileSync(current, { encoding: "base64" }));
       const verdict = d.ratio < MAX_RATIO && d.sameSize;
       console.log(`${verdict ? "same" : "DIFFERS"} ${name}: ${(d.ratio * 100).toFixed(3)}% of pixels${d.sameSize ? "" : ", other size"}`);
       if (verdict) continue;
-      failures.push(`${name}: differs from ui-baselines/ (pnpm ui:snap --update accepts it)`);
-      const dest = `${root}ui-snap-diff/${name}`;
+      failures.push(`${name}: differs from tests/ui-baselines/ (pnpm ui:snap --update accepts it)`);
+      const dest = `${root}out/ui-snap-diff/${name}`;
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(`${dest}.png`, readFileSync(current));
       writeFileSync(`${dest}-baseline.png`, readFileSync(baseline));

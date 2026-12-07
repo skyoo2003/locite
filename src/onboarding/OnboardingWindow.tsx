@@ -15,8 +15,8 @@ import {
 import { APP_NAME } from "../brand";
 import { type Qr, QrLink } from "../components/QrLink";
 import { SearchResultCard } from "../components/SearchResultCard";
-import { addError } from "../folders";
-import { t } from "../i18n";
+import { addError } from "../lib/folders";
+import { t } from "../lib/i18n";
 import type { AddedFolder } from "../ipc/AddedFolder";
 import type { AppError } from "../ipc/AppError";
 import type { DownloadProgress } from "../ipc/DownloadProgress";
@@ -36,9 +36,9 @@ import {
 	MODEL_PROGRESS_EVENT,
 	modelErrorText,
 	percent,
-} from "../models";
-import { createSearcher, type SearchUpdate } from "../search";
-import { formatShortcut, shortcutFromKey } from "../shortcut";
+} from "../lib/models";
+import { createSearcher, type SearchUpdate } from "../lib/search";
+import { formatShortcut, shortcutFromKey } from "../lib/shortcut";
 import { Alert } from "../ui/Alert";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";

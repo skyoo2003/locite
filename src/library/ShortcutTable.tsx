@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The app's keyboard shortcuts, shown in Help › Keyboard Shortcuts (⌘/) and Settings › Shortcuts.
 // The rows come from src/ui/shortcuts.ts, which the menu bar also uses (src-tauri/src/shortcuts.rs).
-import { type MessageKey, t } from "../i18n";
+import { type MessageKey, t } from "../lib/i18n";
 import { accelKeys, KeyboardShortcut } from "../ui/KeyboardShortcut";
 import { SHORTCUTS } from "../ui/shortcuts";
 

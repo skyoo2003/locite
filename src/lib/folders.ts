@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { APP_NAME } from "./brand";
+import { APP_NAME } from "../brand";
 import { t } from "./i18n";
-import type { AppError } from "./ipc/AppError";
+import type { AppError } from "../ipc/AppError";
 
 /** What to say when adding a folder fails, by picker or by drop. */
 export function addError(e: unknown): string {

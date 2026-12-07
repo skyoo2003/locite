@@ -4,7 +4,7 @@
 
 - Date: 2026-11-22
 - Status: Accepted
-- Evidence: `spikes/sqlcipher_vec/` (throwaway spike, not product code)
+- Evidence: `spikes/sqlcipher_vec/` at commit `56a028150921` (throwaway spike, not product code, removed since; `git checkout 56a028150921 -- spikes/` restores it)
 
 ### Decision
 
@@ -306,7 +306,7 @@ PDFium wins because one engine gives char bounds, rendering, and path objects, a
 
 ### PDFium binary
 
-- `scripts/fetch-pdfium.sh` downloads `pdfium-mac-univ.tgz` from release `chromium/8125` (SHA-256 `0cf06803b9a4acc489fc967a1b05990622ca1cf41fa027ff9cc89eeab9b19279`) into `src-tauri/vendor/pdfium/` (git-ignored). It is developer and CI tooling, like `verification/airgap/run.sh`. The app never downloads it.
+- `scripts/fetch-pdfium.sh` downloads `pdfium-mac-univ.tgz` from release `chromium/8125` (SHA-256 `0cf06803b9a4acc489fc967a1b05990622ca1cf41fa027ff9cc89eeab9b19279`) into `src-tauri/vendor/pdfium/` (git-ignored). It is developer and CI tooling, like `tests/airgap/run.sh`. The app never downloads it.
 - `tauri.conf.json` bundles `lib/libpdfium.dylib` as a macOS framework and its license files as resources. tauri-build copies both at build time, so `cargo build` fails until the script has run.
 - Licenses in the archive: the package itself is MIT (Benoit Blanchon); PDFium is BSD-3-Clause plus Apache-2.0; bundled third-party code is abseil, highway (Apache-2.0), AGG 2.3 (permissive notice), dragonbox (Apache-2.0 with LLVM exception, or Boost 1.0), fast_float and simdutf (MIT), FreeType (FreeType License), HarfBuzz (Old MIT), ICU (Unicode-3.0), Little CMS (MIT), libjpeg-turbo (IJG plus BSD-3-Clause), OpenJPEG (BSD-2-Clause), libpng (PNG Reference Library License v2), LLVM libc (Apache-2.0 with LLVM exception), and zlib (Zlib). All are compatible with GPL-3.0-only. The FreeType License asks for credit in the documentation, which the bundled license files provide.
 
@@ -354,7 +354,7 @@ PDFium wins because one engine gives char bounds, rendering, and path objects, a
 
 ### Context
 
-The TLA+ model (`verification/airgap/`) found that `Client::get` checked the mode once, before `send().await`. A request that passed while Air-Gap was OFF could still go out after `set_air_gap(true)` returned Ok. It also found that overlapping `set_enabled` calls could leave memory ON and the DB row `"0"`, so a relaunch came up OFF. Only the sync command kept that second race from happening.
+The TLA+ model (`tests/airgap/`) found that `Client::get` checked the mode once, before `send().await`. A request that passed while Air-Gap was OFF could still go out after `set_air_gap(true)` returned Ok. It also found that overlapping `set_enabled` calls could leave memory ON and the DB row `"0"`, so a relaunch came up OFF. Only the sync command kept that second race from happening.
 
 ### Decision
 
@@ -435,7 +435,7 @@ The TLA+ model (`verification/airgap/`) found that `Client::get` checked the mod
 
 - Date: 2026-11-23
 - Status: Accepted
-- Evidence: `spikes/embed_bench/` (throwaway spike, not product code). The task asked for this record as ADR-003, but that number is taken (storage, keychain), so it is ADR-013.
+- Evidence: `spikes/embed_bench/` at commit `56a028150921` (throwaway spike, not product code, removed since; `git checkout 56a028150921 -- spikes/` restores it). The task asked for this record as ADR-003, but that number is taken (storage, keychain), so it is ADR-013.
 
 ### Decision
 
@@ -449,7 +449,7 @@ The TLA+ model (`verification/airgap/`) found that `Client::get` checked the mod
 
 ### Comparison
 
-Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml -- models` on an Apple M4 (10 cores, 16 GB). **No M1 was available, so M1 times are not measured.** Each run embeds 1,000 synthetic English chunks of about 1,600 chars, the chunker's 400-token target, in batches of 32. There is one warm-up batch, then 3 runs.
+Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml -- models` (the spike at `56a028150921`) on an Apple M4 (10 cores, 16 GB). **No M1 was available, so M1 times are not measured.** Each run embeds 1,000 synthetic English chunks of about 1,600 chars, the chunker's 400-token target, in batches of 32. There is one warm-up batch, then 3 runs.
 
 | Model | License | Dim | `model.safetensors` | Tokens per chunk | 1,000 chunks, CPU + Accelerate (3 runs) | CPU, no Accelerate | Retrieval check R@1 / MRR | Termination: related / unrelated cosine |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -630,7 +630,7 @@ Run-to-run spread was below 1% for every number (stddev at most 2 t/s on pp, 0.3
 
 ### Not measured
 
-- Answer quality and how well each model follows citations. That needs the synthesizer and an eval in the style of `eval/`. Rerun this table against that eval before shipping.
+- Answer quality and how well each model follows citations. That needs the synthesizer and an eval in the style of `evals/`. Rerun this table against that eval before shipping.
 - A real 8 GB machine, and a llama.cpp binding inside the app (its crate and license go in a new ADR).
 
 ## ADR-019. Index scheduler
@@ -748,7 +748,7 @@ Design sessions need to see every screen and state without the Rust backend, a r
 - `src/dev/mockIpc.ts` answers every command and event the frontend uses from fixtures in `src/dev/fixtures/` (30 synthetic documents, invented text only). Its `Commands` and `Events` maps use the ts-rs types in `src/ipc/`, so `pnpm typecheck` fails when a contract changes. It uses `@tauri-apps/api/mocks`, already a dependency.
 - `src/dev/scenarios.ts` lists every screen × state as a fixture change plus user steps. `/__harness` lists them. `/__harness?screen=&state=&theme=&lang=` shows one in an iframe the size of the real window, and the iframe's `color-scheme` sets `prefers-color-scheme` inside it.
 - The `mock-ipc` Vite plugin injects `src/dev/boot.tsx` before `main.tsx` only on the dev server (`apply: "serve"`) with `VITE_MOCK_IPC=1`. Production code does not import `src/dev`. CI fails if `dist/` contains the mock's marker.
-- `pnpm ui:snap` (`scripts/ui-snap.mjs`) starts the dev server and photographs each state with Playwright's WebKit, the engine behind WKWebView, into `ui-snapshots/` (gitignored until D9 commits a baseline). Time, `Math.random`, the caret, and animations are fixed. Two runs produced byte-identical files.
+- `pnpm ui:snap` (`scripts/ui-snap.mjs`) starts the dev server and photographs each state with Playwright's WebKit, the engine behind WKWebView, into `out/ui-snapshots/` (gitignored until D9 commits a baseline). Time, `Math.random`, the caret, and animations are fixed. Two runs produced byte-identical files.
 
 ### Consequences
 
@@ -1040,11 +1040,11 @@ The D9 brief asks for VoiceOver and keyboard access on every screen, Reduce Moti
 
 1. **Shortcuts live in Rust and are generated into TypeScript.** The menu bar is built in Rust before any web page loads, so TypeScript cannot feed it. `src-tauri/src/shortcuts.rs` holds plain consts that `desktop/menu.rs` uses, and `build.rs` writes `src/ui/shortcuts.ts` from them, as it does `brand.ts`. The sheet (⌘/ and Settings › Shortcuts), the quick-search footer, `keyCommand`, and ⌘[ ⌘] read the generated table. CI's drift check covers the file.
 2. **`Appearance` gains `textSize` and `reduceTransparency`.** `TextSize` (small, default, large) is a JSON setting like the theme, written by the new `set_text_size` command (Settings window only). `reduceTransparency` is `NSWorkspace.accessibilityDisplayShouldReduceTransparency`, read whenever `Appearance` is built and sent as `ui://reduce-transparency` (a bool) on `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`. While it is on, the page drops `data-vibrancy`, so the sidebar and the quick-search panel paint opaque. Text size sets `data-text-size`, and tokens.css scales every text style and `--hit-height` by `--text-scale` (12/13 or 15/13). The objc2-app-kit features `NSWorkspace` and `NSAccessibility` were added. No new crate.
-3. **ICU MessageFormat, the plural subset, in `src/i18n.ts`.** `{n, plural, =0 {…} one {# file} other {# files}}` with `Intl.PluralRules` and `Intl.NumberFormat` for the app locale, and every number argument formatted. It is about 60 lines and a test, instead of `intl-messageformat` and its parser. Not supported: `select`, `selectordinal`, nested plurals. Add the library if a message needs them.
+3. **ICU MessageFormat, the plural subset, in `src/lib/i18n.ts`.** `{n, plural, =0 {…} one {# file} other {# files}}` with `Intl.PluralRules` and `Intl.NumberFormat` for the app locale, and every number argument formatted. It is about 60 lines and a test, instead of `intl-messageformat` and its parser. Not supported: `select`, `selectordinal`, nested plurals. Add the library if a message needs them.
 4. **The app locale is the catalog's language.** It takes the system region only when the region's language matches the catalog (`ko-KR` with ko). A French Mac gets English text with English dates and numbers, not English words with French digits.
-5. **The string lint is a Biome GritQL plugin** (`lint/no-hardcoded-ui-strings.grit`), run by `pnpm lint` on shipped TSX. It flags letters in JSX text, string children, and read-aloud props (`aria-label`, `title`, `placeholder`, `label`, …). Fixtures in `lint/fixtures/` pin what it catches.
+5. **The string lint is a Biome GritQL plugin** (`scripts/lint/no-hardcoded-ui-strings.grit`), run by `pnpm lint` on shipped TSX. It flags letters in JSX text, string children, and read-aloud props (`aria-label`, `title`, `placeholder`, `label`, …). Fixtures in `scripts/lint/fixtures/` pin what it catches.
 6. **`pnpm ui:axe` checks three things on every harness state.** axe-core in light and dark, en and ko. A keyboard pass in light en uses Option-Tab, which moves through controls the way Tab does once macOS Keyboard Navigation is on. It must reach every control, show a ring on each, and stay inside an open dialog. A clipping pass in `en-XA` (accented and about 40% longer) at Default and Large text size checks that no pseudo text is cut by an `overflow: hidden` box, runs past the window, or spills out of the box that lays it out. A file or folder name beside UI text may still truncate. The checks run on four workers in under 10 minutes.
-7. **Visual baselines are committed PNGs compared in WebKit.** `pnpm ui:snap --check` photographs 10 key states and diffs each against `ui-baselines/` in a canvas, with 24/255 per-channel tolerance and at most 0.02% of pixels (a 1px radius change on the main window is 0.02%). No image dependency. CI runs it on `macos-26`, the OS the baselines were taken on, because system fonts render differently across macOS versions. `pnpm ui:snap --update` accepts an intended change.
+7. **Visual baselines are committed PNGs compared in WebKit.** `pnpm ui:snap --check` photographs 10 key states and diffs each against `tests/ui-baselines/` in a canvas, with 24/255 per-channel tolerance and at most 0.02% of pixels (a 1px radius change on the main window is 0.02%). No image dependency. CI runs it on `macos-26`, the OS the baselines were taken on, because system fonts render differently across macOS versions. `pnpm ui:snap --update` accepts an intended change.
 8. **Vite runs the harness with no watcher and no HMR.** An edit during a run reloaded a frame onto no mock IPC and hung the run. This was also the likely cause of D7's 42-minute `ui:snap` hang.
 
 ### Not done
@@ -1139,7 +1139,7 @@ Of the last 60 CI runs, 13 failed, and 11 of those failed in the `ui` job. Five 
 1. **`ui:axe` loads a state again before counting its findings.** A state with a finding, or one that did not reach `ready`, is checked once more on a fresh load. Only the second result counts. A state that comes back clean prints a warning (`::warning::` in Actions) with the first load's findings, so flaky states stay visible. A finding on both loads still fails the job.
 2. **Screenshots warn on a PR and block on main.** In `ci.yml` the `ui:snap --check` step has `continue-on-error` on `pull_request`. A difference uploads `ui-snap-diff`, adds a warning, and writes the accept command to the job summary. On a push to main the step fails the job as before. The required check is still `ui`, so branch protection needs no change.
 3. **Releases check both.** `release.yml` has a `ui` job on `macos-26` that runs `ui:axe` and `ui:snap --check` after `gate`, and `build` needs it. It has no environment and no secrets.
-4. **CI's shots become baselines with one command.** `pnpm ui:snap:accept <pr>` (`scripts/ui-snap-accept.sh`) finds the CI run for the PR's head commit, downloads its `ui-snap-diff` artifact, and copies the current shots into `ui-baselines/`. The contributor reviews and commits them. Nothing in CI pushes to a branch, so the workflow keeps `contents: read`, works for forks, and the contributor's push starts the next CI run. A push with `GITHUB_TOKEN` starts no workflow, so a bot commit would have left the PR's required checks pending.
+4. **CI's shots become baselines with one command.** `pnpm ui:snap:accept <pr>` (`scripts/ui-snap-accept.sh`) finds the CI run for the PR's head commit, downloads its `ui-snap-diff` artifact, and copies the current shots into `tests/ui-baselines/`. The contributor reviews and commits them. Nothing in CI pushes to a branch, so the workflow keeps `contents: read`, works for forks, and the contributor's push starts the next CI run. A push with `GITHUB_TOKEN` starts no workflow, so a bot commit would have left the PR's required checks pending.
 
 ### Consequences
 
@@ -1571,7 +1571,7 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - A citation's 300-character excerpt is never cut inside a detected value. The cut moves to the value's end, so the whole value is previewed and masked.
 - `mask(text, matches, MaskStyle)`: `Label` writes `[REDACTED:EMAIL]`; `Partial` writes `****` plus the last four letters or digits, except for keys and JWTs, which always get the label. Copies use `Label`.
 - Every copy is `CopySource` (a citation by chunk id with context, or a Q&A answer's sentences with their chunk ids). `preview_copy(source) -> CopyPreview { text, matches (UTF-16), warn }` and `commit_copy(source, masked, keep) -> u32` both build the text in Rust. The excerpt or sentence text is scanned, and so is a head's section path, which is the document's own heading text (amended 2026-12-05 after the weekly security review). The file name and page in a head are never masked, so a masked copy still leads to its source. `commit_copy` is stateless: it builds the text and scans again, and does not trust a preview. An answer's sentence text comes from the webview, since Rust keeps no answers. Only its citation heads are rebuilt from chunk ids.
-- The frontend has one caller of both commands, `src/copyGuard.ts`. ⌘C previews when there are matches and the warning is on. Every kind found has a toggle, all on (mask) by default. Return copies, Esc cancels. ⇧⌘C (and Edit › Copy Masked) masks everything at once with no preview. Settings › Privacy › "Warn before copying sensitive details" off makes ⌘C a plain copy; ⇧⌘C still masks. Compare's copy goes through the same module once that view exists.
+- The frontend has one caller of both commands, `src/lib/copyGuard.ts`. ⌘C previews when there are matches and the warning is on. Every kind found has a toggle, all on (mask) by default. Return copies, Esc cancels. ⇧⌘C (and Edit › Copy Masked) masks everything at once with no preview. Settings › Privacy › "Warn before copying sensitive details" off makes ⌘C a plain copy; ⇧⌘C still masks. Compare's copy goes through the same module once that view exists.
 
 ### Crate
 
@@ -1749,7 +1749,7 @@ ADR-043 gated answers on one number, the reranker's top logit at −4.5. It had 
 
 ### Held-out evaluation (2026-12-06)
 
-On `eval/conflicts.jsonl` (20 pairs, written before the detector, unseen by its author): precision 1.00, recall 1.00. Each flag names the intended values (`thirty (30) days` vs `sixty (60) days`, `30일` vs `60일`, `$48,000` vs `$52,000`, …). The pairs are short, parallel clauses; the number says the detector is precise on clean clause pairs, not on long chunks with many numbers, which this set does not contain. Precision is at or above 0.8, so the badge is on by default. The test fails below 0.8, so a regression forces the default-off decision.
+On `evals/conflicts.jsonl` (20 pairs, written before the detector, unseen by its author): precision 1.00, recall 1.00. Each flag names the intended values (`thirty (30) days` vs `sixty (60) days`, `30일` vs `60일`, `$48,000` vs `$52,000`, …). The pairs are short, parallel clauses; the number says the detector is precise on clean clause pairs, not on long chunks with many numbers, which this set does not contain. Precision is at or above 0.8, so the badge is on by default. The test fails below 0.8, so a regression forces the default-off decision.
 
 ## ADR-050. .locitepack v1: age with a passphrase over a two-file tar
 
@@ -1839,7 +1839,7 @@ What limits each result:
 
 ### Consequences
 
-- The DoD holds for the default. MRR rises from 0.810 to 0.890 on en and from 0.720 to 0.836 on ko, with ja and zh as in `eval/README.md`. p95 is 269 and 235 ms. No experimental setting was added.
+- The DoD holds for the default. MRR rises from 0.810 to 0.890 on en and from 0.720 to 0.836 on ko, with ja and zh as in `evals/README.md`. p95 is 269 and 235 ms. No experimental setting was added.
 - A typed search on a slow Mac, or the first search after the model idled out (the reload counts toward the deadline), shows the fused order, with `reranked: false` on its hits. The next keystroke reranks once the model is warm.
 - Two-phase display (fused first, reordered when the reranker finishes) would let a deeper rerank help without blocking. It needs an event channel and is not built.
 

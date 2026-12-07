@@ -7,10 +7,10 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
-import { locale, t } from "../i18n";
+import { locale, t } from "../lib/i18n";
 import type { SearchHit } from "../ipc/SearchHit";
-import { matchedTerms, termSpans } from "../quickSearch";
-import { type Segment, splitHighlights } from "../search";
+import { matchedTerms, termSpans } from "../lib/quickSearch";
+import { type Segment, splitHighlights } from "../lib/search";
 import { Badge } from "../ui/Badge";
 import "./SearchResultCard.css";
 

@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ExternalLink, FileWarning } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { AppError } from "../ipc/AppError";
 import type { ErrorCode } from "../ipc/ErrorCode";
 import type { SourceView } from "../ipc/SourceView";

@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import { useRef, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { FilterChip } from "../ipc/FilterChip";
 import "../ui/Tag.css";
 

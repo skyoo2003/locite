@@ -6,7 +6,7 @@ This folder holds no fixture files yet, only `.gitkeep`. Tests build their input
 - Image and OCR tests in `src-tauri/src/ingest/image.rs` encode synthetic images with the `image` crate.
 - Ingestion, watcher, and search tests write short made-up text files into a `tempfile` directory.
 
-The retrieval eval corpus lives in `eval/corpus/`, and the source and license of each file are listed in [eval/README.md](../../eval/README.md).
+The retrieval eval corpus lives in `evals/corpus/`, and the source and license of each file are listed in [evals/README.md](../../evals/README.md).
 
 ## Adding a fixture
 

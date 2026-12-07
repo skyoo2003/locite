@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { FolderX } from "lucide-react";
 import { useEffect, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { FailedDocument } from "../ipc/FailedDocument";
 import type { FolderInfo } from "../ipc/FolderInfo";
 import { Banner } from "../ui/Banner";

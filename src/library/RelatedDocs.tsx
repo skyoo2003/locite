@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { RelatedDoc } from "../ipc/RelatedDoc";
-import { openMode, searchErrorKey } from "../searchCommands";
+import { openMode, searchErrorKey } from "../lib/searchCommands";
 import { Text } from "../ui/Text";
 
 /** Why a document is related: "Same folder · Shared keywords: a, b", or "Similar content". */

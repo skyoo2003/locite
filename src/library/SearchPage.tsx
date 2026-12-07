@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { SearchResultCard } from "../components/SearchResultCard";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { QueryFilter } from "../ipc/QueryFilter";
 import type { SearchHit } from "../ipc/SearchHit";
 import { Banner } from "../ui/Banner";

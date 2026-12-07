@@ -4,7 +4,7 @@
 // pages' key handlers. Plain consts only, because build.rs `include!`s this file. That is also
 // why there is no `//!` doc.
 
-/// `id` names the label `shortcuts.{id}` in src/i18n.ts. `accel` is Tauri accelerator syntax; keys
+/// `id` names the label `shortcuts.{id}` in src/lib/i18n.ts. `accel` is Tauri accelerator syntax; keys
 /// that no menu item takes use `KeyboardEvent.key` names. `sheet` lists it in Keyboard Shortcuts.
 pub struct Shortcut {
     pub id: &'static str,

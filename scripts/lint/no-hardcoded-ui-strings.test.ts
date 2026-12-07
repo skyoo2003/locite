@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 
 function flagged(file: string): number {
-	const r = spawnSync("node_modules/.bin/biome", ["lint", `lint/fixtures/${file}`], {
+	const r = spawnSync("node_modules/.bin/biome", ["lint", `scripts/lint/fixtures/${file}`], {
 		encoding: "utf8",
 	});
 	return (r.stderr + r.stdout).match(/UI text must come from t\(\)/g)?.length ?? 0;

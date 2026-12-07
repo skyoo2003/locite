@@ -133,7 +133,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install webkit
       - run: pnpm ui:axe
-      # On a difference: ui-snap-diff/ holds each shot, its baseline, and a diff image.
+      # On a difference: out/ui-snap-diff/ holds each shot, its baseline, and a diff image.
       - id: snap
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: pnpm ui:snap --check
@@ -141,15 +141,15 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-snap-diff
-          path: ui-snap-diff/
+          path: out/ui-snap-diff/
           if-no-files-found: ignore
       - if: always() && steps.snap.outcome == 'failure' && github.event_name == 'pull_request'
         env:
           PR: ${{ github.event.pull_request.number }}
         run: |
-          echo "::warning::Screenshots differ from ui-baselines/. Merging this makes main fail until they are accepted."
+          echo "::warning::Screenshots differ from tests/ui-baselines/. Merging this makes main fail until they are accepted."
           {
-            echo "### Screenshots differ from ui-baselines/"
+            echo "### Screenshots differ from tests/ui-baselines/"
             echo "The ui-snap-diff artifact holds each shot, its baseline, and a diff image."
             echo "If the change is intended, accept CI's shots and push:"
             echo '```sh'

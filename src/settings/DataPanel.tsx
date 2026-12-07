@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { APP_NAME } from "../brand";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import { Group, Row } from "../settings/Form";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";

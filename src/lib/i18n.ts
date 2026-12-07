@@ -1179,7 +1179,7 @@ const ko: Record<MessageKey, string> = {
   "first.doneBody": "문서 {count}개를 검색할 수 있습니다.",
 };
 
-/** Both catalogs, for the voice check (src/i18n.voice.test.ts). */
+/** Both catalogs, for the voice check (src/lib/i18n.voice.test.ts). */
 export const catalogs = { en, ko };
 
 const ACCENTS: Record<string, string> = {

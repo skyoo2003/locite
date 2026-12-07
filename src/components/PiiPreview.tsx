@@ -2,8 +2,8 @@
 // What a copy holds before it reaches the clipboard: the text with each sensitive detail marked,
 // one mask toggle per kind found, and Copy (Return) or Cancel (Esc).
 import type { KeyboardEvent, ReactNode } from "react";
-import { kindsOf, type PendingCopy } from "../copyGuard";
-import { t } from "../i18n";
+import { kindsOf, type PendingCopy } from "../lib/copyGuard";
+import { t } from "../lib/i18n";
 import type { PiiKind } from "../ipc/PiiKind";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";

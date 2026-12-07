@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { APP_NAME } from "./brand";
+import { APP_NAME } from "../brand";
 import { t } from "./i18n";
-import type { AppError } from "./ipc/AppError";
-import type { ImportedFile } from "./ipc/ImportedFile";
-import type { ModelInfo } from "./ipc/ModelInfo";
+import type { AppError } from "../ipc/AppError";
+import type { ImportedFile } from "../ipc/ImportedFile";
+import type { ModelInfo } from "../ipc/ModelInfo";
 
 // Must match `rag::models::PROGRESS_EVENT`.
 export const MODEL_PROGRESS_EVENT = "models://progress";

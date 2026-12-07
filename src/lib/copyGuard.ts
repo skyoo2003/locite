@@ -5,10 +5,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 import { type MessageKey, t } from "./i18n";
-import type { CopyPreview } from "./ipc/CopyPreview";
-import type { CopySource } from "./ipc/CopySource";
-import type { PiiKind } from "./ipc/PiiKind";
-import type { SearchHit } from "./ipc/SearchHit";
+import type { CopyPreview } from "../ipc/CopyPreview";
+import type { CopySource } from "../ipc/CopySource";
+import type { PiiKind } from "../ipc/PiiKind";
+import type { SearchHit } from "../ipc/SearchHit";
 
 /** A hit's citation; `context` chunks on each side are copied too. */
 export const citationSource = (hit: SearchHit, context = 0): CopySource => ({

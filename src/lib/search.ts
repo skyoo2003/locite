@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { accelKeys, matchesAccel } from "./ui/KeyboardShortcut";
-import { SHORTCUTS } from "./ui/shortcuts";
+import { accelKeys, matchesAccel } from "../ui/KeyboardShortcut";
+import { SHORTCUTS } from "../ui/shortcuts";
 
 export const DEBOUNCE_MS = 200;
 

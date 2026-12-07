@@ -2,11 +2,11 @@
 // The search and source commands, shared by quick search and the library window.
 import { invoke } from "@tauri-apps/api/core";
 import type { MessageKey } from "./i18n";
-import type { AppError } from "./ipc/AppError";
-import type { OpenMethod } from "./ipc/OpenMethod";
-import type { OpenMode } from "./ipc/OpenMode";
-import type { SearchHit } from "./ipc/SearchHit";
-import type { SearchResults } from "./ipc/SearchResults";
+import type { AppError } from "../ipc/AppError";
+import type { OpenMethod } from "../ipc/OpenMethod";
+import type { OpenMode } from "../ipc/OpenMode";
+import type { SearchHit } from "../ipc/SearchHit";
+import type { SearchResults } from "../ipc/SearchResults";
 
 export function searchErrorKey(e: unknown): MessageKey {
 	switch ((e as Partial<AppError>)?.code) {

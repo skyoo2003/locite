@@ -2,20 +2,20 @@
 import { Copy, ExternalLink, FolderSearch } from "lucide-react";
 import { HitContext } from "../components/HitContext";
 import { PiiPreview } from "../components/PiiPreview";
-import type { CopyGuard } from "../copyGuard";
+import type { CopyGuard } from "../lib/copyGuard";
 import {
 	hitDate,
 	hitPlace,
 	splitExtension,
 } from "../components/SearchResultCard";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { SearchHit } from "../ipc/SearchHit";
 import { Button } from "../ui/Button";
 import { Popover } from "../ui/Popover";
 import { SourceChip } from "../ui/SourceChip";
 import { Text } from "../ui/Text";
-import type { HitCommand } from "../searchCommands";
+import type { HitCommand } from "../lib/searchCommands";
 import { RelatedDocs } from "./RelatedDocs";
 import { hitFolder } from "./resultList";
 

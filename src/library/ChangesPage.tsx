@@ -3,13 +3,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { History } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { locale, t } from "../i18n";
+import { locale, t } from "../lib/i18n";
 import type { AppError } from "../ipc/AppError";
 import type { ChangeKind } from "../ipc/ChangeKind";
 import type { DocChange } from "../ipc/DocChange";
 import type { FolderInfo } from "../ipc/FolderInfo";
 import type { OpenMethod } from "../ipc/OpenMethod";
-import { openMode } from "../searchCommands";
+import { openMode } from "../lib/searchCommands";
 import type { Snapshot } from "../ipc/Snapshot";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { Banner } from "../ui/Banner";

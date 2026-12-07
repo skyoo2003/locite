@@ -2,7 +2,7 @@
 
 This audit is the baseline for the design sessions. The UI harness (`VITE_MOCK_IPC=1 pnpm dev`, then open `/__harness`) rendered every screen and state below, and `pnpm ui:snap` captured each one in WebKit at 2x. No UI was changed in this session.
 
-Screenshot paths follow `ui-snapshots/{screen}/{state}-{theme}-{lang}.png`, with theme `light|dark` and lang `en|ko`. The harness renders main at the DESIGN.md size, 1080x720. The real main window opens at 960x680 today (`tauri.conf.json`), and quick search opens at 680x460.
+Screenshot paths follow `out/ui-snapshots/{screen}/{state}-{theme}-{lang}.png`, with theme `light|dark` and lang `en|ko`. The harness renders main at the DESIGN.md size, 1080x720. The real main window opens at 960x680 today (`tauri.conf.json`), and quick search opens at 680x460.
 
 ## Summary
 
@@ -10,7 +10,7 @@ The app has no visual design yet. Apart from two theme rules and one inline outl
 
 ## Screen inventory
 
-| Window | Screen / region | State | Screenshot (`ui-snapshots/…`) |
+| Window | Screen / region | State | Screenshot (`out/ui-snapshots/…`) |
 |---|---|---|---|
 | quick-search (680x460, no decorations) | Search panel | empty (hint) | `quick-search/empty-*` |
 | | | loading (query sent, no answer) | `quick-search/loading-*` |

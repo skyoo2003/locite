@@ -4,7 +4,7 @@
 
 - Machine: Apple M4, 10 cores, 16 GB, on AC power. Queue defaults (5 parse workers, one embed thread).
 - Model: bge-small-en-v1.5 on candle CPU (Accelerate). Hybrid search, limit 10, no reranker.
-- Corpus: `swift scripts/make-stress-corpus.swift <dir>`, deterministic, built from the public license and policy texts in `eval/corpus`:
+- Corpus: `swift scripts/make-stress-corpus.swift <dir>`, deterministic, built from the public license and policy texts in `evals/corpus`:
 
 | Files | Kind |
 |---|---|
@@ -59,7 +59,7 @@ One false alarm is worth knowing about. A first version of this check ran `PRAGM
 - Machine: Apple M4, 10 cores, 16 GB, on AC power. The queue spawns 5 parse workers (`cores / 2`).
 - Command: `cargo run --release --example sched_bench -- 60` (needs `scripts/fetch-models.sh`).
 - Model: bge-small-en-v1.5 on candle CPU (Accelerate). Hybrid search, limit 10, no reranker.
-- Corpus: synthetic `.txt` files of about 3 KB, shuffled sentences from the license texts in `eval/corpus`. A 1,000-document seed folder is indexed first (181 s, 5.5 documents/s at full speed). Then each run indexes a fresh 1,000-document folder while one thread searches every 150 ms for 60 s, cycling 10 queries. Three warm-up searches per run are not counted.
+- Corpus: synthetic `.txt` files of about 3 KB, shuffled sentences from the license texts in `evals/corpus`. A 1,000-document seed folder is indexed first (181 s, 5.5 documents/s at full speed). Then each run indexes a fresh 1,000-document folder while one thread searches every 150 ms for 60 s, cycling 10 queries. Three warm-up searches per run are not counted.
 - Latency is the `SearchService::search` call (query embedding, vector KNN, FTS, fusion). It does not include IPC or rendering.
 
 | Run | Plan | Searches | p50 ms | p95 ms | p99 ms | max ms | Documents indexed in the 60 s |

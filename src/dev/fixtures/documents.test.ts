@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { splitHighlights } from "../../search";
+import { splitHighlights } from "../../lib/search";
 import { DOCUMENTS, searchFixtures } from "./documents";
 
 describe("searchFixtures", () => {

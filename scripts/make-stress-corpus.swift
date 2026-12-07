@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Writes the 2,000-file stress corpus for `examples/stress_bench.rs` (docs/benchmarks.md).
 // Usage: swift scripts/make-stress-corpus.swift <out-dir>. macOS only: CoreText, CoreGraphics, textutil.
-// Text is shuffled sentences from the public license and policy texts in eval/corpus, so the
+// Text is shuffled sentences from the public license and policy texts in evals/corpus, so the
 // corpus holds no private content. Deterministic: the same files on every run.
 import CoreGraphics
 import CoreText
@@ -24,7 +24,7 @@ let docx = 300, textPdf = 400, md = 368
 let txt = 2000 - scanned - bigPages.count - encrypted - empty - brokenDocx - docx - textPdf - md
 
 var sentences: [String] = []
-for f in try fm.contentsOfDirectory(at: root.appendingPathComponent("eval/corpus"), includingPropertiesForKeys: nil)
+for f in try fm.contentsOfDirectory(at: root.appendingPathComponent("evals/corpus"), includingPropertiesForKeys: nil)
     .sorted(by: { $0.path < $1.path }) {
     let text = try String(contentsOf: f, encoding: .utf8)
     for s in text.components(separatedBy: ". ") {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import type { ModelInfo } from "./ipc/ModelInfo";
+import type { ModelInfo } from "../ipc/ModelInfo";
 import { formatBytes, importText, missingEmbedding, modelErrorText, percent } from "./models";
 
 const file = (name: string, installed: boolean) => ({

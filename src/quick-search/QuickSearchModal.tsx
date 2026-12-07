@@ -15,7 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type MessageKey, t } from "../i18n";
+import { type MessageKey, t } from "../lib/i18n";
 import type { Answer } from "../ipc/Answer";
 import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { FilterChip } from "../ipc/FilterChip";
@@ -38,21 +38,21 @@ import {
 	QUICK_KEYS,
 	type Shown,
 	toggleMark,
-} from "../quickSearch";
+} from "../lib/quickSearch";
 import {
 	createSearcher,
 	keyCommand,
 	moveSelection,
 	type SearchUpdate,
-} from "../search";
+} from "../lib/search";
 import {
 	actOnHit,
 	type HitCommand,
 	runSearch,
 	searchErrorKey,
-} from "../searchCommands";
+} from "../lib/searchCommands";
 import type { OpenMethod } from "../ipc/OpenMethod";
-import { citationSource, useCopyGuard } from "../copyGuard";
+import { citationSource, useCopyGuard } from "../lib/copyGuard";
 import type { CopySource } from "../ipc/CopySource";
 import { PiiPreview } from "../components/PiiPreview";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
