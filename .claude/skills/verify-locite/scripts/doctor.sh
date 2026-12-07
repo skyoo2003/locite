@@ -12,7 +12,8 @@ if [ -n "$(find "$ROOT/src" "$ROOT/src-tauri/src" -newer "$BIN" -type f 2>/dev/n
   say build "STALE: sources newer than $BIN; relaunch without --no-build"; ok=0
 else say build "binary up to date"; fi
 new=$(tail -n +"$(( $(cat "$RUN/log-start" 2>/dev/null || echo 0) + 1 ))" "$LOG" 2>/dev/null)
-if grep -q "app started" <<<"$new"; then say log "app started"; else say log "NO 'app started' since launch"; ok=0; fi
+# app ready, not app started: started is logged before storage opens, so a keychain prompt can block after it.
+if grep -q "app ready" <<<"$new"; then say log "app ready"; else say log "NO 'app ready' since launch (setup blocked or failed)"; ok=0; fi
 if grep -qE " (ERROR|WARN) " <<<"$new"; then say log "$(grep -E ' (ERROR|WARN) ' <<<"$new" | tail -1)"; fi
 if osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' >/dev/null 2>&1; then
   say a11y "System Events reachable"; else say a11y "NO accessibility permission for this terminal"; ok=0; fi

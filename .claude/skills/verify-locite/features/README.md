@@ -11,7 +11,7 @@ This directory is the maintained source for verifying Locite's user-facing behav
 
 ## Driving conventions
 
-- Prefer AX roles and accessible names (`AXComboBox desc=Search`, `AXHeading title=Locite`, `AXSwitch title=Air-Gap mode`) over coordinates. Identify windows by the `windows.swift` label, never by title (both are `Locite`).
+- Prefer AX roles and accessible names (`AXComboBox desc=Search`, `AXRadioButton title=Privacy & Air-Gap`, `AXSwitch title=Air-Gap mode`) over coordinates. Identify windows by the `windows.swift` label, never by title (every window is `Locite`).
 - Confirm that the frontmost pid is ours before every keystroke.
 - Leave the app as you found it: popup hidden, no setting changed. Undo any mutation and prove that the undo worked too.
 
@@ -27,7 +27,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [App launch](./app-launch.md): the main window opens, and the encrypted DB and log are created. Status: drivable.
-- [Quick search popup](./quick-search.md): the global shortcut shows the popup, the user types, and Escape clears and hides it. Status: drivable, proven by `journey-quick-search.sh` (including the shortcut toggle).
-- [Air-Gap toggle](./air-gap.md): turn network access for model downloads and update checks on or off. Status: drivable, proven by `journey-air-gap.sh`.
-- [Search results and citations](./search-results.md): run a query, open the source, copy a citation. Status: drivable by hand against a synthetic folder (see the recipe). There is no scripted journey yet.
+- [App launch](./app-launch.md): onboarding or main opens (or nothing, after setup), and the encrypted DB and log are created. Status: drivable.
+- [Quick search popup](./quick-search.md): the global shortcut shows the popup, the user types, Escape clears and hides it, and Tab switches to Ask. Status: drivable, proven by `journey-quick-search.sh` (including the shortcut toggle).
+- [Air-Gap toggle](./air-gap.md): turn network access for model downloads and update checks on or off in Settings > Privacy & Air-Gap. Status: drivable, proven by `journey-air-gap.sh` (English UI).
+- [Search results and citations](./search-results.md): run a query, open the source in the viewer, copy a citation, ask a question. Status: drivable by hand (see the recipe). There is no scripted journey yet.

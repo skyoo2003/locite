@@ -5,7 +5,7 @@ description: Launch and drive the real Locite desktop app (Tauri v2, macOS) to p
 
 # Verify Locite
 
-Locite is a macOS desktop app: a Rust backend plus a React UI in three WKWebView windows. `main` (the library: sidebar, toolbar search, Air-Gap indicator) is 1080x720, hidden at launch once folders exist, and opened from the tray or the Dock. `settings` is 680 wide, opened with `Cmd+,` or the tray's Settings item, and holds Air-Gap, folders, models, and the other panels. `quick-search` is a 680x520 always-on-top popup, hidden at start, toggled by the global shortcut `Cmd+Shift+Space`. There is no web URL to point a browser at. Without the Tauri runtime, `invoke()` fails, so `pnpm dev` in a browser proves nothing. Drive the real binary through macOS Accessibility (System Events keystrokes plus an AX tree dump) and capture windows with `screencapture -l`.
+Locite is a macOS desktop app: a Rust backend plus a React UI in four WKWebView windows. `main` (the library: sidebar, toolbar search, Air-Gap indicator, in-app viewer) is 1080x720 by default, hidden at launch once folders exist, and opened from the tray's Library item. `settings` is 680 wide, opened with `Cmd+,` or the tray's `Settings…` item, and holds Air-Gap, folders, models, and the other tabs. `onboarding` is 600x520 and shows at launch until the user finishes or closes it. `quick-search` is an always-on-top popup, 680 wide, hidden at start, toggled by the global shortcut `Cmd+Shift+Space`; it shrinks its height to its content (520 at most). There is no web URL to point a browser at. Without the Tauri runtime, `invoke()` fails, so `pnpm dev` in a browser proves nothing. Drive the real binary through macOS Accessibility (System Events keystrokes plus an AX tree dump) and capture windows with `screencapture -l`.
 
 All helpers live in `.claude/skills/verify-locite/scripts/`. Run them from the repo root. Each run writes its evidence to `.verify/<UTC timestamp>/` (git-ignored), and `.verify/current` points at the latest run.
 
@@ -32,8 +32,9 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 
 - The build embeds `dist/`, so no Vite server or port 1420 is involved. A cold build takes about 40s, and an incremental one a few seconds.
 - The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed` and the process exits.
-- The app has no Dock icon (Accessory). The main window opens at launch only when no folder is registered or the shortcut failed to register. Otherwise, open it from the tray's Settings item. It switches to Regular (Dock icon) while open and back when closed.
-- On success the script prints the run dir. On failure it exits non-zero with the reason: build failed, `storage open failed`, the app exited, or a 30s timeout plus `launch-timeout.png`.
+- The app has no Dock icon (Accessory). At launch it shows `onboarding` until onboarding is done; after that, `main` opens only when no folder is registered or the shortcut failed to register. Otherwise every window starts hidden. The app switches to Regular (Dock icon) while main, settings, or onboarding is open and back when they close.
+- On success the script prints the run dir. On failure it exits non-zero with the reason: build failed, `storage open failed`, the app exited, or a 120s timeout plus `launch-timeout.png`.
+- App args (after `--`) are saved to the run dir's `args`, and `journey-air-gap.sh` relaunches with them, so an English run stays English.
 - An empty data dir is fine. The app creates the DB and the keychain key on first launch. On a machine that already has a key, it reuses it.
 
 ## Doctor
@@ -42,22 +43,24 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 .claude/skills/verify-locite/scripts/doctor.sh
 ```
 
-This is read-only. It checks that the recorded pid is alive, that no foreign `locite` pids exist, that the binary is not older than `src/` or `src-tauri/src/`, that the log has `app started` since launch (and shows the last WARN/ERROR), and that System Events is reachable. It also lists both windows as `<label> <onscreen> <CGWindowID> <size>`. Run it first whenever anything looks off. `doctor: NOT ok` means do not drive.
+This is read-only. It checks that the recorded pid is alive, that no foreign `locite` pids exist, that the binary is not older than `src/` or `src-tauri/src/`, that the log has `app ready` since launch (and shows the last WARN/ERROR), and that System Events is reachable. It also lists every window as `<label> <onscreen> <CGWindowID> <size>`. Run it first whenever anything looks off. `doctor: NOT ok` means do not drive.
 
 ## Drive
 
 | Need | Command |
 | --- | --- |
-| Window state | `swift .claude/skills/verify-locite/scripts/windows.swift "$(cat .verify/current/pid)"` gives `main 1 2909 1080x720`, `settings 0 2911 680x560`, and `quick-search 0 2910 680x520` |
+| Window state | `swift .claude/skills/verify-locite/scripts/windows.swift "$(cat .verify/current/pid)"` gives `main 0 2440 1080x720`, `settings 0 2441 680x560`, `onboarding 0 2442 600x521`, and `quick-search 0 2443 680x189` (labels come from width and layer) |
 | UI tree (ARIA labels, input values, headings) | `swift .claude/skills/verify-locite/scripts/ax.swift "$(cat .verify/current/pid)"` |
 | Toggle quick-search | `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'` |
 | Type into the focused field | `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
 | Escape | `osascript -e 'tell application "System Events" to key code 53'` |
-| Window screenshot | `.claude/skills/verify-locite/scripts/shot.sh <main\|quick-search> <name>` writes `.verify/current/<name>.png` |
+| Window screenshot | `.claude/skills/verify-locite/scripts/shot.sh <main\|settings\|onboarding\|quick-search> <name>` writes `.verify/current/<name>.png` |
+| Open settings | Show the popup with the shortcut, confirm our pid is frontmost, then `osascript -e 'tell application "System Events" to keystroke "," using command down'`. Pick a tab with `press.swift … AXRadioButton "Privacy & Air-Gap"` |
+| Close the frontmost window | `osascript -e 'tell application "System Events" to keystroke "w" using command down'` (frontmost pid checked first) |
 | Press a control (checkbox, switch, button) | `swift .claude/skills/verify-locite/scripts/press.swift "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"` |
 | Scripted journeys | `.claude/skills/verify-locite/scripts/journey-quick-search.sh`, `.claude/skills/verify-locite/scripts/journey-air-gap.sh` |
 
-The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). `journey-air-gap.sh` still expects the switch in `main` and needs updating for the settings window. Both windows have the title `Locite`, so identify them by size or by `windows.swift` label, never by title.
+The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). Settings tabs are `AXRadioButton title=<tab>`, and only the selected tab's content is in the AX tree. Every window has the title `Locite`, so identify them by `windows.swift` label, never by title. Hidden windows are missing from `ax.swift` and `press.swift`. The popup is the only window a script can bring forward without a click: a tray press through `AXExtrasMenuBar` did not open its menu in a live run, so reach settings or main through the popup (`Cmd+,`, or Enter on a hit for the viewer).
 
 Rules:
 
