@@ -3,6 +3,7 @@
 // Usage: swift scripts/make-stress-corpus.swift <out-dir>. macOS only: CoreText, CoreGraphics, textutil.
 // Text is shuffled sentences from the public license and policy texts in evals/corpus, so the
 // corpus holds no private content. Deterministic: the same files on every run.
+// The trap set is Rust and runs anywhere: `cargo run --example make_corpus -- <out> --traps`.
 import CoreGraphics
 import CoreText
 import Foundation

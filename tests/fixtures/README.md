@@ -1,6 +1,6 @@
 # Test fixtures
 
-This folder holds no fixture files yet, only `.gitkeep`. Tests build their inputs in code and write them to temporary directories:
+Tests build their inputs in code and write them to temporary directories:
 
 - PDF tests in `src-tauri/src/ingest/pdf.rs` create PDFs with PDFium (`build`) using synthetic text.
 - Image and OCR tests in `src-tauri/src/ingest/image.rs` encode synthetic images with the `image` crate.
@@ -18,4 +18,17 @@ Prefer generating the input in the test. When a file must be checked in:
 
 | File | Source | License |
 | --- | --- | --- |
-| (none yet) | | |
+| `udhr1-ko.jpg` | Article 1 of the Universal Declaration of Human Rights (UN, 1948), Korean text, in four lines | The UN lets the Declaration and its translations be reproduced freely |
+| `udhr1-ar.jpg` | The same article in Arabic, in three lines, with the tanween marks dropped | Same |
+
+### The UDHR images
+
+The garbled-PDF traps T10 and T11 (`src-tauri/examples/shared/traps.rs`, docs/benchmarks.md) draw these images under a text layer that extracts wrong, so OCR can still recover the real text. They are 1240x1754 grayscale JPEGs, an A4 page at 150 dpi, with the lines in `KO_LINES` and `AR_LINES` at 18 pt. They were made once on macOS with:
+
+```sh
+cd src-tauri
+cargo run --release --example make_corpus -- fixtures \
+  /System/Library/Fonts/Supplemental/AppleGothic.ttf /System/Library/Fonts/SFArabic.ttf
+```
+
+PDFium draws the text with those system fonts and renders it to pixels. The images hold no font data. PDFium lays code points out left to right with no bidi, so each Arabic line is reversed before drawing, and its letter joins may differ from properly shaped text. Rerun the command only to change the text, and commit the new images with it.

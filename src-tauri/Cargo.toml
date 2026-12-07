@@ -80,6 +80,11 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGColorSpace", "CGDataProvider", "CGEventSource", "CGEventTypes"] }
 objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "objc2-core-foundation", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes"] }
 
+# `cargo test` runs the trap-set tests in the stress bench (docs/benchmarks.md).
+[[example]]
+name = "stress_bench"
+test = true
+
 [lints.clippy]
 # One module layout: `foo.rs` beside `foo/`, never `foo/mod.rs`.
 mod_module_files = "deny"

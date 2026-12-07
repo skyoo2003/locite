@@ -10,19 +10,27 @@
 //! - `check`: integrity_check and the FTS5 content check on the DB in `<work>`.
 //! - `resume`: reopen the DB in `<work>`, run integrity_check, count unfinished documents, rescan,
 //!   and fail unless every document ends indexed or failed with a reason and integrity_check passes.
+//! - `traps [--full] [--fake-embedder]`: write the trap set (`examples/shared/traps.rs`) to
+//!   `<corpus>/traps`, index it, move one file and rename another, rescan, and print each file's
+//!   outcome by trap ID, kind, and doc_id, never by name, since this output goes into issues.
+//!   `--full` adds the 5,000-page PDF and the 5 GB sparse file; `--fake-embedder` needs no model.
 //!
 //! The DB key lives in `<work>/key` for this run only. It is a bench key, never the keychain.
 
+#[path = "shared/traps.rs"]
+mod traps;
+
+use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use locite_lib::ingest::chunker::ChunkerConfig;
-use locite_lib::ingest::parser::ParserRegistry;
+use locite_lib::ingest::chunker::{ChunkerConfig, TokenCounter};
+use locite_lib::ingest::parser::{ParserRegistry, INDEXED_EXTENSIONS};
 use locite_lib::ingest::pipeline::register_folder;
 use locite_lib::ingest::queue::{IndexQueue, QueueConfig, Services};
-use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
+use locite_lib::rag::embedder::{CandleEmbedder, Embedder, FakeEmbedder, MODELS};
 use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchService};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
@@ -30,6 +38,17 @@ use locite_lib::storage::keychain::DbKey;
 use tokio_util::sync::CancellationToken;
 
 type R<T> = Result<T, Box<dyn Error>>;
+/// What embeds the chunks and what counts their tokens.
+type Models = (Arc<dyn Embedder>, Arc<dyn TokenCounter>);
+
+/// Tokens as `ceil(chars / 4)`, beside `FakeEmbedder` when no model is fetched.
+struct CharApprox;
+
+impl TokenCounter for CharApprox {
+    fn count(&self, text: &str) -> usize {
+        text.chars().count().div_ceil(4)
+    }
+}
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 const QUERIES: &[&str] = &[
@@ -57,7 +76,12 @@ fn run() -> R<()> {
     let args: Vec<String> = std::env::args().collect();
     let (corpus, work) = match (args.get(1), args.get(2)) {
         (Some(c), Some(w)) => (PathBuf::from(c), PathBuf::from(w)),
-        _ => return Err("usage: stress_bench <corpus> <work> [full|crash <s>|resume]".into()),
+        _ => {
+            return Err(
+                "usage: stress_bench <corpus> <work> [full|crash <s>|resume|check|traps [--full] [--fake-embedder]]"
+                    .into(),
+            )
+        }
     };
     match args.get(3).map(String::as_str).unwrap_or("full") {
         "full" => full(&corpus, &work),
@@ -66,6 +90,16 @@ fn run() -> R<()> {
         "crash" => {
             let secs: u64 = args.get(4).ok_or("crash needs <seconds>")?.parse()?;
             crash(&corpus, &work, secs)
+        }
+        "traps" => {
+            let flag = |f: &str| args[4..].iter().any(|a| a == f);
+            let models: Models = if flag("--fake-embedder") {
+                (Arc::new(FakeEmbedder), Arc::new(CharApprox))
+            } else {
+                let e = embedder()?;
+                (e.clone(), e)
+            };
+            run_traps(&corpus.join("traps"), &work, flag("--full"), &models).map(|_| ())
         }
         m => Err(format!("unknown mode {m}").into()),
     }
@@ -87,15 +121,13 @@ fn open(work: &Path, fresh: bool) -> R<Arc<Db>> {
     Ok(Arc::new(Db::open(&work.join("stress.db"), &key)?))
 }
 
-fn start(db: &Arc<Db>, embedder: &Arc<CandleEmbedder>) -> R<IndexQueue> {
+fn start(db: &Arc<Db>, (embedder, counter): &Models) -> R<IndexQueue> {
     Ok(IndexQueue::start(
         Services {
             db: db.clone(),
-            registry: ParserRegistry::full(
-                &Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/pdfium/lib/libpdfium.dylib"),
-            ),
+            registry: ParserRegistry::full(&traps::library()),
             chunker: ChunkerConfig::default(),
-            counter: embedder.clone(),
+            counter: counter.clone(),
             embedder: embedder.clone(),
         },
         QueueConfig::default(),
@@ -111,7 +143,7 @@ fn embedder() -> R<Arc<CandleEmbedder>> {
     )?))
 }
 
-fn index(db: &Arc<Db>, emb: &Arc<CandleEmbedder>, id: i64, root: &Path) -> R<f64> {
+fn index(db: &Arc<Db>, emb: &Models, id: i64, root: &Path) -> R<f64> {
     let q = start(db, emb)?;
     let t = Instant::now();
     q.rescan(id, root)?;
@@ -126,7 +158,7 @@ fn full(corpus: &Path, work: &Path) -> R<()> {
     let emb = embedder()?;
     let (id, root) = register_folder(&db, corpus)?;
     println!("indexing {} files", std::fs::read_dir(corpus)?.count());
-    let secs = index(&db, &emb, id, &root)?;
+    let secs = index(&db, &(emb.clone(), emb.clone()), id, &root)?;
     println!("indexing: {secs:.1} s");
     report(&db)?;
     integrity(&db)?;
@@ -250,7 +282,7 @@ fn resume(work: &Path) -> R<()> {
     report(&db)?;
     println!("unfinished: {}", unfinished(&db)?);
     let emb = embedder()?;
-    let secs = index(&db, &emb, id, Path::new(&root))?;
+    let secs = index(&db, &(emb.clone(), emb.clone()), id, Path::new(&root))?;
     println!("resumed indexing: {secs:.1} s");
     report(&db)?;
     let left = unfinished(&db)?;
@@ -270,4 +302,221 @@ fn resume(work: &Path) -> R<()> {
         return Err("resume left unfinished or inconsistent documents".into());
     }
     Ok(())
+}
+
+/// One file's result: its trap ID, its kind (lowercase extension), its doc_id if it has a row, and
+/// `indexed`, `failed <reason>`, `pending`, or `skipped <reason>`.
+#[derive(Debug)]
+struct Outcome {
+    trap: String,
+    kind: String,
+    doc_id: Option<i64>,
+    outcome: String,
+}
+
+fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Vec<Outcome>> {
+    traps::write(root, full)?;
+    let db = open(work, true)?;
+    let (id, root) = register_folder(&db, root)?;
+    let first = files(&root)?;
+    println!("indexing {} trap files", first.len());
+    println!("first scan: {:.1} s", index(&db, models, id, &root)?);
+    let before = outcomes(&db, id, &root, &first)?;
+    print_outcomes(&before);
+
+    let ids = |db: &Db, rel: &str| outcomes(db, id, &root, &[rel.to_owned()]).map(|o| o[0].doc_id);
+    let old = [ids(&db, traps::MOVE.0)?, ids(&db, traps::RENAME.0)?];
+    std::fs::create_dir_all(root.join(traps::MOVE.1).parent().ok_or("no parent")?)?;
+    std::fs::rename(root.join(traps::MOVE.0), root.join(traps::MOVE.1))?;
+    std::fs::rename(root.join(traps::RENAME.0), root.join(traps::RENAME.1))?;
+    println!(
+        "second scan, after a move and a rename: {:.1} s",
+        index(&db, models, id, &root)?
+    );
+    let after = outcomes(&db, id, &root, &files(&root)?)?;
+    for ((what, (from, to)), old) in [("moved", traps::MOVE), ("renamed", traps::RENAME)]
+        .into_iter()
+        .zip(old)
+    {
+        let o = after
+            .iter()
+            .find(|o| o.doc_id.is_some() && o.trap == trap_id(to))
+            .ok_or("no row")?;
+        let gone = ids(&db, from)?.is_none();
+        let new = o.doc_id;
+        println!(
+            "{} {} {what}: doc_id {} -> {} ({}), old row {}: {}",
+            o.trap,
+            o.kind,
+            fmt_id(old),
+            fmt_id(new),
+            if old == new { "kept" } else { "new id" },
+            if gone { "removed" } else { "still there" },
+            o.outcome
+        );
+    }
+    report(&db)?;
+    integrity(&db)?;
+    Ok(after)
+}
+
+/// Every file under `root`, relative with `/`, sorted. Every trap name is valid UTF-8.
+fn files(root: &Path) -> R<Vec<String>> {
+    let mut out = Vec::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d)? {
+            let p = e?.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else {
+                let rel = p.strip_prefix(root)?.to_str().ok_or("name is not UTF-8")?;
+                out.push(rel.replace(std::path::MAIN_SEPARATOR, "/"));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// `t05a-docx-claims-2g/claims.docx` is trap `T05a`.
+fn trap_id(rel: &str) -> String {
+    let dir = rel.split('/').next().unwrap_or_default();
+    format!(
+        "T{}",
+        dir.split('-')
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches('t')
+    )
+}
+
+fn outcomes(db: &Db, folder: i64, root: &Path, rels: &[String]) -> R<Vec<Outcome>> {
+    let rows: HashMap<String, (i64, String, Option<String>)> = db.read(|c| {
+        let mut s = c.prepare(
+            "SELECT rel_path, id, status, error_code FROM documents WHERE folder_id = ?1",
+        )?;
+        let rows = s.query_map([folder], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+        })?;
+        rows.collect()
+    })?;
+    Ok(rels
+        .iter()
+        .map(|rel| {
+            let kind = Path::new(rel)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map_or("-".to_owned(), str::to_ascii_lowercase);
+            let (doc_id, outcome) = match rows.get(rel) {
+                Some((id, status, _)) if status == "indexed" => (Some(*id), "indexed".to_owned()),
+                Some((id, status, code)) if status == "error" => (
+                    Some(*id),
+                    format!("failed {}", code.as_deref().unwrap_or("-")),
+                ),
+                Some((id, status, _)) => (Some(*id), status.clone()),
+                None if !root.join(rel).exists() => (None, "gone".to_owned()),
+                None if !INDEXED_EXTENSIONS.contains(&kind.as_str()) => {
+                    (None, "skipped unsupported_type".to_owned())
+                }
+                None => (None, "skipped not_admitted".to_owned()),
+            };
+            Outcome {
+                trap: trap_id(rel),
+                kind,
+                doc_id,
+                outcome,
+            }
+        })
+        .collect())
+}
+
+/// One line per trap, kind, and outcome, with the file count and doc_ids as ranges.
+fn print_outcomes(all: &[Outcome]) {
+    let mut groups: BTreeMap<(&str, &str, &str), Vec<Option<i64>>> = BTreeMap::new();
+    for o in all {
+        groups
+            .entry((&o.trap, &o.kind, &o.outcome))
+            .or_default()
+            .push(o.doc_id);
+    }
+    for ((trap, kind, outcome), ids) in groups {
+        let n = ids.len();
+        let mut ids: Vec<i64> = ids.into_iter().flatten().collect();
+        ids.sort();
+        let mut ranges: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < ids.len() {
+            let mut j = i;
+            while j + 1 < ids.len() && ids[j + 1] == ids[j] + 1 {
+                j += 1;
+            }
+            ranges.push(if i == j {
+                ids[i].to_string()
+            } else {
+                format!("{}..{}", ids[i], ids[j])
+            });
+            i = j + 1;
+        }
+        let ids = if ranges.is_empty() {
+            "-".to_owned()
+        } else {
+            ranges.join(",")
+        };
+        println!("{trap:<5} {kind:<5} {outcome:<26} {n:>4}  doc_id {ids}");
+    }
+}
+
+fn fmt_id(id: Option<i64>) -> String {
+    id.map_or("-".to_owned(), |i| i.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes(root: &Path) -> Vec<(String, Vec<u8>)> {
+        files(root)
+            .unwrap()
+            .into_iter()
+            .map(|rel| {
+                let b = std::fs::read(root.join(&rel)).unwrap();
+                (rel, b)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_trap_set_is_the_same_bytes_every_run() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        traps::write(a.path(), false).unwrap();
+        traps::write(b.path(), false).unwrap();
+        let (a, b) = (bytes(a.path()), bytes(b.path()));
+        assert!(a.len() > 600);
+        assert!(a == b, "two runs wrote different files");
+    }
+
+    /// The small set end to end, with the CI PDFium and no model: every file ends with an outcome,
+    /// the moved and renamed files are indexed at their new paths, and the DB passes its checks.
+    #[test]
+    fn traps_mode_runs_on_the_small_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let models: Models = (Arc::new(FakeEmbedder), Arc::new(CharApprox));
+        let out = run_traps(
+            &dir.path().join("traps"),
+            &dir.path().join("work"),
+            false,
+            &models,
+        )
+        .unwrap();
+        assert!(out.iter().all(|o| o.outcome != "pending"));
+        let traps: std::collections::BTreeSet<&str> = out.iter().map(|o| o.trap.as_str()).collect();
+        assert_eq!(traps.len(), 15, "{traps:?}"); // T01–T16 with T05a and T05b, less the full-only T09 and T12
+        let moved: Vec<&str> = out
+            .iter()
+            .filter(|o| o.trap == "T15" || o.trap == "T16")
+            .map(|o| o.outcome.as_str())
+            .collect();
+        assert_eq!(moved, ["indexed", "indexed"]);
+    }
 }
