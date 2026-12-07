@@ -1033,6 +1033,28 @@ pub(crate) mod tests {
         }
     }
 
+    /// Holds the first search in the reranker until it is stopped, after sending on `entered`.
+    /// Later searches rerank at once.
+    struct HoldFirst(std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>);
+
+    impl Reranker for HoldFirst {
+        fn rerank(
+            &self,
+            q: &str,
+            c: &mut Vec<Candidate>,
+            stop: &dyn Fn() -> bool,
+        ) -> Result<(), RagError> {
+            let Some(entered) = self.0.lock().unwrap().take() else {
+                return Reverse(false).rerank(q, c, &|| false);
+            };
+            entered.send(()).unwrap();
+            while !stop() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(RagError::RerankStopped)
+        }
+    }
+
     #[test]
     fn a_typed_search_shows_the_fused_order_past_the_deadline_and_waits_otherwise() {
         let (_dir, db) = temp_db();
@@ -1067,7 +1089,8 @@ pub(crate) mod tests {
         add_doc(&db, f, "a.txt", &["apple banana"], &FakeEmbedder);
         add_doc(&db, f, "b.txt", &["engine piston"], &FakeEmbedder);
         let s = service(FakeEmbedder);
-        s.set_reranker(Box::new(Slow(RERANK_DEADLINE / 2)));
+        let (entered, in_rerank) = std::sync::mpsc::channel();
+        s.set_reranker(Box::new(HoldFirst(std::sync::Mutex::new(Some(entered)))));
         let (old, new) = std::thread::scope(|sc| {
             let old = sc.spawn(|| {
                 let t = Instant::now();
@@ -1076,7 +1099,8 @@ pub(crate) mod tests {
                     .unwrap();
                 (r, t.elapsed())
             });
-            std::thread::sleep(RERANK_DEADLINE / 10);
+            // Not a sleep: on a busy machine the newer search could take its turn first.
+            in_rerank.recv().unwrap();
             let new = s
                 .search_typed(&db, "apple banana", &SearchFilter::default(), 10)
                 .unwrap();
@@ -1086,7 +1110,8 @@ pub(crate) mod tests {
             !old.0.reranked,
             "the superseded search keeps the fused order"
         );
-        assert!(old.1 < RERANK_DEADLINE / 2, "{:?}", old.1);
+        // Stopped by the deadline, it would have taken at least RERANK_DEADLINE.
+        assert!(old.1 < RERANK_DEADLINE, "{:?}", old.1);
         assert!(new.reranked);
     }
 
