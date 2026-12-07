@@ -50,7 +50,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 - Before implementing, present the input/output structs, error types, and public signatures.
 - Feature code and its unit tests go in the same change.
 - Before finishing, run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && pnpm lint && pnpm typecheck && pnpm test
-- When done, append the date, what was done, TODOs, and constraints to docs/progress.md.
+- When done, put what was done, open TODOs, and constraints in the PR description. Open an issue for any TODO that should outlive the PR.
 - Work follows `docs/roadmap.md`: one prompt per fresh session, commit when its DoD passes, a security review at the end of each week, and a PR review for every external PR.
 - If a requirement is ambiguous or conflicts with an absolute rule, present 2–3 options and stop.
 - The project language is English: code, comments, docs, commit messages, and PRs.
