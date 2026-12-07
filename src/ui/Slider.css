@@ -12,7 +12,7 @@
 	position: relative;
 	flex: 1;
 	height: 4px;
-	border-radius: 2px;
+	border-radius: var(--radius-control);
 	background: var(--border-subtle);
 }
 .slider-range {
@@ -30,11 +30,9 @@
 	display: block;
 	width: 16px;
 	height: 16px;
-	border-radius: 50%;
+	border-radius: var(--radius-pill);
 	background: var(--fg-on-accent);
-	box-shadow:
-		0 0 0 0.5px var(--border-strong),
-		0 1px 2px color-mix(in srgb, var(--fg-primary) 24%, transparent);
+	box-shadow: 0 0 0 1px var(--border-strong);
 }
 .slider-thumb:not([data-disabled]):is(:active, [data-demo="pressed"]) {
 	background: var(--bg-hover);

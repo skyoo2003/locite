@@ -58,19 +58,20 @@ textarea {
 h1 {
 	font-size: var(--text-title1-size);
 	line-height: var(--text-title1-line);
-	font-weight: var(--text-headline-weight);
+	font-weight: var(--text-title1-weight);
+	letter-spacing: var(--tracking-tight);
 }
 
 h2 {
 	font-size: var(--text-title2-size);
 	line-height: var(--text-title2-line);
-	font-weight: var(--text-headline-weight);
+	font-weight: var(--text-title2-weight);
 }
 
 h3 {
 	font-size: var(--text-title3-size);
 	line-height: var(--text-title3-line);
-	font-weight: var(--text-headline-weight);
+	font-weight: var(--text-title3-weight);
 }
 
 small {

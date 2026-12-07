@@ -20,7 +20,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Color: semantic tokens only (tokens.css). Support light and dark (`prefers-color-scheme`) and Increase Contrast (`prefers-contrast: more`). Follow the system accent color, pushed from Rust as a CSS variable. Locite's own accent applies only when the user picks it.
 - Materials: the sidebar and the quick-search panel use native vibrancy (window-vibrancy crate: Sidebar, HUDWindow/Popover) with a transparent web background behind them. Content areas are opaque.
 - Window chrome: titleBarStyle Overlay with a hidden title. Leave room for the traffic lights (about 78px left inset). The toolbar area is draggable (`data-tauri-drag-region`) except for its controls.
-- Controls: native sizes (regular 22–28px tall, small 18–20px). Radius 6px for controls, 10px for cards and panels, 12px for the quick-search panel.
+- Controls: native sizes (regular 22–28px tall, small 18–20px). Minimalism & Swiss style: square corners (`--radius-*` are 0), except the quick-search panel, which follows its native 12px window corners (`--radius-window`). No drop shadows: floating surfaces get a 1px `--border-strong` hairline. Titles are bold with tight tracking (`--tracking-tight`); mono labels and shortcuts use `--tracking-label`.
 - Focus: a 3px accent focus ring on `:focus-visible`, always visible for keyboard users.
 - Cursor: the default arrow for buttons and list rows, as on macOS. The hand cursor is only for real links.
 - Text selection is off on chrome (buttons, labels, sidebar) and on in content (snippets, answers, viewer).

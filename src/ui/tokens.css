@@ -80,16 +80,16 @@
 	--text-scale: 1;
 	--text-large-title-size: calc(26px * var(--text-scale));
 	--text-large-title-line: calc(32px * var(--text-scale));
-	--text-large-title-weight: 400;
+	--text-large-title-weight: 700;
 	--text-title1-size: calc(22px * var(--text-scale));
 	--text-title1-line: calc(26px * var(--text-scale));
-	--text-title1-weight: 400;
+	--text-title1-weight: 700;
 	--text-title2-size: calc(17px * var(--text-scale));
 	--text-title2-line: calc(22px * var(--text-scale));
-	--text-title2-weight: 400;
+	--text-title2-weight: 600;
 	--text-title3-size: calc(15px * var(--text-scale));
 	--text-title3-line: calc(20px * var(--text-scale));
-	--text-title3-weight: 400;
+	--text-title3-weight: 600;
 	--text-headline-size: calc(13px * var(--text-scale));
 	--text-headline-line: calc(16px * var(--text-scale));
 	--text-headline-weight: 600;
@@ -113,6 +113,9 @@
 	--text-reading-line: 1.55;
 	--text-reading-weight: 400;
 	--measure-reading: 72ch;
+	/* Swiss style: tight tracking on titles, open tracking on mono labels and shortcuts. */
+	--tracking-tight: -0.01em;
+	--tracking-label: 0.08em;
 	--space-4: 4px;
 	--space-8: 8px;
 	--space-12: 12px;
@@ -120,10 +123,14 @@
 	--space-20: 20px;
 	--space-24: 24px;
 	--space-32: 32px;
-	--radius-control: 6px;
-	--radius-card: 10px;
-	--radius-panel: 12px;
-	--radius-pill: 999px;
+	/* Swiss style: square corners everywhere, pills and dots included. */
+	--radius-control: 0;
+	--radius-card: 0;
+	--radius-panel: 0;
+	--radius-pill: 0;
+	/* Native window corners (the quick-search window's vibrancy radius in tauri.conf.json); the OS
+	 * draws them, so they stay round. */
+	--radius-window: 12px;
 	--toolbar-height: 52px;
 	/* Quick-search panel: 680 wide, 56 with the input alone, never taller than 520. */
 	--quick-width: 680px;
@@ -135,8 +142,9 @@
 	--hit-height: calc(52px * var(--text-scale));
 	--result-list-width: 360px;
 	--delay-skeleton: 150ms;
-	--shadow-popover: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.14);
-	--shadow-panel: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 12px 32px rgb(0 0 0 / 0.22);
+	/* Swiss style: flat. Floating surfaces get a hairline rule, not a blur; it follows each theme. */
+	--shadow-popover: 0 0 0 1px var(--border-strong);
+	--shadow-panel: 0 0 0 1px var(--border-strong);
 	--duration-fast: 120ms;
 	--duration-normal: 180ms;
 	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -185,9 +193,6 @@
 }
 
 :root[data-theme="dark"] {
-	/* Black shadows vanish on dark surfaces; a light hairline keeps floating surfaces apart. */
-	--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
-	--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
 	color-scheme: dark;
 	--bg-window: var(--prim-gray-d2);
 	--bg-content: var(--prim-gray-d1);
@@ -209,8 +214,6 @@
 /* Same declarations as [data-theme="dark"]; check-contrast.ts fails if they drift apart. */
 @media (prefers-color-scheme: dark) {
 	:root:is([data-theme="system"], :not([data-theme])) {
-		--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
-		--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
 		color-scheme: dark;
 		--bg-window: var(--prim-gray-d2);
 		--bg-content: var(--prim-gray-d1);
@@ -231,8 +234,6 @@
 }
 
 :root[data-theme="oled_dark"] {
-	--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
-	--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
 	color-scheme: dark;
 	--bg-window: var(--prim-black);
 	--bg-content: var(--prim-black);
@@ -252,8 +253,6 @@
 }
 
 :root[data-theme="terminal"] {
-	--shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
-	--shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 12px 32px rgb(0 0 0 / 0.6);
 	color-scheme: dark;
 	--font-text: var(--font-mono);
 	--bg-window: var(--prim-term-bg);
