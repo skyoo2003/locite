@@ -10,7 +10,10 @@ P=$(pid); OUT="$RUN/quick-search.txt"; : > "$OUT"
 PROBE=20261122  # digits only: words trigger the macOS autocorrect bubble, which eats the first Escape
 state() { swift "$SCRIPTS/windows.swift" "$P" | awk '$1=="quick-search" {print $2}'; }
 # lsappinfo, not System Events: System Events never reports an Accessory (UIElement) app as frontmost.
-front() { lsappinfo info -only pid "$(lsappinfo front)" | cut -d= -f2; }
+# Newer macOS ignores -only and prints `pid = N` instead of `"pid"=N`, so match both.
+front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }
+# Focus can land after the window shows, so poll for up to 3s.
+front_is_us() { for _ in 1 2 3 4 5 6; do [ "$(front)" = "$P" ] && return 0; sleep 0.5; done; return 1; }
 log() { echo "$*" | tee -a "$OUT"; }
 fail() { log "FAIL: $*"; exit 1; }
 
@@ -19,7 +22,7 @@ log "step 1: Cmd+Shift+Space"
 osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
 sleep 1
 [ "$(state)" = 1 ] || fail "popup not shown (another app may own the shortcut: grep 'shortcut not registered' $LOG)"
-[ "$(front)" = "$P" ] || fail "popup shown but $APP_SLUG is not frontmost; refusing to type into another app"
+front_is_us || fail "popup shown but $APP_SLUG is not frontmost; refusing to type into another app"
 log "  popup visible and frontmost"
 
 log "step 2: type probe"
@@ -45,7 +48,7 @@ grep -q "value=$PROBE" "$RUN/quick-search-reopen-ax.txt" && fail "probe still in
 "$SCRIPTS/shot.sh" quick-search quick-search-reopened >/dev/null
 
 log "step 5: Cmd+Shift+Space while visible hides it"
-[ "$(front)" = "$P" ] || fail "$APP_SLUG is not frontmost; refusing to send the shortcut"
+front_is_us || fail "$APP_SLUG is not frontmost; refusing to send the shortcut"
 osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
 sleep 0.7
 [ "$(state)" = 0 ] || fail "popup still visible after the shortcut toggle"
