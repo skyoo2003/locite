@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Download, FileInput } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { AvailableUpdate } from "../ipc/AvailableUpdate";
 import type { DownloadProgress } from "../ipc/DownloadProgress";
 import type { ImportedFile } from "../ipc/ImportedFile";
@@ -18,7 +18,7 @@ import {
 	missingEmbedding,
 	modelErrorText,
 	percent,
-} from "../models";
+} from "../lib/models";
 import { Group, Row } from "../settings/Form";
 import { APP_NAME } from "../brand";
 import { Alert } from "../ui/Alert";

@@ -4,11 +4,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { PACK_EXT } from "../brand";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { AppError } from "../ipc/AppError";
 import type { PackItem } from "../ipc/PackItem";
 import type { PackRequest } from "../ipc/PackRequest";
-import { searchErrorKey } from "../searchCommands";
+import { searchErrorKey } from "../lib/searchCommands";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";

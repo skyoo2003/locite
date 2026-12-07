@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A pack's excerpts as a list: `[n] Document A, p.7`, a masked badge, and the snippet.
 import type { ReactNode } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { PackItem } from "../ipc/PackItem";
 import { Badge } from "../ui/Badge";
 

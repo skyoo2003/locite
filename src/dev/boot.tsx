@@ -7,7 +7,7 @@
 // lang is en, ko, or en-XA (the pseudo-locale). size is a Text size setting, and a missing size means the default.
 // It sets `data-harness` on <html> to "ready" once the state is reached, or "error: …".
 import { createRoot } from "react-dom/client";
-import { DEBOUNCE_MS } from "../search";
+import { DEBOUNCE_MS } from "../lib/search";
 import { baseFixture } from "./fixtures/state";
 import { installMockIpc } from "./mockIpc";
 import { TokensPage } from "./TokensPage";

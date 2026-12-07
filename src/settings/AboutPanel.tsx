@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import { Group, Row } from "../settings/Form";
 import type { About } from "../ipc/About";
 import type { LegalText } from "../ipc/LegalText";

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { APP_NAME } from "../brand";
-import { locale, t } from "../i18n";
+import { locale, t } from "../lib/i18n";
 import { AiLabel } from "../ui/AiLabel";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Alert } from "../ui/Alert";

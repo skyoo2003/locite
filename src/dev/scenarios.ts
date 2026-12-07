@@ -16,7 +16,7 @@ import type { Fixture } from "./mockIpc";
 
 export const LANGS = ["en", "ko"] as const;
 export type Lang = (typeof LANGS)[number];
-/** Accented, 40% longer en (src/i18n.ts `pseudo`), for `pnpm ui:axe`'s clipping check only. */
+/** Accented, 40% longer en (src/lib/i18n.ts `pseudo`), for `pnpm ui:axe`'s clipping check only. */
 export const PSEUDO = "en-XA";
 export const TEXT_SIZES = ["default", "large"] as const;
 export const THEMES = ["light", "dark"] as const;

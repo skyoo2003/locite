@@ -1,6 +1,6 @@
 # Locite voice
 
-Every string in the app follows these rules: the web UI in `src/i18n.ts` and the menu and tray labels in `src-tauri/src/desktop/strings.rs`. `src/i18n.voice.test.ts` checks the rules that a machine can check. A failing test names the key and the word.
+Every string in the app follows these rules: the web UI in `src/lib/i18n.ts` and the menu and tray labels in `src-tauri/src/desktop/strings.rs`. `src/lib/i18n.voice.test.ts` checks the rules that a machine can check. A failing test names the key and the word.
 
 ## Sound like a calm colleague
 
@@ -63,7 +63,7 @@ Keep the words that the user sees elsewhere on macOS: Finder, Low Power Mode, ke
 
 ## Checked by the test
 
-`src/i18n.voice.test.ts` fails when an en or ko string has:
+`src/lib/i18n.voice.test.ts` fails when an en or ko string has:
 
 - an exclamation mark;
 - one of the internal words: embedding, chunk, IPC, vector, reranker, worker, SHA-256, checksum, 임베딩, 청크, 벡터, 리랭커, 작업자, 인덱스, 인덱싱;

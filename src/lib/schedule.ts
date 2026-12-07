@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from "./i18n";
-import type { Current } from "./ipc/Current";
+import type { Current } from "../ipc/Current";
 
 // Must match `ingest::scheduler::SCHEDULE_EVENT`.
 export const SCHEDULE_EVENT = "index://schedule";

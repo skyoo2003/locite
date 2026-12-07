@@ -4,7 +4,7 @@
 import type { FilterChip } from "../ipc/FilterChip";
 import type { FilterSuggestion } from "../ipc/FilterSuggestion";
 import type { PaletteCommand } from "../ipc/PaletteCommand";
-import type { MessageKey } from "../i18n";
+import type { MessageKey } from "../lib/i18n";
 
 const QUOTES = /["“”]/gu;
 

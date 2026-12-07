@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { APP_NAME } from "../brand";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { Settings } from "../ipc/Settings";
 import { Select } from "../ui/Select";

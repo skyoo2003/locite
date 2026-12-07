@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { MessageSquareText } from "lucide-react";
 import { APP_NAME } from "../brand";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import { EmptyState } from "../ui/EmptyState";
 
 const PAGES = {

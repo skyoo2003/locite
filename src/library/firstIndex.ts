@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The first indexing of an empty library, shown in place of the search hint until it ends.
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { IndexStatus } from "../ipc/IndexStatus";
 
 /** Finished files when indexing was first seen running, to measure the pace from. */

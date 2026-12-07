@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the quick-search panel shows, as pure functions of its state (QuickSearchModal.tsx).
 import type { MessageKey } from "./i18n";
-import type { Answer } from "./ipc/Answer";
-import type { AppError } from "./ipc/AppError";
-import type { SearchHit } from "./ipc/SearchHit";
-import type { SearchResults } from "./ipc/SearchResults";
+import type { Answer } from "../ipc/Answer";
+import type { AppError } from "../ipc/AppError";
+import type { SearchHit } from "../ipc/SearchHit";
+import type { SearchResults } from "../ipc/SearchResults";
 import type { SearchUpdate } from "./search";
-import { accelKeys, type ShortcutKeys } from "./ui/KeyboardShortcut";
-import { SHORTCUTS } from "./ui/shortcuts";
+import { accelKeys, type ShortcutKeys } from "../ui/KeyboardShortcut";
+import { SHORTCUTS } from "../ui/shortcuts";
 
 /** Results with the query that produced them, so the panel can tell they are out of date. */
 export type Shown = { query: string; results: SearchResults };

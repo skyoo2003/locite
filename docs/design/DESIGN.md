@@ -55,7 +55,7 @@ loading (skeleton only after 150ms; no spinner for waits under 300ms), empty (fi
 - After each change, run `pnpm ui:snap` and look at the screenshots of the screens you touched (light/dark × en/ko). Record before/after paths in the PR description.
 - Run `pnpm ui:axe` before a PR (CI runs it): axe-core, a keyboard pass (every control reachable with a visible ring, no trap outside dialogs), and a clipping pass in the `en-XA` pseudo-locale at Default and Large text size. Fix the layout, not the check.
 - Visual baselines: CI runs `pnpm ui:snap --check` against `tests/ui-baselines/`. When a change to a key screen is intended, run `pnpm ui:snap --update` on macOS 26 and commit the new PNGs with the change. A failed CI run uploads `out/ui-snap-diff/` (shot, baseline, diff) as an artifact.
-- Strings: `t()` only (`pnpm lint` rejects letters in JSX text and read-aloud props). Counts use ICU plurals (`{count, plural, one {# file} other {# files}}`). Numbers and dates go through `formatNumber` and `locale` from `src/i18n.ts`.
+- Strings: `t()` only (`pnpm lint` rejects letters in JSX text and read-aloud props). Counts use ICU plurals (`{count, plural, one {# file} other {# files}}`). Numbers and dates go through `formatNumber` and `locale` from `src/lib/i18n.ts`.
 - Shortcuts: add or change them in `src-tauri/src/shortcuts.rs` only. The menu bar uses that file, and `src/ui/shortcuts.ts` is generated from it for the sheet and key handlers.
 - Text sizes: never set a font size or line height in px. Use the `--text-*` tokens, which scale with Settings › Appearance › Text size. Rows that hold text grow with it.
 - Real windows: docs/design/qa-checklist.md covers what the harness cannot (vibrancy, menu bar, tray, displays, VoiceOver).

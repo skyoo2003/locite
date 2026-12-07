@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import type { Answer } from "./ipc/Answer";
-import type { SearchHit } from "./ipc/SearchHit";
-import type { SearchResults } from "./ipc/SearchResults";
+import type { Answer } from "../ipc/Answer";
+import type { SearchHit } from "../ipc/SearchHit";
+import type { SearchResults } from "../ipc/SearchResults";
 import {
 	askOutcome,
 	footerHints,

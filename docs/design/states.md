@@ -1,6 +1,6 @@
 # State catalog
 
-Every screen and the states DESIGN.md asks each one to design: loading, empty, no results, partial, error, blocked by Air-Gap, and model missing. Each row gives what the user sees, the i18n key that holds the copy (`src/i18n.ts`), and the harness state that renders it. Copy follows [voice.md](voice.md).
+Every screen and the states DESIGN.md asks each one to design: loading, empty, no results, partial, error, blocked by Air-Gap, and model missing. Each row gives what the user sees, the i18n key that holds the copy (`src/lib/i18n.ts`), and the harness state that renders it. Copy follows [voice.md](voice.md).
 
 Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`. To rebuild them, run `pnpm ui:snap` (or `pnpm ui:snap main/first-` for one prefix). A dash in the harness column means the state has no screenshot. The reason is in the row.
 

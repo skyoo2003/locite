@@ -20,8 +20,8 @@ import {
 	Marked,
 	splitExtension,
 } from "../components/SearchResultCard";
-import { useCopyGuard } from "../copyGuard";
-import { t } from "../i18n";
+import { useCopyGuard } from "../lib/copyGuard";
+import { t } from "../lib/i18n";
 import type { AnswerSentence } from "../ipc/AnswerSentence";
 import type { AppError } from "../ipc/AppError";
 import type { CitedHit } from "../ipc/CitedHit";
@@ -31,8 +31,8 @@ import type { CompareRequest } from "../ipc/CompareRequest";
 import type { CompareResult } from "../ipc/CompareResult";
 import type { ConflictSide } from "../ipc/ConflictSide";
 import type { SearchHit } from "../ipc/SearchHit";
-import { splitHighlights } from "../search";
-import { actOnHit, searchErrorKey } from "../searchCommands";
+import { splitHighlights } from "../lib/search";
+import { actOnHit, searchErrorKey } from "../lib/searchCommands";
 import { AiLabel } from "../ui/AiLabel";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";

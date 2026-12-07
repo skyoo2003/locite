@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The first-run window's four steps. Rust keeps the step (`set_onboarding`), so a quit resumes.
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
 
 export const STEPS = ["welcome", "folder", "model", "try"] as const;

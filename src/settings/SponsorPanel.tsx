@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { APP_NAME, SPONSOR_URLS } from "../brand";
 import { type Qr, QrLink } from "../components/QrLink";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { SponsorLink } from "../ipc/SponsorLink";
 import { Group, Row } from "../settings/Form";
 import { Button } from "../ui/Button";

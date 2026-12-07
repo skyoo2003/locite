@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Q&A view of quick search: the cited answer above the search results it was built from.
 import { Copy } from "lucide-react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { SearchHit } from "../ipc/SearchHit";
-import type { AskState } from "../quickSearch";
+import type { AskState } from "../lib/quickSearch";
 import { AiLabel } from "../ui/AiLabel";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";

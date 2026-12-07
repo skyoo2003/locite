@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { catalogs } from "../i18n";
+import { catalogs } from "../lib/i18n";
 import {
 	accelKeys,
 	KeyboardShortcut,

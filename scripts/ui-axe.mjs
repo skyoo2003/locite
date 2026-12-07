@@ -165,7 +165,7 @@ async function keyboard(page) {
 
 async function clipping(page) {
 	return page.evaluate(() => {
-		// Pseudo-localized text (src/i18n.ts `pseudo`): accented letters or the ~ padding.
+		// Pseudo-localized text (src/lib/i18n.ts `pseudo`): accented letters or the ~ padding.
 		const PSEUDO = /[áéíóúýçñÅÉÎÖÜÝÇÑ~]/;
 		const visuallyHidden = (el) => {
 			for (let e = el; e; e = e.parentElement) {

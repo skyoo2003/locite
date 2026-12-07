@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Search state for the library window. The toolbar field drives it, and the Search page shows it.
 import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { SearchResults } from "../ipc/SearchResults";
@@ -10,16 +10,16 @@ import {
 	keyCommand,
 	moveSelection,
 	type SearchUpdate,
-} from "../search";
-import { MARK_ACCEL } from "../quickSearch";
+} from "../lib/search";
+import { MARK_ACCEL } from "../lib/quickSearch";
 import {
 	actOnHit,
 	type HitCommand,
 	runSearch,
 	searchErrorKey,
-} from "../searchCommands";
+} from "../lib/searchCommands";
 import { matchesAccel } from "../ui/KeyboardShortcut";
-import { citationSource, useCopyGuard } from "../copyGuard";
+import { citationSource, useCopyGuard } from "../lib/copyGuard";
 import {
 	foldVersions,
 	type Row,

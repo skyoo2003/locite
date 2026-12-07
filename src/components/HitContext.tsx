@@ -7,11 +7,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 import type { ExpandedContext } from "../ipc/ExpandedContext";
 import type { SearchHit } from "../ipc/SearchHit";
-import { MAX_CONTEXT, matchedTerms, termSpans } from "../quickSearch";
-import { splitHighlights } from "../search";
+import { MAX_CONTEXT, matchedTerms, termSpans } from "../lib/quickSearch";
+import { splitHighlights } from "../lib/search";
 import { Marked } from "./SearchResultCard";
 
 type Props = {
