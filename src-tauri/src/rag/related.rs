@@ -86,8 +86,8 @@ pub fn keyword_score(a: &[KeyTerm], b: &[KeyTerm]) -> f32 {
 
 /// The `k` best-scoring documents of `all` other than `subject`, best first, ties by doc id.
 /// A document that scores 0 is not related.
-// shortcut: brute force over every profile, ~2 ms of scoring for 2,000 documents; past ~50,000
-// prefilter candidates with a vec0 KNN on the mean vector.
+// shortcut: brute force over every profile, ~10 ms of scoring for 2,000 documents in a debug
+// build; past ~50,000 prefilter candidates with a vec0 KNN on the mean vector.
 pub fn related(subject: &DocProfile, all: &[DocProfile], k: usize) -> Vec<RelatedDoc> {
     let vector = |p: &DocProfile| match (&subject.embedding, &p.embedding) {
         (Some(a), Some(b)) => vector_score(a, b),
