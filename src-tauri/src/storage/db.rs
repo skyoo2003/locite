@@ -24,6 +24,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0009_ocr_pages.sql"),
     include_str!("migrations/0010_doc_terms.sql"),
     include_str!("migrations/0011_skipped_files.sql"),
+    include_str!("migrations/0012_file_identity.sql"),
+    include_str!("migrations/0013_stale_vectors.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -470,7 +472,7 @@ pub(crate) mod tests {
         let v: i64 = c
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 11);
+        assert_eq!(v, MIGRATIONS.len() as i64);
         let (datasets, rows): (bool, i64) = c
             .query_row(
                 "SELECT index_datasets, (SELECT count(*) FROM skipped_files) FROM folders",

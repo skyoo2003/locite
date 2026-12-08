@@ -28,7 +28,7 @@ use super::scanner::{self, ScanPlan};
 use crate::rag::embedder::Embedder;
 use crate::security::error::SecurityError;
 use crate::storage::db::{Db, DocId};
-use crate::storage::documents::OcrPage;
+use crate::storage::documents::{OcrPage, StaleVectors};
 
 pub const PROGRESS_EVENT: &str = "index://progress";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -153,6 +153,9 @@ struct State {
     running: u32,
     /// Running jobs handed to the embed worker: parsed, waiting for or in the embedder.
     embedding: u32,
+    /// New and Reindex jobs inside `pipeline::prepare`, where a moved file takes over its
+    /// document. A Delete at the front waits for them, so it cannot drop that document first.
+    preparing: u32,
     done: u32,
     failed: u32,
     paused: bool,
@@ -164,6 +167,10 @@ struct State {
     ocr_blocked: HashSet<DocId>,
     /// The OCR queue may hold a page no worker has; false after a look found none.
     ocr_maybe: bool,
+    /// A moved document may have chunks whose vectors carry its old name.
+    stale_maybe: bool,
+    /// A batch of those chunks is being embedded again; one at a time.
+    stale_running: bool,
 }
 
 impl Default for State {
@@ -174,6 +181,7 @@ impl Default for State {
             slots: HashMap::new(),
             running: 0,
             embedding: 0,
+            preparing: 0,
             done: 0,
             failed: 0,
             paused: false,
@@ -182,6 +190,8 @@ impl Default for State {
             ocr_blocked: HashSet::new(),
             // Pages queued by an earlier run wait in the database.
             ocr_maybe: true,
+            stale_maybe: true,
+            stale_running: false,
         }
     }
 }
@@ -233,6 +243,7 @@ impl State {
 enum Task {
     File(IndexJob, u32),
     Page(OcrPage),
+    Stale(StaleVectors),
 }
 
 /// How an OCR page ended. A failed page leaves the queue and keeps its text layer.
@@ -286,6 +297,7 @@ impl Wake for CancelWaker {
 enum Work {
     File(IndexJob, u32, Parsed),
     Page(ParsedPage),
+    Stale(StaleVectors),
 }
 
 impl IndexQueue {
@@ -472,7 +484,12 @@ impl IndexQueue {
         let end = Instant::now() + timeout;
         let mut st = self.shared.lock();
         loop {
-            if st.slots.is_empty() && st.ocr_running.is_empty() && !st.ocr_maybe {
+            if st.slots.is_empty()
+                && st.ocr_running.is_empty()
+                && !st.ocr_maybe
+                && !st.stale_maybe
+                && !st.stale_running
+            {
                 return true;
             }
             let now = Instant::now();
@@ -519,22 +536,49 @@ impl Shared {
                 st.order.clear();
                 st.delayed.clear();
                 st.slots.retain(|_, s| matches!(s, Slot::Running { .. }));
-                // Queued pages stay in the database for the next run.
+                // Queued pages and stale chunks stay in the database for the next run.
                 st.ocr_maybe = false;
+                st.stale_maybe = false;
                 self.changed(st);
                 return None;
             }
             let now = Instant::now();
             let next_due = st.promote_due(now);
             if !st.paused && i < self.budget.get() {
-                if let Some(key) = st.order.pop_front() {
+                let delete_waits = st.preparing > 0
+                    && st.order.front().is_some_and(|k| {
+                        matches!(st.slots.get(k), Some(Slot::Queued(e)) if e.job.reason == Reason::Delete)
+                    });
+                let key = if delete_waits {
+                    None
+                } else {
+                    st.order.pop_front()
+                };
+                if let Some(key) = key {
                     let slot = st.slots.insert(key, Slot::Running { rerun: None });
                     if let Some(Slot::Queued(e)) = slot {
                         st.running += 1;
+                        if e.job.reason != Reason::Delete {
+                            st.preparing += 1;
+                        }
                         self.changed(st);
                         return Some(Task::File(e.job, e.attempts));
                     }
                     continue;
+                }
+                if st.stale_maybe && !st.stale_running {
+                    match self.claim_stale() {
+                        Some(batch) => {
+                            st.stale_running = true;
+                            st.running += 1;
+                            self.changed(st);
+                            return Some(Task::Stale(batch));
+                        }
+                        None => {
+                            st.stale_maybe = false;
+                            self.wake.notify_all();
+                        }
+                    }
                 }
                 if st.ocr_maybe {
                     match self.claim_page(&st) {
@@ -565,6 +609,18 @@ impl Shared {
         }
     }
 
+    /// The next chunks a move left with old-name vectors. Cheaper than OCR, so they go first.
+    // shortcut: queries the database under the state lock, as claim_page does.
+    fn claim_stale(&self) -> Option<StaleVectors> {
+        match self.svc.db.stale_vectors(pipeline::STALE_BATCH) {
+            Ok(batch) => batch,
+            Err(e) => {
+                tracing::warn!(error = %e, "stale vector read failed");
+                None
+            }
+        }
+    }
+
     /// The first queued OCR page that no worker holds and whose root is not missing.
     // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
     fn claim_page(&self, st: &State) -> Option<OcrPage> {
@@ -592,11 +648,18 @@ impl Shared {
                     self.ocr(page, &tx);
                     continue;
                 }
+                Task::Stale(batch) => {
+                    let mut st = self.lock();
+                    st.embedding += 1;
+                    self.changed(st);
+                    let _ = tx.send(Work::Stale(batch));
+                    continue;
+                }
             };
             let svc = &self.svc;
             let result = match job.reason {
                 Reason::Delete => self.delete(&job).map(|()| Settle::Done),
-                Reason::New | Reason::Reindex => match pipeline::prepare(
+                Reason::New | Reason::Reindex => match self.prepared(pipeline::prepare(
                     &svc.db,
                     &svc.registry,
                     job.folder_id,
@@ -604,7 +667,7 @@ impl Shared {
                     &job.rel_path,
                     &svc.chunker,
                     svc.counter.as_ref(),
-                ) {
+                )) {
                     Ok(Prepared::Skip(_)) => Ok(Settle::Done),
                     Err(PipelineError::CloudOnly) => Ok(Settle::Done),
                     Ok(Prepared::Ready(parsed)) => {
@@ -676,6 +739,13 @@ impl Shared {
                     };
                     self.settle_page(page, result, Stage::Embed);
                 }
+                Work::Stale(batch) => {
+                    let result = match cancelled {
+                        true => Ok(()),
+                        false => self.refresh(&batch),
+                    };
+                    self.settle_stale(result);
+                }
             }
         }
     }
@@ -712,6 +782,31 @@ impl Shared {
         self.changed(st);
     }
 
+    fn refresh(&self, batch: &StaleVectors) -> Result<(), PipelineError> {
+        let embeddings = pipeline::embed_stale(batch, self.svc.embedder.as_ref())?;
+        if !self.cancel.is_cancelled() {
+            // False means it moved again; the next look reads it under the newer name.
+            self.svc.db.refresh_vectors(batch, &embeddings)?;
+        }
+        Ok(())
+    }
+
+    fn settle_stale(&self, result: Result<(), PipelineError>) {
+        let mut st = self.lock();
+        st.running -= 1;
+        st.embedding -= 1;
+        st.stale_running = false;
+        st.stale_maybe = match result {
+            Ok(()) => !self.cancel.is_cancelled(),
+            Err(e) => {
+                // Old-name vectors still find the document; try again after the next job.
+                tracing::warn!(error = %e, "re-embedding a moved document failed");
+                false
+            }
+        };
+        self.changed(st);
+    }
+
     fn embed_and_commit(&self, parsed: Parsed) -> Result<Settle, PipelineError> {
         let embeddings = pipeline::embed(&self.svc.db, &parsed, self.svc.embedder.as_ref())?;
         // The last check before the write; the commit itself is one transaction.
@@ -722,6 +817,14 @@ impl Shared {
             Commit::Done(_) | Commit::Gone(_) | Commit::Unavailable => Settle::Done,
             Commit::Changed => Settle::Requeue,
         })
+    }
+
+    /// Counts a New or Reindex job out of `prepare`; a Delete waiting on it may run.
+    fn prepared<T>(&self, result: T) -> T {
+        let mut st = self.lock();
+        st.preparing -= 1;
+        self.changed(st);
+        result
     }
 
     fn delete(&self, job: &IndexJob) -> Result<(), PipelineError> {
@@ -749,6 +852,8 @@ impl Shared {
             // The commit may have queued OCR pages.
             st.ocr_maybe = !self.cancel.is_cancelled();
         }
+        // The job may have moved a document.
+        st.stale_maybe = !self.cancel.is_cancelled();
         let key = job.key();
         let rerun = match st.slots.remove(&key) {
             Some(Slot::Running { rerun }) => rerun,
@@ -927,6 +1032,47 @@ mod tests {
             rel_path: rel.into(),
             reason,
         }
+    }
+
+    #[test]
+    fn a_delete_waits_for_the_jobs_before_it_to_take_over_their_documents() {
+        let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.txt")).collect();
+        let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), n.as_str())).collect();
+        let f = fixture(&files);
+        let embedder = Arc::new(HookEmbedder::default());
+        let q = start(&f, embedder.clone(), CancellationToken::new(), |_| {});
+        for n in &names {
+            q.submit(job(&f, n, Reason::New));
+        }
+        assert!(q.wait_idle(WAIT));
+        let ids = |prefix: &str| -> Vec<Option<DocId>> {
+            names
+                .iter()
+                .map(|n| {
+                    f.db.document_state(f.folder, &format!("{prefix}{n}"))
+                        .unwrap()
+                })
+                .map(|r| r.map(|(d, _)| d))
+                .collect()
+        };
+        let before = ids("");
+        let calls = embedder.calls.load(Ordering::SeqCst);
+
+        // As the watcher submits a batch of moves: every new path, then every old path's delete.
+        // Each keeps its name, so its vectors stay fresh and any embed call is an index again.
+        std::fs::create_dir(f.root.join("moved")).unwrap();
+        for n in &names {
+            std::fs::rename(f.root.join(n), f.root.join(format!("moved/{n}"))).unwrap();
+        }
+        for n in &names {
+            q.submit(job(&f, &format!("moved/{n}"), Reason::Reindex));
+        }
+        for n in &names {
+            q.submit(job(&f, n, Reason::Delete));
+        }
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(ids("moved/"), before);
+        assert_eq!(embedder.calls.load(Ordering::SeqCst), calls);
     }
 
     #[test]

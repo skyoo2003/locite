@@ -20,7 +20,8 @@ pub enum ChangeKind {
     New,
     /// Its content differs from what it was at the start of the period.
     Changed,
-    /// A new path whose content equals a document deleted in the period.
+    /// Moved or renamed in the period with its content unchanged: kept its document, or (when
+    /// it was indexed again) a new path whose content equals a document deleted in the period.
     Renamed,
     Deleted,
 }
@@ -97,6 +98,8 @@ struct Live {
     sha: Vec<u8>,
     /// Its content at the start of the period; `None` when it did not exist then.
     before: Option<Vec<u8>>,
+    /// It took over a new path in the period (`Db::relink_document`).
+    moved: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -120,6 +123,7 @@ fn changes(live: Vec<Live>, gone: Vec<Gone>) -> Vec<DocChange> {
     let mut out = Vec::new();
     for l in live {
         let kind = match &l.before {
+            Some(before) if *before == l.sha && l.moved => ChangeKind::Renamed,
             Some(before) if *before == l.sha => continue,
             Some(_) => ChangeKind::Changed,
             None => {
@@ -164,7 +168,9 @@ const LIVE_SQL: &str = "
            (SELECT sha256 FROM doc_versions v WHERE v.doc_id = d.id
             ORDER BY seen_at DESC, id DESC LIMIT 1),
            (SELECT sha256 FROM doc_versions v WHERE v.doc_id = d.id AND seen_at < :since
-            ORDER BY seen_at DESC, id DESC LIMIT 1)
+            ORDER BY seen_at DESC, id DESC LIMIT 1),
+           EXISTS (SELECT 1 FROM doc_versions v WHERE v.doc_id = d.id AND v.moved = 1
+                   AND seen_at >= :since)
     FROM documents d JOIN folders f ON f.id = d.folder_id
     WHERE f.enabled = 1 AND (:folder IS NULL OR d.folder_id = :folder)
       AND d.id IN (SELECT doc_id FROM doc_versions WHERE seen_at >= :since)";
@@ -196,6 +202,7 @@ impl Db {
                         last_seen: r.get(4)?,
                         sha: r.get(5)?,
                         before: r.get(6)?,
+                        moved: r.get(7)?,
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -406,9 +413,16 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_is_one_renamed_entry() {
+    fn a_rename_is_one_renamed_entry_on_the_same_document() {
         let f = Fixture::new(&[("draft.txt", "alpha body"), ("b.txt", "bravo")]);
         let since = f.mark();
+        let id = |c: &DocChange| c.doc_id;
+        let before: Vec<i64> =
+            f.db.changes_since(0, None)
+                .unwrap()
+                .iter()
+                .map(id)
+                .collect();
         std::fs::rename(
             f.dir.path().join("draft.txt"),
             f.dir.path().join("plan.txt"),
@@ -416,6 +430,11 @@ mod tests {
         .unwrap();
         f.index();
         assert_eq!(f.changes(since), [(ChangeKind::Renamed, some("plan.txt"))]);
+        let moved = f.db.changes_since(since, None).unwrap()[0].doc_id;
+        assert!(
+            before.contains(&moved),
+            "a new document replaced the moved one"
+        );
     }
 
     #[test]

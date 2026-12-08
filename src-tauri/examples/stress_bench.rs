@@ -23,6 +23,7 @@ mod traps;
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,31 @@ struct CharApprox;
 impl TokenCounter for CharApprox {
     fn count(&self, text: &str) -> usize {
         text.chars().count().div_ceil(4)
+    }
+}
+
+/// Counts the passages the inner embedder is given.
+struct Counting {
+    inner: Arc<dyn Embedder>,
+    passages: AtomicUsize,
+}
+
+impl Embedder for Counting {
+    fn dim(&self) -> usize {
+        self.inner.dim()
+    }
+    fn model_id(&self) -> &str {
+        self.inner.model_id()
+    }
+    fn embed_passages(
+        &self,
+        texts: &[&str],
+    ) -> Result<Vec<Vec<f32>>, locite_lib::rag::error::RagError> {
+        self.passages.fetch_add(texts.len(), Ordering::Relaxed);
+        self.inner.embed_passages(texts)
+    }
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, locite_lib::rag::error::RagError> {
+        self.inner.embed_query(text)
     }
 }
 
@@ -314,7 +340,25 @@ struct Outcome {
     outcome: String,
 }
 
-fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Vec<Outcome>> {
+/// The second scan, after the move and the rename. Only the CI test reads it.
+#[cfg_attr(not(test), allow(dead_code))]
+struct Second {
+    outcomes: Vec<Outcome>,
+    /// Passages embedded. The move keeps the file name and the rename changes it, so when both
+    /// kept their documents, exactly the renamed file's chunks, under its new name (ADR-059).
+    passages: usize,
+    /// Chunks of the renamed file.
+    renamed_chunks: usize,
+    /// Of the moved and the renamed file, how many kept their doc_id.
+    kept: usize,
+}
+
+fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Second> {
+    let counting = Arc::new(Counting {
+        inner: models.0.clone(),
+        passages: AtomicUsize::new(0),
+    });
+    let models: &Models = &(counting.clone(), models.1.clone());
     traps::write(root, full)?;
     let db = open(work, true)?;
     let (id, root) = register_folder(&db, root)?;
@@ -329,11 +373,16 @@ fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Vec<Out
     std::fs::create_dir_all(root.join(traps::MOVE.1).parent().ok_or("no parent")?)?;
     std::fs::rename(root.join(traps::MOVE.0), root.join(traps::MOVE.1))?;
     std::fs::rename(root.join(traps::RENAME.0), root.join(traps::RENAME.1))?;
+    let first_passages = counting.passages.load(Ordering::Relaxed);
     println!(
         "second scan, after a move and a rename: {:.1} s",
         index(&db, models, id, &root)?
     );
+    let passages = counting.passages.load(Ordering::Relaxed) - first_passages;
+    println!("second scan embedded {passages} passages");
     let after = outcomes(&db, id, &root, &files(&root)?)?;
+    let mut kept = 0;
+    let mut renamed_chunks = 0;
     for ((what, (from, to)), old) in [("moved", traps::MOVE), ("renamed", traps::RENAME)]
         .into_iter()
         .zip(old)
@@ -344,6 +393,17 @@ fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Vec<Out
             .ok_or("no row")?;
         let gone = ids(&db, from)?.is_none();
         let new = o.doc_id;
+        kept += usize::from(old == new);
+        let chunks: i64 = db.read(|c| {
+            c.query_row(
+                "SELECT count(*) FROM chunks WHERE doc_id = ?1",
+                [new],
+                |r| r.get(0),
+            )
+        })?;
+        if what == "renamed" {
+            renamed_chunks = usize::try_from(chunks)?;
+        }
         println!(
             "{} {} {what}: doc_id {} -> {} ({}), old row {}: {}",
             o.trap,
@@ -355,9 +415,15 @@ fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Vec<Out
             o.outcome
         );
     }
+    println!("the renamed file holds {renamed_chunks} chunks");
     report(&db)?;
     integrity(&db)?;
-    Ok(after)
+    Ok(Second {
+        outcomes: after,
+        passages,
+        renamed_chunks,
+        kept,
+    })
 }
 
 /// Every file under `root`, relative with `/`, sorted. Every trap name is valid UTF-8.
@@ -497,18 +563,23 @@ mod tests {
     }
 
     /// The small set end to end, with the CI PDFium and no model: every file ends with an outcome,
-    /// the moved and renamed files are indexed at their new paths, and the DB passes its checks.
+    /// the moved and renamed files keep their documents at their new paths with nothing embedded
+    /// again, and the DB passes its checks.
     #[test]
     fn traps_mode_runs_on_the_small_set() {
         let dir = tempfile::tempdir().unwrap();
         let models: Models = (Arc::new(FakeEmbedder), Arc::new(CharApprox));
-        let out = run_traps(
+        let second = run_traps(
             &dir.path().join("traps"),
             &dir.path().join("work"),
             false,
             &models,
         )
         .unwrap();
+        assert_eq!(second.kept, 2);
+        assert!(second.renamed_chunks > 0);
+        assert_eq!(second.passages, second.renamed_chunks);
+        let out = second.outcomes;
         assert!(out.iter().all(|o| o.outcome != "pending"));
         let traps: std::collections::BTreeSet<&str> = out.iter().map(|o| o.trap.as_str()).collect();
         assert_eq!(traps.len(), 15, "{traps:?}"); // T01–T16 with T05a and T05b, less the full-only T09 and T12

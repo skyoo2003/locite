@@ -12,6 +12,9 @@
 //! against the baseline's Hybrid run. Each `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`
 //! adds Hybrid runs with that fusion, without and with each `--rerank`, named `Hybrid@<spec>`
 //! and compared against the baseline's run of the same name without `@<spec>`.
+//! `--renamed` indexes a copy of each corpus under names like `doc_0001.txt`, then renames every
+//! file back and rescans: the files keep their vectors, embedded with the neutral names, and only
+//! the keyword title follows the real name (ADR-059). Compare it against a run without it.
 //! `--answer` also asks the local answer model (`models/Phi-4-mini-instruct/`) every query
 //! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
 //! answers, cites a relevant file, or refuses, with latency.
@@ -101,6 +104,7 @@ struct Args {
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
     answer: bool,
+    renamed: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
 }
@@ -129,7 +133,7 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--renamed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -137,6 +141,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         save: None,
         baseline: None,
         answer: false,
+        renamed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("evals/corpus")],
     };
@@ -177,6 +182,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
             "--answer" => a.answer = true,
+            "--renamed" => a.renamed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
         }
@@ -346,24 +352,49 @@ fn run() -> Result<(), Box<dyn Error>> {
         &args.model,
     )?);
     println!("model: {}", args.model);
-    for corpus in &args.corpora {
+    let index = |dir: &Path| -> Result<(), Box<dyn Error>> {
         let t = Instant::now();
         let report = index_folder_once(
             &db,
             &ParserRegistry::new(),
-            corpus,
+            dir,
             &ChunkerConfig::default(),
             &*embedder,
             &*embedder,
         )?;
         println!(
             "indexed {} in {:.1} s: {report:?}",
-            corpus.display(),
+            dir.display(),
             t.elapsed().as_secs_f64()
         );
         if report.failed > 0 {
             return Err("some corpus files failed to index".into());
         }
+        Ok(())
+    };
+    for (i, corpus) in args.corpora.iter().enumerate() {
+        if !args.renamed {
+            index(corpus)?;
+            continue;
+        }
+        let copy = tmp.path().join(format!("corpus{i}"));
+        std::fs::create_dir(&copy)?;
+        let mut names = Vec::new();
+        for (n, entry) in std::fs::read_dir(corpus)?.enumerate() {
+            let name = entry?.file_name();
+            let ext = Path::new(&name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("");
+            let neutral = format!("doc_{n:04}.{ext}");
+            std::fs::copy(corpus.join(&name), copy.join(&neutral))?;
+            names.push((neutral, name));
+        }
+        index(&copy)?;
+        for (neutral, name) in &names {
+            std::fs::rename(copy.join(neutral), copy.join(name))?;
+        }
+        index(&copy)?;
     }
     let chunks: i64 = db.read(|c| c.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)))?;
     println!("chunks: {chunks}");

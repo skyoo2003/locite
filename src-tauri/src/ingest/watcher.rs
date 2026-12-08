@@ -256,13 +256,19 @@ impl Actor {
         for id in rescan {
             self.rescan(id);
         }
+        // Deletes go last, so a file moved between folders takes over its document first.
+        let mut deletes = Vec::new();
         for (id, paths) in touched {
-            self.apply(id, &paths);
+            self.apply(id, &paths, &mut deletes);
+        }
+        for job in deletes {
+            self.queue.submit(job);
         }
     }
 
-    /// Turns changed paths inside an active folder into jobs, by what is on disk now.
-    fn apply(&mut self, id: i64, paths: &BTreeSet<&Path>) {
+    /// Turns changed paths inside an active folder into jobs, by what is on disk now. Delete
+    /// jobs go to `deletes` for the caller to submit after every other job.
+    fn apply(&mut self, id: i64, paths: &BTreeSet<&Path>, deletes: &mut Vec<IndexJob>) {
         let Some(f) = self.folders.get(&id) else {
             return;
         };
@@ -281,13 +287,11 @@ impl Actor {
                 return;
             }
         };
-        let submit = |rel: &str, reason| {
-            self.queue.submit(IndexJob {
-                folder_id: id,
-                root: root.clone(),
-                rel_path: rel.to_owned(),
-                reason,
-            })
+        let job = |rel: &str, reason| IndexJob {
+            folder_id: id,
+            root: root.clone(),
+            rel_path: rel.to_owned(),
+            reason,
         };
         let known: Vec<String> = match self.db.folder_documents(id) {
             Ok(docs) => docs.into_iter().map(|(_, rel, _)| rel).collect(),
@@ -334,7 +338,7 @@ impl Actor {
                         tracing::warn!(folder_id = id, error = %e, "skipped file not stored");
                     }
                     if listing == Listing::Index {
-                        submit(rel, Reason::Reindex);
+                        self.queue.submit(job(rel, Reason::Reindex));
                         continue;
                     }
                     // Skipped now: drop what was indexed there.
@@ -355,7 +359,7 @@ impl Actor {
                 // A file at `rel` keeps only its own document; a missing dir drops all below it.
                 let under = gone && doc.strip_prefix(rel).is_some_and(|r| r.starts_with('/'));
                 if doc == rel || under {
-                    submit(doc, Reason::Delete);
+                    deletes.push(job(doc, Reason::Delete));
                 }
             }
         }
@@ -364,7 +368,7 @@ impl Actor {
         for doc in &known {
             let path = root.join(doc);
             if path.parent().is_some_and(|d| dirs.contains(d)) && missing(&path) {
-                submit(doc, Reason::Delete);
+                deletes.push(job(doc, Reason::Delete));
             }
         }
         if dir_changed {
@@ -494,10 +498,11 @@ mod tests {
     use crate::ingest::chunker::{CharApprox, ChunkerConfig};
     use crate::ingest::parser::ParserRegistry;
     use crate::ingest::queue::{QueueConfig, Services};
-    use crate::rag::embedder::FakeEmbedder;
+    use crate::rag::embedder::{FakeEmbedder, RecordingEmbedder};
     use crate::rag::hybrid::{NoopReranker, SearchMode, SearchService};
     use crate::rag::vector_store::SearchFilter;
     use crate::storage::db::tests::temp_db;
+    use crate::storage::db::DocId;
     use std::time::Instant;
     use tokio_util::sync::CancellationToken;
 
@@ -546,6 +551,8 @@ mod tests {
         _db_dir: tempfile::TempDir,
         db: Arc<Db>,
         search: SearchService,
+        /// What the queue embedded.
+        embedded: Arc<RecordingEmbedder>,
         // Dropped before the queue it holds.
         watcher: FolderWatcher,
         queue: Arc<IndexQueue>,
@@ -554,12 +561,13 @@ mod tests {
     fn env() -> Env {
         let (db_dir, db) = temp_db();
         let db = Arc::new(db);
+        let embedded = Arc::new(RecordingEmbedder::default());
         let svc = Services {
             db: db.clone(),
             registry: ParserRegistry::new(),
             chunker: ChunkerConfig::default(),
             counter: Arc::new(CharApprox),
-            embedder: Arc::new(FakeEmbedder),
+            embedder: embedded.clone(),
         };
         let queue = Arc::new(
             IndexQueue::start(
@@ -574,6 +582,7 @@ mod tests {
         Env {
             _db_dir: db_dir,
             search: SearchService::new(Arc::new(FakeEmbedder), Box::new(NoopReranker)),
+            embedded,
             db,
             watcher,
             queue,
@@ -612,6 +621,113 @@ mod tests {
         fn status(&self, id: i64) -> FolderStatus {
             self.db.folder(id).unwrap().unwrap().status
         }
+
+        fn doc(&self, folder: i64, rel: &str) -> Option<DocId> {
+            self.db.document_state(folder, rel).unwrap().map(|(d, _)| d)
+        }
+
+        /// Waits until `word` is found only at `rel` in `folder` and the queue is idle, then
+        /// checks that `doc` is still the document there. Returns the passages embedded since
+        /// `before`.
+        fn kept(
+            &self,
+            what: &str,
+            word: &str,
+            folder: i64,
+            rel: &str,
+            doc: DocId,
+            before: usize,
+        ) -> Vec<String> {
+            wait_until(what, || {
+                self.found(word) == [rel] && self.doc(folder, rel).is_some()
+            });
+            assert!(self.queue.wait_idle(TIMEOUT));
+            assert_eq!(self.found(word), [rel], "{what}: the old path is gone");
+            assert_eq!(self.doc(folder, rel), Some(doc), "{what}: same document");
+            self.embedded.0.lock().unwrap()[before..].to_vec()
+        }
+    }
+
+    /// Indexes `a.txt` ("the apricot harvest") in a new folder `Notes` with a `sub` directory.
+    fn notes(e: &Env, dir: &Path) -> (PathBuf, i64, DocId, usize) {
+        let root = dir.join("Notes");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("a.txt"), "the apricot harvest").unwrap();
+        let id = e.add(&root).id;
+        wait_until("indexed", || e.found("apricot") == ["a.txt"]);
+        assert!(e.queue.wait_idle(TIMEOUT));
+        let doc = e.doc(id, "a.txt").unwrap();
+        (root.canonicalize().unwrap(), id, doc, e.embedded.passages())
+    }
+
+    /// A rename embeds the one chunk again under its new name, and nothing else; a move that
+    /// keeps the name embeds nothing.
+    #[test]
+    fn a_renamed_or_moved_file_keeps_its_document() {
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let (root, id, doc, before) = notes(&e, dir.path());
+
+        std::fs::rename(root.join("a.txt"), root.join("b.txt")).unwrap();
+        let again = e.kept("renamed", "apricot", id, "b.txt", doc, before);
+        assert_eq!(again, ["b\nthe apricot harvest"]);
+
+        let before = e.embedded.passages();
+        std::fs::rename(root.join("b.txt"), root.join("sub/b.txt")).unwrap();
+        let again = e.kept(
+            "moved within the folder",
+            "apricot",
+            id,
+            "sub/b.txt",
+            doc,
+            before,
+        );
+        assert!(again.is_empty(), "{again:?}");
+
+        let other = dir.path().join("Other");
+        std::fs::create_dir(&other).unwrap();
+        let to = e.add(&other).id;
+        assert!(e.queue.wait_idle(TIMEOUT));
+        let other = other.canonicalize().unwrap();
+        let before = e.embedded.passages();
+        std::fs::rename(root.join("sub/b.txt"), other.join("c.txt")).unwrap();
+        let again = e.kept(
+            "moved to another folder",
+            "apricot",
+            to,
+            "c.txt",
+            doc,
+            before,
+        );
+        assert_eq!(again, ["c\nthe apricot harvest"]);
+    }
+
+    #[test]
+    fn a_just_created_file_renamed_keeps_its_document() {
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let (root, id, _, _) = notes(&e, dir.path());
+        // FSEvents still carries the "created" flag, so only the new path may be reported.
+        std::fs::write(root.join("new.txt"), "a quince jam").unwrap();
+        wait_until("indexed", || e.found("quince") == ["new.txt"]);
+        assert!(e.queue.wait_idle(TIMEOUT));
+        let (doc, before) = (e.doc(id, "new.txt").unwrap(), e.embedded.passages());
+        std::fs::rename(root.join("new.txt"), root.join("renamed.txt")).unwrap();
+        let again = e.kept("renamed", "quince", id, "renamed.txt", doc, before);
+        assert_eq!(again, ["renamed\na quince jam"]);
+    }
+
+    #[test]
+    fn a_copy_is_a_new_document() {
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let (root, id, doc, before) = notes(&e, dir.path());
+        std::fs::copy(root.join("a.txt"), root.join("copy.txt")).unwrap();
+        wait_until("copied", || e.found("apricot") == ["a.txt", "copy.txt"]);
+        assert!(e.queue.wait_idle(TIMEOUT));
+        assert_eq!(e.doc(id, "a.txt"), Some(doc));
+        assert_ne!(e.doc(id, "copy.txt"), Some(doc));
+        assert!(e.embedded.passages() > before);
     }
 
     #[test]
@@ -810,6 +926,38 @@ mod tests {
         std::fs::write(root.join("b.txt"), "a blueberry pie").unwrap();
         wait_until("watched again", || e.found("blueberry") == ["b.txt"]);
         assert_eq!(e.found("apricot"), ["a.txt"]);
+        hdiutil(&["detach", mount.to_str().unwrap()]);
+    }
+
+    #[test]
+    #[ignore = "mounts a disk image with hdiutil (macOS)"]
+    fn a_file_moved_to_another_volume_keeps_its_document() {
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let (root, _, doc, before) = notes(&e, dir.path());
+        let image = dir.path().join("vol.dmg");
+        let name = format!("LociteMove{}", std::process::id());
+        hdiutil(&[
+            "create",
+            "-size",
+            "2m",
+            "-fs",
+            "HFS+",
+            "-volname",
+            &name,
+            image.to_str().unwrap(),
+        ]);
+        let mount = attach(&image);
+        let to_root = mount.join("Docs");
+        std::fs::create_dir(&to_root).unwrap();
+        let to = e.add(&to_root).id;
+        assert!(e.queue.wait_idle(TIMEOUT));
+
+        // What `mv` does across volumes: copy, then delete. The identity changes; the hash does not.
+        std::fs::copy(root.join("a.txt"), to_root.join("a.txt")).unwrap();
+        std::fs::remove_file(root.join("a.txt")).unwrap();
+        let again = e.kept("moved across volumes", "apricot", to, "a.txt", doc, before);
+        assert!(again.is_empty(), "{again:?}");
         hdiutil(&["detach", mount.to_str().unwrap()]);
     }
 }

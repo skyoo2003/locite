@@ -24,6 +24,31 @@ pub struct FileState {
     pub sha256: [u8; 32],
 }
 
+/// Which file on which volume, whatever its path: what survives a rename or a move within a volume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileId {
+    pub volume: u64,
+    pub file: u64,
+}
+
+/// `(dev, ino)` on Unix. `None` elsewhere until E14 adds Windows' (volume serial, file index),
+/// which needs `path` for a handle. An identity is only a hint: the hash still decides.
+#[allow(unused_variables)]
+pub fn file_id(path: &std::path::Path, md: &std::fs::Metadata) -> Option<FileId> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(FileId {
+            volume: md.dev(),
+            file: md.ino(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Skip,
