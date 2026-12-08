@@ -171,21 +171,17 @@ pub fn scan_with(
     };
     for Seen { rel, md } in files {
         let path = root.join(&rel);
-        let skip = if !supported(registry, &path) {
-            Some(SkipReason::Unsupported)
-        } else if datasets.contains(parent(&rel)) {
-            Some(SkipReason::MachineNamedSet)
-        } else if md.len() > MAX_FILE_BYTES {
-            Some(SkipReason::TooLarge)
-        } else if cloud_only(&path, &md) {
-            // Indexed before it was evicted: its chunks stay, whatever its stat says now.
-            if let Some(Some(_)) = known.remove(&rel) {
-                plan.unchanged += 1;
-                continue;
+        let skip = match skip_reason(registry, &path, &md, datasets.contains(parent(&rel))) {
+            Some(reason) => Some(reason),
+            None if cloud_only(&path, &md) => {
+                // Indexed before it was evicted: its chunks stay, whatever its stat says now.
+                if let Some(Some(_)) = known.remove(&rel) {
+                    plan.unchanged += 1;
+                    continue;
+                }
+                Some(SkipReason::CloudOnly)
             }
-            Some(SkipReason::CloudOnly)
-        } else {
-            None
+            None => None,
         };
         if let Some(reason) = skip {
             plan.skipped.push((rel, reason));
@@ -218,6 +214,25 @@ pub fn scan_with(
     }));
     db.record_skipped(folder_id, &plan.skipped, plan.complete)?;
     Ok(plan)
+}
+
+/// Why `scan` skips a listed file before its cloud-only check, or `None` to index it. The one
+/// rule `scan` and the watcher share.
+fn skip_reason(
+    registry: &ParserRegistry,
+    path: &Path,
+    md: &std::fs::Metadata,
+    in_dataset: bool,
+) -> Option<SkipReason> {
+    if !supported(registry, path) {
+        Some(SkipReason::Unsupported)
+    } else if in_dataset {
+        Some(SkipReason::MachineNamedSet)
+    } else if md.len() > MAX_FILE_BYTES {
+        Some(SkipReason::TooLarge)
+    } else {
+        None
+    }
 }
 
 /// The directory part of a relative path, `""` at the root.
@@ -289,6 +304,16 @@ fn walk(root: &Path, excludes: Gitignore, excluded_files: Excluded) -> ignore::W
         .build()
 }
 
+/// What `scan` does with one regular file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// Hidden, or inside an excluded directory: the walk never sees it.
+    Unlisted,
+    Skip(SkipReason),
+    /// Queued, unless the pipeline finds it cloud-only.
+    Index,
+}
+
 /// The rules `scan` applies to one path, for callers that see single paths (the watcher).
 pub struct Filter {
     excludes: Gitignore,
@@ -302,10 +327,29 @@ pub fn filter(db: &Db, root: &Path) -> Result<Filter, PipelineError> {
 }
 
 impl Filter {
-    /// Whether `scan` would list `path`, a regular file under `root`: no hidden component,
-    /// not excluded itself or through a parent directory, and a supported type.
-    pub fn admits_file(&self, registry: &ParserRegistry, root: &Path, path: &Path) -> bool {
-        self.visible(root, path, false) && supported(registry, path)
+    /// What `scan` would do with `path`, a regular file under `root` with metadata `md`.
+    /// `in_dataset` says whether the last scan called its directory a machine-named set: that
+    /// rule needs the whole directory, so only a scan finds a new set.
+    pub fn file(
+        &self,
+        registry: &ParserRegistry,
+        root: &Path,
+        path: &Path,
+        md: &std::fs::Metadata,
+        in_dataset: bool,
+    ) -> Listing {
+        // The walk drops hidden entries before it applies the excludes.
+        let dir_excluded = path
+            .parent()
+            .filter(|d| *d != root)
+            .is_some_and(|d| !self.visible(root, d, true));
+        if hidden(root, path) || dir_excluded {
+            return Listing::Unlisted;
+        }
+        if self.excludes.matched(path, false).is_ignore() {
+            return Listing::Skip(SkipReason::Excluded);
+        }
+        skip_reason(registry, path, md, in_dataset).map_or(Listing::Index, Listing::Skip)
     }
 
     /// Whether `scan` would walk into `path`, a directory under `root`.
@@ -314,18 +358,20 @@ impl Filter {
     }
 
     fn visible(&self, root: &Path, path: &Path, is_dir: bool) -> bool {
-        let Ok(rel) = path.strip_prefix(root) else {
-            return false;
-        };
-        let hidden = rel
-            .components()
-            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."));
-        !hidden
+        !hidden(root, path)
             && !self
                 .excludes
                 .matched_path_or_any_parents(path, is_dir)
                 .is_ignore()
     }
+}
+
+/// Outside `root`, or with a hidden component under it.
+fn hidden(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).map_or(true, |rel| {
+        rel.components()
+            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
 }
 
 fn supported(registry: &ParserRegistry, path: &Path) -> bool {
@@ -420,6 +466,7 @@ mod tests {
             "~$lock.docx",
             "dl.txt.part",
             ".hidden.txt",
+            ".DS_Store",
             "node_modules/n.txt",
             "build/b.txt",
             "sub/target/t.txt",
@@ -455,12 +502,19 @@ mod tests {
         assert_eq!(db.folder(folder).unwrap().unwrap().skipped, 5);
         // The watcher's filter agrees with the walk on every file.
         let filter = filter(&db, &root).unwrap();
-        let mut admitted: Vec<String> = walkdir_files(&root)
-            .into_iter()
-            .filter(|p| filter.admits_file(&reg, &root, &root.join(p)))
-            .collect();
-        admitted.sort();
-        assert_eq!(admitted, ["a.txt", "keep/k.md"]);
+        let (mut index, mut skip) = (Vec::new(), Vec::new());
+        for rel in walkdir_files(&root) {
+            let path = root.join(&rel);
+            let md = std::fs::metadata(&path).unwrap();
+            match filter.file(&reg, &root, &path, &md, false) {
+                Listing::Index => index.push(rel),
+                Listing::Skip(reason) => skip.push((rel, reason)),
+                Listing::Unlisted => {}
+            }
+        }
+        skip.sort();
+        assert_eq!(sorted(index), ["a.txt", "keep/k.md"]);
+        assert_eq!(skip, skipped);
         assert!(filter.admits_dir(&root, &root.join("keep")));
         for d in ["drafts", "sub/target", "My.app", ".git"] {
             assert!(!filter.admits_dir(&root, &root.join(d)), "{d}");

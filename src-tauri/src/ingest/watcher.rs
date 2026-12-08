@@ -23,7 +23,7 @@ use serde::Serialize;
 use super::error::WatchError;
 use super::pipeline;
 use super::queue::{IndexJob, IndexQueue, Reason};
-use super::scanner;
+use super::scanner::{self, Listing};
 use crate::storage::db::Db;
 use crate::storage::documents::{FolderInfo, FolderStatus};
 
@@ -319,15 +319,28 @@ impl Actor {
                     dir_changed |= filter.admits_dir(&root, p);
                     continue;
                 }
-                Ok(md)
-                    if md.is_file()
-                        && filter.admits_file(self.queue.registry(), &root, p)
-                        && !in_dataset(rel) =>
-                {
-                    submit(rel, Reason::Reindex);
-                    continue;
+                Ok(md) if md.is_file() => {
+                    let listing =
+                        filter.file(self.queue.registry(), &root, p, &md, in_dataset(rel));
+                    // Its skip row, as a scan would leave it now.
+                    let stored = match listing {
+                        Listing::Skip(reason) => {
+                            self.db
+                                .record_skipped(id, &[(rel.to_owned(), reason)], false)
+                        }
+                        Listing::Index | Listing::Unlisted => self.db.forget_skipped(id, rel),
+                    };
+                    if let Err(e) = stored {
+                        tracing::warn!(folder_id = id, error = %e, "skipped file not stored");
+                    }
+                    if listing == Listing::Index {
+                        submit(rel, Reason::Reindex);
+                        continue;
+                    }
+                    // Skipped now: drop what was indexed there.
+                    false
                 }
-                // A file the scan would skip, a symlink, or nothing: drop what was indexed there.
+                // A symlink or other non-file: drop what was indexed there.
                 Ok(_) => false,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     if let Err(e) = self.db.forget_skipped(id, rel) {
@@ -640,6 +653,38 @@ mod tests {
         wait_until("deleted", || {
             e.found("blueberry").is_empty() && e.found("cherry").is_empty()
         });
+    }
+
+    #[test]
+    fn a_new_file_the_scan_would_skip_gets_its_row_at_once() {
+        use crate::ingest::parser::MAX_FILE_BYTES;
+        use crate::storage::documents::SkipReason::{TooLarge, Unsupported};
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Notes");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "the apricot harvest").unwrap();
+        let id = e.add(&root).id;
+        let rows = |reason| e.db.skipped_files(id, reason).unwrap();
+        // The first scan is done, so only the watcher can record what follows.
+        wait_until("scanned", || e.found("apricot") == ["a.txt"]);
+
+        std::fs::write(root.join("notes.bin"), "x").unwrap();
+        // Sparse, so the test writes no 200 MB.
+        std::fs::File::create(root.join("huge.txt"))
+            .unwrap()
+            .set_len(MAX_FILE_BYTES + 1)
+            .unwrap();
+        wait_until("recorded", || {
+            rows(Unsupported) == ["notes.bin"] && rows(TooLarge) == ["huge.txt"]
+        });
+
+        // Shrunk below the limit, it indexes and its row goes.
+        std::fs::write(root.join("huge.txt"), "a fig orchard").unwrap();
+        wait_until("indexed", || {
+            e.found("fig") == ["huge.txt"] && rows(TooLarge).is_empty()
+        });
+        assert_eq!(e.db.folder(id).unwrap().unwrap().skipped, 1);
     }
 
     #[test]
