@@ -120,6 +120,35 @@ pub enum ShortcutError {
     Storage(#[from] StorageError),
 }
 
+/// Says why the library would not open, then quits. Returning the error from setup instead makes
+/// Tauri panic inside `didFinishLaunching`, which aborts with only a macOS crash report.
+pub fn exit_storage_failed(e: &StorageError) -> ! {
+    let body = match e {
+        StorageError::SchemaTooNew(_) => S::StorageTooNew,
+        _ => S::StorageFailed,
+    };
+    #[cfg(target_os = "macos")]
+    alert(&s(lang(), S::StorageFailedTitle), &s(lang(), body));
+    #[cfg(not(target_os = "macos"))]
+    let _ = body;
+    std::process::exit(1)
+}
+
+#[cfg(target_os = "macos")]
+fn alert(title: &str, body: &str) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSAlert, NSAlertStyle};
+    use objc2_foundation::NSString;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Critical);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(body));
+    alert.runModal();
+}
+
 /// Runs once in the app's setup hook, after storage and `net::Client` are managed.
 pub fn setup<R: Runtime>(app: &AppHandle<R>, db: &Db, air_gap: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
