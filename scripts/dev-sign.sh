@@ -9,8 +9,8 @@ set -euo pipefail
 [ $# -ge 1 ] || { echo "usage: dev-sign.sh <binary> [args...]" >&2; exit 2; }
 if [ -n "${LOCITE_DEV_SIGN_IDENTITY:-}" ] && [ "$(uname)" = Darwin ]; then
   brand=$(dirname "$0")/../src-tauri/src/brand.rs
-  id=$(grep -E '^pub const BUNDLE_ID:' "$brand" | grep -oE '"[^"]*"' | tr -d '"')
-  [ -n "$id" ] || { echo "dev-sign: no BUNDLE_ID in $brand" >&2; exit 2; }
+  id=$(grep -E '^pub const DEV_BUNDLE_ID:' "$brand" | grep -oE '"[^"]*"' | tr -d '"')
+  [ -n "$id" ] || { echo "dev-sign: no DEV_BUNDLE_ID in $brand" >&2; exit 2; }
   codesign --force --sign "$LOCITE_DEV_SIGN_IDENTITY" --identifier "$id" "$1" 2>/dev/null \
     || { echo "dev-sign: codesign failed for identity '$LOCITE_DEV_SIGN_IDENTITY'" >&2; exit 1; }
 fi

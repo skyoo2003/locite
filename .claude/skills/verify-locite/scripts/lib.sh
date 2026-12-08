@@ -2,7 +2,8 @@
 # Sourced by the verify-locite scripts. Brand values come from brand.rs (rule 9: never hardcode them).
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 brand() { grep -E "^pub const $1:" "$ROOT/src-tauri/src/brand.rs" | grep -oE '"[^"]*"' | head -1 | tr -d '"'; }
-BUNDLE_ID=$(brand BUNDLE_ID)
+# The scripts run the debug build, which runs as DEV_BUNDLE_ID.
+BUNDLE_ID=$(brand DEV_BUNDLE_ID)
 APP_SLUG=$(brand APP_SLUG)
 BIN="$ROOT/src-tauri/target/debug/$APP_SLUG"
 DATA_DIR="$HOME/Library/Application Support/$BUNDLE_ID"

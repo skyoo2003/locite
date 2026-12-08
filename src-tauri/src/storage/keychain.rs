@@ -53,7 +53,7 @@ pub trait KeyProvider: Send + Sync {
     fn delete(&self) -> Result<(), StorageError>;
 }
 
-/// Login keychain item: service `brand::KEYCHAIN_SERVICE`, account `db-key-v1`.
+/// Login keychain item: service `brand::RUN_KEYCHAIN_SERVICE`, account `db-key-v1`.
 #[cfg(target_os = "macos")]
 pub struct KeychainKeyProvider;
 
@@ -67,7 +67,7 @@ impl KeychainKeyProvider {
 impl KeyProvider for KeychainKeyProvider {
     fn load(&self) -> Result<Option<DbKey>, StorageError> {
         use security_framework::passwords::get_generic_password;
-        match get_generic_password(crate::brand::KEYCHAIN_SERVICE, Self::ACCOUNT) {
+        match get_generic_password(crate::brand::RUN_KEYCHAIN_SERVICE, Self::ACCOUNT) {
             Ok(bytes) => DbKey::from_slice(&Zeroizing::new(bytes)).map(Some),
             Err(e) if e.code() == Self::ERR_SEC_ITEM_NOT_FOUND => Ok(None),
             Err(e) => Err(StorageError::Keychain(e.code())),
@@ -76,7 +76,7 @@ impl KeyProvider for KeychainKeyProvider {
 
     fn store(&self, key: &DbKey) -> Result<(), StorageError> {
         security_framework::passwords::set_generic_password(
-            crate::brand::KEYCHAIN_SERVICE,
+            crate::brand::RUN_KEYCHAIN_SERVICE,
             Self::ACCOUNT,
             key.as_bytes(),
         )
@@ -85,7 +85,7 @@ impl KeyProvider for KeychainKeyProvider {
 
     fn delete(&self) -> Result<(), StorageError> {
         match security_framework::passwords::delete_generic_password(
-            crate::brand::KEYCHAIN_SERVICE,
+            crate::brand::RUN_KEYCHAIN_SERVICE,
             Self::ACCOUNT,
         ) {
             Err(e) if e.code() != Self::ERR_SEC_ITEM_NOT_FOUND => {

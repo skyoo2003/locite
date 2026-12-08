@@ -22,6 +22,8 @@ pnpm tauri dev
 
 PDF parsing loads a native PDFium library. `scripts/fetch-pdfium.sh` downloads the pinned build into `src-tauri/vendor/pdfium/` (git-ignored) and skips the download when it is already there. The build bundles that library, so `cargo build` fails until the script has run, and the PDF tests panic with "run scripts/fetch-pdfium.sh". The app itself never downloads it.
 
+Debug builds run as `DEV_BUNDLE_ID` and `DEV_KEYCHAIN_SERVICE` from `src-tauri/src/brand.rs`, so they keep their own library, logs, and DB key and never migrate an installed release's library. The first debug run starts with an empty library.
+
 Dev builds are ad-hoc signed, so every rebuild looks like a new app to the login keychain, and macOS asks for your password again to release the DB key. To stop that, sign dev builds with a code-signing identity you already have (an Apple Development certificate works):
 
 ```sh

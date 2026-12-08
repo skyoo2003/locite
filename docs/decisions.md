@@ -2015,3 +2015,24 @@ A dataless (evicted) iCloud Drive file looks like a normal file to `stat`. Hashi
 - Files already indexed that now fall under the dataset rule or the size limit are removed from the index on the next complete scan, as newly excluded files already are. A too-large file that used to show as failed now shows as not read.
 - Skip rows change only with a complete scan, an indexed or failed file, or a file the watcher sees deleted. A new unsupported file the watcher sees is counted at the next scan.
 - The Windows branch compiles only under `cfg(windows)`, which no CI job builds yet. Its test covers the attribute encoding.
+
+## ADR-058. Debug builds run under their own bundle ID and keychain service
+
+- Date: 2026-12-08
+- Status: Accepted
+
+### Context
+
+Debug and release builds shared one identifier, so they shared one data folder and one DB key. A debug build that ran an unreleased migration moved the real library to a schema the installed release refused (`SchemaTooNew`, #170).
+
+### Decisions
+
+1. `brand.rs` adds `DEV_BUNDLE_ID` and `DEV_KEYCHAIN_SERVICE` (`io.github.skyoo2003.locite.dev`). `RUN_BUNDLE_ID` and `RUN_KEYCHAIN_SERVICE` pick them when `debug_assertions` is on and the release values otherwise.
+2. `run()` sets the context's `identifier` to `RUN_BUNDLE_ID` before building the app. Tauri derives the data, log, and config folders from it. `KeychainKeyProvider` uses `RUN_KEYCHAIN_SERVICE`.
+3. `BUNDLE_ID` and `KEYCHAIN_SERVICE` keep the release values, and `build.rs` still writes `BUNDLE_ID` to `tauri.conf.json`. Release builds, existing libraries, and stored keys do not move.
+4. `scripts/dev-sign.sh` signs with `DEV_BUNDLE_ID`, and the verify-locite scripts read the dev folders.
+
+### Consequences
+
+- The first debug run after this change starts with an empty library and a new keychain item. The old shared library stays where it was, for the release.
+- `cargo run --release` runs as the release and still uses the release's library.
