@@ -4,6 +4,22 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-09
+
+### Added
+
+- Settings > Folders shows "N not read" for each folder. It opens a list of the skipped files grouped by reason: cloud-only, too large, unsupported, excluded, or part of a large machine-named set. A folder can opt out of the machine-named rule.
+
+### Changed
+
+- Locite never reads a cloud-only file (an iCloud file not on this Mac, or a Windows online-only file), so indexing no longer makes the system download it. A file that was indexed before it went cloud-only stays searchable.
+- Folders with 300 or more machine-named files, such as datasets or build output, are skipped unless they look like photos or scans.
+
+### Fixed
+
+- When the library can't be opened, for example after going back from a newer version, Locite shows an alert that says why and that nothing was changed, instead of quitting with no message. The same applies when the Air-Gap setting can't be read.
+- A PDF page with mirrored text no longer stops that file from being indexed.
+- Files the folder watcher skips now count toward "N not read" right away, instead of after the next full scan.
 ## [0.1.7] - 2026-12-08
 
 ### Changed
@@ -125,7 +141,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/skyoo2003/locite/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/skyoo2003/locite/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/skyoo2003/locite/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/skyoo2003/locite/compare/v0.1.4...v0.1.5
