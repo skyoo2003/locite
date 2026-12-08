@@ -1174,7 +1174,7 @@ nDCG@10, measured with `examples/eval.rs`. At weight 5, compared with the baseli
 
 ### New crate
 
-`lindera` 7.2 (MIT), with `default-features = false, features = ["embed-ko-dic"]`. It brings `lindera-segmenter`, `lindera-dictionary`, and `lindera-ko-dic` (MIT), and the dictionary data mecab-ko-dic 2.1.1-20180720 (Apache-2.0, notice added to THIRD_PARTY_NOTICES).
+`lindera` 7.2 (MIT; 7.3 since #144), with `default-features = false, features = ["embed-ko-dic"]`. It brings `lindera-segmenter`, `lindera-dictionary`, and `lindera-ko-dic` (MIT), and the dictionary data mecab-ko-dic 2.1.1-20180720 (Apache-2.0, notice added to THIRD_PARTY_NOTICES).
 
 Network use: none at runtime. At build time, `lindera-ko-dic`'s build script downloads the prebuilt dictionary from the lindera GitHub release, or with `LINDERA_BUILD_DICTIONARY_FROM_SOURCE` the source archive from Bitbucket. Either way, the file's SHA-256 is pinned in the crate. `LINDERA_BUILD_DICTIONARY_PUBLISHED_BASE_URL` and `LINDERA_BUILD_DICTIONARY_SOURCE_BASE_URL` point a build at a mirror, and `LINDERA_BUILD_DICTIONARY_CACHE_DIR` reuses a build. The downloader (`ureq`, `ring`, `webpki-roots`) is a build dependency only and does not reach the app (`scripts/check-net-usage.sh`).
 
@@ -1987,3 +1987,7 @@ On 2026-12-06 RustSec published RUSTSEC-2026-0649 and RUSTSEC-2026-0650 against 
 - A pull request that adds or updates a crate still fails on an advisory against the new version.
 - The pull request check fetches the base's crates and runs each tool twice, which adds about a minute.
 - A scheduled run's failure notifies only the person who last changed the workflow's `cron` line. Nothing opens an issue.
+
+### Amendment (2026-12-08, RUSTSEC-2026-0374)
+
+RUSTSEC-2026-0374 marks `basic-toml` unmaintained. It has been in the tree since v0.1.5, through `age` → `i18n-embed` / `i18n-embed-fl` → `i18n-embed-impl` → `i18n-config`, and it turned main's runs red (#155). No `Cargo.lock` update removes it: `age` 0.13.0, `i18n-embed-fl` 0.10.1, and `i18n-config` 0.4.8 are the latest releases, and `i18n-embed` is not an optional dependency of `age`, which already builds without default features. Only proc macros reach it, parsing `age`'s translation config at compile time, so it never runs in the app. `src-tauri/deny.toml` ignores the ID with that reason, like its other unmaintained transitive crates. Remove the entry once `i18n-config` moves to `toml`.
