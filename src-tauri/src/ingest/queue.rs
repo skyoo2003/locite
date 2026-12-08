@@ -153,6 +153,9 @@ struct State {
     running: u32,
     /// Running jobs handed to the embed worker: parsed, waiting for or in the embedder.
     embedding: u32,
+    /// New and Reindex jobs inside `pipeline::prepare`, where a moved file takes over its
+    /// document. A Delete at the front waits for them, so it cannot drop that document first.
+    preparing: u32,
     done: u32,
     failed: u32,
     paused: bool,
@@ -174,6 +177,7 @@ impl Default for State {
             slots: HashMap::new(),
             running: 0,
             embedding: 0,
+            preparing: 0,
             done: 0,
             failed: 0,
             paused: false,
@@ -527,10 +531,22 @@ impl Shared {
             let now = Instant::now();
             let next_due = st.promote_due(now);
             if !st.paused && i < self.budget.get() {
-                if let Some(key) = st.order.pop_front() {
+                let delete_waits = st.preparing > 0
+                    && st.order.front().is_some_and(|k| {
+                        matches!(st.slots.get(k), Some(Slot::Queued(e)) if e.job.reason == Reason::Delete)
+                    });
+                let key = if delete_waits {
+                    None
+                } else {
+                    st.order.pop_front()
+                };
+                if let Some(key) = key {
                     let slot = st.slots.insert(key, Slot::Running { rerun: None });
                     if let Some(Slot::Queued(e)) = slot {
                         st.running += 1;
+                        if e.job.reason != Reason::Delete {
+                            st.preparing += 1;
+                        }
                         self.changed(st);
                         return Some(Task::File(e.job, e.attempts));
                     }
@@ -596,7 +612,7 @@ impl Shared {
             let svc = &self.svc;
             let result = match job.reason {
                 Reason::Delete => self.delete(&job).map(|()| Settle::Done),
-                Reason::New | Reason::Reindex => match pipeline::prepare(
+                Reason::New | Reason::Reindex => match self.prepared(pipeline::prepare(
                     &svc.db,
                     &svc.registry,
                     job.folder_id,
@@ -604,7 +620,7 @@ impl Shared {
                     &job.rel_path,
                     &svc.chunker,
                     svc.counter.as_ref(),
-                ) {
+                )) {
                     Ok(Prepared::Skip(_)) => Ok(Settle::Done),
                     Err(PipelineError::CloudOnly) => Ok(Settle::Done),
                     Ok(Prepared::Ready(parsed)) => {
@@ -722,6 +738,14 @@ impl Shared {
             Commit::Done(_) | Commit::Gone(_) | Commit::Unavailable => Settle::Done,
             Commit::Changed => Settle::Requeue,
         })
+    }
+
+    /// Counts a New or Reindex job out of `prepare`; a Delete waiting on it may run.
+    fn prepared<T>(&self, result: T) -> T {
+        let mut st = self.lock();
+        st.preparing -= 1;
+        self.changed(st);
+        result
     }
 
     fn delete(&self, job: &IndexJob) -> Result<(), PipelineError> {
@@ -927,6 +951,45 @@ mod tests {
             rel_path: rel.into(),
             reason,
         }
+    }
+
+    #[test]
+    fn a_delete_waits_for_the_jobs_before_it_to_take_over_their_documents() {
+        let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.txt")).collect();
+        let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), n.as_str())).collect();
+        let f = fixture(&files);
+        let embedder = Arc::new(HookEmbedder::default());
+        let q = start(&f, embedder.clone(), CancellationToken::new(), |_| {});
+        for n in &names {
+            q.submit(job(&f, n, Reason::New));
+        }
+        assert!(q.wait_idle(WAIT));
+        let ids = |prefix: &str| -> Vec<Option<DocId>> {
+            names
+                .iter()
+                .map(|n| {
+                    f.db.document_state(f.folder, &format!("{prefix}{n}"))
+                        .unwrap()
+                })
+                .map(|r| r.map(|(d, _)| d))
+                .collect()
+        };
+        let before = ids("");
+        let calls = embedder.calls.load(Ordering::SeqCst);
+
+        // As the watcher submits a batch of renames: every new path, then every old path's delete.
+        for n in &names {
+            std::fs::rename(f.root.join(n), f.root.join(format!("moved-{n}"))).unwrap();
+        }
+        for n in &names {
+            q.submit(job(&f, &format!("moved-{n}"), Reason::Reindex));
+        }
+        for n in &names {
+            q.submit(job(&f, n, Reason::Delete));
+        }
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(ids("moved-"), before);
+        assert_eq!(embedder.calls.load(Ordering::SeqCst), calls);
     }
 
     #[test]

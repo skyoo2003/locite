@@ -478,6 +478,41 @@ impl Embedder for FakeEmbedder {
     }
 }
 
+/// `FakeEmbedder` that keeps every passage it embedded, for tests that count embed work.
+#[cfg(test)]
+#[derive(Default)]
+pub struct RecordingEmbedder(pub std::sync::Mutex<Vec<String>>);
+
+#[cfg(test)]
+impl RecordingEmbedder {
+    pub fn passages(&self) -> usize {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+#[cfg(test)]
+impl Embedder for RecordingEmbedder {
+    fn dim(&self) -> usize {
+        FakeEmbedder.dim()
+    }
+
+    fn model_id(&self) -> &str {
+        FakeEmbedder.model_id()
+    }
+
+    fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(texts.iter().map(|t| t.to_string()));
+        FakeEmbedder.embed_passages(texts)
+    }
+
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
+        FakeEmbedder.embed_query(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

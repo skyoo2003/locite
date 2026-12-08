@@ -514,7 +514,7 @@ Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml
 ### Decision
 
 - `ingest::watcher::FolderWatcher` runs one actor thread. It owns a `notify-debouncer-full` debouncer (1.5 s, FSEvents on macOS) and the folder map. The debouncer's handler and the IPC side only send it messages on one `std::sync::mpsc` channel, and the thread blocks on `recv`. At start it brings every registered folder in line with the disk and rescans the present ones, which replaces the startup rescan loop in `lib.rs`.
-- Each event path is handled by what is on disk now, not by the event kind. An admitted file gets a reindex job (the pipeline skips an unchanged hash), a directory rescans the folder (a moved-in directory brings no per-file events), and a missing path deletes every document at or under it. A rename reports both paths, so it falls out of the same rules. FSEvents keeps a recent file's "created" flag, and the debouncer reports a rename of a just-created file as a create at the new path only. In tests this hit a file created seconds before its rename in 7 of 8 runs. So each batch also deletes the documents whose file is gone from any directory that holds a touched path. An event with the rescan flag rescans the folders it touches, or every active folder if it has no paths. The watcher filters single paths with `scanner::Filter`, the same hidden, exclude, and extension rules as the walk.
+- Each event path is handled by what is on disk now, not by the event kind. An admitted file gets a reindex job (the pipeline skips an unchanged hash), a directory rescans the folder (a moved-in directory brings no per-file events), and a missing path deletes every document at or under it. A rename reports both paths, so it falls out of the same rules. (Amended by ADR-059: the new path's job takes over the moved file's document, and deletes wait for it.) FSEvents keeps a recent file's "created" flag, and the debouncer reports a rename of a just-created file as a create at the new path only. In tests this hit a file created seconds before its rename in 7 of 8 runs. So each batch also deletes the documents whose file is gone from any directory that holds a touched path. An event with the rescan flag rescans the folders it touches, or every active folder if it has no paths. The watcher filters single paths with `scanner::Filter`, the same hidden, exclude, and extension rules as the walk.
 - Availability. A root that is missing (moved away, or its drive unplugged) marks the folder `unavailable` and keeps every document. A recursive watch on a volume's folder gets no event when the volume unmounts, so the watcher also watches `/Volumes` non-recursively. An unmount reports `/Volumes/<name>` removed and a remount reports it created. An event on a root or an ancestor of it reconciles the folder. A root that is back gets a fresh watch and a rescan. As a second guard, the queue's delete step does nothing while a job's root is missing.
 - Dialog-only add. `add_watched_folder` takes no path. Rust opens the native folder picker with `tauri-plugin-dialog`. No window is granted a dialog permission, so the webview cannot open a picker or pass a path itself. A folder that equals, contains, or is inside a registered folder (by path component) is rejected with `folder_overlap`. `/`, a top-level directory, the home folder, or an ancestor of it is added with the `broad_path` warning.
 - Idle workers block. Parse workers wait on the queue's condvar with no timeout when nothing waits for a retry. An outside cancel of the `CancellationToken` still wakes them, because the queue polls `cancelled_owned()` once with a `Wake` that notifies the condvar. The progress thread blocks until something changed.
@@ -531,7 +531,7 @@ Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml
 
 ### Consequences
 
-- A recently created file moved to another directory can report only the new path, so the old path's document stays until the next rescan (next launch, remount, or rescan event). A rename within one directory is covered by the sweep above.
+- A recently created file moved to another directory can report only the new path, so the old path's document stays until the next rescan (next launch, remount, or rescan event). Since ADR-059, the new path's job takes that document over instead. A rename within one directory is covered by the sweep above.
 - A folder that is unavailable at launch and is not under `/Volumes` is only noticed again at the next launch, or when an event touches its root or an ancestor that is watched.
 - A folder added before the embedding model loads has no watcher yet. It is scanned at the next launch.
 - A job already running when a folder is removed may fail against the deleted folder (foreign keys reject it) and counts as failed. Nothing is written for the removed folder.
@@ -2036,3 +2036,44 @@ Debug and release builds shared one identifier, so they shared one data folder a
 
 - The first debug run after this change starts with an empty library and a new keychain item. The old shared library stays where it was, for the release.
 - `cargo run --release` runs as the release and still uses the release's library.
+
+## ADR-059. A moved or renamed file keeps its document
+
+- Date: 2026-12-09
+- Status: Accepted
+- Amends: ADR-015 (rename handling), ADR-037 (title in the embedding input)
+
+### Context
+
+The watcher (ADR-015) and the scanner turn a rename into a delete of the old path and a new file at the new one. The pipeline skipped an unchanged hash only at the same path, so a moved file was parsed, OCR'd, and embedded again under a new doc_id. For a long PDF that takes minutes (E01, T08 and T15/T16), and change history listed the file as deleted and added.
+
+### Decisions
+
+1. **A document's identity is its file id, with its content hash as the fallback.** Migration 0012 adds `documents.file_volume` and `file_index`, `(dev, ino)` on Unix bit-cast to `INTEGER`. `ingest::hash::file_id(path, metadata)` is the one place that reads it. Other platforms return `None` until E14 adds Windows' `(volume serial, file index)`, which needs `path` for a handle. `prepare` writes it on each file's next job. No reindex is forced: a file no job touches keeps `NULL` and moves by its hash.
+2. **The index job finds the document it takes over.** When `pipeline::prepare` gets a path with no row, it hashes the file (as it already did for a new file), then asks `Db::move_candidates(file_id, sha256, ext)` for indexed documents with that identity or, failing that, that content, of the same extension. Identity matches come first. It takes the first one whose file is missing from a root that still exists. `Db::relink_document` moves it to the new `(folder_id, rel_path)` only if it is still at the path it was found at, so two jobs cannot both take it.
+3. **A relink re-embeds nothing.** In one transaction it updates the path and file id, rewrites each chunk's `chunks_terms` row so the keyword `title` column (ADR-036) has the new name, and adds a `doc_versions` row with `moved = 1`. `doc_terms` reads the path at query time and needs no change. The job then compares content as usual: the same hash ends as `Change::Moved`, a different one (edited and moved, or an inode reused) reindexes under the same doc_id.
+4. **What never relinks.** A copy, since the original path still exists. A different extension, because another parser may chunk it differently. A document whose root is missing (an unplugged drive), which keeps the ADR-015 guard. A move across volumes changes the identity, so it falls back to the hash.
+5. **Deletes wait for the jobs before them.** The queue does not start a Delete at its front while any New or Reindex job is inside `prepare`. Jobs behind the Delete are not started past it, so it cannot starve. The watcher submits a batch's deletes after its other jobs, across all its folders, and a rescan already submits new and changed files before deletes. Without this, the old path's delete could drop the document before the new path's job reached it. As before, the delete step does nothing while the job's root is missing.
+6. **`commit` deletes only what is still at its path.** A job parsing the old path when the file moved now finds it gone. It deletes the document only if the document is still at that path, not after another job moved it.
+7. **History lists a move as `Renamed`.** `changes_since` reports `Renamed` for a document with a `moved` version in the period and the same content as at its start, and `Changed` when the content also changed. The old pairing of a deleted row with a new row of the same hash stays for the moves that still index again (see Consequences).
+8. **Vectors are kept, not refreshed lazily.** Chunks were embedded with their title (ADR-037), so a renamed file's vectors still carry the old file name. Refreshing them would bring back the embedding cost this change removes. The keyword title follows the new name at once. Measured with `examples/eval.rs --renamed`, which indexes each corpus under neutral names (`doc_0001.txt`), renames every file back, and rescans, so every vector has a name that says nothing and every keyword title has the real one:
+
+| Set | Mode | Real names, embedded with them | Neutral names, renamed to real ones | Worse / better (of answerable) |
+| --- | --- | --- | --- | --- |
+| en | VectorOnly | 0.824 | 0.712 | 8 / 0 of 41 |
+| en | KeywordOnly | 0.896 | 0.896 | 0 / 0 of 41 |
+| en | Hybrid | 0.836 | 0.766 | 8 / 3 of 41 |
+| ko | VectorOnly | 0.680 | 0.671 | 4 / 4 of 51 |
+| ko | KeywordOnly | 0.728 | 0.728 | 0 / 0 of 51 |
+| ko | Hybrid | 0.756 | 0.742 | 4 / 4 of 51 |
+
+nDCG@10, measured on 2026-12-09 with `examples/eval.rs` (bge-small-en-v1.5 for en, multilingual-e5-small for ko), against `evals/baselines/`. The run without `--renamed` matches the baselines exactly. KeywordOnly is unchanged, so the relinked keyword titles match a full index. English VectorOnly with kept vectors (0.712) is close to ADR-037's score before titles (0.719), as expected when every title says nothing.
+
+This is the worst case: every file in the library renamed at once, from a name that says nothing to one the queries repeat. A single rename costs at most that file's share of this. The cost is kept for now, because a rename otherwise costs minutes of embedding for a long PDF. Re-embedding moved documents when the machine is idle is the follow-up if it matters in use.
+
+### Consequences
+
+- A move between two folders at launch, where both folders are rescanned and the first folder's delete runs before the second folder's scan submits its new path, still indexes the file again under a new doc_id. The same holds for a file moved again while its first index is still pending, since a pending row has no hash yet. Both results are correct, just slow.
+- A Delete at the front of the queue can wait for a large file's parse to finish. Parse workers take OCR pages meanwhile.
+- Relinking analyzes every chunk's text again under the writer lock, because a contentless FTS5 row is rewritten whole. That costs CPU time for a large document, but nothing is parsed, OCR'd, or embedded.
+- A renamed file's vectors keep its old name until it is next reindexed for a content change or a model change.

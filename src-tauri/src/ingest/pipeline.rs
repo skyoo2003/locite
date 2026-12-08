@@ -9,17 +9,19 @@ use std::path::Path;
 
 use super::chunker::{self, Chunk, ChunkerConfig, TokenCounter};
 use super::error::{ParseError, PipelineError};
-use super::hash::{self, Decision, FileState};
+use super::hash::{self, Decision, FileId, FileState};
 use super::parser::{DocKind, DocMeta, PageInfo, ParsedDocument, ParserRegistry};
 use super::scanner;
 use crate::rag::embedder::Embedder;
 use crate::security::paths::ScopedPath;
 use crate::storage::db::{Db, DocId};
-use crate::storage::documents::{FailReason, OcrPage, SkipReason};
+use crate::storage::documents::{FailReason, MoveCandidate, OcrPage, SkipReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
     Skip,
+    /// A document whose file is gone took over this path, chunks and vectors as they were.
+    Moved,
     Reindex,
     New,
 }
@@ -35,6 +37,8 @@ pub struct Outcome {
 /// A parsed and chunked file, waiting for its embeddings and commit.
 pub struct Parsed {
     root: std::path::PathBuf,
+    folder_id: i64,
+    rel_path: String,
     path: ScopedPath,
     doc_id: DocId,
     state: FileState,
@@ -89,37 +93,61 @@ pub fn prepare(
             }
         };
     }
-    let (doc_id, prev) = match row {
-        Some(row) => row,
-        None => {
-            let ext = Path::new(rel_path)
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            (db.insert_pending_document(folder_id, rel_path, &ext)?, None)
-        }
+    let ext = Path::new(rel_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let file_id = hash::file_id(path.as_path(), &md);
+    let skip = |doc_id, change| {
+        Ok(Prepared::Skip(Outcome {
+            doc_id,
+            change,
+            chunks: 0,
+        }))
     };
-    let decision = match hash::decide(prev.as_ref(), stat, || hash::sha256_file(&path)) {
-        Ok(d) => d,
-        Err(e) => {
-            db.mark_error(doc_id, FailReason::ReadFailed)?;
-            return Err(PipelineError::Io(e));
-        }
-    };
-    let (state, change) = match decision {
-        Decision::Skip => {
-            if prev.is_some_and(|p| p.stat != stat) {
-                db.update_stat(doc_id, stat)?;
+    let (doc_id, state, change) = match row {
+        Some((doc_id, prev)) => {
+            db.set_file_id(doc_id, file_id)?;
+            match hash::decide(prev.as_ref(), stat, || hash::sha256_file(&path)) {
+                Ok(Decision::Skip) => {
+                    if prev.is_some_and(|p| p.stat != stat) {
+                        db.update_stat(doc_id, stat)?;
+                    }
+                    return skip(doc_id, Change::Skip);
+                }
+                Ok(Decision::Reindex(s)) => (doc_id, s, Change::Reindex),
+                Ok(Decision::New(s)) => (doc_id, s, Change::New),
+                Err(e) => {
+                    db.mark_error(doc_id, FailReason::ReadFailed)?;
+                    return Err(PipelineError::Io(e));
+                }
             }
-            return Ok(Prepared::Skip(Outcome {
-                doc_id,
-                change: Change::Skip,
-                chunks: 0,
-            }));
         }
-        Decision::Reindex(s) => (s, Change::Reindex),
-        Decision::New(s) => (s, Change::New),
+        None => {
+            let sha256 = match hash::sha256_file(&path) {
+                Ok(s) => s,
+                Err(e) => {
+                    let doc_id = db.insert_pending_document(folder_id, rel_path, &ext)?;
+                    db.mark_error(doc_id, FailReason::ReadFailed)?;
+                    return Err(PipelineError::Io(e));
+                }
+            };
+            let state = FileState { stat, sha256 };
+            match take_over(db, folder_id, rel_path, file_id, &sha256, &ext)? {
+                Some(moved) if moved.sha256 == sha256 => {
+                    db.update_stat(moved.doc_id, stat)?;
+                    return skip(moved.doc_id, Change::Moved);
+                }
+                // Edited as well as moved: same document, new content.
+                Some(moved) => (moved.doc_id, state, Change::Reindex),
+                None => {
+                    let doc_id = db.insert_pending_document(folder_id, rel_path, &ext)?;
+                    db.set_file_id(doc_id, file_id)?;
+                    (doc_id, state, Change::New)
+                }
+            }
+        }
     };
     let doc = match registry.parse(&path) {
         Ok(d) => d,
@@ -133,11 +161,37 @@ pub fn prepare(
         // After `chunk`, which borrows `doc`.
         pages: doc.pages,
         root: root.to_path_buf(),
+        folder_id,
+        rel_path: rel_path.to_owned(),
         path,
         doc_id,
         state,
         change,
     }))
+}
+
+/// Moves the first indexed document with this identity or content (and extension) whose file
+/// is gone from a root that is still there to `rel_path`. A copy leaves the original in place,
+/// so it is never taken; a missing root may be an unplugged drive, so its documents stay put.
+fn take_over(
+    db: &Db,
+    folder_id: i64,
+    rel_path: &str,
+    file_id: Option<FileId>,
+    sha256: &[u8; 32],
+    ext: &str,
+) -> Result<Option<MoveCandidate>, PipelineError> {
+    for c in db.move_candidates(file_id, sha256, ext)? {
+        let root = Path::new(&c.root);
+        let gone = root.is_dir()
+            && matches!(std::fs::symlink_metadata(root.join(&c.rel_path)),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        // False when another job took it first.
+        if gone && db.relink_document(&c, folder_id, rel_path, file_id)? {
+            return Ok(Some(c));
+        }
+    }
+    Ok(None)
 }
 
 fn fail_reason(e: &ParseError) -> FailReason {
@@ -296,7 +350,13 @@ pub fn commit(db: &Db, parsed: Parsed, embeddings: &[Vec<f32>]) -> Result<Commit
             return Ok(Commit::Unavailable);
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            db.delete_document(parsed.doc_id)?;
+            // A move may have taken the document to another path meanwhile; that one stays.
+            if db
+                .document_state(parsed.folder_id, &parsed.rel_path)?
+                .is_some_and(|(doc, _)| doc == parsed.doc_id)
+            {
+                db.delete_document(parsed.doc_id)?;
+            }
             return Ok(Commit::Gone(parsed.doc_id));
         }
         Err(e) => return Err(PipelineError::Io(e)),
@@ -356,6 +416,8 @@ pub struct IndexReport {
     pub folder_id: i64,
     pub new: usize,
     pub reindexed: usize,
+    /// New paths that took over the document of a file moved there.
+    pub moved: usize,
     pub skipped: usize,
     /// Files whose `process_file` failed, plus entries that could not be read.
     pub failed: usize,
@@ -392,6 +454,7 @@ pub fn index_folder_once(
         folder_id,
         new: 0,
         reindexed: 0,
+        moved: 0,
         skipped: plan.unchanged,
         failed: plan.failed,
         removed: 0,
@@ -401,6 +464,7 @@ pub fn index_folder_once(
             Ok(o) => match o.change {
                 Change::New => report.new += 1,
                 Change::Reindex => report.reindexed += 1,
+                Change::Moved => report.moved += 1,
                 Change::Skip => report.skipped += 1,
             },
             Err(_) => report.failed += 1,
@@ -432,7 +496,7 @@ pub fn index_folder_once(
 mod tests {
     use super::*;
     use crate::ingest::chunker::CharApprox;
-    use crate::rag::embedder::FakeEmbedder;
+    use crate::rag::embedder::{FakeEmbedder, RecordingEmbedder};
     use crate::storage::db::tests::temp_db;
     use std::fs::File;
     use std::time::{Duration, SystemTime};
@@ -603,31 +667,6 @@ mod tests {
         }
         fn embed_query(&self, _: &str) -> Result<Vec<f32>, crate::rag::error::RagError> {
             Err(crate::rag::error::RagError::Tokenizer)
-        }
-    }
-
-    #[derive(Default)]
-    struct RecordingEmbedder(std::sync::Mutex<Vec<String>>);
-
-    impl Embedder for RecordingEmbedder {
-        fn dim(&self) -> usize {
-            FakeEmbedder.dim()
-        }
-        fn model_id(&self) -> &str {
-            "recording"
-        }
-        fn embed_passages(
-            &self,
-            texts: &[&str],
-        ) -> Result<Vec<Vec<f32>>, crate::rag::error::RagError> {
-            self.0
-                .lock()
-                .unwrap()
-                .extend(texts.iter().map(|t| t.to_string()));
-            FakeEmbedder.embed_passages(texts)
-        }
-        fn embed_query(&self, text: &str) -> Result<Vec<f32>, crate::rag::error::RagError> {
-            FakeEmbedder.embed_query(text)
         }
     }
 
@@ -847,5 +886,155 @@ mod tests {
             &FakeEmbedder,
         );
         assert!(matches!(r, Err(PipelineError::Scope(_))));
+    }
+
+    /// A registered temp folder holding `kiwi.txt`, indexed once.
+    fn indexed(db: &Db) -> (tempfile::TempDir, i64, std::path::PathBuf, DocId) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("kiwi.txt"), BODY).unwrap();
+        let (folder, root) = register_folder(db, dir.path()).unwrap();
+        let doc = index(db, folder, &root, "kiwi.txt", &FakeEmbedder).doc_id;
+        (dir, folder, root, doc)
+    }
+
+    fn index(db: &Db, folder: i64, root: &Path, rel: &str, e: &dyn Embedder) -> Outcome {
+        let cfg = ChunkerConfig::default();
+        let reg = ParserRegistry::new();
+        process_file(db, &reg, folder, root, rel, &cfg, &CharApprox, e).unwrap()
+    }
+
+    fn title_hits(db: &Db, word: &str) -> i64 {
+        let q = format!("title:{}", crate::storage::analyzer::index_text(word));
+        db.read(|c| {
+            c.query_row(
+                "SELECT count(*) FROM chunks_terms WHERE chunks_terms MATCH ?1",
+                [q],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_renamed_file_keeps_its_document_and_gets_its_new_title() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, doc) = indexed(&db);
+        let chunks = count(&db, "SELECT count(*) FROM chunks");
+        std::fs::rename(root.join("kiwi.txt"), root.join("zebra.txt")).unwrap();
+
+        let e = RecordingEmbedder::default();
+        let o = index(&db, folder, &root, "zebra.txt", &e);
+        assert_eq!((o.doc_id, o.change, e.passages()), (doc, Change::Moved, 0));
+        assert_eq!(count(&db, "SELECT count(*) FROM documents"), 1);
+        assert_eq!(count(&db, "SELECT count(*) FROM chunks"), chunks);
+        assert_eq!(count(&db, "SELECT count(*) FROM vec_chunks"), chunks);
+        assert_eq!(
+            (title_hits(&db, "kiwi"), title_hits(&db, "zebra")),
+            (0, chunks)
+        );
+        // The old path's delete finds nothing to drop.
+        assert!(db.document_state(folder, "kiwi.txt").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_file_moved_to_another_folder_keeps_its_document() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, _, root, doc) = indexed(&db);
+        let other = tempfile::tempdir().unwrap();
+        let (to, to_root) = register_folder(&db, other.path()).unwrap();
+        std::fs::create_dir(to_root.join("sub")).unwrap();
+        std::fs::rename(root.join("kiwi.txt"), to_root.join("sub/kiwi.txt")).unwrap();
+
+        let e = RecordingEmbedder::default();
+        let o = index(&db, to, &to_root, "sub/kiwi.txt", &e);
+        assert_eq!((o.doc_id, o.change, e.passages()), (doc, Change::Moved, 0));
+        let file = db.document_file(doc).unwrap().unwrap();
+        assert_eq!(
+            (file.folder_id, file.rel_path.as_str()),
+            (to, "sub/kiwi.txt")
+        );
+    }
+
+    #[test]
+    fn a_document_without_a_stored_identity_moves_by_its_hash() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, doc) = indexed(&db);
+        db.write(|c| {
+            c.execute(
+                "UPDATE documents SET file_volume = NULL, file_index = NULL",
+                [],
+            )
+        })
+        .unwrap();
+        // A copy and a delete, as a move across volumes does: the identity changes.
+        std::fs::copy(root.join("kiwi.txt"), root.join("zebra.txt")).unwrap();
+        std::fs::remove_file(root.join("kiwi.txt")).unwrap();
+
+        let e = RecordingEmbedder::default();
+        let o = index(&db, folder, &root, "zebra.txt", &e);
+        assert_eq!((o.doc_id, o.change, e.passages()), (doc, Change::Moved, 0));
+    }
+
+    #[test]
+    fn a_copy_an_extension_change_or_a_missing_root_makes_a_new_document() {
+        let (_db_dir, db) = temp_db();
+        let (dir, folder, root, doc) = indexed(&db);
+        std::fs::copy(root.join("kiwi.txt"), root.join("copy.txt")).unwrap();
+        let o = index(&db, folder, &root, "copy.txt", &FakeEmbedder);
+        assert_eq!(o.change, Change::New);
+        assert_ne!(o.doc_id, doc);
+
+        // Another parser may chunk it differently.
+        std::fs::rename(root.join("copy.txt"), root.join("copy.md")).unwrap();
+        assert_eq!(
+            index(&db, folder, &root, "copy.md", &FakeEmbedder).change,
+            Change::New
+        );
+
+        // An unplugged drive looks like a moved-away file; its documents stay where they are.
+        let other = tempfile::tempdir().unwrap();
+        let (to, to_root) = register_folder(&db, other.path()).unwrap();
+        std::fs::copy(root.join("kiwi.txt"), to_root.join("kiwi.txt")).unwrap();
+        drop(dir);
+        let o = index(&db, to, &to_root, "kiwi.txt", &FakeEmbedder);
+        assert_eq!(o.change, Change::New);
+        assert_eq!(db.document_file(doc).unwrap().unwrap().folder_id, folder);
+    }
+
+    #[test]
+    fn a_file_edited_and_moved_keeps_its_document_and_reindexes() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, doc) = indexed(&db);
+        std::fs::rename(root.join("kiwi.txt"), root.join("zebra.txt")).unwrap();
+        std::fs::write(root.join("zebra.txt"), "Something else entirely.\n").unwrap();
+
+        let e = RecordingEmbedder::default();
+        let o = index(&db, folder, &root, "zebra.txt", &e);
+        assert_eq!((o.doc_id, o.change), (doc, Change::Reindex));
+        assert!(e.passages() > 0);
+    }
+
+    #[test]
+    fn a_commit_for_a_path_moved_away_keeps_the_moved_document() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, doc) = indexed(&db);
+        std::fs::write(root.join("kiwi.txt"), "An edit.\n").unwrap();
+        let cfg = ChunkerConfig::default();
+        let reg = ParserRegistry::new();
+        let Prepared::Ready(stale) =
+            prepare(&db, &reg, folder, &root, "kiwi.txt", &cfg, &CharApprox).unwrap()
+        else {
+            panic!("not parsed");
+        };
+        std::fs::rename(root.join("kiwi.txt"), root.join("zebra.txt")).unwrap();
+        assert_eq!(
+            index(&db, folder, &root, "zebra.txt", &FakeEmbedder).doc_id,
+            doc
+        );
+
+        let e = FakeEmbedder.embed_passages(&["x"]).unwrap();
+        let commit = commit(&db, stale, &e).unwrap();
+        assert!(matches!(commit, Commit::Gone(d) if d == doc));
+        assert!(db.document_file(doc).unwrap().is_some());
     }
 }
