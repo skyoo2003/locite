@@ -606,6 +606,7 @@ impl Shared {
                     svc.counter.as_ref(),
                 ) {
                     Ok(Prepared::Skip(_)) => Ok(Settle::Done),
+                    Err(PipelineError::CloudOnly) => Ok(Settle::Done),
                     Ok(Prepared::Ready(parsed)) => {
                         let mut st = self.lock();
                         st.embedding += 1;

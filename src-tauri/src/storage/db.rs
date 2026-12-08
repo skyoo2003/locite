@@ -23,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0008_change_history.sql"),
     include_str!("migrations/0009_ocr_pages.sql"),
     include_str!("migrations/0010_doc_terms.sql"),
+    include_str!("migrations/0011_skipped_files.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -448,6 +449,48 @@ pub(crate) mod tests {
             Db::open(&path, &key(1)),
             Err(StorageError::SchemaTooNew(99))
         ));
+    }
+
+    #[test]
+    fn v11_moves_folder_skip_counts_to_skipped_files() {
+        register_sqlite_vec();
+        let mut c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        for sql in &MIGRATIONS[..10] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 10).unwrap();
+        c.execute(
+            "INSERT INTO folders(path, label, added_at, status, skipped) VALUES ('/r', 'r', 0, 'active', 4)",
+            [],
+        )
+        .unwrap();
+
+        migrate(&mut c).unwrap();
+        let v: i64 = c
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 11);
+        let (datasets, rows): (bool, i64) = c
+            .query_row(
+                "SELECT index_datasets, (SELECT count(*) FROM skipped_files) FROM folders",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        // The old bare count is dropped; the next scan writes the rows behind it.
+        assert_eq!((datasets, rows), (false, 0));
+        assert!(c.prepare("SELECT skipped FROM folders").is_err());
+        c.execute(
+            "INSERT INTO skipped_files VALUES (1, 'a.bin', 'unsupported')",
+            [],
+        )
+        .unwrap();
+        c.execute("DELETE FROM folders", []).unwrap();
+        let left: i64 = c
+            .query_row("SELECT count(*) FROM skipped_files", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "rows cascade with their folder");
     }
 
     #[test]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-folder-skips"
+description = "Enables the folder_skips command without any pre-configured scope."
+commands.allow = ["folder_skips"]
+
+[[permission]]
+identifier = "deny-folder-skips"
+description = "Denies the folder_skips command without any pre-configured scope."
+commands.deny = ["folder_skips"]

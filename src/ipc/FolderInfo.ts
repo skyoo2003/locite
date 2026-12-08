@@ -15,6 +15,10 @@ enabled: boolean, documents: number,
  */
 failed: number, 
 /**
- * Files the last full scan did not index: unsupported types and excluded files.
+ * Files the scan did not read, the sum of `skipped_files` rows.
  */
-skipped: number, };
+skipped: number, 
+/**
+ * The machine-named dataset rule is off, so such directories are indexed.
+ */
+indexDatasets: boolean, };

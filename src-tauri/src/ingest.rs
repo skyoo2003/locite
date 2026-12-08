@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pub mod chunker;
+pub mod dataset;
 pub mod error;
 pub mod hash;
 pub mod image;

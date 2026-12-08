@@ -15,7 +15,7 @@ use super::scanner;
 use crate::rag::embedder::Embedder;
 use crate::security::paths::ScopedPath;
 use crate::storage::db::{Db, DocId};
-use crate::storage::documents::{FailReason, OcrPage};
+use crate::storage::documents::{FailReason, OcrPage, SkipReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -71,8 +71,25 @@ pub fn prepare(
     counter: &dyn TokenCounter,
 ) -> Result<Prepared, PipelineError> {
     let path = ScopedPath::new(root, Path::new(rel_path))?;
-    let stat = hash::stat(&path).map_err(PipelineError::Io)?;
-    let (doc_id, prev) = match db.document_state(folder_id, rel_path)? {
+    let md = std::fs::metadata(path.as_path()).map_err(PipelineError::Io)?;
+    let stat = hash::stat_of(&md).map_err(PipelineError::Io)?;
+    let row = db.document_state(folder_id, rel_path)?;
+    // Hashing or parsing it would download it. An indexed file keeps its chunks.
+    if scanner::is_cloud_only(&md) {
+        return match row {
+            Some((doc_id, Some(_))) => Ok(Prepared::Skip(Outcome {
+                doc_id,
+                change: Change::Skip,
+                chunks: 0,
+            })),
+            _ => {
+                let skip = [(rel_path.to_owned(), SkipReason::CloudOnly)];
+                db.record_skipped(folder_id, &skip, false)?;
+                Err(PipelineError::CloudOnly)
+            }
+        };
+    }
+    let (doc_id, prev) = match row {
         Some(row) => row,
         None => {
             let ext = Path::new(rel_path)
@@ -209,6 +226,10 @@ pub fn prepare_page(
         return Ok(PreparedPage::Unavailable);
     }
     let path = ScopedPath::new(root, Path::new(&file.rel_path))?;
+    // Evicted since it was indexed: OCR would download it, so the page waits for a rescan.
+    if std::fs::metadata(path.as_path()).is_ok_and(|md| scanner::is_cloud_only(&md)) {
+        return Ok(PreparedPage::Unavailable);
+    }
     let ocr = registry.ocr_page(&path, page.page)?;
     let doc = ParsedDocument {
         // The chunker reads only the units.
@@ -660,6 +681,29 @@ mod tests {
         );
         assert_eq!(count(&db, "SELECT count(*) FROM chunks"), 0);
         assert_eq!(count(&db, "SELECT count(*) FROM vec_chunks"), 0);
+    }
+
+    /// Indexes a real folder, such as an iCloud Drive folder with evicted files, through the
+    /// real cloud-only probe. Check the files' `dataless` flag (`ls -lO`) before and after:
+    /// `LOCITE_CLOUD_DIR=<dir> cargo test real_cloud_folder -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs LOCITE_CLOUD_DIR, a folder with cloud-only files"]
+    fn real_cloud_folder_indexes_without_downloading() {
+        let dir = std::env::var("LOCITE_CLOUD_DIR").expect("LOCITE_CLOUD_DIR");
+        let (_db_dir, db) = temp_db();
+        let report = index_folder_once(
+            &db,
+            &ParserRegistry::new(),
+            Path::new(&dir),
+            &ChunkerConfig::default(),
+            &CharApprox,
+            &FakeEmbedder,
+        )
+        .unwrap();
+        let skips = db.folder_skips(report.folder_id).unwrap();
+        println!("{report:?}\n{skips:?}");
+        assert_eq!(report.failed, 0);
+        assert!(skips.iter().any(|s| s.reason == SkipReason::CloudOnly));
     }
 
     #[test]

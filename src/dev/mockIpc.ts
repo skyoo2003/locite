@@ -50,6 +50,8 @@ import type { SearchResults } from "../ipc/SearchResults";
 import type { CompareRequest } from "../ipc/CompareRequest";
 import type { CompareResult } from "../ipc/CompareResult";
 import type { Settings } from "../ipc/Settings";
+import type { SkipCount } from "../ipc/SkipCount";
+import type { SkipReason } from "../ipc/SkipReason";
 import type { SettingsPane } from "../ipc/SettingsPane";
 import type { SponsorLink } from "../ipc/SponsorLink";
 import type { TextSize } from "../ipc/TextSize";
@@ -106,6 +108,9 @@ export type Commands = {
 	remove_watched_folder: (a: { id: number }) => null;
 	set_folder_enabled: (a: { id: number; enabled: boolean }) => null;
 	list_failed_documents: (a: { folderId: number }) => FailedDocument[];
+	folder_skips: (a: { folderId: number }) => SkipCount[];
+	folder_skipped_files: (a: { folderId: number; reason: SkipReason }) => string[];
+	set_folder_index_datasets: (a: { folderId: number; enabled: boolean }) => null;
 	retry_document: (a: { docId: number }) => null;
 	set_exclude_patterns: (a: { patterns: string }) => Settings;
 	get_index_status: () => IndexStatus;
@@ -179,6 +184,8 @@ export type Fixture = {
 	systemAccent: string | null;
 	folders: FolderInfo[];
 	failed: Record<number, FailedDocument[]>;
+	/** Each folder's `skipped_files` rows, by reason. */
+	skips: Record<number, Partial<Record<SkipReason, string[]>>>;
 	index: IndexStatus;
 	schedule: ScheduleStatus;
 	models: ModelInfo[];
@@ -468,6 +475,17 @@ function handlers(f: Fixture): Commands {
 			return null;
 		},
 		list_failed_documents: ({ folderId }) => f.failed[folderId] ?? [],
+		folder_skips: ({ folderId }) =>
+			(Object.entries(f.skips[folderId] ?? {}) as [SkipReason, string[]][])
+				.map(([reason, paths]) => ({ reason, count: paths.length }))
+				.sort((a, b) => b.count - a.count),
+		folder_skipped_files: ({ folderId, reason }) =>
+			(f.skips[folderId]?.[reason] ?? []).slice(0, 1000),
+		set_folder_index_datasets: ({ folderId, enabled }) => {
+			const folder = f.folders.find((x) => x.id === folderId);
+			if (folder) folder.indexDatasets = enabled;
+			return null;
+		},
 		retry_document: () => null,
 		set_exclude_patterns: ({ patterns }) =>
 			settings({ excludePatterns: patterns }),

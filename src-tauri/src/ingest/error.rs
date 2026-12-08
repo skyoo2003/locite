@@ -82,6 +82,9 @@ pub enum PipelineError {
     Unstable,
     #[error("invalid exclude pattern")]
     Exclude(#[source] ignore::Error),
+    /// Never indexed and its bytes are only in the cloud; recorded as skipped, not read.
+    #[error("file is only in the cloud")]
+    CloudOnly,
 }
 
 impl PipelineError {
@@ -91,7 +94,7 @@ impl PipelineError {
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Parse(p) => matches!(p, ParseError::Io(_) | ParseError::Ocr(_)),
-            Self::Scope(_) | Self::Exclude(_) => false,
+            Self::Scope(_) | Self::Exclude(_) | Self::CloudOnly => false,
             Self::Io(_) | Self::Embed(_) | Self::Storage(_) | Self::Unstable => true,
         }
     }
