@@ -457,6 +457,7 @@ mod tests {
             documents: 0,
             failed: 0,
             skipped: 0,
+            index_datasets: false,
         }
     }
 

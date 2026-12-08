@@ -296,6 +296,15 @@ impl Actor {
                 return;
             }
         };
+        // New files in a directory the last scan called a dataset stay skipped.
+        let datasets: BTreeSet<String> = match self.db.dataset_dirs(id) {
+            Ok(dirs) => dirs.into_iter().collect(),
+            Err(e) => {
+                tracing::warn!(folder_id = id, error = %e, "skipped files not read");
+                return;
+            }
+        };
+        let in_dataset = |rel: &str| datasets.contains(rel.rsplit_once('/').map_or("", |(d, _)| d));
         let missing = |p: &Path| matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let mut dirs = BTreeSet::new();
         let mut dir_changed = false;
@@ -310,13 +319,22 @@ impl Actor {
                     dir_changed |= filter.admits_dir(&root, p);
                     continue;
                 }
-                Ok(md) if md.is_file() && filter.admits_file(self.queue.registry(), &root, p) => {
+                Ok(md)
+                    if md.is_file()
+                        && filter.admits_file(self.queue.registry(), &root, p)
+                        && !in_dataset(rel) =>
+                {
                     submit(rel, Reason::Reindex);
                     continue;
                 }
                 // A file the scan would skip, a symlink, or nothing: drop what was indexed there.
                 Ok(_) => false,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    if let Err(e) = self.db.forget_skipped(id, rel) {
+                        tracing::warn!(folder_id = id, error = %e, "skipped file not forgotten");
+                    }
+                    true
+                }
                 // Unreadable right now; the next scan decides.
                 Err(_) => continue,
             };

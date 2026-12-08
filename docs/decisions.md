@@ -1991,3 +1991,27 @@ On 2026-12-06 RustSec published RUSTSEC-2026-0649 and RUSTSEC-2026-0650 against 
 ### Amendment (2026-12-08, RUSTSEC-2026-0374)
 
 RUSTSEC-2026-0374 marks `basic-toml` unmaintained. It has been in the tree since v0.1.5, through `age` → `i18n-embed` / `i18n-embed-fl` → `i18n-embed-impl` → `i18n-config`, and it turned main's runs red (#155). No `Cargo.lock` update removes it: `age` 0.13.0, `i18n-embed-fl` 0.10.1, and `i18n-config` 0.4.8 are the latest releases, and `i18n-embed` is not an optional dependency of `age`, which already builds without default features. Only proc macros reach it, parsing `age`'s translation config at compile time, so it never runs in the app. `src-tauri/deny.toml` ignores the ID with that reason, like its other unmaintained transitive crates. Remove the entry once `i18n-config` moves to `toml`.
+
+## ADR-057. Files a scan does not read: cloud-only files, a skip table, and the dataset rule
+
+- Date: 2026-12-08
+- Status: Accepted
+
+### Context
+
+A dataless (evicted) iCloud Drive file looks like a normal file to `stat`. Hashing or parsing it makes macOS download it on the user's behalf, a network effect of indexing that absolute rule 1 rules out in spirit. The scanner already saw `SF_DATALESS` but only counted it, and still queued the file. The files a scan left out were a bare number on the folder (`folders.skipped`), so the user could not see which files or why.
+
+### Decisions
+
+1. **Cloud-only is a metadata test, run before any read.** `scanner::is_cloud_only` checks `st_flags & SF_DATALESS` (0x4000_0000) on macOS and `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE` on Windows (`dataless_flags` and `cloud_only_attributes`, pure functions with tests). Other platforms return false. It runs in the scanner, in `pipeline::prepare` before the hash (the watcher's path), and in `prepare_page` before OCR. Such a file is never opened, hashed, or mapped.
+2. **An indexed file that becomes cloud-only is unchanged.** Its chunks stay. It is not reindexed or deleted, whatever its stat says.
+3. **Skipped files are rows.** Migration 0011 adds `skipped_files(folder_id, rel_path, reason)` and drops `folders.skipped`. `FolderInfo.skipped` is the row count. A complete scan replaces a folder's rows, an incomplete one only adds or updates them, and indexing or failing a file deletes its row. The reasons are `SkipReason`: `cloud_only`, `too_large` (stat size over `MAX_FILE_BYTES`, so the file is never hashed), `unsupported`, `excluded` (a pattern matches the file itself), and `machine_named_set`. Files inside an excluded directory are not walked, so they have no rows.
+4. **Encrypted stays a `FailReason`.** Only reading a file shows it is encrypted, so it stays in the failed list with its Retry.
+5. **The dataset rule.** `dataset::is_machine_named_set` looks at one directory's own file names. With 300 or more, if at least 80% are a UUID, 16 or more hex digits, or the most common prefix plus a counter, the directory is skipped as a dataset. If 50% or more look like a camera roll or scans (`IMG_`, `PXL_`, `DSC`, `Scan`, `Screenshot`, a leading date), it is not. `folders.index_datasets` turns the rule off per folder. The watcher keeps new files in a dataset directory skipped.
+6. **IPC.** `folder_skips` returns `SkipCount { reason, count }` per reason. `folder_skipped_files` returns up to 1,000 paths for one reason and is called only when the user opens a group. `set_folder_index_datasets` saves the opt-out and rescans. All three are settings-window only, and paths are never logged.
+
+### Consequences
+
+- Files already indexed that now fall under the dataset rule or the size limit are removed from the index on the next complete scan, as newly excluded files already are. A too-large file that used to show as failed now shows as not read.
+- Skip rows change only with a complete scan, an indexed or failed file, or a file the watcher sees deleted. A new unsupported file the watcher sees is counted at the next scan.
+- The Windows branch compiles only under `cfg(windows)`, which no CI job builds yet. Its test covers the attribute encoding.

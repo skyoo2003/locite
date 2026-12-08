@@ -53,6 +53,7 @@ The first-indexing states show only for a library with no indexed documents when
 | Error | Banner when a pause, a resume, or a retry fails, or when the failed list cannot be read. | `error.generic`, `folders.errorListFailed` | — |
 | Failed file: password-protected PDF | Reason, and "Remove the password in Preview and save the file." | `folders.reason.encrypted`, `folders.reasonHelp.encrypted` | `main/folder-failed-reasons` |
 | Failed file: too large | "Files over 200 MB are skipped. Split it into smaller files." | `folders.reason.too_large`, `folders.reasonHelp.too_large` | `main/folder-failed-reasons` |
+| Files not read | "N not read" on the folder row opens a sheet grouped by reason; cloud-only says Locite never downloads files. | `folders.notRead`, `folders.skip.*`, `folders.skipHelp.*` | `settings/folders-skips` |
 | Failed file: text in a scan not read | "The scan may be blurry or rotated. Scan it again, then retry." | `folders.reason.ocr_failed`, `folders.reasonHelp.ocr_failed` | `main/folder-failed-reasons` |
 | Failed file: damaged, unreadable, unparsed, not added | Reason and next step for each. | `folders.reason.*`, `folders.reasonHelp.*` | `main/folder-failed-reasons` |
 | Folder unavailable (external drive) | Status line: "Cannot be reached. If it is on an external drive, connect the drive." The sidebar icon changes shape. When the drive returns, the watcher rescans it. | `folder.statusUnavailable`, `nav.folderUnavailable` | `main/folder-unavailable` |

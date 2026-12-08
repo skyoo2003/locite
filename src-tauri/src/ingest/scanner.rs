@@ -3,18 +3,22 @@
 //! delete.
 //! Reads only directory entries and metadata, never file content.
 
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::WalkBuilder;
 
+use super::dataset;
 use super::error::PipelineError;
 use super::hash;
-use super::parser::ParserRegistry;
+use super::parser::{ParserRegistry, MAX_FILE_BYTES};
 use crate::storage::db::Db;
+use crate::storage::documents::SkipReason;
+
+/// Where the walk collects the excluded files it does not enter.
+type Excluded = Option<Arc<Mutex<Vec<PathBuf>>>>;
 
 /// Always excluded, in gitignore syntax. A trailing `/` matches directories only.
 pub const DEFAULT_EXCLUDES: &[&str] = &[
@@ -42,59 +46,90 @@ pub struct ScanPlan {
     pub new: Vec<String>,
     /// Indexed, but the stat changed. The hash decides whether it really reindexes.
     pub reindex: Vec<String>,
-    /// In the DB but not seen. Empty unless `complete`.
+    /// In the DB but not seen, or now skipped. Empty unless `complete`.
     pub delete: Vec<String>,
+    /// Includes indexed files that are now cloud-only: their chunks stay as they are.
     pub unchanged: usize,
-    /// Files with an unsupported type or matching an exclude pattern. Files inside an
-    /// excluded directory are not walked, so they are not counted.
-    pub skipped: usize,
+    /// Files not read, and why. Files inside an excluded directory are not walked, so they
+    /// are not listed.
+    pub skipped: Vec<(String, SkipReason)>,
     /// Entries the walk could not read.
     pub failed: usize,
-    /// Cloud placeholders among `new` and `reindex`, whose bytes are not on disk (`is_placeholder`).
-    pub placeholders: usize,
     /// No read errors, so every unseen document is really gone.
     pub complete: bool,
 }
 
-/// Walks `root` (canonical) without following symlinks, skipping hidden entries, excluded
-/// patterns, and unsupported types, then diffs the files against `folder_id`'s documents.
-/// Documents are only listed for deletion after a walk with no read errors, so an
-/// unreadable subfolder never wipes its documents. Stores the skipped count on the folder.
+/// Walks `root` (canonical) without following symlinks, skipping hidden entries, then diffs
+/// the files against `folder_id`'s documents and stores the ones it will not read, with their
+/// reason. Reads only metadata, so a cloud-only file is never downloaded. Documents are only
+/// listed for deletion after a walk with no read errors, so an unreadable subfolder never
+/// wipes its documents.
 pub fn scan(
     db: &Db,
     registry: &ParserRegistry,
     folder_id: i64,
     root: &Path,
 ) -> Result<ScanPlan, PipelineError> {
-    scan_with(db, registry, folder_id, root, &is_placeholder)
+    scan_with(db, registry, folder_id, root, &|_, md| is_cloud_only(md))
 }
 
-/// Whether `md` is a cloud placeholder: a file synced away whose bytes download when read, such as
-/// an iCloud Drive file after "Remove Download". macOS marks it `SF_DATALESS`.
-pub fn is_placeholder(_path: &Path, md: &std::fs::Metadata) -> bool {
+/// Whether a file's bytes are only in the cloud, so that reading it would download it, such
+/// as an iCloud Drive or OneDrive file after "Remove Download". Metadata only: `md` must come
+/// from a stat, which never downloads.
+pub fn is_cloud_only(md: &std::fs::Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;
-        const SF_DATALESS: u32 = 0x4000_0000;
-        md.st_flags() & SF_DATALESS != 0
+        dataless_flags(md.st_flags())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        cloud_only_attributes(md.file_attributes())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = md;
         false
     }
 }
 
-/// `scan` with `placeholder` in place of `is_placeholder`, so tests can mark files as cloud
-/// placeholders, which no script can make.
+/// macOS `st_flags`: `SF_DATALESS` marks a file whose bytes a file provider fetches on read.
+pub fn dataless_flags(st_flags: u32) -> bool {
+    const SF_DATALESS: u32 = 0x4000_0000;
+    st_flags & SF_DATALESS != 0
+}
+
+/// Windows file attributes: a cloud-files placeholder recalls its data on read or open, and an
+/// offline file is on remote storage.
+pub fn cloud_only_attributes(attributes: u32) -> bool {
+    const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+    const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+    const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+    attributes
+        & (FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_RECALL_ON_OPEN
+            | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+        != 0
+}
+
+/// A walked regular file, not yet sorted.
+struct Seen {
+    rel: String,
+    md: std::fs::Metadata,
+}
+
+/// `scan` with `cloud_only` in place of `is_cloud_only`, so tests can mark files as cloud-only,
+/// which no script can make.
 pub fn scan_with(
     db: &Db,
     registry: &ParserRegistry,
     folder_id: i64,
     root: &Path,
-    placeholder: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+    cloud_only: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
 ) -> Result<ScanPlan, PipelineError> {
     let excludes = filter(db, root)?.excludes;
+    let index_datasets = db.folder(folder_id)?.is_some_and(|f| f.index_datasets);
     let mut known: HashMap<String, Option<hash::FileStat>> = db
         .folder_documents(folder_id)?
         .into_iter()
@@ -104,22 +139,15 @@ pub fn scan_with(
         complete: true,
         ..ScanPlan::default()
     };
-    let excluded = Arc::new(AtomicUsize::new(0));
-    for entry in walk(root, excludes, excluded.clone()) {
-        let mut fail = || {
-            plan.failed += 1;
-            plan.complete = false;
-        };
+    let excluded = Arc::new(Mutex::new(Vec::new()));
+    let mut files = Vec::new();
+    for entry in walk(root, excludes, Some(excluded.clone())) {
         let Ok(entry) = entry else {
-            fail();
+            plan.failed += 1;
             continue;
         };
         // Symlinks are not followed, so a link is never `is_file` here.
         if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
-        }
-        if !supported(registry, entry.path()) {
-            plan.skipped += 1;
             continue;
         }
         let rel = entry
@@ -127,13 +155,48 @@ pub fn scan_with(
             .strip_prefix(root)
             .ok()
             .and_then(|r| r.to_str());
-        let md = entry.metadata().ok();
-        let stat = md.as_ref().and_then(|md| hash::stat_of(md).ok());
-        let (Some(rel), Some(md), Some(stat)) = (rel, md, stat) else {
-            fail();
+        match (rel, entry.metadata()) {
+            (Some(rel), Ok(md)) => files.push(Seen {
+                rel: rel.to_owned(),
+                md,
+            }),
+            _ => plan.failed += 1,
+        }
+    }
+    plan.complete = plan.failed == 0;
+    let datasets = if index_datasets {
+        HashSet::new()
+    } else {
+        dataset_dirs(&files)
+    };
+    for Seen { rel, md } in files {
+        let path = root.join(&rel);
+        let skip = if !supported(registry, &path) {
+            Some(SkipReason::Unsupported)
+        } else if datasets.contains(parent(&rel)) {
+            Some(SkipReason::MachineNamedSet)
+        } else if md.len() > MAX_FILE_BYTES {
+            Some(SkipReason::TooLarge)
+        } else if cloud_only(&path, &md) {
+            // Indexed before it was evicted: its chunks stay, whatever its stat says now.
+            if let Some(Some(_)) = known.remove(&rel) {
+                plan.unchanged += 1;
+                continue;
+            }
+            Some(SkipReason::CloudOnly)
+        } else {
+            None
+        };
+        if let Some(reason) = skip {
+            plan.skipped.push((rel, reason));
+            continue;
+        }
+        let Ok(stat) = hash::stat_of(&md) else {
+            plan.failed += 1;
+            plan.complete = false;
             continue;
         };
-        let queued = match known.remove(rel) {
+        let queued = match known.remove(&rel) {
             None | Some(None) => &mut plan.new,
             Some(Some(prev)) if prev == stat => {
                 plan.unchanged += 1;
@@ -141,17 +204,43 @@ pub fn scan_with(
             }
             Some(Some(_)) => &mut plan.reindex,
         };
-        queued.push(rel.to_owned());
-        if placeholder(entry.path(), &md) {
-            plan.placeholders += 1;
-        }
+        queued.push(rel);
     }
     if plan.complete {
         plan.delete = known.into_keys().collect();
     }
-    plan.skipped += excluded.load(Ordering::Relaxed);
-    db.set_folder_skipped(folder_id, plan.skipped)?;
+    let excluded = std::mem::take(&mut *excluded.lock().unwrap_or_else(|e| e.into_inner()));
+    plan.skipped.extend(excluded.into_iter().filter_map(|p| {
+        Some((
+            p.strip_prefix(root).ok()?.to_str()?.to_owned(),
+            SkipReason::Excluded,
+        ))
+    }));
+    db.record_skipped(folder_id, &plan.skipped, plan.complete)?;
     Ok(plan)
+}
+
+/// The directory part of a relative path, `""` at the root.
+fn parent(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// Directories whose own files `dataset::is_machine_named_set` calls a dataset.
+fn dataset_dirs(files: &[Seen]) -> HashSet<String> {
+    let mut by_dir: HashMap<&str, Vec<&str>> = HashMap::new();
+    for f in files {
+        let name = f.rel.rsplit('/').next().unwrap_or(&f.rel);
+        let stem = Path::new(name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(name);
+        by_dir.entry(parent(&f.rel)).or_default().push(stem);
+    }
+    by_dir
+        .into_iter()
+        .filter(|(_, stems)| dataset::is_machine_named_set(stems))
+        .map(|(dir, _)| dir.to_owned())
+        .collect()
 }
 
 /// Files a first scan of `root` (canonical, not yet registered) would index, counted by the
@@ -164,7 +253,7 @@ pub fn count(
 ) -> Result<u32, PipelineError> {
     let excludes = filter(db, root)?.excludes;
     let mut n = 0;
-    for entry in walk(root, excludes, Arc::default()).flatten() {
+    for entry in walk(root, excludes, None).flatten() {
         let is_file = entry.file_type().is_some_and(|t| t.is_file());
         let ext = entry.path().extension().and_then(|e| e.to_str());
         if is_file && ext.is_some_and(|e| indexed(&e.to_ascii_lowercase())) {
@@ -177,8 +266,8 @@ pub fn count(
     Ok(n)
 }
 
-/// No symlinks, no hidden entries, nothing excluded; `excluded_files` counts excluded files.
-fn walk(root: &Path, excludes: Gitignore, excluded_files: Arc<AtomicUsize>) -> ignore::Walk {
+/// No symlinks, no hidden entries, nothing excluded; `excluded_files` collects excluded files.
+fn walk(root: &Path, excludes: Gitignore, excluded_files: Excluded) -> ignore::Walk {
     WalkBuilder::new(root)
         .standard_filters(false)
         .hidden(true)
@@ -188,7 +277,12 @@ fn walk(root: &Path, excludes: Gitignore, excluded_files: Arc<AtomicUsize>) -> i
             let is_dir = e.file_type().is_some_and(|t| t.is_dir());
             let excluded = excludes.matched(e.path(), is_dir).is_ignore();
             if excluded && e.file_type().is_some_and(|t| t.is_file()) {
-                excluded_files.fetch_add(1, Ordering::Relaxed);
+                if let Some(files) = &excluded_files {
+                    files
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(e.path().to_path_buf());
+                }
             }
             !excluded
         })
@@ -344,9 +438,20 @@ mod tests {
         let reg = ParserRegistry::new();
         let plan = scan(&db, &reg, folder, &root).unwrap();
         assert_eq!(sorted(plan.new), ["a.txt", "keep/k.md"]);
-        // x.tmp, ~$lock.docx, dl.txt.part, keep/secret.md, plus the unsupported notes.bin;
-        // hidden files and files inside excluded directories are not counted.
-        assert_eq!(plan.skipped, 5);
+        // Hidden files and files inside excluded directories are not listed.
+        let mut skipped = plan.skipped;
+        skipped.sort();
+        use SkipReason::{Excluded, Unsupported};
+        assert_eq!(
+            skipped,
+            [
+                ("dl.txt.part".to_owned(), Excluded),
+                ("keep/secret.md".to_owned(), Excluded),
+                ("notes.bin".to_owned(), Unsupported),
+                ("x.tmp".to_owned(), Excluded),
+                ("~$lock.docx".to_owned(), Excluded),
+            ]
+        );
         assert_eq!(db.folder(folder).unwrap().unwrap().skipped, 5);
         // The watcher's filter agrees with the walk on every file.
         let filter = filter(&db, &root).unwrap();
@@ -397,28 +502,124 @@ mod tests {
                 reindex: vec!["edit.txt".into()],
                 delete: vec!["gone.txt".into()],
                 unchanged: 1,
-                skipped: 0,
+                skipped: Vec::new(),
                 failed: 0,
-                placeholders: 0,
                 complete: true,
             }
         );
     }
 
     #[test]
-    fn placeholders_are_counted_through_the_probe() {
+    fn cloud_only_flags_and_attributes() {
+        assert!(dataless_flags(0x4000_0000));
+        // UF_HIDDEN | UF_COMPRESSED: other flags never count.
+        assert!(!dataless_flags(0x8000 | 0x20));
+        assert!(!dataless_flags(0));
+        for attrs in [0x0040_0000, 0x0004_0000, 0x0000_1000, 0x0040_0020] {
+            assert!(cloud_only_attributes(attrs), "{attrs:#x}");
+        }
+        // FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_PINNED | FILE_ATTRIBUTE_UNPINNED's neighbours.
+        for attrs in [0, 0x20, 0x0008_0000, 0x0010_0000 | 0x80] {
+            assert!(!cloud_only_attributes(attrs), "{attrs:#x}");
+        }
+        // A file written here has its bytes on disk.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("here.txt"), "x").unwrap();
+        assert!(!is_cloud_only(
+            &std::fs::metadata(dir.path().join("here.txt")).unwrap()
+        ));
+    }
+
+    #[test]
+    fn cloud_only_files_are_never_queued_and_indexed_ones_stay() {
         let (_db_dir, db) = temp_db();
         let dir = tempfile::tempdir().unwrap();
-        for f in ["here.txt", "cloud.txt"] {
-            std::fs::write(dir.path().join(f), "x").unwrap();
+        for f in ["here.txt", "cloud.txt", "evicted.txt"] {
+            std::fs::write(dir.path().join(f), "one two").unwrap();
         }
         let (folder, root) = register_folder(&db, dir.path()).unwrap();
         let reg = ParserRegistry::new();
-        let cloud = |p: &Path, _: &std::fs::Metadata| p.ends_with("cloud.txt");
+        let cfg = ChunkerConfig::default();
+        process_file(
+            &db,
+            &reg,
+            folder,
+            &root,
+            "evicted.txt",
+            &cfg,
+            &CharApprox,
+            &FakeEmbedder,
+        )
+        .unwrap();
+        // Eviction can change the stat; the indexed copy is still what the file holds.
+        std::fs::write(root.join("evicted.txt"), "one two three").unwrap();
+        let cloud = |p: &Path, _: &std::fs::Metadata| !p.ends_with("here.txt");
         let plan = scan_with(&db, &reg, folder, &root, &cloud).unwrap();
-        assert_eq!((plan.new.len(), plan.placeholders), (2, 1));
-        // A file written here has its bytes on disk.
-        assert_eq!(scan(&db, &reg, folder, &root).unwrap().placeholders, 0);
+        assert_eq!(plan.new, ["here.txt"]);
+        assert!(plan.reindex.is_empty() && plan.delete.is_empty());
+        assert_eq!(plan.unchanged, 1);
+        assert_eq!(
+            plan.skipped,
+            [("cloud.txt".to_owned(), SkipReason::CloudOnly)]
+        );
+        assert_eq!(
+            db.skipped_files(folder, SkipReason::CloudOnly).unwrap(),
+            ["cloud.txt"]
+        );
+        // Downloaded later: the next scan queues it, and indexing clears its row.
+        let plan = scan(&db, &reg, folder, &root).unwrap();
+        assert!(plan.skipped.is_empty());
+        process_file(
+            &db,
+            &reg,
+            folder,
+            &root,
+            "cloud.txt",
+            &cfg,
+            &CharApprox,
+            &FakeEmbedder,
+        )
+        .unwrap();
+        assert_eq!(db.folder(folder).unwrap().unwrap().skipped, 0);
+    }
+
+    #[test]
+    fn too_large_and_dataset_files_are_skipped_by_stat_and_name() {
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Notes");
+        std::fs::create_dir_all(root.join("frames")).unwrap();
+        std::fs::write(root.join("a.txt"), "x").unwrap();
+        // Sparse, so the test writes no 200 MB.
+        std::fs::File::create(root.join("huge.txt"))
+            .unwrap()
+            .set_len(MAX_FILE_BYTES + 1)
+            .unwrap();
+        for i in 0..dataset::MIN_FILES {
+            std::fs::write(root.join(format!("frames/frame_{i:05}.txt")), "x").unwrap();
+        }
+        let (folder, root) = register_folder(&db, &root).unwrap();
+        let reg = ParserRegistry::new();
+
+        let plan = scan(&db, &reg, folder, &root).unwrap();
+        assert_eq!(plan.new, ["a.txt"]);
+        let counts = |plan: &ScanPlan, r| plan.skipped.iter().filter(|s| s.1 == r).count();
+        assert_eq!(counts(&plan, SkipReason::TooLarge), 1);
+        assert_eq!(
+            counts(&plan, SkipReason::MachineNamedSet),
+            dataset::MIN_FILES
+        );
+        assert_eq!(db.dataset_dirs(folder).unwrap(), ["frames"]);
+
+        // Opting out indexes the set.
+        db.set_folder_index_datasets(folder, true).unwrap();
+        let plan = scan(&db, &reg, folder, &root).unwrap();
+        assert_eq!(plan.new.len(), 1 + dataset::MIN_FILES);
+        assert_eq!(
+            plan.skipped,
+            [("huge.txt".to_owned(), SkipReason::TooLarge)]
+        );
+        assert!(db.dataset_dirs(folder).unwrap().is_empty());
     }
 
     #[test]

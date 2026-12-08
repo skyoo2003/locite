@@ -200,7 +200,8 @@ export function baseFixture(): Fixture {
 				enabled: true,
 				documents: count("Work"),
 				failed: 2,
-				skipped: 1,
+				skipped: 1406,
+				indexDatasets: false,
 			},
 			{
 				id: 2,
@@ -211,6 +212,7 @@ export function baseFixture(): Fixture {
 				documents: count("Research"),
 				failed: 0,
 				skipped: 0,
+				indexDatasets: false,
 			},
 			{
 				id: 3,
@@ -221,6 +223,7 @@ export function baseFixture(): Fixture {
 				documents: count("Receipts"),
 				failed: 0,
 				skipped: 0,
+				indexDatasets: false,
 			},
 			{
 				id: 4,
@@ -231,8 +234,28 @@ export function baseFixture(): Fixture {
 				documents: count("Archive"),
 				failed: 0,
 				skipped: 3,
+				indexDatasets: false,
 			},
 		],
+		skips: {
+			1: {
+				machine_named_set: Array.from(
+					{ length: 1200 },
+					(_, i) => `Exports/frames/frame_${String(i).padStart(5, "0")}.png`,
+				),
+				cloud_only: [
+					"Contracts/2023 lease.pdf",
+					"Contracts/2024 renewal.pdf",
+					"Minutes/Board 2022-11.docx",
+				],
+				unsupported: Array.from({ length: 180 }, (_, i) => `Design/asset ${i + 1}.sketch`),
+				excluded: Array.from({ length: 22 }, (_, i) => `Drafts/~$note ${i + 1}.docx`),
+				too_large: ["Video/All-hands recording.pdf"],
+			},
+			4: {
+				unsupported: ["old.wpd", "notes.pages", "budget.numbers"],
+			},
+		},
 		failed: {
 			1: [
 				{

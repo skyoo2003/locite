@@ -165,6 +165,7 @@ const broadPath = (f: Fixture) => {
 		documents: DOCUMENTS.length,
 		failed: 0,
 		skipped: 0,
+		indexDatasets: false,
 	};
 	f.addResult = { folder, warning: "broad_path", files: 48_210 };
 };
@@ -252,6 +253,7 @@ const addedWork = (f: Fixture) => {
 		documents: 0,
 		failed: 0,
 		skipped: 0,
+		indexDatasets: false,
 	};
 	f.addResult = { folder: work, warning: null, files: 4210 };
 };
@@ -1102,6 +1104,15 @@ export const SCENARIOS: Scenario[] = [
 		steps: [
 			{ click: "#pane-folders button[aria-expanded]" },
 			{ wait: "#pane-folders .form-row-note .form-list" },
+		],
+	}),
+	pane("folders", "A folder's files not read, by reason, cloud-only paths shown", {
+		state: "folders-skips",
+		steps: [
+			{ click: "#pane-folders button[aria-haspopup=dialog]" },
+			{ wait: ".sheet .skips-group" },
+			{ click: ".sheet .skips-group button[aria-expanded]" },
+			{ wait: ".sheet .skips-list" },
 		],
 	}),
 	pane("folders", "Remove folder: destructive alert", {

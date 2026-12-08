@@ -182,3 +182,28 @@
 	flex: 1;
 	justify-content: flex-start;
 }
+
+/* Settings › Folders: the sheet of files a folder's scan did not read. */
+.skips-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+}
+.skips-group + .skips-group {
+	padding-top: var(--space-8);
+	border-top: 1px solid var(--border-subtle);
+}
+.skips-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-8);
+}
+.skips-count {
+	font-family: var(--font-mono);
+	color: var(--fg-secondary);
+}
+.skips-list {
+	max-height: 10rem;
+	overflow: auto;
+}

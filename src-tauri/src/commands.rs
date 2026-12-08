@@ -40,7 +40,9 @@ use crate::security::paths::ScopedPath;
 use crate::security::pii_guard::{self, MaskStyle, PiiKind};
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::{ChunkId, Db, DocId};
-use crate::storage::documents::{ChunkSource, DocFile, FailedDocument, FolderInfo};
+use crate::storage::documents::{
+    ChunkSource, DocFile, FailedDocument, FolderInfo, SkipCount, SkipReason,
+};
 use crate::storage::history::{ChangeKind, DocChange, Snapshot};
 use crate::update::{self, error::UpdateError, AvailableUpdate};
 
@@ -1058,6 +1060,38 @@ pub fn list_failed_documents(
 ) -> Result<Vec<FailedDocument>, AppError> {
     db.failed_documents(folder_id)
         .map_err(|_| AppError::internal("documents could not be read"))
+}
+
+/// The folder's files that were not read, counted by reason, for Settings › Folders.
+#[tauri::command]
+pub fn folder_skips(db: State<'_, Arc<Db>>, folder_id: i64) -> Result<Vec<SkipCount>, AppError> {
+    db.folder_skips(folder_id)
+        .map_err(|_| AppError::internal("skipped files could not be read"))
+}
+
+/// Up to `SKIPPED_LIST_CAP` paths skipped for `reason`, shown in the window on request only.
+#[tauri::command]
+pub fn folder_skipped_files(
+    db: State<'_, Arc<Db>>,
+    folder_id: i64,
+    reason: SkipReason,
+) -> Result<Vec<String>, AppError> {
+    db.skipped_files(folder_id, reason)
+        .map_err(|_| AppError::internal("skipped files could not be read"))
+}
+
+/// Turns the machine-named dataset rule off (`enabled`) or on for one folder, then rescans it.
+#[tauri::command]
+pub fn set_folder_index_datasets<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Db>>,
+    folder_id: i64,
+    enabled: bool,
+) -> Result<(), AppError> {
+    db.set_folder_index_datasets(folder_id, enabled)
+        .map_err(|_| AppError::internal("failed to save setting"))?;
+    let watcher = app.try_state::<FolderWatcher>();
+    watcher::rescan_folder(&db, watcher.as_deref(), folder_id).map_err(folder_error)
 }
 
 /// Queues a failed document again. Does nothing for a disabled folder.

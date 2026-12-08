@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-folder-skipped-files"
+description = "Enables the folder_skipped_files command without any pre-configured scope."
+commands.allow = ["folder_skipped_files"]
+
+[[permission]]
+identifier = "deny-folder-skipped-files"
+description = "Denies the folder_skipped_files command without any pre-configured scope."
+commands.deny = ["folder_skipped_files"]

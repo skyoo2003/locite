@@ -4,7 +4,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::analyzer::index_text;
 use super::db::{ChunkId, Db, DocId};
@@ -171,15 +171,22 @@ pub struct FolderInfo {
     pub documents: u32,
     /// Documents whose last index attempt failed.
     pub failed: u32,
-    /// Files the last full scan did not index: unsupported types and excluded files.
+    /// Files the scan did not read, the sum of `skipped_files` rows.
     pub skipped: u32,
+    /// The machine-named dataset rule is off, so such directories are indexed.
+    pub index_datasets: bool,
 }
 
 const FOLDER_SELECT: &str = "SELECT f.id, f.path, coalesce(f.label, f.path), f.status, f.enabled,
         (SELECT count(*) FROM documents d WHERE d.folder_id = f.id),
         (SELECT count(*) FROM documents d WHERE d.folder_id = f.id AND d.status = 'error'),
-        f.skipped
+        (SELECT count(*) FROM skipped_files s WHERE s.folder_id = f.id),
+        f.index_datasets
     FROM folders f";
+
+/// Deletes the skip row of the document `?1`'s file.
+const FORGET_DOC_SKIP: &str = "DELETE FROM skipped_files WHERE (folder_id, rel_path) =
+    (SELECT folder_id, rel_path FROM documents WHERE id = ?1)";
 
 /// Why a document's last index attempt failed. Stored in `documents.error_code`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -227,6 +234,62 @@ impl FailReason {
     }
 }
 
+/// Why a scan did not read a file. Stored in `skipped_files.reason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    /// Its bytes are in the cloud only; reading it would download it.
+    CloudOnly,
+    /// Larger than `parser::MAX_FILE_BYTES`, by stat.
+    TooLarge,
+    /// No parser for its extension, and codes this version does not know.
+    Unsupported,
+    /// An exclude pattern matches the file itself.
+    Excluded,
+    /// Its directory looks like a generated dataset (`ingest::dataset`).
+    MachineNamedSet,
+}
+
+impl SkipReason {
+    const ALL: [Self; 5] = [
+        Self::CloudOnly,
+        Self::TooLarge,
+        Self::Unsupported,
+        Self::Excluded,
+        Self::MachineNamedSet,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CloudOnly => "cloud_only",
+            Self::TooLarge => "too_large",
+            Self::Unsupported => "unsupported",
+            Self::Excluded => "excluded",
+            Self::MachineNamedSet => "machine_named_set",
+        }
+    }
+
+    fn parse(code: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|r| r.as_str() == code)
+            .unwrap_or(Self::Unsupported)
+    }
+}
+
+/// How many of a folder's files were not read for one reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SkipCount {
+    pub reason: SkipReason,
+    pub count: u32,
+}
+
+/// Most paths `skipped_files` returns for one reason.
+pub const SKIPPED_LIST_CAP: u32 = 1000;
+
 /// A document in a folder's error list. `rel_path` is shown only to the user who chose the folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -254,6 +317,7 @@ fn folder_row(r: &rusqlite::Row) -> rusqlite::Result<FolderInfo> {
         documents: r.get(5)?,
         failed: r.get(6)?,
         skipped: r.get(7)?,
+        index_datasets: r.get(8)?,
     })
 }
 
@@ -378,14 +442,113 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_folder_skipped(&self, id: i64, skipped: usize) -> Result<(), StorageError> {
+    pub fn set_folder_index_datasets(&self, id: i64, on: bool) -> Result<(), StorageError> {
         self.write(|c| {
             c.execute(
-                "UPDATE folders SET skipped = ?2 WHERE id = ?1",
-                params![id, sql_int(skipped)],
+                "UPDATE folders SET index_datasets = ?2 WHERE id = ?1",
+                params![id, on],
             )
         })?;
         Ok(())
+    }
+
+    /// Stores a scan's skipped files. A complete scan replaces the folder's rows; an incomplete
+    /// one only adds or updates, so files under a subfolder it could not read keep theirs.
+    pub fn record_skipped(
+        &self,
+        folder_id: i64,
+        skipped: &[(String, SkipReason)],
+        complete: bool,
+    ) -> Result<(), StorageError> {
+        self.write(|c| {
+            let tx = c.transaction()?;
+            if complete {
+                tx.execute(
+                    "DELETE FROM skipped_files WHERE folder_id = ?1",
+                    [folder_id],
+                )?;
+            }
+            let mut put = tx.prepare(
+                "INSERT INTO skipped_files(folder_id, rel_path, reason) VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO UPDATE SET reason = excluded.reason",
+            )?;
+            for (rel, reason) in skipped {
+                put.execute(params![folder_id, rel, reason.as_str()])?;
+            }
+            drop(put);
+            tx.commit()
+        })
+    }
+
+    /// Drops the rows for `rel` and everything under it, for a file or directory that is gone.
+    pub fn forget_skipped(&self, folder_id: i64, rel: &str) -> Result<(), StorageError> {
+        self.write(|c| {
+            c.execute(
+                "DELETE FROM skipped_files WHERE folder_id = ?1
+                 AND (rel_path = ?2 OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/')",
+                params![folder_id, rel],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// The folder's skipped files counted by reason, most first, ties in enum order.
+    pub fn folder_skips(&self, folder_id: i64) -> Result<Vec<SkipCount>, StorageError> {
+        self.read(|c| {
+            c.prepare(
+                "SELECT reason, count(*) FROM skipped_files WHERE folder_id = ?1
+                 GROUP BY reason",
+            )?
+            .query_map([folder_id], |r| {
+                Ok((SkipReason::parse(&r.get::<_, String>(0)?), r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<(SkipReason, u32)>>>()
+        })
+        .map(|rows| {
+            // Unknown codes read as Unsupported, so merge them into its row.
+            let mut out: Vec<SkipCount> = Vec::new();
+            for (reason, count) in rows {
+                match out.iter_mut().find(|s| s.reason == reason) {
+                    Some(s) => s.count += count,
+                    None => out.push(SkipCount { reason, count }),
+                }
+            }
+            out.sort_by_key(|s| (std::cmp::Reverse(s.count), s.reason));
+            out
+        })
+    }
+
+    /// Up to `SKIPPED_LIST_CAP` of the folder's skipped paths for `reason`, sorted.
+    pub fn skipped_files(
+        &self,
+        folder_id: i64,
+        reason: SkipReason,
+    ) -> Result<Vec<String>, StorageError> {
+        self.read(|c| {
+            c.prepare(
+                "SELECT rel_path FROM skipped_files WHERE folder_id = ?1 AND reason = ?2
+                 ORDER BY rel_path LIMIT ?3",
+            )?
+            .query_map(params![folder_id, reason.as_str(), SKIPPED_LIST_CAP], |r| {
+                r.get(0)
+            })?
+            .collect()
+        })
+    }
+
+    /// Directories (relative, `""` for the root) whose files were skipped as a dataset.
+    pub fn dataset_dirs(&self, folder_id: i64) -> Result<Vec<String>, StorageError> {
+        self.read(|c| {
+            c.prepare(
+                "SELECT DISTINCT rtrim(rtrim(rel_path, replace(rel_path, '/', '')), '/')
+                 FROM skipped_files WHERE folder_id = ?1 AND reason = ?2",
+            )?
+            .query_map(
+                params![folder_id, SkipReason::MachineNamedSet.as_str()],
+                |r| r.get(0),
+            )?
+            .collect()
+        })
     }
 
     /// The folder's documents whose last index attempt failed, by path.
@@ -650,6 +813,7 @@ impl Db {
                 ],
             )?;
             tx.execute("DELETE FROM ocr_pages WHERE doc_id = ?1", [doc.0])?;
+            tx.execute(FORGET_DOC_SKIP, [doc.0])?;
             let mut queue = tx.prepare("INSERT INTO ocr_pages(doc_id, page) VALUES (?1, ?2)")?;
             for p in pages.iter().filter(|p| p.needs_ocr) {
                 queue.execute(params![doc.0, p.number])?;
@@ -748,14 +912,17 @@ impl Db {
         })
     }
 
+    /// Also drops the file's skip row: it was read, so it is listed as failed instead.
     pub fn mark_error(&self, doc: DocId, reason: FailReason) -> Result<(), StorageError> {
         self.write(|c| {
-            c.execute(
+            let tx = c.transaction()?;
+            tx.execute(
                 "UPDATE documents SET status = 'error', error_code = ?2 WHERE id = ?1",
                 params![doc.0, reason.as_str()],
-            )
-        })?;
-        Ok(())
+            )?;
+            tx.execute(FORGET_DOC_SKIP, [doc.0])?;
+            tx.commit()
+        })
     }
 }
 
@@ -975,7 +1142,10 @@ mod tests {
             )
         })
         .unwrap();
-        db.set_folder_skipped(folder, 4).unwrap();
+        let skips: Vec<_> = ["x.bin", "y.bin", "z.bin", "w.tmp"]
+            .map(|f| (f.to_owned(), SkipReason::Unsupported))
+            .into();
+        db.record_skipped(folder, &skips, true).unwrap();
 
         let reasons: Vec<_> = db
             .failed_documents(folder)
@@ -996,5 +1166,86 @@ mod tests {
             (info.documents, info.failed, info.skipped, info.enabled),
             (3, 3, 4, true)
         );
+    }
+
+    #[test]
+    fn skipped_files_are_counted_listed_and_cleared() {
+        use SkipReason::*;
+        let (_dir, db) = temp_db();
+        let folder = db.upsert_folder("/root", "root").unwrap();
+        let other = db.upsert_folder("/other", "other").unwrap();
+        let rows = |v: &[(&str, SkipReason)]| -> Vec<(String, SkipReason)> {
+            v.iter().map(|(p, r)| ((*p).to_owned(), *r)).collect()
+        };
+        db.record_skipped(
+            folder,
+            &rows(&[
+                ("a.bin", Unsupported),
+                ("d/c.pdf", CloudOnly),
+                ("d/b.pdf", CloudOnly),
+                ("set/1.csv", MachineNamedSet),
+                ("set/2.csv", MachineNamedSet),
+                ("set/deep/3.csv", MachineNamedSet),
+            ]),
+            true,
+        )
+        .unwrap();
+        db.record_skipped(other, &rows(&[("x.pdf", TooLarge)]), true)
+            .unwrap();
+        // An unknown code, from a newer version, counts as unsupported.
+        db.write(|c| {
+            c.execute(
+                "INSERT INTO skipped_files VALUES (?1, 'new.x', 'future')",
+                [folder],
+            )
+        })
+        .unwrap();
+
+        let counts = |f| -> Vec<(SkipReason, u32)> {
+            db.folder_skips(f)
+                .unwrap()
+                .into_iter()
+                .map(|s| (s.reason, s.count))
+                .collect()
+        };
+        assert_eq!(
+            counts(folder),
+            [(MachineNamedSet, 3), (CloudOnly, 2), (Unsupported, 2)]
+        );
+        assert_eq!(db.folder(folder).unwrap().unwrap().skipped, 7);
+        assert_eq!(
+            db.skipped_files(folder, CloudOnly).unwrap(),
+            ["d/b.pdf", "d/c.pdf"]
+        );
+        let mut dirs = db.dataset_dirs(folder).unwrap();
+        dirs.sort();
+        assert_eq!(dirs, ["set", "set/deep"]);
+
+        // An incomplete scan only adds; a complete one replaces.
+        db.record_skipped(folder, &rows(&[("a.bin", TooLarge)]), false)
+            .unwrap();
+        assert_eq!(db.folder(folder).unwrap().unwrap().skipped, 7);
+        assert_eq!(db.skipped_files(folder, TooLarge).unwrap(), ["a.bin"]);
+
+        // A gone directory takes the rows under it.
+        db.forget_skipped(folder, "set").unwrap();
+        db.forget_skipped(folder, "d/c.pdf").unwrap();
+        assert_eq!(
+            counts(folder),
+            [(CloudOnly, 1), (TooLarge, 1), (Unsupported, 1)]
+        );
+
+        // Indexing or failing a file drops its row.
+        let doc = db
+            .insert_pending_document(folder, "d/b.pdf", "pdf")
+            .unwrap();
+        db.mark_error(doc, FailReason::Encrypted).unwrap();
+        assert!(db.skipped_files(folder, CloudOnly).unwrap().is_empty());
+
+        db.record_skipped(folder, &[], true).unwrap();
+        assert!(db.folder_skips(folder).unwrap().is_empty());
+        assert_eq!(counts(other), [(TooLarge, 1)]);
+        db.set_folder_index_datasets(other, true).unwrap();
+        assert!(db.folder(other).unwrap().unwrap().index_datasets);
     }
 }

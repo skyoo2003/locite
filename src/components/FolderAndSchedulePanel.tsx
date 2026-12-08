@@ -23,6 +23,7 @@ import { Checkbox } from "../ui/Checkbox";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
+import { FolderSkipsSheet } from "./FolderSkipsSheet";
 
 /** gitignore patterns, shown as code in every language. */
 const EXCLUDE_EXAMPLES = ["drafts/", "*.bak"] as const;
@@ -74,6 +75,8 @@ export function FolderAndSchedulePanel() {
 	// The folder whose error list is open, and that list.
 	const [errorsOf, setErrorsOf] = useState<number | null>(null);
 	const [failedDocs, setFailedDocs] = useState<FailedDocument[]>([]);
+	// The folder whose "not read" sheet is open.
+	const [skipsOf, setSkipsOf] = useState<number | null>(null);
 	const [patterns, setPatterns] = useState("");
 	const [savedPatterns, setSavedPatterns] = useState("");
 	const [schedule, setSchedule] = useState<ScheduleStatus | null>(null);
@@ -206,10 +209,9 @@ export function FolderAndSchedulePanel() {
 									{f.path}
 								</div>
 								<div className="form-row-note">
-									{t("folders.counts", {
+									{t("folders.countsRead", {
 										documents: f.documents,
 										errors: f.failed,
-										skipped: f.skipped,
 									})}
 									{!f.enabled && ` ${t("folders.pausedNote")}`}
 									{f.status === "unavailable" && ` ${t("folders.unavailable")}`}
@@ -243,6 +245,20 @@ export function FolderAndSchedulePanel() {
 							)
 						}
 					>
+						{f.skipped > 0 && (
+							<Button
+								size="small"
+								variant="plain"
+								aria-haspopup="dialog"
+								aria-label={t("folders.notReadLabel", {
+									count: f.skipped,
+									label: f.label,
+								})}
+								onClick={() => setSkipsOf(f.id)}
+							>
+								{t("folders.notRead", { count: f.skipped })}
+							</Button>
+						)}
 						{f.failed > 0 && (
 							<Button
 								size="small"
@@ -278,6 +294,11 @@ export function FolderAndSchedulePanel() {
 					</Button>
 				</Row>
 			</Group>
+			<FolderSkipsSheet
+				folder={folders.find((f) => f.id === skipsOf)}
+				onClose={() => setSkipsOf(null)}
+				onChanged={refresh}
+			/>
 			{notice && <Banner tone="info">{notice}</Banner>}
 			{error && <Banner tone="error">{error}</Banner>}
 			<Alert
