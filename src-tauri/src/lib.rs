@@ -114,12 +114,13 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         diagnostics::install_panic_hook(log_dir.join(diagnostics::CRASH_DIR));
         let labels: Vec<String> = app.webview_windows().into_keys().collect();
         tracing::info!(?labels, "app started");
-        let db = open_storage(&app.path().app_data_dir()?).unwrap_or_else(|e| {
-            tracing::error!(error = %e, "storage open failed");
-            desktop::exit_storage_failed(&e)
-        });
+        let db = open_storage(&app.path().app_data_dir()?)
+            .unwrap_or_else(|e| desktop::exit_storage_failed(&e));
         let db = Arc::new(db);
-        let guard = Arc::new(security::airgap::AirGapGuard::load(&db)?);
+        let guard = Arc::new(
+            security::airgap::AirGapGuard::load(&db)
+                .unwrap_or_else(|e| desktop::exit_storage_failed(&e)),
+        );
         let air_gap = guard.is_enabled();
         app.manage(net::Client::new(guard)?);
         app.manage(db.clone());
