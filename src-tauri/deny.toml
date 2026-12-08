@@ -32,6 +32,7 @@ ignore = [
   { id = "RUSTSEC-2026-0543", reason = "chrono, via pdfium-render only" },
   { id = "RUSTSEC-2024-0436", reason = "paste, a proc macro via candle, gemm, and tokenizers" },
   { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, via the Linux-only gtk stack of tauri" },
+  { id = "RUSTSEC-2026-0374", reason = "basic-toml, build time only, via age's i18n-embed proc macros" },
 ]
 
 [bans]
