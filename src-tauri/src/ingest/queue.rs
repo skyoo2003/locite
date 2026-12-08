@@ -28,7 +28,7 @@ use super::scanner::{self, ScanPlan};
 use crate::rag::embedder::Embedder;
 use crate::security::error::SecurityError;
 use crate::storage::db::{Db, DocId};
-use crate::storage::documents::OcrPage;
+use crate::storage::documents::{OcrPage, StaleVectors};
 
 pub const PROGRESS_EVENT: &str = "index://progress";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -167,6 +167,10 @@ struct State {
     ocr_blocked: HashSet<DocId>,
     /// The OCR queue may hold a page no worker has; false after a look found none.
     ocr_maybe: bool,
+    /// A moved document may have chunks whose vectors carry its old name.
+    stale_maybe: bool,
+    /// A batch of those chunks is being embedded again; one at a time.
+    stale_running: bool,
 }
 
 impl Default for State {
@@ -186,6 +190,8 @@ impl Default for State {
             ocr_blocked: HashSet::new(),
             // Pages queued by an earlier run wait in the database.
             ocr_maybe: true,
+            stale_maybe: true,
+            stale_running: false,
         }
     }
 }
@@ -237,6 +243,7 @@ impl State {
 enum Task {
     File(IndexJob, u32),
     Page(OcrPage),
+    Stale(StaleVectors),
 }
 
 /// How an OCR page ended. A failed page leaves the queue and keeps its text layer.
@@ -290,6 +297,7 @@ impl Wake for CancelWaker {
 enum Work {
     File(IndexJob, u32, Parsed),
     Page(ParsedPage),
+    Stale(StaleVectors),
 }
 
 impl IndexQueue {
@@ -476,7 +484,12 @@ impl IndexQueue {
         let end = Instant::now() + timeout;
         let mut st = self.shared.lock();
         loop {
-            if st.slots.is_empty() && st.ocr_running.is_empty() && !st.ocr_maybe {
+            if st.slots.is_empty()
+                && st.ocr_running.is_empty()
+                && !st.ocr_maybe
+                && !st.stale_maybe
+                && !st.stale_running
+            {
                 return true;
             }
             let now = Instant::now();
@@ -523,8 +536,9 @@ impl Shared {
                 st.order.clear();
                 st.delayed.clear();
                 st.slots.retain(|_, s| matches!(s, Slot::Running { .. }));
-                // Queued pages stay in the database for the next run.
+                // Queued pages and stale chunks stay in the database for the next run.
                 st.ocr_maybe = false;
+                st.stale_maybe = false;
                 self.changed(st);
                 return None;
             }
@@ -551,6 +565,20 @@ impl Shared {
                         return Some(Task::File(e.job, e.attempts));
                     }
                     continue;
+                }
+                if st.stale_maybe && !st.stale_running {
+                    match self.claim_stale() {
+                        Some(batch) => {
+                            st.stale_running = true;
+                            st.running += 1;
+                            self.changed(st);
+                            return Some(Task::Stale(batch));
+                        }
+                        None => {
+                            st.stale_maybe = false;
+                            self.wake.notify_all();
+                        }
+                    }
                 }
                 if st.ocr_maybe {
                     match self.claim_page(&st) {
@@ -581,6 +609,18 @@ impl Shared {
         }
     }
 
+    /// The next chunks a move left with old-name vectors. Cheaper than OCR, so they go first.
+    // shortcut: queries the database under the state lock, as claim_page does.
+    fn claim_stale(&self) -> Option<StaleVectors> {
+        match self.svc.db.stale_vectors(pipeline::STALE_BATCH) {
+            Ok(batch) => batch,
+            Err(e) => {
+                tracing::warn!(error = %e, "stale vector read failed");
+                None
+            }
+        }
+    }
+
     /// The first queued OCR page that no worker holds and whose root is not missing.
     // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
     fn claim_page(&self, st: &State) -> Option<OcrPage> {
@@ -606,6 +646,13 @@ impl Shared {
                 Task::File(job, attempts) => (job, attempts),
                 Task::Page(page) => {
                     self.ocr(page, &tx);
+                    continue;
+                }
+                Task::Stale(batch) => {
+                    let mut st = self.lock();
+                    st.embedding += 1;
+                    self.changed(st);
+                    let _ = tx.send(Work::Stale(batch));
                     continue;
                 }
             };
@@ -692,6 +739,13 @@ impl Shared {
                     };
                     self.settle_page(page, result, Stage::Embed);
                 }
+                Work::Stale(batch) => {
+                    let result = match cancelled {
+                        true => Ok(()),
+                        false => self.refresh(&batch),
+                    };
+                    self.settle_stale(result);
+                }
             }
         }
     }
@@ -725,6 +779,31 @@ impl Shared {
             st.ocr_blocked.insert(page.doc_id);
         }
         st.ocr_maybe = !self.cancel.is_cancelled();
+        self.changed(st);
+    }
+
+    fn refresh(&self, batch: &StaleVectors) -> Result<(), PipelineError> {
+        let embeddings = pipeline::embed_stale(batch, self.svc.embedder.as_ref())?;
+        if !self.cancel.is_cancelled() {
+            // False means it moved again; the next look reads it under the newer name.
+            self.svc.db.refresh_vectors(batch, &embeddings)?;
+        }
+        Ok(())
+    }
+
+    fn settle_stale(&self, result: Result<(), PipelineError>) {
+        let mut st = self.lock();
+        st.running -= 1;
+        st.embedding -= 1;
+        st.stale_running = false;
+        st.stale_maybe = match result {
+            Ok(()) => !self.cancel.is_cancelled(),
+            Err(e) => {
+                // Old-name vectors still find the document; try again after the next job.
+                tracing::warn!(error = %e, "re-embedding a moved document failed");
+                false
+            }
+        };
         self.changed(st);
     }
 
@@ -773,6 +852,8 @@ impl Shared {
             // The commit may have queued OCR pages.
             st.ocr_maybe = !self.cancel.is_cancelled();
         }
+        // The job may have moved a document.
+        st.stale_maybe = !self.cancel.is_cancelled();
         let key = job.key();
         let rerun = match st.slots.remove(&key) {
             Some(Slot::Running { rerun }) => rerun,
@@ -977,18 +1058,20 @@ mod tests {
         let before = ids("");
         let calls = embedder.calls.load(Ordering::SeqCst);
 
-        // As the watcher submits a batch of renames: every new path, then every old path's delete.
+        // As the watcher submits a batch of moves: every new path, then every old path's delete.
+        // Each keeps its name, so its vectors stay fresh and any embed call is an index again.
+        std::fs::create_dir(f.root.join("moved")).unwrap();
         for n in &names {
-            std::fs::rename(f.root.join(n), f.root.join(format!("moved-{n}"))).unwrap();
+            std::fs::rename(f.root.join(n), f.root.join(format!("moved/{n}"))).unwrap();
         }
         for n in &names {
-            q.submit(job(&f, &format!("moved-{n}"), Reason::Reindex));
+            q.submit(job(&f, &format!("moved/{n}"), Reason::Reindex));
         }
         for n in &names {
             q.submit(job(&f, n, Reason::Delete));
         }
         assert!(q.wait_idle(WAIT));
-        assert_eq!(ids("moved-"), before);
+        assert_eq!(ids("moved/"), before);
         assert_eq!(embedder.calls.load(Ordering::SeqCst), calls);
     }
 

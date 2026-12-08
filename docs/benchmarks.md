@@ -58,8 +58,8 @@ One false alarm is worth knowing about. A first version of this check ran `PRAGM
 Each trap is a folder under `traps/` whose name starts with its ID. A prompt that changes how one is indexed names the row it changes, then updates the row here with a new run.
 
 - Build: `cargo run --release --example make_corpus -- <out> --traps [--full]` writes `<out>/traps`. Deterministic: the same bytes on every run with the same PDFium build. `--full` adds T09 and T12.
-- Run: `/usr/bin/time -l cargo run --release --example stress_bench -- <out> <work> traps [--full] [--fake-embedder]`. It rewrites `<out>/traps`, indexes it, moves T15's file and renames T16's, rescans, and prints how many passages the second scan embedded and each file's outcome by trap ID, kind, and doc_id. It never prints a file name, so its output can go into an issue.
-- CI: `cargo test` runs the stress bench's tests (`test = true` in `Cargo.toml`). One writes the small set twice and compares every byte. The other runs `traps` on the small set with `FakeEmbedder` and the CI PDFium, and fails if a file is left pending, the moved and renamed files do not keep their doc_ids at their new paths, or the second scan embeds anything.
+- Run: `/usr/bin/time -l cargo run --release --example stress_bench -- <out> <work> traps [--full] [--fake-embedder]`. It rewrites `<out>/traps`, indexes it, moves T15's file and renames T16's, rescans, and prints how many passages the second scan embedded, how many chunks the renamed file holds, and each file's outcome by trap ID, kind, and doc_id. It never prints a file name, so its output can go into an issue.
+- CI: `cargo test` runs the stress bench's tests (`test = true` in `Cargo.toml`). One writes the small set twice and compares every byte. The other runs `traps` on the small set with `FakeEmbedder` and the CI PDFium, and fails if a file is left pending, the moved and renamed files do not keep their doc_ids at their new paths, or the second scan embeds anything but the renamed file's chunks.
 
 | ID | Files | What it tests |
 |---|---|---|
@@ -87,7 +87,7 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 - Machine: Apple M4, 10 cores, 16 GB, on AC power. Queue defaults. Model bge-small-en-v1.5 on candle CPU. OCR is the macOS Vision engine.
 - Full set (`--full`), 642 files: first scan 1,390 s, second scan 4.3 s, peak RSS 2.09 GB, 10,300 chunks, `integrity_check` and the FTS5 check `ok`.
 - The same set with `--fake-embedder`: first scan 24.5 s, peak RSS 0.87 GB. Embedding is about 98% of the time, nearly all of it T08 and T09's chunks at about 7.4 chunks/s on the one embed thread.
-- T15 and T16 after ADR-059 (2026-12-09), small set, bge-small-en-v1.5: second scan 0.1 s, `second scan embedded 0 passages`, both doc_ids kept, `integrity_check` and the FTS5 check `ok`. Its first scan (360 s) ran beside an eval, so do not compare it with the times here.
+- T15 and T16 after ADR-059 (2026-12-09), small set, bge-small-en-v1.5: first scan 221 s, second scan 0.1 s, `second scan embedded 2 passages`, which are the 2 chunks of the renamed T16 file under its new name. T15 kept its file name and embedded nothing. Both doc_ids kept, nothing parsed again, `integrity_check` and the FTS5 check `ok`, peak RSS 2.21 GB.
 - The small set (no T09 or T12) with `--fake-embedder`: first scan 15.9 s, second scan 0.1 s, peak RSS 1.01 GB. Peak RSS without the model moves by about 0.15 GB between runs, so do not compare those two numbers.
 
 "Now" is what this run did. "Later" says what a change to the row would look like. A prompt that changes a row updates both.
@@ -109,8 +109,8 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 | T12 | txt, 5 GiB sparse | failed `too_large`, **after hashing all 5 GiB on every scan**: the second scan took 4.3 s instead of 0.1 s | Size checked before the hash; no rehash of a known too-large file |
 | T13 | txt ×600 | indexed | Grouped or batched as one source of noise |
 | T14 | jpg ×24 | indexed through OCR | OCR scheduling and throughput |
-| T15 | txt, moved | Same doc_id; the second scan embeds 0 passages, and change history lists it as renamed (ADR-059) | Unchanged |
-| T16 | txt, renamed | Same as T15 | Unchanged |
+| T15 | txt, moved | Same doc_id; it keeps its file name, so nothing is parsed or embedded, and change history lists it as renamed (ADR-059) | Unchanged |
+| T16 | txt, renamed | Same doc_id; nothing is parsed, and its chunks are embedded again under the new name once no file job waits (ADR-059) | Unchanged |
 | T17 | placeholder | Not run. Counted by `ScanPlan::placeholders`, then indexed, which downloads it | Skipped and shown as "in the cloud" with no read (E02) |
 
 Bold marks the behavior a later prompt is expected to change.

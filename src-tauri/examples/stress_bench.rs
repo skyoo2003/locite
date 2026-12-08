@@ -344,9 +344,11 @@ struct Outcome {
 #[cfg_attr(not(test), allow(dead_code))]
 struct Second {
     outcomes: Vec<Outcome>,
-    /// Passages embedded; the only changes are the move and the rename, so 0 when both kept
-    /// their documents.
+    /// Passages embedded. The move keeps the file name and the rename changes it, so when both
+    /// kept their documents, exactly the renamed file's chunks, under its new name (ADR-059).
     passages: usize,
+    /// Chunks of the renamed file.
+    renamed_chunks: usize,
     /// Of the moved and the renamed file, how many kept their doc_id.
     kept: usize,
 }
@@ -380,6 +382,7 @@ fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Second>
     println!("second scan embedded {passages} passages");
     let after = outcomes(&db, id, &root, &files(&root)?)?;
     let mut kept = 0;
+    let mut renamed_chunks = 0;
     for ((what, (from, to)), old) in [("moved", traps::MOVE), ("renamed", traps::RENAME)]
         .into_iter()
         .zip(old)
@@ -391,6 +394,16 @@ fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Second>
         let gone = ids(&db, from)?.is_none();
         let new = o.doc_id;
         kept += usize::from(old == new);
+        let chunks: i64 = db.read(|c| {
+            c.query_row(
+                "SELECT count(*) FROM chunks WHERE doc_id = ?1",
+                [new],
+                |r| r.get(0),
+            )
+        })?;
+        if what == "renamed" {
+            renamed_chunks = usize::try_from(chunks)?;
+        }
         println!(
             "{} {} {what}: doc_id {} -> {} ({}), old row {}: {}",
             o.trap,
@@ -402,11 +415,13 @@ fn run_traps(root: &Path, work: &Path, full: bool, models: &Models) -> R<Second>
             o.outcome
         );
     }
+    println!("the renamed file holds {renamed_chunks} chunks");
     report(&db)?;
     integrity(&db)?;
     Ok(Second {
         outcomes: after,
         passages,
+        renamed_chunks,
         kept,
     })
 }
@@ -561,7 +576,9 @@ mod tests {
             &models,
         )
         .unwrap();
-        assert_eq!((second.passages, second.kept), (0, 2));
+        assert_eq!(second.kept, 2);
+        assert!(second.renamed_chunks > 0);
+        assert_eq!(second.passages, second.renamed_chunks);
         let out = second.outcomes;
         assert!(out.iter().all(|o| o.outcome != "pending"));
         let traps: std::collections::BTreeSet<&str> = out.iter().map(|o| o.trap.as_str()).collect();

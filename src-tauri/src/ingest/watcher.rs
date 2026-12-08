@@ -627,15 +627,24 @@ mod tests {
         }
 
         /// Waits until `word` is found only at `rel` in `folder` and the queue is idle, then
-        /// checks that `doc` is still the document there and nothing was embedded since `before`.
-        fn kept(&self, what: &str, word: &str, folder: i64, rel: &str, doc: DocId, before: usize) {
+        /// checks that `doc` is still the document there. Returns the passages embedded since
+        /// `before`.
+        fn kept(
+            &self,
+            what: &str,
+            word: &str,
+            folder: i64,
+            rel: &str,
+            doc: DocId,
+            before: usize,
+        ) -> Vec<String> {
             wait_until(what, || {
                 self.found(word) == [rel] && self.doc(folder, rel).is_some()
             });
             assert!(self.queue.wait_idle(TIMEOUT));
             assert_eq!(self.found(word), [rel], "{what}: the old path is gone");
             assert_eq!(self.doc(folder, rel), Some(doc), "{what}: same document");
-            assert_eq!(self.embedded.passages(), before, "{what}: nothing embedded");
+            self.embedded.0.lock().unwrap()[before..].to_vec()
         }
     }
 
@@ -651,6 +660,8 @@ mod tests {
         (root.canonicalize().unwrap(), id, doc, e.embedded.passages())
     }
 
+    /// A rename embeds the one chunk again under its new name, and nothing else; a move that
+    /// keeps the name embeds nothing.
     #[test]
     fn a_renamed_or_moved_file_keeps_its_document() {
         let e = env();
@@ -658,10 +669,12 @@ mod tests {
         let (root, id, doc, before) = notes(&e, dir.path());
 
         std::fs::rename(root.join("a.txt"), root.join("b.txt")).unwrap();
-        e.kept("renamed", "apricot", id, "b.txt", doc, before);
+        let again = e.kept("renamed", "apricot", id, "b.txt", doc, before);
+        assert_eq!(again, ["b\nthe apricot harvest"]);
 
+        let before = e.embedded.passages();
         std::fs::rename(root.join("b.txt"), root.join("sub/b.txt")).unwrap();
-        e.kept(
+        let again = e.kept(
             "moved within the folder",
             "apricot",
             id,
@@ -669,14 +682,16 @@ mod tests {
             doc,
             before,
         );
+        assert!(again.is_empty(), "{again:?}");
 
         let other = dir.path().join("Other");
         std::fs::create_dir(&other).unwrap();
         let to = e.add(&other).id;
         assert!(e.queue.wait_idle(TIMEOUT));
         let other = other.canonicalize().unwrap();
+        let before = e.embedded.passages();
         std::fs::rename(root.join("sub/b.txt"), other.join("c.txt")).unwrap();
-        e.kept(
+        let again = e.kept(
             "moved to another folder",
             "apricot",
             to,
@@ -684,6 +699,7 @@ mod tests {
             doc,
             before,
         );
+        assert_eq!(again, ["c\nthe apricot harvest"]);
     }
 
     #[test]
@@ -697,7 +713,8 @@ mod tests {
         assert!(e.queue.wait_idle(TIMEOUT));
         let (doc, before) = (e.doc(id, "new.txt").unwrap(), e.embedded.passages());
         std::fs::rename(root.join("new.txt"), root.join("renamed.txt")).unwrap();
-        e.kept("renamed", "quince", id, "renamed.txt", doc, before);
+        let again = e.kept("renamed", "quince", id, "renamed.txt", doc, before);
+        assert_eq!(again, ["renamed\na quince jam"]);
     }
 
     #[test]
@@ -939,7 +956,8 @@ mod tests {
         // What `mv` does across volumes: copy, then delete. The identity changes; the hash does not.
         std::fs::copy(root.join("a.txt"), to_root.join("a.txt")).unwrap();
         std::fs::remove_file(root.join("a.txt")).unwrap();
-        e.kept("moved across volumes", "apricot", to, "a.txt", doc, before);
+        let again = e.kept("moved across volumes", "apricot", to, "a.txt", doc, before);
+        assert!(again.is_empty(), "{again:?}");
         hdiutil(&["detach", mount.to_str().unwrap()]);
     }
 }

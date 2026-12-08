@@ -12,7 +12,7 @@ use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
 use crate::ingest::hash::{FileId, FileStat, FileState};
 use crate::ingest::parser::PageInfo;
-use crate::rag::vector_store::{shape_ok, to_blob};
+use crate::rag::vector_store::{shape_ok, to_blob, DIM};
 
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -27,6 +27,22 @@ fn sql_int(n: usize) -> i64 {
 
 fn size_sql(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
+}
+
+/// A moved document's chunks to embed again under its current name.
+#[derive(Debug)]
+pub struct StaleVectors {
+    pub doc_id: DocId,
+    pub folder_id: i64,
+    pub rel_path: String,
+    pub chunks: Vec<StaleChunk>,
+}
+
+#[derive(Debug)]
+pub struct StaleChunk {
+    pub id: ChunkId,
+    pub section_path: Option<String>,
+    pub text: String,
 }
 
 /// Inserts `chunks` for `doc` and their vectors inside the caller's transaction.
@@ -927,18 +943,103 @@ impl Db {
             let mut delete = tx.prepare("DELETE FROM chunks_terms WHERE rowid = ?1")?;
             let mut insert =
                 tx.prepare("INSERT INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)")?;
+            // A chunk whose title changed keeps old-name vectors until the queue embeds it again.
+            let mut stale = tx.prepare("UPDATE chunks SET stale_vector = 1 WHERE id = ?1")?;
             for (chunk, section, text) in &chunks {
                 delete.execute([chunk])?;
                 let title = crate::ingest::chunker::title(rel_path, section.as_deref());
+                if title != crate::ingest::chunker::title(&from.rel_path, section.as_deref()) {
+                    stale.execute([chunk])?;
+                }
                 insert.execute(params![chunk, index_text(&title), index_text(text)])?;
             }
-            drop((delete, insert));
+            drop((delete, insert, stale));
             tx.execute(
                 "INSERT INTO doc_versions(doc_id, sha256, size, mtime, seen_at, moved)
                  SELECT id, sha256, size, mtime, ?2, 1 FROM documents
                  WHERE id = ?1 AND sha256 IS NOT NULL",
                 params![doc.0, now()],
             )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// Up to `limit` chunks of one moved document whose vectors still carry its old name.
+    pub fn stale_vectors(&self, limit: usize) -> Result<Option<StaleVectors>, StorageError> {
+        self.read(|c| {
+            let Some((doc, folder_id, rel_path)) = c
+                .query_row(
+                    "SELECT d.id, d.folder_id, d.rel_path FROM chunks c
+                     JOIN documents d ON d.id = c.doc_id
+                     WHERE c.stale_vector = 1 LIMIT 1",
+                    [],
+                    |r| Ok((DocId(r.get(0)?), r.get(1)?, r.get::<_, String>(2)?)),
+                )
+                .optional()?
+            else {
+                return Ok(None);
+            };
+            let chunks = c
+                .prepare(
+                    "SELECT id, section_path, text FROM chunks
+                     WHERE doc_id = ?1 AND stale_vector = 1 LIMIT ?2",
+                )?
+                .query_map(params![doc.0, sql_int(limit)], |r| {
+                    Ok(StaleChunk {
+                        id: ChunkId(r.get(0)?),
+                        section_path: r.get(1)?,
+                        text: r.get(2)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(Some(StaleVectors {
+                doc_id: doc,
+                folder_id,
+                rel_path,
+                chunks,
+            }))
+        })
+    }
+
+    /// Stores `embeddings` for the batch's chunks, the ones still stale with the same text.
+    /// False, writing nothing, when the document moved again since the batch was read.
+    pub fn refresh_vectors(
+        &self,
+        batch: &StaleVectors,
+        embeddings: &[Vec<f32>],
+    ) -> Result<bool, StorageError> {
+        if embeddings.len() != batch.chunks.len() || embeddings.iter().any(|e| e.len() != DIM) {
+            return Err(StorageError::EmbeddingShape);
+        }
+        self.write(|c| {
+            let tx = c.transaction()?;
+            let here = tx
+                .query_row(
+                    "SELECT 1 FROM documents WHERE id = ?1 AND folder_id = ?2 AND rel_path = ?3",
+                    params![batch.doc_id.0, batch.folder_id, batch.rel_path],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if !here {
+                return Ok(false);
+            }
+            // A reindex in the meantime replaced the chunks, and a reused id holds other text.
+            let mut fresh = tx.prepare(
+                "UPDATE chunks SET stale_vector = 0
+                 WHERE id = ?1 AND doc_id = ?2 AND stale_vector = 1 AND text = ?3",
+            )?;
+            let mut delete = tx.prepare("DELETE FROM vec_chunks WHERE chunk_id = ?1")?;
+            let mut insert =
+                tx.prepare("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?1, ?2)")?;
+            for (ch, e) in batch.chunks.iter().zip(embeddings) {
+                if fresh.execute(params![ch.id.0, batch.doc_id.0, ch.text])? == 1 {
+                    delete.execute([ch.id.0])?;
+                    insert.execute(params![ch.id.0, to_blob(e)])?;
+                }
+            }
+            drop((fresh, delete, insert));
             tx.commit()?;
             Ok(true)
         })

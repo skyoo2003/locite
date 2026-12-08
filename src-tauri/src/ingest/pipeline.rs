@@ -15,7 +15,7 @@ use super::scanner;
 use crate::rag::embedder::Embedder;
 use crate::security::paths::ScopedPath;
 use crate::storage::db::{Db, DocId};
-use crate::storage::documents::{FailReason, MoveCandidate, OcrPage, SkipReason};
+use crate::storage::documents::{FailReason, MoveCandidate, OcrPage, SkipReason, StaleVectors};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -235,10 +235,36 @@ fn embed_chunks(
     let path = path.as_path().to_string_lossy();
     let inputs: Vec<String> = chunks
         .iter()
-        .map(|c| format!("{}\n{}", c.title(&path), c.text))
+        .map(|c| passage(&c.title(&path), &c.text))
         .collect();
     let texts: Vec<&str> = inputs.iter().map(String::as_str).collect();
     embedder.embed_passages(&texts)
+}
+
+/// Chunks per re-embed batch, so a large renamed document does not hold the embedder for long.
+pub const STALE_BATCH: usize = 64;
+
+fn passage(title: &str, text: &str) -> String {
+    format!("{title}\n{text}")
+}
+
+/// Embeds a moved document's stale chunks under its current name, as a first index would.
+pub fn embed_stale(
+    batch: &StaleVectors,
+    embedder: &dyn Embedder,
+) -> Result<Vec<Vec<f32>>, PipelineError> {
+    let inputs: Vec<String> = batch
+        .chunks
+        .iter()
+        .map(|c| {
+            let title = chunker::title(&batch.rel_path, c.section_path.as_deref());
+            passage(&title, &c.text)
+        })
+        .collect();
+    let texts: Vec<&str> = inputs.iter().map(String::as_str).collect();
+    embedder
+        .embed_passages(&texts)
+        .map_err(PipelineError::Embed)
 }
 
 /// One OCR'd page, chunked, waiting for its embeddings and `finish_page`. Empty `chunks`
@@ -488,6 +514,13 @@ pub fn index_folder_once(
         if done.is_err() {
             drop_page(db, &page)?;
         }
+    }
+    // Moved documents' old-name vectors; on an embed error they keep them until the next run.
+    while let Some(batch) = db.stale_vectors(STALE_BATCH)? {
+        let Ok(e) = embed_stale(&batch, embedder) else {
+            break;
+        };
+        db.refresh_vectors(&batch, &e)?;
     }
     Ok(report)
 }
@@ -934,6 +967,54 @@ mod tests {
         );
         // The old path's delete finds nothing to drop.
         assert!(db.document_state(folder, "kiwi.txt").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_renamed_files_vectors_are_embedded_again_under_its_latest_name() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, doc) = indexed(&db);
+        let chunks = usize::try_from(count(&db, "SELECT count(*) FROM chunks")).unwrap();
+        std::fs::rename(root.join("kiwi.txt"), root.join("zebra.txt")).unwrap();
+        index(&db, folder, &root, "zebra.txt", &FakeEmbedder);
+        let read = db.stale_vectors(usize::MAX).unwrap().unwrap();
+        assert_eq!((read.doc_id, read.chunks.len()), (doc, chunks));
+
+        // Renamed again while that batch was embedding: its write is refused.
+        std::fs::rename(root.join("zebra.txt"), root.join("fig.txt")).unwrap();
+        index(&db, folder, &root, "fig.txt", &FakeEmbedder);
+        let e = RecordingEmbedder::default();
+        let old = embed_stale(&read, &e).unwrap();
+        assert!(!db.refresh_vectors(&read, &old).unwrap());
+
+        let read = db.stale_vectors(usize::MAX).unwrap().unwrap();
+        let fresh = embed_stale(&read, &e).unwrap();
+        assert!(db.refresh_vectors(&read, &fresh).unwrap());
+        assert!(db.stale_vectors(usize::MAX).unwrap().is_none());
+        let stored: Vec<Vec<u8>> = db
+            .read(|c| {
+                c.prepare("SELECT v.embedding FROM chunks c JOIN vec_chunks v ON v.chunk_id = c.id ORDER BY c.id")?
+                    .query_map([], |r| r.get(0))?
+                    .collect()
+            })
+            .unwrap();
+        let want: Vec<Vec<u8>> = fresh
+            .iter()
+            .map(|v| crate::rag::vector_store::to_blob(v))
+            .collect();
+        assert_eq!(stored, want);
+        assert!(e.0.lock().unwrap()[chunks..]
+            .iter()
+            .all(|p| p.starts_with("fig\n")));
+    }
+
+    #[test]
+    fn a_move_that_keeps_the_name_leaves_the_vectors_fresh() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, _) = indexed(&db);
+        std::fs::create_dir(root.join("sub")).unwrap();
+        std::fs::rename(root.join("kiwi.txt"), root.join("sub/kiwi.txt")).unwrap();
+        index(&db, folder, &root, "sub/kiwi.txt", &FakeEmbedder);
+        assert!(db.stale_vectors(usize::MAX).unwrap().is_none());
     }
 
     #[test]
