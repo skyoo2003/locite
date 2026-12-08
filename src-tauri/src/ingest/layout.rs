@@ -130,7 +130,9 @@ fn gutters<'a>(lines: impl Iterator<Item = &'a OcrLine>, noise: usize) -> Vec<(f
     let mut cover = [0usize; BINS];
     let bin = |x: f32| ((x * BINS as f32) as usize).min(BINS - 1);
     for l in lines {
-        for c in &mut cover[bin(l.bbox[0])..=bin(l.bbox[2])] {
+        let [x0, _, x1, _] = l.bbox;
+        // Mirrored text can give x0 > x1; a reversed range would panic.
+        for c in &mut cover[bin(x0.min(x1))..=bin(x0.max(x1))] {
             *c += 1;
         }
     }
@@ -334,6 +336,19 @@ pub(crate) mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn reversed_box_counts_like_its_mirror() {
+        let reversed = [
+            line("a", [0.5, 0.1, 0.1, 0.12]),
+            line("b", [0.7, 0.1, 0.9, 0.12]),
+        ];
+        let normal = [
+            line("a", [0.1, 0.1, 0.5, 0.12]),
+            line("b", [0.7, 0.1, 0.9, 0.12]),
+        ];
+        assert_eq!(gutters(reversed.iter(), 0), gutters(normal.iter(), 0));
     }
 
     #[test]
