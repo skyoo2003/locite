@@ -123,6 +123,7 @@ pub enum ShortcutError {
 /// Says why the library would not open, then quits. Returning the error from setup instead makes
 /// Tauri panic inside `didFinishLaunching`, which aborts with only a macOS crash report.
 pub fn exit_storage_failed(e: &StorageError) -> ! {
+    tracing::error!(error = %e, "storage open failed");
     let body = match e {
         StorageError::SchemaTooNew(_) => S::StorageTooNew,
         _ => S::StorageFailed,
