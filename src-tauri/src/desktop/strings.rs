@@ -101,6 +101,9 @@ pub enum S {
     SponsorSubmenu,
     IndexingPaused,
     Library,
+    StorageFailedTitle,
+    StorageTooNew,
+    StorageFailed,
 }
 
 pub fn s(lang: Lang, key: S) -> String {
@@ -216,6 +219,16 @@ pub fn s(lang: Lang, key: S) -> String {
         (S::IndexingPaused, Ko) => "색인 멈춤",
         (S::Library, En) => "Library",
         (S::Library, Ko) => "라이브러리",
+        (S::StorageFailedTitle, En) => return format!("{APP_NAME} can't open its library"),
+        (S::StorageFailedTitle, Ko) => return format!("{APP_NAME} 라이브러리를 열 수 없습니다"),
+        (S::StorageTooNew, En) => {
+            return format!("A newer version of {APP_NAME} last used this library, so this version can't read it. Install the latest {APP_NAME} to open it. Nothing was changed.")
+        }
+        (S::StorageTooNew, Ko) => {
+            return format!("더 새로운 버전의 {APP_NAME}가 마지막으로 사용한 라이브러리라서 이 버전으로는 읽을 수 없습니다. 최신 {APP_NAME}를 설치하면 열립니다. 아무것도 바뀌지 않았습니다.")
+        }
+        (S::StorageFailed, En) => "Nothing was changed. Open the app again to retry. If this keeps happening, report it on GitHub.",
+        (S::StorageFailed, Ko) => "아무것도 바뀌지 않았습니다. 앱을 다시 열어 보세요. 계속 반복되면 GitHub에 알려 주세요.",
     };
     text.into()
 }
