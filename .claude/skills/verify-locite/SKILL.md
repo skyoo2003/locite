@@ -11,9 +11,9 @@ All helpers live in `.claude/skills/verify-locite/scripts/`. Run them from the r
 
 ## Read this first: you are driving the user's real data
 
-Locite cannot run as an isolated instance. The paths below use `BUNDLE_ID` from `src-tauri/src/brand.rs`, currently `io.github.skyoo2003.locite`, and the scripts read it from there.
+The debug build runs as `DEV_BUNDLE_ID` from `src-tauri/src/brand.rs`, currently `io.github.skyoo2003.locite.dev`, so it never touches an installed release's library. It is still the user's real dev library, and the scripts read the ID from there.
 
-- The data dir (`~/Library/Application Support/io.github.skyoo2003.locite/`) and log dir (`~/Library/Logs/io.github.skyoo2003.locite/`) come from the bundle ID.
+- The data dir (`~/Library/Application Support/io.github.skyoo2003.locite.dev/`) and log dir (`~/Library/Logs/io.github.skyoo2003.locite.dev/`) come from the bundle ID.
 - The SQLCipher DB key is always read from the user's **login keychain**.
 - **Never set `HOME` to a scratch dir to isolate it.** The data dir moves, but macOS then reports the keychain missing and shows a **"Reset your keychain?"** dialog. Clicking Reset deletes all of the user's saved passwords. If any keychain dialog appears, never click it: run `cleanup.sh`, then tell the user.
 - Ad-hoc signed rebuilds make macOS ask "locite wants to use your confidential information stored in … keychain" again. `launch.sh` starts the app through `scripts/dev-sign.sh`, which re-signs with `$LOCITE_DEV_SIGN_IDENTITY` when it is set (see CONTRIBUTING.md), and then no prompt appears after rebuilds. If the variable is unset or the prompt appears anyway, only the user may answer it. `launch.sh` times out after 120s with a screenshot and tells you to ask the user.
@@ -31,7 +31,7 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 ```
 
 - The build embeds `dist/`, so no Vite server or port 1420 is involved. A cold build takes about 40s, and an incremental one a few seconds.
-- The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed` and the process exits.
+- The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite.dev/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed` and the process exits.
 - The app has no Dock icon (Accessory). At launch it shows `onboarding` until onboarding is done; after that, `main` opens only when no folder is registered or the shortcut failed to register. Otherwise every window starts hidden. The app switches to Regular (Dock icon) while main, settings, or onboarding is open and back when they close.
 - On success the script prints the run dir. On failure it exits non-zero with the reason: build failed, `storage open failed`, the app exited, or a 120s timeout plus `launch-timeout.png`.
 - App args (after `--`) are saved to the run dir's `args`, and `journey-air-gap.sh` relaunches with them, so an English run stays English.
@@ -73,7 +73,7 @@ Rules:
 A proof has three parts, all from the real user path: the action you took, the resulting UI state, and the side effect.
 
 - **UI state:** an `ax.swift` dump (text you can grep) plus a `shot.sh` window capture, taken after each meaningful step, not only at the end.
-- **Side effects:** new lines in the app log since `log-start` (`tail -n +$(( $(cat .verify/current/log-start) + 1 )) ~/Library/Logs/io.github.skyoo2003.locite/locite.$(date -u +%F).log`), the DB file's existence and header (it must not start with `SQLite format 3`), and window visibility from `windows.swift`.
+- **Side effects:** new lines in the app log since `log-start` (`tail -n +$(( $(cat .verify/current/log-start) + 1 )) ~/Library/Logs/io.github.skyoo2003.locite.dev/locite.$(date -u +%F).log`), the DB file's existence and header (it must not start with `SQLite format 3`), and window visibility from `windows.swift`.
 - Never prove a feature by calling an IPC command, a test-only path, or a Rust unit test. Those are tests, not verification. If a feature has no UI entry point yet, report it as unreachable. Do not substitute another path.
 - Logs never contain queries or document text (rule 5). If your probe string shows up in the log, report that as a bug.
 - Write a short `.txt` summary next to the images in the run dir. `journey-quick-search.sh` writes `quick-search.txt`.

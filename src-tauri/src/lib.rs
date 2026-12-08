@@ -406,7 +406,10 @@ pub fn init_tracing(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Err
 }
 
 pub fn run() {
-    let Ok(app) = builder(tauri::Builder::default()).build(tauri::generate_context!()) else {
+    let mut context = tauri::generate_context!();
+    // The data, log, and config folders all come from this identifier.
+    context.config_mut().identifier = brand::RUN_BUNDLE_ID.into();
+    let Ok(app) = builder(tauri::Builder::default()).build(context) else {
         // No error details, because they can carry paths.
         eprintln!("startup failed");
         std::process::exit(1);
@@ -466,6 +469,15 @@ mod tests {
         let err = res.expect_err("expected ACL rejection");
         let msg = err.as_str().expect("ACL rejection is a plain string");
         assert!(msg.contains("not allowed"), "unexpected rejection: {msg}");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn debug_builds_never_share_the_release_library_or_key() {
+        assert_eq!(brand::RUN_BUNDLE_ID, brand::DEV_BUNDLE_ID);
+        assert_eq!(brand::RUN_KEYCHAIN_SERVICE, brand::DEV_KEYCHAIN_SERVICE);
+        assert_ne!(brand::DEV_BUNDLE_ID, brand::BUNDLE_ID);
+        assert_ne!(brand::DEV_KEYCHAIN_SERVICE, brand::KEYCHAIN_SERVICE);
     }
 
     #[test]
