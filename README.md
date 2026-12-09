@@ -23,14 +23,18 @@ Or download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/r
 - Building from source and checking an official build: [docs/building.md](docs/building.md)
 - Supported macOS versions: [SUPPORT.md](SUPPORT.md)
 
-> **Locite is an early release (0.1.x).** Indexing, hybrid search, quick search, and Air-Gap work today. Cited Q&A and summaries are not there yet. It runs on Apple Silicon Macs only. There is no 1.0 plan yet, so any release may bring breaking changes.
+> **Locite is an early release (0.1.x).** It runs on Apple Silicon Macs only. There is no 1.0 plan yet, so any release may bring breaking changes.
 
 ## Features
 
 - **Indexing**: Reads text, Markdown, DOCX, PDF, and images (PNG, JPEG). Images and scanned PDFs go through OCR with macOS Vision. When a file changes, the index follows right away.
 - **Hybrid search**: Merges semantic (vector) and keyword results with RRF. Install a local cross-encoder and it reorders the top hits once more. Keywords are split the right way for English, Korean, Japanese, and Chinese.
 - **Quick search**: Press `Cmd+Shift+Space` in any app to open a search panel. Open the file, show it in Finder, or copy the citation without touching the mouse.
-- **Search operators**: `"exact phrase"`, `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `before:2026`
+- **Questions**: In quick search, press Tab, type a question, and press Return. A local model you install in Settings > Models answers from your documents, and every sentence cites the passage it came from. A sentence with no source is never shown. When your documents don't cover the question, the answer says so. Asking in the library window's **Ask** tab is not there yet.
+- **Compare and Changes**: See what 2 to 5 documents say about one question, side by side, each column with cited passages, a summary, and possible conflicts flagged. See which documents were added, changed, renamed, or deleted in the past 7 or 30 days, or since a point you marked.
+- **Source viewer**: A result opens at the cited page in the library window, with the passage highlighted. Two-column pages and tables are read in order. The detail pane lists related documents and why they are related.
+- **Safe copy and sharing**: Before you copy a citation, Locite finds emails, phone numbers, card numbers, keys, and other personal data and masks them. Export cited excerpts as an encrypted `.locitepack` that only someone with the passphrase can open.
+- **Search operators**: `"exact phrase"`, `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `before:2026`, `changed:7d`. Each operator becomes a filter chip you can edit.
 - **Background indexing**: Indexing waits while you search. It slows down on battery, in Low Power Mode, or when the Mac runs hot. Pause it, or let it run only during the hours you set.
 - **Offline install**: Every release comes with a models kit, so a Mac that has never been online installs and runs Locite just the same.
 

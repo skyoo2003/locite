@@ -62,9 +62,13 @@ The first-indexing states show only for a library with no indexed documents when
 | Blocked by Air-Gap | N/A. Indexing never uses the network. | — | — |
 | Model missing | The footer says "Waiting for the search model". The folder still lists its files. | `footer.waiting` | `main/first-indexing-model` |
 
-### Ask, Compare, Changes
+### Ask
 
-All three show one neutral "Not in this version yet" page (`planned.*`; `main/ask`, `main/compare`, `main/changes`). They have no other states until their IPC exists (ADR-028, ADR-029).
+Ask shows one neutral "Not in this version yet" page (`planned.*`; `main/ask`) until the library window gets its own question view (ADR-028, ADR-029). Questions work in quick search today.
+
+### Compare, Changes
+
+Compare and Changes shipped in 0.1.4. Their harness states are `main/compare-empty`, `main/compare`, `main/compare-conflicts`, `main/compare-export`, `main/compare-not-found`, and `main/changes`.
 
 ### Sidebar footer and whole window
 

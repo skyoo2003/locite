@@ -24,7 +24,7 @@ The PDF viewer opens **inside the main window**. The pack viewer opens in **its 
 
 - PDF viewer in main. A source is opened from a search result, an answer citation, or a compare row, and the user then goes back to that result. The library already has back/forward history, so the viewer is one more route: ⌘[ returns to the result list with the selection and scroll kept. A separate window would lose that context and leave a pile of windows behind each click. Finder's Quick Look and Mail's message view make the same choice. "Open in Default App" stays as an action for anyone who wants Preview.
 - Pack viewer in its own window, one per pack. A `.locitepack` is a document someone else made. It arrives from Finder (double-click, `PACK_EXT` file association), it is not part of the user's library, and two packs may be compared side by side. Its own window can carry its own least-privilege capability (read that one pack, no folder or settings commands), and it keeps foreign content visibly apart from the user's own documents. This is how Preview and Pages treat documents.
-- Neither viewer exists today (`open_source` opens the file in the default app, and `export_pack` returns not implemented). This session builds neither. It reserves the `viewer` route in main and the `pack-<id>` window label.
+- Neither viewer existed when this was written, so this session built neither and only reserved the `viewer` route in main and the `pack-<id>` window label. Both have shipped since: the pack viewer in 0.1.5 and the source viewer in 0.1.6.
 
 ## Main window
 
@@ -201,7 +201,7 @@ Scenarios move from the old long page to routes and panes. Every route and every
 
 ## Decisions (settled 2026-11-26: option A, the plugin, the Rust table)
 
-1. **Ask, Compare, Changes, Export .locitepack, Copy Masked have no backend.** No IPC exists for cited Q&A, compare, or change history (roadmap weeks 9–11), `export_pack` returns not implemented, and `pii_guard::before_copy` is a no-op. (Copy Masked has a backend now: `preview_copy` and `commit_copy` mask through `pii_guard`, and the menu item is enabled.) Options:
+1. **Ask, Compare, Changes, Export .locitepack, Copy Masked have no backend.** No IPC exists for cited Q&A, compare, or change history (roadmap weeks 9–11), `export_pack` returns not implemented, and `pii_guard::before_copy` is a no-op. (Copy Masked has a backend now: `preview_copy` and `commit_copy` mask through `pii_guard`, and the menu item is enabled. Compare and Changes shipped in 0.1.4 and pack export in 0.1.5. Only Ask still shows the planned page; questions work in quick search.) Options:
    - A (recommended). Build the routes, sidebar items, and menu items now. Ask, Compare, and Changes open a neutral `EmptyState` ("Arrives in a later version of Locite", no date, no call to action). Export and Copy Masked are present and disabled. Adding the real screens later changes one route component each, and no IPC is invented.
    - B. Leave Ask, Compare, Changes, Export, and Copy Masked out until their week. The sidebar and View menu show Search and Folders only, and ⌘2–⌘4 come later. Nothing on screen promises unbuilt work.
    - C. Build mock-backed screens in the harness only, behind no real IPC. This gives more design signal now, but the fixtures would guess at contracts that do not exist (D1 refused that).
