@@ -43,6 +43,8 @@ function errorText(e: unknown): string {
 			return t("folders.error.modelMissing");
 		case "schedule_invalid":
 			return t("folders.error.scheduleInvalid");
+		case "exclude_pattern_invalid":
+			return t("folders.error.patternInvalid");
 		default:
 			return t("error.generic");
 	}

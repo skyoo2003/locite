@@ -380,6 +380,14 @@ fn supported(registry: &ParserRegistry, path: &Path) -> bool {
         .is_some_and(|e| registry.supports(&e.to_ascii_lowercase()))
 }
 
+/// The 1-based number of the first line in `user` that is not a gitignore pattern.
+pub fn invalid_exclude_line(user: &str) -> Option<usize> {
+    let mut b = GitignoreBuilder::new("/");
+    user.lines()
+        .position(|line| b.add_line(None, line).is_err())
+        .map(|i| i + 1)
+}
+
 /// Default excludes plus the user's lines. A user line that is not a valid glob is skipped,
 /// so one typo never disables the defaults.
 fn excludes(root: &Path, user: &str) -> Result<Gitignore, PipelineError> {
@@ -423,6 +431,16 @@ mod tests {
                     .to_owned()
             })
             .collect()
+    }
+
+    #[test]
+    fn invalid_exclude_line_finds_the_first_bad_line() {
+        assert_eq!(invalid_exclude_line(""), None);
+        assert_eq!(
+            invalid_exclude_line("drafts/\n*.tmp\n\n# note\n!keep.md"),
+            None
+        );
+        assert_eq!(invalid_exclude_line("drafts/\n[ok\n{bad"), Some(3));
     }
 
     #[test]
@@ -479,7 +497,7 @@ mod tests {
             std::fs::write(root.join(f), "x").unwrap();
         }
         let (folder, root) = register_folder(&db, &root).unwrap();
-        db.set_setting(EXCLUDES_SETTING, "drafts/\nsecret.*\n[invalid")
+        db.set_setting(EXCLUDES_SETTING, "drafts/\nsecret.*\n{invalid")
             .unwrap();
 
         let reg = ParserRegistry::new();

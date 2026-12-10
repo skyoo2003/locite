@@ -43,6 +43,8 @@ pub enum ErrorCode {
     DownloadFailed,
     /// Allowed hours are out of range, or start and end are the same.
     ScheduleInvalid,
+    /// A line of the exclude patterns is not a gitignore pattern.
+    ExcludePatternInvalid,
     /// No update public key is configured, so updates cannot be verified.
     UpdaterNotConfigured,
     /// The update has no valid signature from the configured key for the announced version.
