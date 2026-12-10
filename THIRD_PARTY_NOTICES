@@ -9395,7 +9395,6 @@ Used by:
   allocator-api2 0.2.21
   anyhow 1.0.104
   aws-lc-sys 0.45.0
-  basic-toml 0.1.10
   candle-nn 0.11.1
   candle-transformers 0.11.1
   constant_time_eq 0.6.1
@@ -10171,6 +10170,7 @@ For these and/or other purposes and motivations, and without any expectation of 
 GNU General Public License v3.0 or later (GPL-3.0-or-later)
 Used by:
   locite 0.1.8
+  i18n-config 0.4.8
 
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007
@@ -11133,7 +11133,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 --------------------------------------------------------------------------------
 MIT License (MIT)
 Used by:
-  i18n-config 0.4.8
   i18n-embed-fl 0.10.1
   i18n-embed-impl 0.8.4
   i18n-embed 0.16.0
