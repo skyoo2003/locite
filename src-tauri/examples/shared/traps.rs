@@ -127,14 +127,14 @@ pub fn write(out: &Path, full: bool) -> R<()> {
     Ok(())
 }
 
-/// Shuffled sentences, as `scripts/make-stress-corpus.swift` makes them.
-struct Text {
+/// Shuffled sentences from the public texts in `evals/corpus`, the same for every run.
+pub struct Text {
     sentences: Vec<String>,
     x: u64,
 }
 
 impl Text {
-    fn new() -> R<Self> {
+    pub fn new() -> R<Self> {
         let mut files: Vec<_> = fs::read_dir(Path::new(ROOT).join("evals/corpus"))?
             .map(|e| e.map(|e| e.path()))
             .collect::<Result<_, _>>()?;
@@ -154,7 +154,7 @@ impl Text {
         })
     }
 
-    fn body(&mut self, bytes: usize) -> String {
+    pub fn body(&mut self, bytes: usize) -> String {
         let mut b = String::new();
         while b.len() < bytes {
             self.x = self
@@ -168,7 +168,7 @@ impl Text {
     }
 }
 
-const A4: (f32, f32) = (595.0, 842.0);
+pub const A4: (f32, f32) = (595.0, 842.0);
 pub const FONT_SIZE: f32 = 18.0;
 
 /// Where the garbled PDFs and their fixture images draw line `i`, in points from the bottom left.
@@ -178,7 +178,7 @@ pub fn line_origin(i: usize) -> (f32, f32) {
 
 /// A PDF with `objects` as 3 0 obj onward, so `resources` can name them, then one page per content
 /// stream. Written by hand: no dates or IDs, so the bytes never change.
-fn pdf(objects: &[Vec<u8>], resources: &str, pages: &[Vec<u8>], size: (f32, f32)) -> Vec<u8> {
+pub fn pdf(objects: &[Vec<u8>], resources: &str, pages: &[Vec<u8>], size: (f32, f32)) -> Vec<u8> {
     let mut out = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::new();
     let mut obj = |out: &mut Vec<u8>, body: &[u8]| {
@@ -229,18 +229,18 @@ fn pdf(objects: &[Vec<u8>], resources: &str, pages: &[Vec<u8>], size: (f32, f32)
     out
 }
 
-fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+pub fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
     let mut s = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
     s.extend(data);
     s.extend(b"\nendstream");
     s
 }
 
-const HELVETICA: &[u8] =
+pub const HELVETICA: &[u8] =
     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
 
 /// `text` as Helvetica lines of at most `width` chars, from (x, y) down, `lead` apart. ASCII only.
-fn text_lines(text: &str, x: f32, y: f32, size: f32, lead: f32, width: usize) -> Vec<u8> {
+pub fn text_lines(text: &str, x: f32, y: f32, size: f32, lead: f32, width: usize) -> Vec<u8> {
     let mut s = format!("BT /F1 {size} Tf {lead} TL {x} {y} Td\n");
     let mut line = String::new();
     let mut flush = |line: &mut String| {
@@ -422,7 +422,7 @@ const DOC_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 const DOC_TAIL: &str = "</w:t></w:r></w:p></w:body></w:document>";
 
 /// A minimal DOCX with `text` as one paragraph, `word/document.xml` first.
-fn docx(text: &str) -> R<Vec<u8>> {
+pub fn docx(text: &str) -> R<Vec<u8>> {
     let esc = text
         .replace('&', "&amp;")
         .replace('<', "&lt;")

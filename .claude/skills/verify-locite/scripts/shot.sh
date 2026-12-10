@@ -6,7 +6,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 [ $# -eq 2 ] || die "usage: shot.sh <main|settings|onboarding|quick-search> <name>"
 alive || die "no live instance; run launch.sh"
-id=$(swift "$SCRIPTS/windows.swift" "$(pid)" | awk -v l="$1" '$1==l {print $3; exit}')
+id=$(osascript -l JavaScript "$SCRIPTS/windows.js" "$(pid)" | awk -v l="$1" '$1==l {print $3; exit}')
 [ -n "$id" ] || die "no $1 window"
 screencapture -x -o -l "$id" "$RUN/$2.png"
 echo "$RUN/$2.png"

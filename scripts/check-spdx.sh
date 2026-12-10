@@ -29,7 +29,7 @@ while IFS= read -r f; do
   cat "$tmp" >"$f" # keeps the file's mode
   rm -f "$tmp"
   echo "fixed: $f"
-done < <(git ls-files -- '*.rs' '*.ts' '*.tsx' '*.js' '*.mjs' '*.swift' '*.sh' '*.sql' \
+done < <(git ls-files -- '*.rs' '*.ts' '*.tsx' '*.js' '*.mjs' '*.sh' '*.sql' \
   ':!src/ipc/*' ':!src/brand.ts' ':!src/ui/shortcuts.ts' ':!*.d.ts')
 
 if [ "$missing" -ne 0 ]; then

@@ -21,22 +21,22 @@ From anywhere in macOS, `Cmd+Shift+Space` shows a small always-on-top Locite pop
 
 Preconditions:
 
-- `doctor.sh` prints `doctor: ok`, and `windows.swift` shows `quick-search 0`.
+- `doctor.sh` prints `doctor: ok`, and `windows.js` shows `quick-search 0`.
 - The log has no `quick-search shortcut not registered` line since launch, and the user has not changed the shortcut from the default.
 
 - **Whole journey.** Run `$S/journey-quick-search.sh`. Expect exit 0 and a last line of `PASS: quick-search show/type/escape/clear/toggle`. Evidence: `quick-search.txt`, `quick-search-ax.txt`, `quick-search-typed.png`, `quick-search-reopen-ax.txt`, and `quick-search-reopened.png` in `.verify/current/`.
-- **Show.** Run `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'`. `windows.swift` shows `quick-search 1`, and the frontmost pid equals `.verify/current/pid`.
-- **Type.** Run `osascript -e 'tell application "System Events" to keystroke "20261122"'`. `ax.swift` (polled) contains `AXComboBox title=Search desc=Search value=20261122`.
-- **Escape.** Run `osascript -e 'tell application "System Events" to key code 53'`. `windows.swift` shows `quick-search 0`.
-- **Reopen empty.** Press the shortcut again. `ax.swift` shows `AXComboBox title=Search` with no `value=`. Press Escape to restore the baseline.
-- **Toggle keeps the query.** Type the probe, press the shortcut (popup hides), and press it again. `ax.swift` shows `value=20261122` again. Press Escape to clear it.
+- **Show.** Run `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'`. `windows.js` shows `quick-search 1`, and the frontmost pid equals `.verify/current/pid`.
+- **Type.** Run `osascript -e 'tell application "System Events" to keystroke "20261122"'`. `ax.js` (polled) contains `AXComboBox title=Search desc=Search value=20261122`.
+- **Escape.** Run `osascript -e 'tell application "System Events" to key code 53'`. `windows.js` shows `quick-search 0`.
+- **Reopen empty.** Press the shortcut again. `ax.js` shows `AXComboBox title=Search` with no `value=`. Press Escape to restore the baseline.
+- **Toggle keeps the query.** Type the probe, press the shortcut (popup hides), and press it again. `ax.js` shows `value=20261122` again. Press Escape to clear it.
 - **Privacy check.** After the journey, `grep 20261122` on the new log lines must find nothing (rule 5).
 
 ## Gotchas
 
 - Typing a word (for example `verify-probe`) pops up the macOS autocorrect bubble, and the first Escape only closes the bubble. Use digits.
-- The first `ax.swift` call after the popup shows often returns only `AXGroup`, because WebKit builds the AX tree lazily. Poll with `ax_until` from `lib.sh`.
-- A hidden popup is missing from the AX window list entirely. Use `windows.swift` for visibility, not AX.
+- The first `ax.js` call after the popup shows often returns only `AXGroup`, because WebKit builds the AX tree lazily. Poll with `ax_until` from `lib.sh`.
+- A hidden popup is missing from the AX window list entirely. Use `windows.js` for visibility, not AX.
 - If the shortcut does nothing, check the log for `quick-search shortcut not registered`, and check whether the user changed the shortcut, before blaming the frontend.
 - Keystrokes go to the frontmost app. If Locite is not frontmost, stop. Typing would land in the user's other apps. Parse `lsappinfo` the way the journey's `front()` does. Newer macOS prints `pid = N`, and a naive parse reads that as "not frontmost".
 - Labels follow the UI language (`검색` on a Korean Mac). Launch with `-- -AppleLanguages '(en)'`, or match roles, not labels.

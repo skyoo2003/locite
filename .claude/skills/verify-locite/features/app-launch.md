@@ -23,7 +23,7 @@ Preconditions:
 - The user is around to answer a keychain prompt if one appears after a rebuild.
 
 - **Launch.** Run `$S/launch.sh` (add `-- -AppleLanguages '(en)'` for English strings). It prints `.verify/<timestamp>` and exits 0 once the log has `app ready`. Then `$S/doctor.sh` prints `doctor: ok`.
-- **Window.** Run `swift $S/windows.swift "$(cat .verify/current/pid)"`. It lists `main`, `settings 0 <id> 680x560`, `onboarding <0|1> <id> 600x5xx`, and `quick-search 0 <id> 680x<h>`. With onboarding done and folders registered, every line shows `0`, and `lsappinfo info -only ApplicationType -app <pid>` shows `type="UIElement"`.
+- **Window.** Run `osascript -l JavaScript $S/windows.js "$(cat .verify/current/pid)"`. It lists `main`, `settings 0 <id> 680x560`, `onboarding <0|1> <id> 600x5xx`, and `quick-search 0 <id> 680x<h>`. With onboarding done and folders registered, every line shows `0`, and `lsappinfo info -only ApplicationType -app <pid>` shows `type="UIElement"`.
 - **Log.** Run `tail -n +$(( $(cat .verify/current/log-start) + 1 )) ~/Library/Logs/io.github.skyoo2003.locite.dev/locite.$(date -u +%F).log`. It shows `app started labels=[...]` naming `main`, `settings`, `onboarding`, and `quick-search` (in any order), then `app ready`, and no ` ERROR ` line.
 - **Storage encrypted.** Run `head -c 16 ~/Library/Application\ Support/io.github.skyoo2003.locite.dev/locite.db | xxd`. The bytes are not `53514c69746520666f726d6174203300` (`SQLite format 3\0`). This reads only the 16-byte header, never the content.
 - **Proof.** If a window is onscreen, `$S/shot.sh <main|onboarding> launch` captures it. Onboarding's AX dump has `AXHeading` "Search your documents on this Mac". Main has `AXComboBox desc=Search` in its toolbar.

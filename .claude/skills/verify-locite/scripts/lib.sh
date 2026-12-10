@@ -19,4 +19,4 @@ alive() { local p; p=$(pid) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 # WebKit builds its AX tree lazily, and a busy main thread (setup, keychain prompt) answers nothing,
 # so poll. Usage: ax_until <outfile> <grep pattern> [tries]
 ax_until() {
-  for _ in $(seq 1 "${3:-5}"); do swift "$SCRIPTS/ax.swift" "$(pid)" > "$1" 2>&1; grep -q "$2" "$1" && return 0; sleep 0.5; done; return 1; }
+  for _ in $(seq 1 "${3:-5}"); do osascript -l JavaScript "$SCRIPTS/ax.js" "$(pid)" > "$1" 2>&1; grep -q "$2" "$1" && return 0; sleep 0.5; done; return 1; }
