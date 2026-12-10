@@ -46,7 +46,7 @@ fn main() {
 }
 
 /// Deterministic sentences shuffled from the eval corpus, so no real user documents.
-fn write_corpus(dir: &Path, salt: u64) -> Result<(), Box<dyn Error>> {
+fn write_corpus(dir: &Path, seed: u64) -> Result<(), Box<dyn Error>> {
     let mut sentences = Vec::new();
     for e in std::fs::read_dir(Path::new(ROOT).join("evals/corpus"))? {
         let text = std::fs::read_to_string(e?.path())?;
@@ -57,7 +57,7 @@ fn write_corpus(dir: &Path, salt: u64) -> Result<(), Box<dyn Error>> {
         );
     }
     std::fs::create_dir_all(dir)?;
-    let mut x = 0x9E37_79B9_7F4A_7C15_u64 ^ salt;
+    let mut x = 0x9E37_79B9_7F4A_7C15_u64 ^ seed;
     for i in 0..DOCS {
         let mut body = String::new();
         // About 3 KB, so a document is a few chunks.
@@ -107,9 +107,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             |_| {},
         )
     };
-    let folder = |name: &str, salt| -> Result<_, Box<dyn Error>> {
+    let folder = |name: &str, seed| -> Result<_, Box<dyn Error>> {
         let dir = tmp.path().join(name);
-        write_corpus(&dir, salt)?;
+        write_corpus(&dir, seed)?;
         Ok(register_folder(&db, &dir)?)
     };
 
