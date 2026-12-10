@@ -4,15 +4,15 @@
 
 - Machine: Apple M4, 10 cores, 16 GB, on AC power. Queue defaults (5 parse workers, one embed thread).
 - Model: bge-small-en-v1.5 on candle CPU (Accelerate). Hybrid search, limit 10, no reranker.
-- Corpus: `swift scripts/make-stress-corpus.swift <dir>`, deterministic, built from the public license and policy texts in `evals/corpus`:
+- Corpus: `cargo run --release --example make_corpus -- <dir> --beta`, deterministic, built from the public license and policy texts in `evals/corpus`. The runs below used the earlier Swift generator (CoreText layout, textutil DOCX). The Rust generator (2026-12-10) writes the same kinds and counts with different bytes, so chunks, times, and sizes will differ until the set is measured again:
 
 | Files | Kind |
 |---|---|
 | 700 | `.txt`, about 3 KB |
 | 368 | `.md`, about 3 KB |
-| 300 | `.docx` (textutil), about 3 KB |
-| 400 | text PDFs, 1 to 4 pages |
-| 200 | scanned PDFs (10%): 1 or 2 bitmap pages at 150 dpi, no text layer, so every page goes through OCR |
+| 300 | `.docx`, about 3 KB |
+| 400 | text PDFs, 1 to 3 pages |
+| 200 | scanned PDFs (10%): 1 or 2 grayscale bitmap pages at 150 dpi, no text layer, so every page goes through OCR |
 | 2 | text PDFs of 520 and 610 pages |
 | 10 | password-protected PDFs |
 | 10 | 0-byte files (`.txt`, `.md`, `.pdf`, `.docx`, `.png`) |

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Builds stress corpora for `examples/stress_bench.rs` (docs/benchmarks.md).
 //!
+//! - `make_corpus <out> --beta`: the 2,000-file beta set in `<out>`, replacing it.
 //! - `make_corpus <out> --traps [--full]`: the trap set in `<out>/traps`. `--full` adds the
 //!   5,000-page PDF and the 5 GB sparse file.
 //! - `make_corpus fixtures <hangul.ttf> <arabic.ttf>`: re-renders the committed images in
 //!   `tests/fixtures` that the garbled-PDF traps use (tests/fixtures/README.md).
-//!
-//! The 2,000-file beta set is still `swift scripts/make-stress-corpus.swift <dir>` until it moves
-//! here (macOS only until then).
 
+#[path = "shared/beta.rs"]
+mod beta;
 #[path = "shared/traps.rs"]
 mod traps;
 
@@ -25,10 +25,10 @@ fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let r = match args[..] {
         ["fixtures", ko, ar] => render_fixtures(Path::new(ko), Path::new(ar)),
+        [out, "--beta"] => beta::write(Path::new(out)),
         [out, "--traps"] => traps::write(&Path::new(out).join("traps"), false),
         [out, "--traps", "--full"] => traps::write(&Path::new(out).join("traps"), true),
-        _ => Err("usage: make_corpus <out> --traps [--full] | make_corpus fixtures <hangul.ttf> <arabic.ttf>\n\
-                  The 2,000-file set: swift scripts/make-stress-corpus.swift <out>".into()),
+        _ => Err("usage: make_corpus <out> --beta | make_corpus <out> --traps [--full] | make_corpus fixtures <hangul.ttf> <arabic.ttf>".into()),
     };
     if let Err(e) = r {
         eprintln!("error: {e}");

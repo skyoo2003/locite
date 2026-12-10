@@ -14,7 +14,7 @@ log() { echo "$*" | tee -a "$OUT"; }
 fail() { log "FAIL: $*"; exit 1; }
 SWITCH="AXCheckBox/AXSwitch title=Air-Gap mode value="
 PRIVACY="Privacy & Air-Gap"
-shown() { swift "$SCRIPTS/windows.swift" "$(pid)" | awk -v l="$1" '$1==l {print $2}'; }
+shown() { osascript -l JavaScript "$SCRIPTS/windows.js" "$(pid)" | awk -v l="$1" '$1==l {print $2}'; }
 # Same parsing as journey-quick-search.sh: newer macOS prints `pid = N` instead of `"pid"=N`.
 front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }
 front_is_us() { for _ in 1 2 3 4 5 6; do [ "$(front)" = "$(pid)" ] && return 0; sleep 0.5; done; return 1; }
@@ -29,7 +29,7 @@ open_privacy() {
     [ "$(shown settings)" = 1 ] || fail "settings window did not open"
   fi
   ax_until "$EV/air-gap-tabs-ax.txt" "AXRadioButton title=$PRIVACY" 10 || fail "no '$PRIVACY' tab; the journey needs an English UI: launch.sh -- -AppleLanguages '(en)'"
-  swift "$SCRIPTS/press.swift" "$(pid)" AXRadioButton "$PRIVACY" >/dev/null || fail "could not press the $PRIVACY tab"
+  osascript -l JavaScript "$SCRIPTS/press.js" "$(pid)" AXRadioButton "$PRIVACY" >/dev/null || fail "could not press the $PRIVACY tab"
 }
 # Prints 1 (ON) or 0 (OFF) as the UI shows it, saving the AX dump as evidence.
 value() { ax_until "$EV/air-gap-$1-ax.txt" "$SWITCH" 10 || fail "switch not found; see air-gap-$1-ax.txt"
@@ -39,7 +39,7 @@ relaunch() { # with the app args launch.sh recorded, so the UI language survives
   local a=() x; if [ -f "$RUN/args" ]; then while IFS= read -r -d '' x; do a+=("$x"); done < "$RUN/args"; fi
   "$SCRIPTS/cleanup.sh" >/dev/null; "$SCRIPTS/launch.sh" --no-build -- ${a[@]+"${a[@]}"} >/dev/null || fail "relaunch failed"; }
 flip() { # $1 = step name, $2 = expected new value
-  swift "$SCRIPTS/press.swift" "$(pid)" AXCheckBox "Air-Gap mode" || fail "press failed"
+  osascript -l JavaScript "$SCRIPTS/press.js" "$(pid)" AXCheckBox "Air-Gap mode" || fail "press failed"
   for _ in 1 2 3 4 5; do [ "$(value "$1")" = "$2" ] && break; sleep 0.5; done
   [ "$(value "$1")" = "$2" ] || fail "switch did not change to $2 after press"
   grep -q "role=alert\|Could not" "$EV/air-gap-$1-ax.txt" && fail "error shown after press"
@@ -59,7 +59,7 @@ log "step 3: press again to restore"; flip restored "$orig"
 log "step 4: relaunch, the original value must persist"; relaunch; open_privacy
 [ "$(value final)" = "$orig" ] || fail "after the restore relaunch the switch shows $(value final), not $orig"
 shot final; log "  final: switch shows $orig"
-[ -n "$tab" ] && swift "$SCRIPTS/press.swift" "$(pid)" AXRadioButton "$tab" >/dev/null
+[ -n "$tab" ] && osascript -l JavaScript "$SCRIPTS/press.js" "$(pid)" AXRadioButton "$tab" >/dev/null
 # The final relaunch started with settings hidden, so close the one this journey opened.
 front_is_us && osascript -e 'tell application "System Events" to keystroke "w" using command down'
 sleep 0.7; [ "$(shown settings)" = 0 ] || log "  note: settings window left open"

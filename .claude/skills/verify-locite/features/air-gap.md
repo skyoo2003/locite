@@ -22,13 +22,13 @@ Preconditions:
 - A relaunch must not show a keychain prompt: `LOCITE_DEV_SIGN_IDENTITY` is set, or the user chose "Always Allow" for this binary.
 
 - **Whole journey.** Run `$S/journey-air-gap.sh`. Expect exit 0 and a last line of `PASS: air-gap toggle/persist/restore (<orig> -> <flipped> -> <orig>)`. It opens settings with the shortcut and then `Cmd+,`, presses the `Privacy & Air-Gap` tab and the switch through AX, relaunches twice with `--no-build` and the recorded app args, and restores both the value and the user's last settings tab. Evidence: `air-gap.txt`, `air-gap-{start,flipped,relaunched,restored,final}-ax.txt`, and the matching `.png` files in the starting run dir.
-- **Find the switch.** With settings on the Privacy tab, `ax.swift` shows `AXCheckBox/AXSwitch title=Air-Gap mode value=1` (ON) or `value=0` (OFF). On other tabs it is not in the AX tree.
-- **Flip it.** `swift $S/press.swift "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"`. Poll `ax.swift` until `value=` changes. No `role=alert` text and no "Could not save the Air-Gap setting" may appear.
+- **Find the switch.** With settings on the Privacy tab, `ax.js` shows `AXCheckBox/AXSwitch title=Air-Gap mode value=1` (ON) or `value=0` (OFF). On other tabs it is not in the AX tree.
+- **Flip it.** `osascript -l JavaScript $S/press.js "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"`. Poll `ax.js` until `value=` changes. No `role=alert` text and no "Could not save the Air-Gap setting" may appear.
 
 ## Gotchas
 
 - Do not "verify" this feature by invoking `set_air_gap` over IPC or by citing the `set_air_gap_persists_and_get_settings_reads_it` unit test. Neither is a user path.
-- If the journey fails midway, the user's setting may be left flipped. Read `air-gap.txt`, then restore it with `press.swift` (the switch title is `에어갭 모드` in a Korean UI) and prove it.
+- If the journey fails midway, the user's setting may be left flipped. Read `air-gap.txt`, then restore it with `press.js` (the switch title is `에어갭 모드` in a Korean UI) and prove it.
 - This is the user's real setting. Any verification that flips it must restore it.
 - A relaunch without the original app args comes back in the system language, and then the English titles no longer match. `launch.sh` records the args so the journey's relaunches keep them.
 - Network side effects are not observable with this harness. Proving "no outbound requests" needs a packet-level tool and is out of scope.

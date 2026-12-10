@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 alive || die "no live instance; run launch.sh"
 P=$(pid); OUT="$RUN/quick-search.txt"; : > "$OUT"
 PROBE=20261122  # digits only: words trigger the macOS autocorrect bubble, which eats the first Escape
-state() { swift "$SCRIPTS/windows.swift" "$P" | awk '$1=="quick-search" {print $2}'; }
+state() { osascript -l JavaScript "$SCRIPTS/windows.js" "$P" | awk '$1=="quick-search" {print $2}'; }
 # lsappinfo, not System Events: System Events never reports an Accessory (UIElement) app as frontmost.
 # Newer macOS ignores -only and prints `pid = N` instead of `"pid"=N`, so match both.
 front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }

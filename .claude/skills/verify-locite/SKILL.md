@@ -49,31 +49,31 @@ This is read-only. It checks that the recorded pid is alive, that no foreign `lo
 
 | Need | Command |
 | --- | --- |
-| Window state | `swift .claude/skills/verify-locite/scripts/windows.swift "$(cat .verify/current/pid)"` gives `main 0 2440 1080x720`, `settings 0 2441 680x560`, `onboarding 0 2442 600x521`, and `quick-search 0 2443 680x189` (labels come from width and layer) |
-| UI tree (ARIA labels, input values, headings) | `swift .claude/skills/verify-locite/scripts/ax.swift "$(cat .verify/current/pid)"` |
+| Window state | `osascript -l JavaScript .claude/skills/verify-locite/scripts/windows.js "$(cat .verify/current/pid)"` gives `main 0 2440 1080x720`, `settings 0 2441 680x560`, `onboarding 0 2442 600x521`, and `quick-search 0 2443 680x189` (labels come from width and layer) |
+| UI tree (ARIA labels, input values, headings) | `osascript -l JavaScript .claude/skills/verify-locite/scripts/ax.js "$(cat .verify/current/pid)"` |
 | Toggle quick-search | `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'` |
 | Type into the focused field | `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
 | Escape | `osascript -e 'tell application "System Events" to key code 53'` |
 | Window screenshot | `.claude/skills/verify-locite/scripts/shot.sh <main\|settings\|onboarding\|quick-search> <name>` writes `.verify/current/<name>.png` |
-| Open settings | Show the popup with the shortcut, confirm our pid is frontmost, then `osascript -e 'tell application "System Events" to keystroke "," using command down'`. Pick a tab with `press.swift … AXRadioButton "Privacy & Air-Gap"` |
+| Open settings | Show the popup with the shortcut, confirm our pid is frontmost, then `osascript -e 'tell application "System Events" to keystroke "," using command down'`. Pick a tab with `press.js … AXRadioButton "Privacy & Air-Gap"` |
 | Close the frontmost window | `osascript -e 'tell application "System Events" to keystroke "w" using command down'` (frontmost pid checked first) |
-| Press a control (checkbox, switch, button) | `swift .claude/skills/verify-locite/scripts/press.swift "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"` |
+| Press a control (checkbox, switch, button) | `osascript -l JavaScript .claude/skills/verify-locite/scripts/press.js "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"` |
 | Scripted journeys | `.claude/skills/verify-locite/scripts/journey-quick-search.sh`, `.claude/skills/verify-locite/scripts/journey-air-gap.sh` |
 
-The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). Settings tabs are `AXRadioButton title=<tab>`, and only the selected tab's content is in the AX tree. Every window has the title `Locite`, so identify them by `windows.swift` label, never by title. Hidden windows are missing from `ax.swift` and `press.swift`. The popup is the only window a script can bring forward without a click: a tray press through `AXExtrasMenuBar` did not open its menu in a live run, so reach settings or main through the popup (`Cmd+,`, or Enter on a hit for the viewer).
+The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). Settings tabs are `AXRadioButton title=<tab>`, and only the selected tab's content is in the AX tree. Every window has the title `Locite`, so identify them by `windows.js` label, never by title. Hidden windows are missing from `ax.js` and `press.js`. The popup is the only window a script can bring forward without a click: a tray press through `AXExtrasMenuBar` did not open its menu in a live run, so reach settings or main through the popup (`Cmd+,`, or Enter on a hit for the viewer).
 
 Rules:
 
 - Keystrokes go to whatever app is frontmost. Before typing, confirm that the frontmost pid is ours: `lsappinfo info -only pid "$(lsappinfo front)"`. System Events never reports Locite as frontmost, because it is an Accessory (UIElement) app.
-- WebKit builds its AX tree lazily. The first `ax.swift` call after a window appears often shows an empty `AXGroup`. Poll a few times, as `journey-quick-search.sh` does, before you call it a failure.
+- WebKit builds its AX tree lazily. The first `ax.js` call after a window appears often shows an empty `AXGroup`. Poll a few times, as `journey-quick-search.sh` does, before you call it a failure.
 - Type digits or other non-words. Words trigger the macOS autocorrect bubble, and the next Escape closes the bubble instead of reaching the page.
 
 ## Evidence
 
 A proof has three parts, all from the real user path: the action you took, the resulting UI state, and the side effect.
 
-- **UI state:** an `ax.swift` dump (text you can grep) plus a `shot.sh` window capture, taken after each meaningful step, not only at the end.
-- **Side effects:** new lines in the app log since `log-start` (`tail -n +$(( $(cat .verify/current/log-start) + 1 )) ~/Library/Logs/io.github.skyoo2003.locite.dev/locite.$(date -u +%F).log`), the DB file's existence and header (it must not start with `SQLite format 3`), and window visibility from `windows.swift`.
+- **UI state:** an `ax.js` dump (text you can grep) plus a `shot.sh` window capture, taken after each meaningful step, not only at the end.
+- **Side effects:** new lines in the app log since `log-start` (`tail -n +$(( $(cat .verify/current/log-start) + 1 )) ~/Library/Logs/io.github.skyoo2003.locite.dev/locite.$(date -u +%F).log`), the DB file's existence and header (it must not start with `SQLite format 3`), and window visibility from `windows.js`.
 - Never prove a feature by calling an IPC command, a test-only path, or a Rust unit test. Those are tests, not verification. If a feature has no UI entry point yet, report it as unreachable. Do not substitute another path.
 - Logs never contain queries or document text (rule 5). If your probe string shows up in the log, report that as a bug.
 - Write a short `.txt` summary next to the images in the run dir. `journey-quick-search.sh` writes `quick-search.txt`.

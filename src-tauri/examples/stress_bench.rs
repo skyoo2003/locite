@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Stress run and crash test over the corpus from `scripts/make-stress-corpus.swift`.
+//! Stress run and crash test over the beta set from `make_corpus <dir> --beta`.
 //!
 //! `cargo run --release --example stress_bench -- <corpus> <work> [mode]`, under `/usr/bin/time -l`
 //! for peak RSS. Needs the default embedding model in `models/` (`scripts/fetch-models.sh`).
