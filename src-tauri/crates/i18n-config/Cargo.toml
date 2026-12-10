@@ -1,0 +1,13 @@
+[package]
+name = "i18n-config"
+# Same version as the crates.io release it replaces, so `[patch.crates-io]` matches `^0.4`.
+version = "0.4.8"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The subset of i18n-config that i18n-embed's proc macros call, parsed with toml"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+unic-langid = { version = "0.9", features = ["serde"] }
