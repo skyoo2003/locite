@@ -674,7 +674,7 @@ fn answer_eval(
     println!("model load: {:.1} s", t.elapsed().as_secs_f64());
     let cancel = tokio_util::sync::CancellationToken::new();
     let (mut ok, mut gated, mut not_found, mut relevant_cited) = (0, 0, 0, 0);
-    let (mut refused_none, mut answered_none) = (0, Vec::new());
+    let (mut refused_none, mut answered_none, mut answered_weak_none) = (0, Vec::new(), Vec::new());
     let mut weak = Vec::new();
     let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
@@ -742,10 +742,12 @@ fn answer_eval(
         dropped += a.dropped;
         sentences += a.sentences.len();
         if q.kind == Kind::NoAnswer {
-            if a.status == AnswerStatus::Ok {
-                answered_none.push(q.id.as_str());
-            } else {
+            if a.status != AnswerStatus::Ok {
                 refused_none += 1;
+            } else if evidence == EvidenceLevel::Weak {
+                answered_weak_none.push(q.id.as_str());
+            } else {
+                answered_none.push(q.id.as_str());
             }
             continue;
         }
@@ -785,7 +787,11 @@ fn answer_eval(
         "citations: {relevant_citations} of {citations} point to a relevant file; \
          sentences kept {sentences}, dropped {dropped}"
     );
-    println!("no_answer (n={none}): refused {refused_none}, answered {answered_none:?}");
+    // Only a Strong one is a gate leak: the app asks a Weak one only after "Summarize anyway".
+    println!(
+        "no_answer (n={none}): refused {refused_none}, answered past the gate {answered_none:?}, \
+         answered when asked anyway {answered_weak_none:?}"
+    );
     println!("Weak evidence, asked anyway: {weak:?}");
     println!(
         "whole answer ms: p50 {:.0}  p95 {:.0}  (n={})",
