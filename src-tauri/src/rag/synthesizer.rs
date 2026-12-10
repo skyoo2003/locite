@@ -709,6 +709,7 @@ pub struct Llama {
     /// One context at a time: llama-cpp-2 calls building contexts in parallel unsound, and two
     /// would double the GPU memory. A cancelled answer stops at its next token.
     generating: Mutex<()>,
+    seed: u32,
 }
 
 fn backend() -> Result<&'static llama_cpp_2::llama_backend::LlamaBackend, RagError> {
@@ -737,7 +738,14 @@ impl Llama {
             path: path.as_path().to_owned(),
             model: IdleSlot::new(MODEL_IDLE),
             generating: Mutex::new(()),
+            seed: SEED,
         })
+    }
+
+    /// The same model sampling from another seed, so the answer eval can tell a change's effect
+    /// from how its prompt happens to sample (ADR-060). The app always uses the default.
+    pub fn with_seed(self, seed: u32) -> Self {
+        Self { seed, ..self }
     }
 
     fn model(&self) -> Result<std::sync::Arc<llama_cpp_2::model::LlamaModel>, RagError> {
@@ -837,8 +845,10 @@ impl Llm for Llama {
             }
             ctx.decode(&mut batch).map_err(llm_err)?;
         }
-        let mut sampler =
-            LlamaSampler::chain_simple([LlamaSampler::temp(TEMPERATURE), LlamaSampler::dist(SEED)]);
+        let mut sampler = LlamaSampler::chain_simple([
+            LlamaSampler::temp(TEMPERATURE),
+            LlamaSampler::dist(self.seed),
+        ]);
         let mut bytes = Vec::new();
         for pos in (tokens.len() as i32..).take(MAX_ANSWER_TOKENS) {
             if cancel.is_cancelled() {

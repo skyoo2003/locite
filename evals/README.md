@@ -26,7 +26,7 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
-`--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. Each answer takes about 10 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
+`--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. `--seed <n>` samples the answers from another seed. A run repeats exactly, so one run is one sample: compare a change over several seeds (ADR-060). Each answer takes about 10 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
 
 ## Baselines and Loss Rate
 

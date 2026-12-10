@@ -2082,3 +2082,73 @@ The kept column is the worst case: every file renamed at once, from a name that 
 - Relinking analyzes every chunk's text again under the writer lock, because a contentless FTS5 row is rewritten whole. That costs CPU time for a large document, but nothing is parsed, OCR'd, or embedded.
 - A renamed file's vectors keep its old name until the queue reaches its stale chunks, which waits behind every file job. While indexing runs for hours, so does that wait.
 - An OCR page prepared before a rename and stored after it is embedded under the old name and not marked stale. It is fixed at the document's next reindex. A page prepared after the rename uses the new name.
+
+## ADR-060. Neighbor chunks in answer sources: rejected
+
+- Date: 2026-12-11
+- Status: Rejected
+- Concerns: ADR-043 (cited answers and the sentence validator), ADR-048 (the evidence gate)
+
+### Context
+
+`synthesizer::sources` gives the answer model the top hits as single chunks, at most `MAX_SOURCES` (6) within `SOURCE_TOKENS` (3000). ADR-043 notes that the validator drops a sentence when the number or query term it needs sits in a chunk the answer did not cite, often the chunk next to the hit. The idea was to send each source as a run of consecutive chunks of one document: the hit chunks by rank, then one neighbor on each side of the strongest hits, merging runs that touch, with near-duplicate hits skipped by cosine over the stored vectors (maximal marginal relevance). A citation would name the run's strongest hit chunk, because the quick-search answer resolves each citation against the search hits (`QuickAnswer.tsx`), so the viewer still opens where the search found the passage. The evidence gate would keep reading the hit chunks alone, so ADR-048's calibration would not move.
+
+It was built, unit-tested, and measured. It is not shipped.
+
+### Measurements
+
+The answer eval (`examples/eval.rs --answer`, default reranker `mmarco-mMiniLMv2-L12-H384-v1:5:512`, Phi-4-mini-instruct Q4_K_M) on an M4 on AC power, 2026-12-09 to 2026-12-10.
+
+**Baseline on `main` (03dd346)**, default seed:
+
+| Set | Answerable | Answered | Cites a relevant file | NotFound | No-answer refused |
+| --- | --- | --- | --- | --- | --- |
+| en | 41 | 16 | 15 | 25 | 9 of 9 |
+| ko | 51 | 28 | 27 | 23 | 5 of 6 (k56 answered) |
+| ja | 20 | 14 | 14 | 6 | 2 of 2 |
+| zh | 20 | 8 | 8 | 12 | 2 of 2 |
+
+`main` already answers the no-answer query k56, so "every no-answer query is refused" does not hold before any change.
+
+**Near-duplicate threshold.** Share of answerable queries with a relevant anchor in the sources the prompt keeps, without asking the model. The hit chunks alone hold 40/41 (en), 45/51 (ko), 18/20 (ja), 19/20 (zh).
+
+| Cosine | en | ko | ja | zh |
+| --- | --- | --- | --- | --- |
+| off | 40 | 45 | 18 | 20 |
+| 0.97 | 40 | 45 | 18 | 20 |
+| 0.95 | 40 | 45 | 17 (j08) | 19 (z01) |
+| 0.93 | 40 | 44 (k46) | 16 | 20 |
+| 0.90 | 40 | 42 | 16 | 20 |
+
+0.97 was the lowest threshold that lost no anchor. multilingual-e5-small packs unrelated chunks above 0.9, so lower thresholds drop the source that answers.
+
+**Runs, one seed.** Neighbors for every taken hit, threshold 0.97: en 20 answered (17 cite a relevant file, 9 of 9 refused), ko 30 (27, 4 of 6: k55 and k57 answered, k56 refused), ja 10 (10), zh 8 (8). Between 12 and 19 queries per set flipped in each direction.
+
+**Runs, five seeds.** The model reproduces a run exactly (22 of 22 ja replies identical across two runs of `main`), so one run is one sample of how a prompt happens to sample. `--seed` was added to the eval to take more. `main` changes 16 of 22 ja replies under another seed but keeps its answered count at 14, so the yardstick is stable. Mean answered over five seeds [range], ja and zh:
+
+| Sources | ja answered | zh answered | No-answer queries answered in any seed |
+| --- | --- | --- | --- |
+| `main`: hit chunks | **14.2** [14–15] | **8.0** [7–9] | none |
+| Runs, no neighbors (MMR only) | 12.8 [12–14] | 6.8 [6–8] | none |
+| Neighbors for the strongest 1 hit | 11.6 [10–13] | 4.8 [4–5] | j21 |
+| Neighbors for the strongest 2 | 5.2 [4–6] | 5.4 [4–7] | j21 |
+| Neighbors for all 6 | 8.6 [7–10] | 6.4 [4–8] | j21 |
+
+"Cites a relevant file" followed answered within 0.4 in every row. No setting answers as many as `main` in ja or zh, so the definition of done (more answers in two languages, no fewer in any, every no-answer query refused) cannot be met; en and ko were not rerun with seeds.
+
+### Why it fails
+
+The model did not get worse at finding the answer; it got worse at citing it. Over the ja replies, 60% of sentences carry a citation with hit chunks and 41% with runs (neighbors for 2 or all hits), and absolute rule 7 drops every uncited sentence. Longer sources also bring more replies that open with "Answer:" or restate the question's own words (j19: 従業員 where the statute says 業務に従事する者), which the ADR-043 term check rejects. NOT_FOUND replies stayed at 0 to 2 of 22. Wider sources give Phi-4-mini more to copy: the new false answers on k57 and j21 echo a `<source>` tag or quote an unrelated clause that is in the cited source, so the validator passes them.
+
+### Decision
+
+- Answer sources stay the top hit chunks (`synthesizer::sources`).
+- The eval keeps `--seed <n>` (`Llama::with_seed`; the app always uses the default seed). Judge any change to the sources, the prompt, or the validator by several seeds, not one run.
+- Do not run more than two answer evals at once on a 16 GB M4: four in parallel failed with "answer model failed".
+
+### Revisit when
+
+- The prompt or model keeps the citation rate on longer sources (measure the share of cited sentences, not only answered), or
+- a larger answer model replaces Phi-4-mini.
+
+The run builder (merge, budget, MMR) and its tests are not kept; the design above is enough to rebuild it.
