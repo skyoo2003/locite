@@ -17,7 +17,8 @@
 //! the keyword title follows the real name (ADR-059). Compare it against a run without it.
 //! `--answer` also asks the local answer model (`models/Phi-4-mini-instruct/`) every query
 //! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
-//! answers, cites a relevant file, or refuses, with latency.
+//! answers, cites a relevant file, or refuses, with latency. `--seed <n>` samples the answers
+//! from another seed, to see how much of a difference between two runs is the sampling.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -104,6 +105,7 @@ struct Args {
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
     answer: bool,
+    seed: Option<u32>,
     renamed: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
@@ -133,7 +135,7 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--renamed] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--renamed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -141,6 +143,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         save: None,
         baseline: None,
         answer: false,
+        seed: None,
         renamed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("evals/corpus")],
@@ -182,6 +185,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
             "--answer" => a.answer = true,
+            "--seed" => a.seed = Some(value()?.parse()?),
             "--renamed" => a.renamed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
@@ -574,7 +578,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         saved.modes.insert(name, per_query);
     }
     if args.answer {
-        answer_eval(&db, &embedder, args.rerank.first(), &queries)?;
+        answer_eval(&db, &embedder, args.rerank.first(), &queries, args.seed)?;
     }
     if let Some(p) = &args.save {
         std::fs::write(p, serde_json::to_string_pretty(&saved)? + "\n")?;
@@ -652,6 +656,7 @@ fn answer_eval(
     embedder: &Arc<CandleEmbedder>,
     rerank: Option<&Rerank>,
     queries: &[Query],
+    seed: Option<u32>,
 ) -> Result<(), Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
     let service = SearchService::new(embedder.clone(), Box::new(NoopReranker));
@@ -659,6 +664,10 @@ fn answer_eval(
         service.set_reranker(load_reranker(r)?);
     }
     let llm = Llama::new(&models)?;
+    let llm = match seed {
+        Some(seed) => llm.with_seed(seed),
+        None => llm,
+    };
     let t = Instant::now();
     llm.count_tokens("warm up")?;
     println!("\n== Answers ({}) ==", synthesizer::LLM_ID);
