@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { render, screen, waitFor } from "@testing-library/react";
+
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { expect, it, type MockInstance, vi } from "vitest";
 import { APP_NAME } from "../brand";
 import { baseFixture } from "../dev/fixtures/state";
 import { installMockIpc } from "../dev/mockIpc";
@@ -95,4 +97,43 @@ it("Remove asks first, then drops the folder through remove_watched_folder", asy
 		expect(screen.queryByText(first.label, { selector: "strong" })).toBeNull(),
 	);
 	expect(fixture.folders.some((f) => f.id === first.id)).toBe(false);
+});
+
+it("shows the progress from get_index_status, follows index://progress, and stops on unmount", async () => {
+	const fixture = baseFixture();
+	fixture.index = {
+		indexing: true,
+		progress: {
+			queued: 3,
+			running: 1,
+			done: 5,
+			failed: 2,
+			paused: false,
+			phase: "reading",
+		},
+	};
+	installMockIpc("settings", fixture);
+	const invoke: MockInstance = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const { unmount } = render(<FolderAndSchedulePanel />);
+
+	await screen.findByText("Indexing: 4 left, 5 done, 2 failed.");
+
+	await act(() =>
+		emit("index://progress", { ...fixture.index.progress, paused: true }),
+	);
+	await screen.findByText("Indexing paused.");
+
+	unmount();
+	// unlisten resolves a tick after unmount.
+	await new Promise((r) => setTimeout(r, 10));
+	const before = invoke.mock.calls.length;
+	await act(() => emit("index://progress", fixture.index.progress));
+	await new Promise((r) => setTimeout(r, 10));
+	expect(invoke.mock.calls.slice(before).map(([c]) => c)).not.toContain(
+		"list_folders",
+	);
 });
