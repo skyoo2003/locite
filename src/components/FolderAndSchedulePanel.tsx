@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { FolderPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { APP_NAME } from "../brand";
+import { addError } from "../lib/folders";
 import { t } from "../lib/i18n";
 import type { AddedFolder } from "../ipc/AddedFolder";
 import type { AppError } from "../ipc/AppError";
@@ -33,20 +33,14 @@ const PROGRESS_EVENT = "index://progress";
 
 function errorText(e: unknown): string {
 	switch ((e as Partial<AppError>)?.code) {
-		case "folder_overlap":
-			return t("folders.error.overlap");
 		case "folder_not_found":
 			return t("folders.error.notFound");
-		case "folder_unreadable":
-			return t("folders.error.unreadable", { app: APP_NAME });
-		case "model_missing":
-			return t("folders.error.modelMissing");
 		case "schedule_invalid":
 			return t("folders.error.scheduleInvalid");
 		case "exclude_pattern_invalid":
 			return t("folders.error.patternInvalid");
 		default:
-			return t("error.generic");
+			return addError(e);
 	}
 }
 
