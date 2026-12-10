@@ -273,6 +273,8 @@ const en = {
   "folders.error.modelMissing": "Indexing is off until the search model is installed.",
   "folders.error.scheduleInvalid":
     "Pick two different times for the allowed hours.",
+  "folders.error.patternInvalid":
+    "One of the exclude patterns is not valid. Check its brackets and braces.",
   "schedule.heading": "Schedule",
   "schedule.waiting": "The schedule starts once the search model loads.",
   "schedule.line": "{state}: {reason} ({pace})",
@@ -882,6 +884,8 @@ const ko: Record<MessageKey, string> = {
   "folders.error.modelMissing": "검색 모델을 설치해야 색인할 수 있습니다.",
   "folders.error.scheduleInvalid":
     "허용 시간의 시작과 끝을 서로 다른 시각으로 지정하세요.",
+  "folders.error.patternInvalid":
+    "올바르지 않은 제외 패턴이 있습니다. 괄호를 확인하세요.",
   "schedule.heading": "일정",
   "schedule.waiting": "검색 모델을 불러오면 일정을 시작합니다.",
   "schedule.line": "{state}: {reason} ({pace})",

@@ -20,7 +20,7 @@ use crate::desktop::{self, ShortcutError};
 use crate::error::{AppError, ErrorCode};
 use crate::ingest::error::{ParseError, WatchError};
 use crate::ingest::queue::{IndexJob, IndexProgress, IndexQueue, Reason};
-use crate::ingest::scanner::EXCLUDES_SETTING;
+use crate::ingest::scanner::{invalid_exclude_line, EXCLUDES_SETTING};
 use crate::ingest::scheduler::{self, ScheduleSettings, ScheduleStatus, Scheduler};
 use crate::ingest::source::{self, SourceView, ViewKind};
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
@@ -1199,7 +1199,8 @@ pub struct Settings {
     pub shortcut: String,
     /// False when another app holds the shortcut, so it does nothing.
     pub shortcut_registered: bool,
-    /// gitignore lines, one per line, applied to every folder. Invalid lines are ignored.
+    /// gitignore lines, one per line, applied to every folder. Saving rejects a line that does
+    /// not parse.
     pub exclude_patterns: String,
     /// Every theme is selectable by everyone.
     pub theme: Theme,
@@ -1355,7 +1356,8 @@ pub fn set_shortcut<R: Runtime>(
 }
 
 /// Saves the exclude patterns and rescans every enabled folder, which drops newly excluded
-/// documents and indexes newly included files.
+/// documents and indexes newly included files. Nothing is saved when a line is not a gitignore
+/// pattern.
 #[tauri::command]
 pub fn set_exclude_patterns<R: Runtime>(
     app: AppHandle<R>,
@@ -1363,6 +1365,12 @@ pub fn set_exclude_patterns<R: Runtime>(
     db: State<'_, Arc<Db>>,
     net: State<'_, net::Client>,
 ) -> Result<Settings, AppError> {
+    if let Some(line) = invalid_exclude_line(&patterns) {
+        return Err(AppError {
+            code: ErrorCode::ExcludePatternInvalid,
+            message: format!("line {line} is not a gitignore pattern"),
+        });
+    }
     db.set_setting(EXCLUDES_SETTING, &patterns)
         .map_err(|_| AppError::internal("failed to save setting"))?;
     let watcher = app.try_state::<FolderWatcher>();

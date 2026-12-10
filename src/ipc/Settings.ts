@@ -15,7 +15,8 @@ shortcut: string,
  */
 shortcutRegistered: boolean, 
 /**
- * gitignore lines, one per line, applied to every folder. Invalid lines are ignored.
+ * gitignore lines, one per line, applied to every folder. Saving rejects a line that does
+ * not parse.
  */
 excludePatterns: string, 
 /**

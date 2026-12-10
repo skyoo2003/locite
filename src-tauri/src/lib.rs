@@ -1646,6 +1646,20 @@ mod tests {
             call(&main, "get_settings", serde_json::json!({}))["excludePatterns"],
             "drafts/\n*.tmp"
         );
+        let bad = json(serde_json::json!({ "patterns": "drafts/\n{invalid" }));
+        let err = invoke_with(&settings, "set_exclude_patterns", bad).expect_err("bad line");
+        assert_eq!(err["code"], "exclude_pattern_invalid", "got {err}");
+        assert_eq!(err["message"], "line 2 is not a gitignore pattern");
+        assert_eq!(
+            call(&main, "get_settings", serde_json::json!({}))["excludePatterns"],
+            "drafts/\n*.tmp"
+        );
+        let cleared = call(
+            &settings,
+            "set_exclude_patterns",
+            serde_json::json!({ "patterns": "" }),
+        );
+        assert_eq!(cleared["excludePatterns"], "");
 
         // No queue yet: the schedule is saved and read back, with no current state.
         let night = serde_json::json!({

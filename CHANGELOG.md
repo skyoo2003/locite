@@ -7,6 +7,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Changed
 
 - A file you move or rename inside your folders keeps its place in the index. Locite no longer reads, OCRs, and embeds it again, and Changes lists it as renamed instead of deleted and added. A renamed file's passages are embedded again under its new name once indexing is idle.
+- Settings > Folders no longer saves an exclude pattern that is not valid, such as one with an unclosed `{`. It says so and keeps the saved patterns. Before, such a line was saved and silently ignored.
 
 ## [0.1.8] - 2026-12-09
 
