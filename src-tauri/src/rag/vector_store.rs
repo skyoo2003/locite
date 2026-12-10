@@ -365,7 +365,8 @@ impl Db {
         Ok(rows)
     }
 
-    /// Plain mean of the doc's chunk vectors; `None` when it has none.
+    /// Mean of the doc's chunk vectors, scaled to unit length so cosine scores match chunk
+    /// scale (a zero mean stays zero); `None` when it has none.
     pub fn doc_vector(&self, doc: DocId) -> Result<Option<Vec<f32>>, RagError> {
         let blobs: Vec<Vec<u8>> = self.read(|c| {
             c.prepare(
@@ -375,7 +376,15 @@ impl Db {
             .query_map([doc.0], |r| r.get(0))?
             .collect()
         })?;
-        mean_vector(&blobs).map_err(|_| RagError::EmbeddingShape)
+        let mean = mean_vector(&blobs).map_err(|_| RagError::EmbeddingShape)?;
+        Ok(mean.map(|v| {
+            let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            if norm == 0.0 {
+                v
+            } else {
+                v.into_iter().map(|x| x / norm).collect()
+            }
+        }))
     }
 
     /// The chunk joined with up to `before` and `after` neighbors of its document (at most
@@ -1117,5 +1126,16 @@ mod tests {
             assert_eq!(doc_of(&db, top[0].0), d);
         }
         assert!(db.doc_vector(DocId(9999)).unwrap().is_none());
+    }
+
+    #[test]
+    fn doc_vector_has_unit_norm() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/f");
+        let d = doc(&db, f, "a.txt", "txt", 1);
+        upsert(&db, d, &["apple banana cherry", "engine piston crankshaft"]);
+        let v = db.doc_vector(d).unwrap().unwrap();
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-5, "norm {norm}");
     }
 }
