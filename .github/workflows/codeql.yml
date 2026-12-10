@@ -1,0 +1,55 @@
+name: CodeQL
+
+# Advanced setup, so a PR analyzes only the languages it touches. Repository default setup must stay
+# off: GitHub rejects advanced-setup results while it is on.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    # A PR picks languages by changed files (scripts/codeql-languages.sh). Push and schedule run all.
+    runs-on: ubuntu-latest
+    outputs:
+      languages: ${{ steps.diff.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      - id: diff
+        run: bash scripts/codeql-languages.sh ${{ github.event_name == 'pull_request' && format('{0} {1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }} | tee -a "$GITHUB_OUTPUT"
+
+  analyze:
+    # A skipped job counts as passed.
+    needs: changes
+    if: needs.changes.outputs.languages != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.changes.outputs.languages) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
