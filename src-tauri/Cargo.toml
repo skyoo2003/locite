@@ -96,3 +96,13 @@ opt-level = 3
 
 [profile.dev.package.salsa20]
 opt-level = 3
+
+[workspace]
+# Default members too, so cargo fmt, clippy, and test cover the patched crate.
+members = ["crates/i18n-config"]
+default-members = [".", "crates/i18n-config"]
+
+# age's i18n proc macros read their i18n.toml through i18n-config, whose releases parse it with the
+# unmaintained basic-toml (RUSTSEC-2026-0374). This in-repo stand-in parses it with toml (ADR-056).
+[patch.crates-io]
+i18n-config = { path = "crates/i18n-config" }

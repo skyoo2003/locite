@@ -1992,6 +1992,10 @@ On 2026-12-06 RustSec published RUSTSEC-2026-0649 and RUSTSEC-2026-0650 against 
 
 RUSTSEC-2026-0374 marks `basic-toml` unmaintained. It has been in the tree since v0.1.5, through `age` → `i18n-embed` / `i18n-embed-fl` → `i18n-embed-impl` → `i18n-config`, and it turned main's runs red (#155). No `Cargo.lock` update removes it: `age` 0.13.0, `i18n-embed-fl` 0.10.1, and `i18n-config` 0.4.8 are the latest releases, and `i18n-embed` is not an optional dependency of `age`, which already builds without default features. Only proc macros reach it, parsing `age`'s translation config at compile time, so it never runs in the app. `src-tauri/deny.toml` ignores the ID with that reason, like its other unmaintained transitive crates. Remove the entry once `i18n-config` moves to `toml`.
 
+### Amendment (2026-12-10, RUSTSEC-2026-0374 removed)
+
+`basic-toml` left `Cargo.lock`, and the `deny.toml` entry is gone (#172). Upstream moved `i18n-config` to `toml` (kellpossible/cargo-i18n#176), but no release has it, and a git pin would put unreleased code into official builds. Instead `src-tauri/crates/i18n-config` replaces the crate through `[patch.crates-io]`. It is a workspace member, licensed GPL-3.0-or-later, and makes no network requests. It has only what `i18n-embed-impl` and `i18n-embed-fl` call: `locate_crate_paths`, `CratePaths`, and `I18nConfig::from_file`, which reads `fallback_language`, `[fluent]`, and whether `[gettext]` is present. It parses with `toml` 1, which is already in the build graph, so no crate was added. Delete the crate and the patch once a release of `i18n-config` depends on `toml`.
+
 ## ADR-057. Files a scan does not read: cloud-only files, a skip table, and the dataset rule
 
 - Date: 2026-12-08
