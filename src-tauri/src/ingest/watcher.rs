@@ -829,6 +829,41 @@ mod tests {
         assert_eq!(e.found("apricot"), ["a.txt"]);
     }
 
+    /// A real move brings the root's own event first, so this drives the actor by hand.
+    #[test]
+    fn an_event_inside_an_unavailable_folder_brings_it_back() {
+        use notify_debouncer_full::notify::{Event, EventKind};
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Notes");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "the apricot harvest").unwrap();
+        // Registered without a watcher, so only the actor below can scan it.
+        let id = add_folder(&e.db, None, &root).unwrap().folder.id;
+        let root: Arc<Path> = root.canonicalize().unwrap().into();
+        e.db.set_folder_status(id, FolderStatus::Unavailable)
+            .unwrap();
+        let status = FolderStatus::Unavailable;
+        let mut actor = Actor {
+            db: e.db.clone(),
+            queue: e.queue.clone(),
+            debouncer: new_debouncer(DEBOUNCE, None, |_| {}).unwrap(),
+            folders: HashMap::from([(
+                id,
+                Folder {
+                    root: root.clone(),
+                    status,
+                },
+            )]),
+        };
+
+        let event = Event::new(EventKind::Any).add_path(root.join("a.txt"));
+        actor.on_events(&[DebouncedEvent::new(event, Instant::now())]);
+
+        assert_eq!(e.status(id), FolderStatus::Active);
+        wait_until("rescanned", || e.found("apricot") == ["a.txt"]);
+    }
+
     #[test]
     fn an_added_folder_says_how_many_files_it_will_index() {
         let (_db_dir, db) = temp_db();
