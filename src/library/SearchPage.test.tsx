@@ -129,6 +129,37 @@ it("removes one filter chip or all of them from the query", async () => {
 	});
 });
 
+it("reaches a filter chip with Tab and removes it with Enter", async () => {
+	const user = userEvent.setup();
+	render(<MainWindow />);
+	field().focus();
+	await user.keyboard("budget type:pdf after:2026-01");
+	const remove = await screen.findByRole(
+		"button",
+		{ name: "Remove filter After: 2026-01" },
+		{ timeout: 2000 },
+	);
+	for (let i = 0; i < 20 && document.activeElement !== remove; i++) await user.tab();
+	expect(document.activeElement).toBe(remove);
+	await user.keyboard("{Enter}");
+	expect(field()).toHaveProperty("value", "budget type:pdf");
+	await waitFor(
+		() =>
+			expect(calls("search").at(-1)).toEqual(
+				expect.objectContaining({ query: "budget type:pdf" }),
+			),
+		{ timeout: 2000 },
+	);
+	await waitFor(
+		() =>
+			expect(
+				screen.queryByRole("button", { name: "Remove filter After: 2026-01" }),
+			).toBeNull(),
+		{ timeout: 2000 },
+	);
+	expect(screen.getByRole("button", { name: "Remove filter Type: pdf" })).toBeTruthy();
+});
+
 it("invites adding a folder on first run, and only then", async () => {
 	const f = baseFixture();
 	f.folders = [];
