@@ -7500,7 +7500,7 @@ Used by:
   module-lattice 0.2.4
   p256 0.14.0
   p384 0.14.0
-  p521 0.14.0
+  p521 0.14.1
   pbkdf2 0.13.0
   poly1305 0.9.1
   primefield 0.14.0
