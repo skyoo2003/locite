@@ -470,20 +470,29 @@ impl Validator<'_> {
     }
 }
 
-/// Lowercase words, and the character pairs of Han, kana, and Hangul runs (Korean attaches
-/// particles and Japanese and Chinese have no spaces, so a word is not a unit there).
+/// Lowercase words, and the character pairs of Han, katakana, and Hangul runs (Korean attaches
+/// particles and Japanese and Chinese have no spaces, so a word is not a unit there). A run ends
+/// where the script changes, so no pair spans a particle ("期間は死後" gives no "は死").
+/// Hiragana runs are particles and endings and give nothing; a lone Han character is a word.
 fn terms(text: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     let mut word = String::new();
     let mut run: Vec<char> = Vec::new();
     for c in text.chars().flat_map(char::to_lowercase).chain([' ']) {
-        if is_cjk(c) {
-            run.push(c);
-        } else {
-            out.extend(run.windows(2).map(|p| p.iter().collect::<String>()));
+        let s = script(c);
+        if run.first().is_some_and(|&r| script(r) != s) {
+            match script(run[0]) {
+                Some(Script::Hiragana) => {}
+                Some(Script::Han) if run.len() == 1 => {
+                    out.insert(run[0].to_string());
+                }
+                _ => out.extend(run.windows(2).map(|p| p.iter().collect::<String>())),
+            }
             run.clear();
         }
-        if c.is_alphanumeric() && !is_cjk(c) {
+        if s.is_some() {
+            run.push(c);
+        } else if c.is_alphanumeric() {
             word.push(c);
         } else if !word.is_empty() {
             out.insert(std::mem::take(&mut word));
@@ -499,11 +508,26 @@ fn numbers(text: &str) -> HashSet<&str> {
         .collect()
 }
 
-fn is_cjk(c: char) -> bool {
-    matches!(c,
-        '\u{1100}'..='\u{11FF}' | '\u{3040}'..='\u{30FF}' | '\u{3130}'..='\u{318F}'
-        | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}'
-        | '\u{F900}'..='\u{FAFF}')
+#[derive(Clone, Copy, PartialEq)]
+enum Script {
+    Han,
+    Hiragana,
+    Katakana,
+    Hangul,
+}
+
+fn script(c: char) -> Option<Script> {
+    match c {
+        '\u{3040}'..='\u{309F}' => Some(Script::Hiragana),
+        '\u{30A0}'..='\u{30FF}' => Some(Script::Katakana),
+        '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7AF}' => {
+            Some(Script::Hangul)
+        }
+        '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' => {
+            Some(Script::Han)
+        }
+        _ => None,
+    }
 }
 
 /// "NOT_FOUND", or the model's looser spellings of it ("Not found.", "Not found, not found.").
@@ -1867,6 +1891,26 @@ mod tests {
             "보증금을 돌려받을 때까지 임차권이 유지됩니다 [1].",
         );
         assert_eq!(a.status, AnswerStatus::Ok);
+    }
+
+    #[test]
+    fn japanese_particles_and_endings_do_not_hide_a_supported_term() {
+        let sources = [source(10, "使用者は、有給休暇を五日与える。")];
+        for reply in ["有給休暇は五日です。[1]", "有給休暇は五日与えられた。[1]"]
+        {
+            let a = checked("有給休暇は何日か。漏れた日は", &sources, reply);
+            assert_eq!(a.status, AnswerStatus::Ok, "{reply:?}");
+        }
+        let a = checked(
+            "罪の時効",
+            &[source(10, "時効は五年とする。")],
+            "罪の時効は五年です。[1]",
+        );
+        assert_eq!(
+            a.status,
+            AnswerStatus::NotFound,
+            "a one-character word is still checked"
+        );
     }
 
     fn source(id: i64, text: &str) -> Source {
