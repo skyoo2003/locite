@@ -19,6 +19,8 @@
 //! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
 //! answers, cites a relevant file, or refuses, with latency. `--seed <n>` samples the answers
 //! from another seed, to see how much of a difference between two runs is the sampling.
+//! `--neighbors` widens each answer source with the chunks before and after it in its document,
+//! to test how the model cites longer sources (ADR-060).
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -39,7 +41,7 @@ use locite_lib::rag::hybrid::{
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
-use locite_lib::storage::db::Db;
+use locite_lib::storage::db::{ChunkId, Db};
 use locite_lib::storage::keychain::DbKey;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
@@ -106,6 +108,7 @@ struct Args {
     baseline: Option<PathBuf>,
     answer: bool,
     seed: Option<u32>,
+    neighbors: bool,
     renamed: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
@@ -135,7 +138,7 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--renamed] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--neighbors] [--renamed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -144,6 +147,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         baseline: None,
         answer: false,
         seed: None,
+        neighbors: false,
         renamed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("evals/corpus")],
@@ -186,6 +190,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--baseline" => a.baseline = Some(value()?.into()),
             "--answer" => a.answer = true,
             "--seed" => a.seed = Some(value()?.parse()?),
+            "--neighbors" => a.neighbors = true,
             "--renamed" => a.renamed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
@@ -578,7 +583,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         saved.modes.insert(name, per_query);
     }
     if args.answer {
-        answer_eval(&db, &embedder, args.rerank.first(), &queries, args.seed)?;
+        answer_eval(
+            &db,
+            &embedder,
+            args.rerank.first(),
+            &queries,
+            args.seed,
+            args.neighbors,
+        )?;
     }
     if let Some(p) = &args.save {
         std::fs::write(p, serde_json::to_string_pretty(&saved)? + "\n")?;
@@ -648,6 +660,50 @@ impl Llm for Recorded<'_> {
     }
 }
 
+/// Each source's text with the chunk before and after it in the same document. Chunk ids run in
+/// document order in the eval's fresh DB.
+fn widen(db: &Db, sources: &mut [synthesizer::Source]) -> Result<(), Box<dyn Error>> {
+    for s in sources {
+        let id = s.chunk_id.0;
+        let near = db.chunk_details(&[ChunkId(id - 1), ChunkId(id), ChunkId(id + 1)])?;
+        let doc = near.get(&s.chunk_id).map(|d| d.doc_id);
+        let text = |i: i64| {
+            near.get(&ChunkId(i))
+                .filter(|d| Some(d.doc_id) == doc)
+                .map_or("", |d| d.text.as_str())
+        };
+        s.text = [text(id - 1), &s.text, text(id + 1)]
+            .iter()
+            .filter(|t| !t.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    Ok(())
+}
+
+/// How many of a raw reply's sentences carry a citation mark, of how many, NOT_FOUND left out.
+fn cited_sentences(raw: &str) -> (usize, usize) {
+    let mut start = 0;
+    let (mut cited, mut all) = (0, 0);
+    for end in synthesizer::sentence_ends(raw)
+        .into_iter()
+        .chain([raw.len()])
+    {
+        let s = raw[start..end].trim();
+        start = end;
+        if s.is_empty() || s.contains("NOT_FOUND") {
+            continue;
+        }
+        all += 1;
+        let mark = s
+            .match_indices('[')
+            .any(|(i, _)| s[i + 1..].starts_with(|c: char| c.is_ascii_digit()));
+        cited += usize::from(mark);
+    }
+    (cited, all)
+}
+
 /// Asks the answer model every query over the app's search and prints how it did. "Cites a
 /// relevant file" is a proxy for a correct answer: the eval knows which files answer a query,
 /// not what the answer says.
@@ -657,6 +713,7 @@ fn answer_eval(
     rerank: Option<&Rerank>,
     queries: &[Query],
     seed: Option<u32>,
+    neighbors: bool,
 ) -> Result<(), Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
     let service = SearchService::new(embedder.clone(), Box::new(NoopReranker));
@@ -677,6 +734,7 @@ fn answer_eval(
     let (mut refused_none, mut answered_none, mut answered_weak_none) = (0, Vec::new(), Vec::new());
     let mut weak = Vec::new();
     let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
+    let (mut raw_cited, mut raw_sentences) = (0, 0);
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s) = (Vec::new(), Vec::new());
     let verbose = std::env::var_os("EVAL_ANSWERS").is_some();
@@ -697,7 +755,10 @@ fn answer_eval(
             &SearchFilter::default(),
             LIMIT,
         )?;
-        let sources = synthesizer::sources(db, &r.hits)?;
+        let mut sources = synthesizer::sources(db, &r.hits)?;
+        if neighbors {
+            widen(db, &mut sources)?;
+        }
         let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
         let evidence = EvidenceLevel::of(&q.query, &r.hits, r.reranked, &texts);
         let rec = Recorded {
@@ -716,6 +777,9 @@ fn answer_eval(
         }
         let total = t.elapsed();
         let raw = rec.raw.into_inner().unwrap();
+        let (c, n) = cited_sentences(&raw);
+        raw_cited += c;
+        raw_sentences += n;
         replies.insert(q.id.clone(), raw.clone());
         if let Some(ft) = rec.first_token.into_inner().unwrap() {
             token_ms.push(ft);
@@ -782,6 +846,11 @@ fn answer_eval(
     println!(
         "answerable (n={answerable}): answered {ok}, cites a relevant file {relevant_cited}, \
          NotFound {not_found}, gated {gated}"
+    );
+    // Absolute rule 7 drops every uncited sentence, so this caps what an answer can keep.
+    println!(
+        "reply sentences with a citation: {raw_cited} of {raw_sentences} ({:.0}%)",
+        100.0 * raw_cited as f64 / raw_sentences.max(1) as f64
     );
     println!(
         "citations: {relevant_citations} of {citations} point to a relevant file; \
