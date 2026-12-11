@@ -25,39 +25,62 @@
 		<ul>
 			<li><a href="#features">{{t.nav_features}}</a></li>
 			<li><a href="#privacy">{{t.nav_privacy}}</a></li>
-			<li><a href="#verify">{{t.nav_verify}}</a></li>
 			<li><a href="#roadmap">{{t.nav_roadmap}}</a></li>
 			<li><a href="#faq">{{t.nav_faq}}</a></li>
 			<li><a href="{{REPO_URL}}">{{t.nav_source}}</a></li>
 		</ul>
 {{LANG_MENU}}
+		<a class="button primary nav-cta" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
 	</nav>
 </header>
 
 <main id="main">
-	<section class="hero" aria-labelledby="hero-title">
+	<section class="hero band" aria-labelledby="hero-title">
 		<div class="hero-text">
 			<a class="eyebrow" href="{{REPO_URL}}">{{t.eyebrow}}</a>
-			<h1 id="hero-title">{{t.hero_title}}</h1>
+			<h1 id="hero-title">{{t.hero_title}} <span class="grad">{{t.hero_title_em}}</span></h1>
 			<p class="lede">{{t.hero_lede}}</p>
 			<div class="actions">
-				<a class="button primary" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
+				<a class="button primary arrow" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
 				<a class="button" href="{{REPO_URL}}">{{t.view_source}}</a>
 			</div>
 			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask {{OWNER}}/tap/{{APP_SLUG}}</code></p>
 			<p class="fine">{{t.hero_fine}}</p>
 		</div>
-		<figure class="demo">
-			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="{{t.demo_label}}">
-				<source src="{{ROOT}}assets/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
-				<source src="{{ROOT}}assets/demo-light.mp4" type="video/mp4">
-			</video>
-			<picture class="demo-still">
-				<source srcset="{{ROOT}}assets/screens/quick-search-preview-dark.webp" media="(prefers-color-scheme: dark)">
-				<img src="{{ROOT}}assets/screens/quick-search-preview-light.webp" width="1360" height="1010" loading="lazy" alt="{{t.demo_still_alt}}">
-			</picture>
-			<figcaption>{{t.demo_caption}}</figcaption>
-		</figure>
+		<div class="chat" role="group" aria-label="{{t.ask_label}}">
+			<div class="chat-head">
+				<span class="avatar lg" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
+				<p><strong>{{APP_NAME}}</strong> <span class="status">{{t.airgap_on}}</span></p>
+			</div>
+			<div class="chat-body">
+				<p class="bubble me"><span class="sr">{{t.question_sr}}</span> {{t.ask_q}}</p>
+				<div class="bot-row">
+					<span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
+					<div class="bubble bot">
+						<span class="sr">{{t.answer_sr}}</span>
+						<span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>
+						<p class="s1">{{t.ask_a1}} <span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip2}}</span></p>
+						<p class="s2">{{t.ask_a2}} <span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip2}}</span></p>
+					</div>
+				</div>
+			</div>
+			<div class="chat-input" aria-hidden="true">
+				<span class="field">{{t.ask_placeholder}}</span>
+				<span class="send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+			</div>
+		</div>
+	</section>
+
+	<section class="formats" aria-labelledby="formats-title">
+		<h2 id="formats-title">{{t.formats_title}}</h2>
+		<ul class="tiles">
+			<li><span class="badge pdf" aria-hidden="true">PDF</span>PDF</li>
+			<li><span class="badge doc" aria-hidden="true">DOC</span>DOCX</li>
+			<li><span class="badge md" aria-hidden="true">MD</span>Markdown</li>
+			<li><span class="badge txt" aria-hidden="true">TXT</span>TXT</li>
+			<li><span class="badge png" aria-hidden="true">PNG</span>PNG</li>
+			<li><span class="badge jpg" aria-hidden="true">JPG</span>JPEG</li>
+		</ul>
 	</section>
 
 	<section class="stats" aria-label="{{t.stats_label}}">
@@ -70,7 +93,7 @@
 		<p class="fine">{{t.stats_fine}}</p>
 	</section>
 
-	<section id="how" aria-labelledby="how-title">
+	<section id="how" class="band" aria-labelledby="how-title">
 		<h2 id="how-title">{{t.how_title}}</h2>
 		<ol class="steps">
 			<li><h3>{{t.step1_title}}</h3><p>{{t.step1}}</p></li>
@@ -82,18 +105,68 @@
 
 	<section id="features" aria-labelledby="features-title">
 		<h2 id="features-title">{{t.features_title}}</h2>
-		<ul class="cards three">
-			<li class="card"><h3>{{t.f_index_title}}</h3><p>{{t.f_index}}</p></li>
-			<li class="card"><h3>{{t.f_hybrid_title}}</h3><p>{{t.f_hybrid}}</p></li>
-			<li class="card"><h3>{{t.f_quick_title}}</h3><p>{{t.f_quick}}</p></li>
-			<li class="card"><h3>{{t.f_ops_title}}</h3><p>{{t.f_ops}}</p></li>
-			<li class="card"><h3>{{t.f_bg_title}}</h3><p>{{t.f_bg}}</p></li>
-			<li class="card"><h3>{{t.f_offline_title}}</h3><p>{{t.f_offline}}</p></li>
-		</ul>
-	</section>
-
-	<section id="keyboard" aria-labelledby="keyboard-title">
-		<h2 id="keyboard-title">{{t.keyboard_title}}</h2>
+		<h3 class="sub" id="citations">{{t.citations_title}}</h3>
+		<p class="section-lede">{{t.citations_lede}}</p>
+		<div class="split">
+			<div class="mock" role="group" aria-label="{{t.mock_label}}">
+				<p class="mock-bar"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="sr">{{t.query_sr}}</span> <span class="q">{{t.mock_query}}</span></p>
+				<div class="mock-body">
+				<ul class="chips">
+					<li><span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip1}}</span></li>
+					<li><span class="chip"><span class="chip-n">[2]</span> {{t.mock_chip2}}</span></li>
+				</ul>
+				<blockquote class="excerpt">{{t.mock_excerpt}}</blockquote>
+				<p class="meta">{{t.mock_meta}}</p>
+				</div>
+			</div>
+			<div class="mock not-found" role="note" aria-label="{{t.nf_label}}">
+				<div class="chat-body">
+					<p class="bubble me"><span class="sr">{{t.question_sr}}</span> {{t.nf_question}}</p>
+					<div class="bot-row">
+						<span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
+						<div class="bubble bot">
+							<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> {{t.nf_title}}</p>
+							<p class="meta">{{t.nf_meta}}</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<p class="fine">{{t.citations_fine}} {{t.shots_note}}</p>
+		<figure class="app-shot">
+			<div class="win lib" role="img" aria-label="{{t.lib_label}}">
+				<div class="side">
+					<p class="lights" aria-hidden="true"><i></i><i></i><i></i></p>
+					<p class="nav on"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>{{t.nav_search_ui}}</p>
+					<p class="nav"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>{{t.nav_ask_ui}}</p>
+					<p class="nav"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>{{t.nav_compare_ui}}</p>
+					<p class="nav"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>{{t.nav_changes_ui}}</p>
+					<p class="grp">{{t.ui_folders}}</p>
+					<p class="nav"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>{{t.fold_work}}<span class="n">15</span></p>
+					<p class="nav"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>{{t.fold_research}}<span class="n">8</span></p>
+					<p class="nav"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>{{t.fold_receipts}}<span class="n">4</span></p>
+				</div>
+				<div class="main">
+					<div class="lib-bar"><span class="field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>{{t.qs_query}}</span><span class="ag"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>{{t.airgap_on}}</span></div>
+					<div class="lib-cols">
+					<ul class="hits">
+						<li class="sel"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r1_name}}</span><span class="h-date">{{t.r1_date}}</span><span class="h-snip">{{t.r1_snip}}</span></li>
+						<li><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r2_name}}</span><span class="h-date">{{t.r2_date}}</span><span class="h-snip">{{t.r2_snip}}</span></li>
+						<li><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r3_name}}</span><span class="h-date">{{t.r3_date}}</span><span class="h-snip">{{t.r3_snip}}</span></li>
+						<li><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r4_name}}</span><span class="h-date">{{t.r4_date}}</span><span class="h-snip">{{t.r4_snip}}</span></li>
+					</ul>
+					<div class="pv">
+						<p class="pv-name">{{t.r1_name}}</p>
+						<p class="pv-meta">{{t.prev_meta}}</p>
+						<span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip2}}</span>
+						<p class="pv-acts"><span class="act primary">{{t.act_open}}</span><span class="act">{{t.act_finder}}</span><span class="act">{{t.act_copy}}</span></p>
+						<p class="pv-text">{{t.prev_text}}</p>
+					</div>
+					</div>
+				</div>
+			</div>
+		</figure>
+		<h3 class="sub" id="quick-search">{{t.keyboard_title}}</h3>
 		<p class="section-lede">{{t.keyboard_lede}}</p>
 		<div class="split">
 			<div>
@@ -110,24 +183,64 @@
 				</table>
 			</div>
 			<figure class="term">
+				<p class="term-bar" aria-hidden="true"><i></i><i></i><i></i></p>
 				<pre><code><span class="ln q"><span class="prompt" aria-hidden="true">›</span> <span class="op">"</span>{{t.term_phrase}}<span class="op">"</span> <span class="op">ext:</span>pdf <span class="op">folder:</span>{{t.term_folder}} <span class="op">after:</span>2025-01</span><span class="ln"><span class="dim">[1]</span> {{t.term_hit1}}</span><span class="ln ex"><span class="dim">…</span>{{t.term_hit1_excerpt}}</span><span class="ln"><span class="dim">[2]</span> {{t.term_hit2}}</span><span class="ln ex"><span class="dim">…</span>{{t.term_hit2_excerpt}}</span></code></pre>
 				<figcaption>{{t.term_caption}}</figcaption>
 			</figure>
 		</div>
+		<figure class="app-shot">
+			<div class="win qs" role="img" aria-label="{{t.qs_label}}">
+				<div class="qs-bar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="q">{{t.qs_query}}</span><span class="ag"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>{{t.airgap_on}}</span></div>
+				<div class="qs-cols">
+					<div class="list">
+						<p class="grp">{{t.ui_top}}</p>
+						<ul class="hits">
+						<li class="sel"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r1_name}}</span><span class="h-date">{{t.r1_date}}</span><span class="h-snip">{{t.r1_snip}}</span></li>
+						<li><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r2_name}}</span><span class="h-date">{{t.r2_date}}</span><span class="h-snip">{{t.r2_snip}}</span></li>
+						<li><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r3_name}}</span><span class="h-date">{{t.r3_date}}</span><span class="h-snip">{{t.r3_snip}}</span></li>
+						<li><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="h-name">{{t.r4_name}}</span><span class="h-date">{{t.r4_date}}</span><span class="h-snip">{{t.r4_snip}}</span></li>
+						</ul>
+					</div>
+					<div class="pv">
+						<p class="pv-name">{{t.r1_name}}</p>
+						<p class="pv-meta">{{t.prev_meta}}</p>
+						<span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip2}}</span>
+						<p class="pv-acts"><span class="act primary">{{t.act_open}}</span><span class="act">{{t.act_finder}}</span><span class="act">{{t.act_copy}}</span></p>
+						<p class="pv-text">{{t.prev_text}}</p>
+					</div>
+				</div>
+			</div>
+			<figcaption>{{t.demo_caption}}</figcaption>
+		</figure>
+		<h3 class="sub">{{t.features_more}}</h3>
+		<ul class="cards three">
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span><h3>{{t.f_viewer_title}}</h3><p>{{t.f_viewer}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></span><h3>{{t.f_compare_title}}</h3><p>{{t.f_compare}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><h3>{{t.f_related_title}}</h3><p>{{t.f_related}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a17 17 0 0 1-3 3.8M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span><h3>{{t.f_pii_title}}</h3><p>{{t.f_pii}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></span><h3><code>.{{PACK_EXT}}</code></h3><p>{{t.f_pack}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><h3>{{t.f_index_title}}</h3><p>{{t.f_index}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span><h3>{{t.f_hybrid_title}}</h3><p>{{t.f_hybrid}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></svg></span><h3>{{t.f_bg_title}}</h3><p>{{t.f_bg}}</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 4.2-2.7M10.7 5.1A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 5.2-2.7M16.8 10.7A10 10 0 0 1 19 12.5M8.5 16a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"/></svg></span><h3>{{t.f_offline_title}}</h3><p>{{t.f_offline}}</p></li>
+		</ul>
 	</section>
 
-	<section id="privacy" aria-labelledby="privacy-title">
+	<section id="privacy" class="band" aria-labelledby="privacy-title">
 		<h2 id="privacy-title">{{t.privacy_title}}</h2>
 		<div class="cards three">
 			<article class="card">
+				<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="11" rx="2"/><path d="M2 20h20"/></svg></span>
 				<h3>{{t.priv_device_title}}</h3>
 				<p>{{t.priv_device}}</p>
 			</article>
 			<article class="card">
+				<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
 				<h3>{{t.priv_db_title}}</h3>
 				<p>{{t.priv_db}}</p>
 			</article>
 			<article class="card">
+				<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
 				<h3>{{t.priv_airgap_title}}</h3>
 				<p>{{t.priv_airgap}}</p>
 			</article>
@@ -142,15 +255,25 @@
 				</ol>
 				<p>{{t.no_telemetry}}</p>
 			</div>
-			<picture>
-				<source srcset="{{ROOT}}assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
-				<img src="{{ROOT}}assets/screens/settings-privacy-light.webp" width="1360" height="460" loading="lazy" decoding="async" alt="{{t.privacy_shot_alt}}">
-			</picture>
+			<div class="win settings" role="img" aria-label="{{t.privacy_shot_alt}}">
+				<p class="set-title"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>{{t.set_privacy}}</p>
+				<div class="set-tabs">
+					<span class="tab"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>{{t.set_general}}</span>
+					<span class="tab"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>{{t.set_folders}}</span>
+					<span class="tab"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>{{t.set_models}}</span>
+					<span class="tab on"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>{{t.set_privacy}}</span>
+					<span class="tab"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>{{t.set_shortcuts}}</span>
+				</div>
+				<div class="set-body">
+					<p class="set-h">{{t.set_privacy}}</p>
+					<div class="set-group">
+						<div class="set-row"><p><b>{{t.set_airgap}}</b><span>{{t.set_airgap_on}}</span><span>{{t.set_verify}}</span></p><span class="toggle"></span></div>
+						<div class="set-row"><p><b>{{t.set_pii}}</b><span>{{t.set_pii_note}}</span></p><span class="toggle"></span></div>
+					</div>
+				</div>
+			</div>
 		</div>
-	</section>
-
-	<section id="verify" aria-labelledby="verify-title">
-		<h2 id="verify-title">{{t.verify_title}}</h2>
+		<h3 class="sub" id="verify">{{t.verify_title}}</h3>
 		<p class="section-lede">{{t.verify_lede}}</p>
 		<div class="cards two">
 			<article class="card">
@@ -173,46 +296,19 @@
 		<p class="note">{{t.verify_note}}</p>
 	</section>
 
-	<section id="citations" aria-labelledby="citations-title">
-		<h2 id="citations-title">{{t.citations_title}}</h2>
-		<p class="section-lede">{{t.citations_lede}}</p>
-		<div class="split">
-			<div class="mock" aria-label="{{t.mock_label}}">
-				<p class="mock-query"><span class="sr">{{t.query_sr}}</span> {{t.mock_query}}</p>
-				<ul class="chips">
-					<li><span class="chip"><span class="chip-n">[1]</span> {{t.mock_chip1}}</span></li>
-					<li><span class="chip"><span class="chip-n">[2]</span> {{t.mock_chip2}}</span></li>
-				</ul>
-				<blockquote class="excerpt">{{t.mock_excerpt}}</blockquote>
-				<p class="meta">{{t.mock_meta}}</p>
-			</div>
-			<div class="mock not-found" role="note" aria-label="{{t.nf_label}}">
-				<p class="mock-query"><span class="sr">{{t.question_sr}}</span> {{t.nf_question}}</p>
-				<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> {{t.nf_title}}</p>
-				<p class="meta">{{t.nf_meta}}</p>
-			</div>
-		</div>
-		<p class="fine">{{t.citations_fine}}</p>
-		<picture>
-			<source srcset="{{ROOT}}assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
-			<img class="shot" src="{{ROOT}}assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="{{t.main_shot_alt}}">
-		</picture>
-		<p class="fine">{{t.bench_fine}}</p>
-	</section>
-
 	<section id="roadmap" aria-labelledby="roadmap-title">
 		<h2 id="roadmap-title">{{t.roadmap_title}}</h2>
 		<p class="section-lede">{{t.roadmap_lede}}</p>
 		<ul class="cards four">
-			<li class="card"><h3>{{t.r_qa_title}}</h3><p>{{t.r_qa}}</p></li>
-			<li class="card"><h3>{{t.r_compare_title}}</h3><p>{{t.r_compare}}</p></li>
-			<li class="card"><h3>{{t.r_pii_title}}</h3><p>{{t.r_pii}}</p></li>
-			<li class="card"><h3><code>.{{PACK_EXT}}</code></h3><p>{{t.r_pack}}</p></li>
+			<li class="card"><h3>{{t.r_ask_title}}</h3><p>{{t.r_ask}}</p></li>
+			<li class="card"><h3>{{t.r_followup_title}}</h3><p>{{t.r_followup}}</p></li>
+			<li class="card"><h3>{{t.r_stream_title}}</h3><p>{{t.r_stream}}</p></li>
+			<li class="card"><h3>{{t.r_notarize_title}}</h3><p>{{t.r_notarize}}</p></li>
 		</ul>
 		<p>{{t.roadmap_ideas}}</p>
 	</section>
 
-	<section id="sponsor" aria-labelledby="sponsor-title">
+	<section id="sponsor" class="band" aria-labelledby="sponsor-title">
 		<h2 id="sponsor-title">{{t.sponsor_title}}</h2>
 		<p class="principle">{{t.sponsor_principle}}</p>
 		<p class="section-lede">{{t.sponsor_lede}}</p>
@@ -232,6 +328,10 @@
 
 	<section id="faq" aria-labelledby="faq-title">
 		<h2 id="faq-title">{{t.faq_title}}</h2>
+		<details>
+			<summary>{{t.faq_install_q}}</summary>
+			<p>{{t.faq_install_a}}</p>
+		</details>
 		<details>
 			<summary>{{t.faq_free_q}}</summary>
 			<p>{{t.faq_free_a}}</p>
@@ -257,7 +357,7 @@
 	<section class="closing" aria-labelledby="closing-title">
 		<h2 id="closing-title">{{t.closing_title}}</h2>
 		<div class="actions">
-			<a class="button primary" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
+			<a class="button primary arrow" href="{{REPO_URL}}/releases/latest">{{t.download}}</a>
 			<a class="button" href="{{REPO_URL}}/blob/main/docs/airgap-verification.md">{{t.closing_verify}}</a>
 		</div>
 		<p class="install"><span class="label">Homebrew</span> <code>brew install --cask {{OWNER}}/tap/{{APP_SLUG}}</code></p>

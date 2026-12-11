@@ -26,7 +26,7 @@ The build fails on an unknown placeholder, any `<script>`, or any image, video, 
 
 ## Media
 
-Screenshots (`assets/screens/*.png`) come from the UI harness (`pnpm ui:snap`). The demo video is the quick-search recording from `pnpm ui:demo`. After either changes, regenerate the committed WebP and MP4 files:
+Screenshots (`assets/screens/*.png`) come from the UI harness (`pnpm ui:snap`). The demo video is the quick-search recording from `pnpm ui:demo`. Until the app adopts the site's design (#205), the landing page shows HTML mockups of that design (`.chat` and `.win` in `site.css`) instead of these files. The README hero still uses `main-search-results-*.png`. After either changes, regenerate the committed WebP and MP4 files:
 
 ```sh
 pnpm ui:demo light en && pnpm ui:demo dark en
