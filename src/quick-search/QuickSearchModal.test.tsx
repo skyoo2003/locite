@@ -598,3 +598,24 @@ it("⌘C, ⇧⌘C, and Copy take the shown answer instead of the selected card",
 	expect(calls("commit_copy").at(-1)).toEqual(commit(source));
 	expect(document.activeElement).toBe(screen.getByRole("combobox"));
 });
+
+it("the preview's buttons reveal and copy while the field keeps focus", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	const field = screen.getByRole("combobox");
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{ArrowRight}");
+	await screen.findByRole("complementary", { name: "Preview" });
+
+	await user.click(screen.getByRole("button", { name: "Show in Finder" }));
+	await waitFor(() =>
+		expect(calls("open_source")).toEqual([
+			expect.objectContaining({ mode: "reveal" }),
+		]),
+	);
+	expect(field).toHaveProperty("ownerDocument.activeElement", field);
+
+	await user.click(screen.getByRole("button", { name: "Copy Citation" }));
+	expect(await screen.findByRole("group", { name: "Copy" })).toBeDefined();
+});

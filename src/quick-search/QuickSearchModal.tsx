@@ -510,12 +510,7 @@ export function QuickSearchModal() {
 			return;
 		}
 		const cmd = keyCommand(
-			{
-				key: e.key,
-				metaKey: e.metaKey,
-				shiftKey: e.shiftKey,
-				altKey: e.altKey,
-			},
+			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey },
 			textSelected,
 		);
 		if (cmd === "close") return palette ? undefined : hide();
@@ -766,6 +761,8 @@ export function QuickSearchModal() {
 										copyChoice={copyChoice}
 										onCopy={(context) => copyHit(current, context)}
 										onOpen={() => void act("open", current)}
+										onReveal={() => void act("reveal", current)}
+										onCopyCitation={() => setCopyChoice(true)}
 									/>
 								) : null
 							}

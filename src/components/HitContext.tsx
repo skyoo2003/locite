@@ -134,7 +134,7 @@ export function HitContext({
 							// biome-ignore lint/suspicious/noArrayIndexKey: pieces have no identity but their order
 							key={i}
 							ref={ref}
-							className={p.hit ? undefined : "hit-context-near"}
+							className={p.hit ? "hit-context-hit" : "hit-context-near"}
 						>
 							{marked(p.text)}
 						</span>

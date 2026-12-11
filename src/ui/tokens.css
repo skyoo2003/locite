@@ -131,9 +131,9 @@
 	--quick-input-height: 56px;
 	--quick-max-height: 520px;
 	--quick-footer-height: 24px;
-	/* A search hit: a 16px title line and two 14px snippet lines, fixed so arriving results never
-	 * shift the rows around them. */
-	--hit-height: calc(52px * var(--text-scale));
+	/* A search hit: a 16px title line and two 14px snippet lines in a rounded row, fixed so arriving
+	 * results never shift the rows around them. */
+	--hit-height: calc(60px * var(--text-scale));
 	--result-list-width: 360px;
 	--delay-skeleton: 150ms;
 	/* Soft shadows: --shadow-soft for cards and small floating surfaces (menus, popovers, tooltips),

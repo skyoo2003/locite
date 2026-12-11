@@ -207,11 +207,11 @@
 	flex: 1;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: var(--space-4);
+	gap: var(--space-8);
 	min-width: 0;
 	min-height: calc(var(--hit-height) * 6);
 	max-height: calc(var(--hit-height) * 8 + var(--space-8));
-	padding: var(--space-12) var(--space-16);
+	padding: var(--space-16) var(--space-20);
 	border-left: 1px solid var(--border-subtle);
 }
 /* The conversation leads; the results it cites stay below, shorter. */
@@ -220,6 +220,16 @@
 }
 .quick[data-ask] .quick-preview {
 	min-height: 0;
+}
+.quick-preview-name {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+.quick-preview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-8);
+	margin-block: var(--space-4);
 }
 .quick-preview .source-chip {
 	max-width: 100%;
@@ -240,6 +250,10 @@
 }
 .hit-context-near {
 	color: var(--fg-secondary);
+}
+/* The cited passage stands out from the context around it. */
+.hit-context-hit {
+	font-weight: var(--text-headline-weight);
 }
 .quick-preview mark {
 	background: var(--highlight-mark);

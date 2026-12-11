@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { Copy, ExternalLink, FolderSearch } from "lucide-react";
+import type { MouseEvent } from "react";
 import { t } from "../lib/i18n";
 import type { SearchHit } from "../ipc/SearchHit";
+import { Button } from "../ui/Button";
 import { SourceChip } from "../ui/SourceChip";
+import { Text } from "../ui/Text";
 import { HitContext } from "../components/HitContext";
 import { hitDate, hitPlace } from "../components/SearchResultCard";
 import { KeyboardShortcut } from "../ui/KeyboardShortcut";
@@ -19,9 +23,15 @@ type Props = {
 	/** `context`: chunks on each side to include, 0 for the passage alone. */
 	onCopy(context: number): void;
 	onOpen(): void;
+	onReveal(): void;
+	/** As ⌘C: offers the passage alone or with the expanded text. */
+	onCopyCitation(): void;
 };
 
-/** The selected hit's chip, folder and date, and its text in context. */
+// The search field keeps focus and its keys; the buttons are for the pointer.
+const keepFocus = (e: MouseEvent) => e.preventDefault();
+
+/** The selected hit's name, folder and date, chip, actions, and its text in context. */
 export function QuickPreview({
 	hit,
 	index,
@@ -30,10 +40,20 @@ export function QuickPreview({
 	copyChoice,
 	onCopy,
 	onOpen,
+	onReveal,
+	onCopyCitation,
 }: Props) {
 	const date = hitDate(hit);
 	return (
 		<aside className="quick-preview" aria-label={t("quick.preview")}>
+			<div className="quick-preview-name">
+				<Text variant="title3" as="h2">
+					{hit.fileName}
+				</Text>
+			</div>
+			<div className="quick-preview-meta">
+				{date ? `${hit.folderLabel} · ${date}` : hit.folderLabel}
+			</div>
 			<SourceChip
 				index={index}
 				label={hit.fileName}
@@ -41,8 +61,39 @@ export function QuickPreview({
 				onOpen={onOpen}
 				tabIndex={-1}
 			/>
-			<div className="quick-preview-meta">
-				{date ? `${hit.folderLabel} · ${date}` : hit.folderLabel}
+			<div
+				className="quick-preview-actions"
+				role="toolbar"
+				aria-label={t("detail.actions")}
+			>
+				<Button
+					size="small"
+					variant="primary"
+					icon={ExternalLink}
+					tabIndex={-1}
+					onMouseDown={keepFocus}
+					onClick={onOpen}
+				>
+					{t("search.keys.open")}
+				</Button>
+				<Button
+					size="small"
+					icon={FolderSearch}
+					tabIndex={-1}
+					onMouseDown={keepFocus}
+					onClick={onReveal}
+				>
+					{t("search.keys.reveal")}
+				</Button>
+				<Button
+					size="small"
+					icon={Copy}
+					tabIndex={-1}
+					onMouseDown={keepFocus}
+					onClick={onCopyCitation}
+				>
+					{t("search.keys.copy")}
+				</Button>
 			</div>
 			<HitContext
 				hit={hit}

@@ -6,9 +6,13 @@
 	grid-template-rows: 16px 28px;
 	column-gap: var(--space-8);
 	height: var(--hit-height);
-	padding: var(--space-4) var(--space-8);
-	border-radius: var(--radius-control);
+	padding: var(--space-8) var(--space-12);
+	border-radius: var(--radius-card);
 	color: var(--fg-primary);
+}
+
+.hit + .hit {
+	margin-top: var(--space-4);
 }
 
 .hit-icon {
@@ -37,7 +41,7 @@
 	text-overflow: ellipsis;
 }
 
-.hit-name b {
+.hit-name {
 	font-weight: var(--text-headline-weight);
 }
 
