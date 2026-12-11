@@ -81,7 +81,7 @@
 	min-width: 0;
 }
 :where(.chat-input) :where(.field-box) {
-	height: 36px;
+	height: calc(36px * var(--text-scale));
 	padding: 0 var(--space-12);
 	background: var(--bg-window);
 }
@@ -89,8 +89,8 @@
 	display: grid;
 	flex: none;
 	place-items: center;
-	width: 36px;
-	height: 36px;
+	width: calc(36px * var(--text-scale));
+	height: calc(36px * var(--text-scale));
 	padding: 0;
 	border: 0;
 	border-radius: var(--radius-control);

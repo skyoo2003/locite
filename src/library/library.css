@@ -75,7 +75,7 @@
 .library-search-field.searchfield {
 	width: min(420px, 40vw);
 	max-width: 100%;
-	height: 32px;
+	height: calc(32px * var(--text-scale));
 	padding: 0 var(--space-8) 0 var(--space-12);
 	gap: var(--space-8);
 }

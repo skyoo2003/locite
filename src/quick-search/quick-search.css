@@ -75,7 +75,7 @@
 	border-top: 1px solid var(--border-subtle);
 }
 .quick[data-ask] .quick-field.searchfield {
-	height: 40px;
+	height: calc(40px * var(--text-scale));
 	padding: 0 var(--space-12);
 	border: 1px solid var(--border-subtle);
 	border-radius: var(--radius-control);
@@ -90,8 +90,8 @@
 	line-height: var(--text-title3-line);
 }
 .quick[data-ask] .chat-input-send {
-	width: 40px;
-	height: 40px;
+	width: calc(40px * var(--text-scale));
+	height: calc(40px * var(--text-scale));
 }
 
 /* Body: tips, a one-line state, or the results with an optional preview. */
@@ -104,6 +104,10 @@
 }
 .quick-body:empty {
 	display: none;
+}
+/* In Q&A the body is on top, under the panel's own edge, and the chat header draws the line. */
+.quick[data-ask] .quick-body {
+	border-top: 0;
 }
 
 .quick-banner {

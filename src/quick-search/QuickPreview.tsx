@@ -61,9 +61,10 @@ export function QuickPreview({
 				onOpen={onOpen}
 				tabIndex={-1}
 			/>
+			{/* biome-ignore lint/a11y/useSemanticElements: a few buttons, not a form */}
 			<div
 				className="quick-preview-actions"
-				role="toolbar"
+				role="group"
 				aria-label={t("detail.actions")}
 			>
 				<Button
