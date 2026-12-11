@@ -27,6 +27,8 @@ pub const RESULTS_EVENT: &str = "answer://results";
 pub const MAX_SOURCES: usize = 6;
 /// Tokens of the numbered source block, counted with the LLM's tokenizer.
 pub const SOURCE_TOKENS: usize = 3000;
+/// Tokens of source sentences an answer keeps after [`trim`] (ADR-062).
+pub const ANSWER_TOKENS: usize = 1500;
 pub const MAX_ANSWER_TOKENS: usize = 400;
 const TEMPERATURE: f32 = 0.1;
 const SEED: u32 = 0x10c1;
@@ -83,6 +85,8 @@ pub struct Source {
     pub chunk_id: ChunkId,
     pub file_name: String,
     pub page: Option<u32>,
+    /// The chunk's heading path, sent as the source's `section` attribute.
+    pub section: Option<String>,
     pub text: String,
 }
 
@@ -102,6 +106,7 @@ pub fn sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagError> {
                 chunk_id: ChunkId(h.chunk_id),
                 file_name: h.file_name.clone(),
                 page: h.page,
+                section: d.section_path,
                 text: d.text,
             })
         })
@@ -196,8 +201,14 @@ pub fn user_prompt<'a>(
     let mut kept = 0;
     for (i, s) in sources.iter().take(MAX_SOURCES).enumerate() {
         let page = s.page.map(|p| format!(" page=\"{p}\"")).unwrap_or_default();
+        // In the tag, not the text: a heading line in the text comes back as a cited sentence.
+        let section = s
+            .section
+            .as_ref()
+            .map(|h| format!(" section=\"{}\"", defang(&h.replace('"', "'"))))
+            .unwrap_or_default();
         let block = format!(
-            "<source id=\"{}\" file=\"{}\"{page}>\n{}\n</source>\n",
+            "<source id=\"{}\" file=\"{}\"{page}{section}>\n{}\n</source>\n",
             i + 1,
             defang(&s.file_name.replace('"', "'")),
             defang(s.text.trim())
@@ -255,16 +266,17 @@ pub trait Llm: Send + Sync {
     ) -> Result<(), RagError>;
 }
 
-/// Asks `llm` about `sources` and returns the sentences that pass the citation check. Nothing is
-/// returned before the model stops: a NOT_FOUND at the end withdraws what came before it.
-/// `None` evidence skips the model, and so does `Weak` unless `anyway` (the user's "Summarize
-/// anyway").
+/// Asks `llm` about `sources`, [`trim`]med to `budget`, and returns the sentences that pass the
+/// citation check. Nothing is returned before the model stops: a NOT_FOUND at the end withdraws
+/// what came before it. `None` evidence skips the model, and so does `Weak` unless `anyway`
+/// (the user's "Summarize anyway").
 pub fn answer(
     llm: &dyn Llm,
     query: &str,
     sources: &[Source],
     evidence: EvidenceLevel,
     anyway: bool,
+    budget: usize,
     cancel: &CancellationToken,
 ) -> Result<Answer, RagError> {
     match (evidence, anyway) {
@@ -272,7 +284,129 @@ pub fn answer(
         (EvidenceLevel::Weak, false) => return Ok(Answer::empty(AnswerStatus::WeakEvidence)),
         _ => {}
     }
-    checked(llm, query, query, sources, cancel)
+    let sources = trim(query, sources, budget, |t| llm.count_tokens(t))?;
+    checked(llm, query, query, &sources, cancel)
+}
+
+/// `sources` cut to whole sentences, so the model reads a shorter prompt (ADR-062). Sentences go
+/// in by the query terms they hold, then their neighbors, then those that hold a number, then
+/// their neighbors, then the rest, best source first on a tie, until `budget` tokens of text
+/// and section paths. Kept sentences stay in document order, with "…" where some were cut. A
+/// source left with no sentence is removed; the others keep their chunk, so citations open the
+/// same place.
+pub fn trim(
+    query: &str,
+    sources: &[Source],
+    budget: usize,
+    mut count_tokens: impl FnMut(&str) -> Result<usize, RagError>,
+) -> Result<Vec<Source>, RagError> {
+    struct Piece {
+        range: Range<usize>,
+        tokens: usize,
+        hits: usize,
+        number: bool,
+    }
+    let terms: HashSet<String> = query_terms(query).into_iter().collect();
+    let mut pieces = Vec::new();
+    let mut heads = Vec::new();
+    for s in sources.iter().take(MAX_SOURCES) {
+        heads.push(match &s.section {
+            Some(h) => count_tokens(h)?,
+            None => 0,
+        });
+        let found: Vec<Term> = analyze(&s.text)
+            .into_iter()
+            .filter(|t| terms.contains(&t.text))
+            .collect();
+        let mut ends = sentence_ends(&s.text);
+        ends.push(s.text.len());
+        let mut start = 0;
+        let mut mine = Vec::new();
+        for end in ends {
+            let range = start..end;
+            start = end;
+            let sentence = s.text[range.clone()].trim();
+            if sentence.is_empty() {
+                continue;
+            }
+            let hits = found
+                .iter()
+                .filter(|t| range.contains(&t.start))
+                .map(|t| t.text.as_str())
+                .collect::<HashSet<_>>()
+                .len();
+            mine.push(Piece {
+                tokens: count_tokens(sentence)?,
+                number: holds_number(strip_list_marker(sentence)),
+                hits,
+                range,
+            });
+        }
+        pieces.push(mine);
+    }
+    // Lower goes first: sentences with more query terms, then their neighbors, then sentences
+    // with a number, then their neighbors, then the rest.
+    let own = |p: &Piece| match (p.hits, p.number) {
+        (0, true) => 20,
+        (0, false) => 22,
+        (h, _) => 2 * (10 - h.min(9)),
+    };
+    let mut order: Vec<(usize, usize, usize)> = Vec::new();
+    for (s, ps) in pieces.iter().enumerate() {
+        for i in 0..ps.len() {
+            let near = [i.checked_sub(1), Some(i + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|j| ps.get(j))
+                .map(|p| own(p) + 1);
+            order.push((near.fold(own(&ps[i]), usize::min), s, i));
+        }
+    }
+    order.sort_unstable();
+    let mut keep: Vec<Vec<bool>> = pieces.iter().map(|p| vec![false; p.len()]).collect();
+    let mut used = 0;
+    for (_, s, i) in order {
+        let head = if keep[s].contains(&true) { 0 } else { heads[s] };
+        let cost = head + pieces[s][i].tokens;
+        if used + cost <= budget {
+            keep[s][i] = true;
+            used += cost;
+        }
+    }
+    Ok(sources
+        .iter()
+        .zip(pieces.iter().zip(&keep))
+        .filter(|(_, (_, k))| k.contains(&true))
+        .map(|(s, (ps, k))| {
+            let mut text = String::new();
+            let mut last = None;
+            for (i, p) in ps.iter().enumerate().filter(|&(i, _)| k[i]) {
+                if last.is_some_and(|l| l + 1 < i) {
+                    text.push_str(" …");
+                }
+                text.push_str(&s.text[p.range.clone()]);
+                last = Some(i);
+            }
+            Source {
+                text: text.trim().to_owned(),
+                ..s.clone()
+            }
+        })
+        .collect())
+}
+
+/// Digits, or a Han numeral before a unit or counter ("七十年", "三十日", "第十二条"), so a
+/// statute's kanji dates and terms count as numbers too.
+fn holds_number(sentence: &str) -> bool {
+    const NUMERALS: &str = "〇零一二三四五六七八九十百千万萬億亿两兩";
+    const COUNTERS: &str = "年月日週周時时分秒条條項项号號歳岁円元倍割人";
+    let chars: Vec<char> = sentence.chars().collect();
+    chars
+        .iter()
+        .any(|c| c.is_ascii_digit() || ('０'..='９').contains(c))
+        || chars
+            .windows(2)
+            .any(|w| NUMERALS.contains(w[0]) && COUNTERS.contains(w[1]))
 }
 
 /// Asks `llm` `question` about `sources` and keeps the sentences the [`Validator`] passes for
@@ -340,8 +474,25 @@ impl<'a> Validator<'a> {
     pub fn new(query: &str, sources: &'a [Source]) -> Self {
         Self {
             sources,
-            source_terms: sources.iter().map(|s| terms(&s.text)).collect(),
-            source_numbers: sources.iter().map(|s| numbers(&s.text)).collect(),
+            // The model reads the section path in the tag, so it supports a sentence too.
+            source_terms: sources
+                .iter()
+                .map(|s| {
+                    terms(&format!(
+                        "{} {}",
+                        s.section.as_deref().unwrap_or(""),
+                        s.text
+                    ))
+                })
+                .collect(),
+            source_numbers: sources
+                .iter()
+                .map(|s| {
+                    let mut n = numbers(&s.text);
+                    n.extend(s.section.as_deref().map(numbers).unwrap_or_default());
+                    n
+                })
+                .collect(),
             query_terms: terms(query),
             buf: String::new(),
             sentences: Vec::new(),
@@ -1613,6 +1764,7 @@ mod tests {
                 &sources,
                 EvidenceLevel::Strong,
                 false,
+                ANSWER_TOKENS,
                 &CancellationToken::new(),
             )
             .unwrap();
@@ -1705,6 +1857,26 @@ mod tests {
             vec![s("Notice is 30 days.", &[1]), s("It is 90 days.", &[2])]
         );
         assert_eq!(a.dropped, 1);
+    }
+
+    #[test]
+    fn a_number_in_the_cited_section_path_is_supported() {
+        let mut art = source(1, "사용자는 해고 예고를 하여야 한다.");
+        art.section = Some("근로기준법 > 제26조 (해고의 예고)".into());
+        let other = source(2, "근로자는 휴가를 받는다.");
+        let a = checked(
+            "해고 예고",
+            &[art, other],
+            "제26조에 따라 해고 예고를 하여야 한다 [1]. 제26조는 해고 예고를 정한다 [2].",
+        );
+        assert_eq!(
+            a.sentences,
+            vec![s("제26조에 따라 해고 예고를 하여야 한다.", &[1])]
+        );
+        assert_eq!(
+            a.dropped, 1,
+            "source 2 holds neither 26 nor the question's terms"
+        );
     }
 
     #[test]
@@ -1918,8 +2090,158 @@ mod tests {
             chunk_id: ChunkId(id),
             file_name: format!("doc{id}.pdf"),
             page: Some(id as u32),
+            section: None,
             text: text.into(),
         }
+    }
+
+    fn chars(t: &str) -> Result<usize, RagError> {
+        Ok(t.chars().count())
+    }
+
+    fn trimmed(query: &str, sources: &[Source], budget: usize) -> Vec<String> {
+        trim(query, sources, budget, chars)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.text)
+            .collect()
+    }
+
+    #[test]
+    fn sources_that_fit_are_kept_whole_under_their_heading() {
+        let mut a = source(1, "First line.\nSecond line, more.");
+        a.section = Some("Act > Ch. 1 > Art. 2 (Terms)".into());
+        let b = source(2, "Other text.");
+        let kept = trim("anything", &[a, b], 1000, chars).unwrap();
+        assert_eq!(
+            kept.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(),
+            ["First line.\nSecond line, more.", "Other text."]
+        );
+        let (prompt, _) = user_prompt("q", &kept, |_| 1);
+        assert!(prompt.contains(
+            "<source id=\"1\" file=\"doc1.pdf\" page=\"1\" section=\"Act > Ch. 1 > Art. 2 (Terms)\">\nFirst line."
+        ));
+        assert_eq!(
+            kept.iter().map(|s| s.chunk_id).collect::<Vec<_>>(),
+            [ChunkId(1), ChunkId(2)],
+            "citations still name the hit chunk"
+        );
+    }
+
+    #[test]
+    fn over_budget_keeps_term_sentences_and_their_neighbors_in_order() {
+        let text = "Alpha opens. Bravo talks. Charlie waits. The notice period applies. \
+                    Echo sleeps. Foxtrot runs. Golf ends.";
+        // "The notice period applies." (26) plus a neighbor on each side (14 + 12) fits 60;
+        // nothing else does.
+        let kept = trimmed("notice period", &[source(1, text)], 60);
+        assert_eq!(
+            kept,
+            ["Charlie waits. The notice period applies. Echo sleeps."]
+        );
+        let kept = trimmed("notice period", &[source(1, text)], 76);
+        assert_eq!(
+            kept,
+            ["Alpha opens. Bravo talks. Charlie waits. The notice period applies. Echo sleeps."],
+            "budget left over goes to the first sentences not yet kept"
+        );
+    }
+
+    #[test]
+    fn a_gap_between_kept_sentences_is_marked() {
+        let text =
+            "Rent is due monthly. Pets need consent. Parking is shared. Bins go out Monday. \
+                    Rent rises yearly.";
+        let budget = "Rent is due monthly.Rent rises yearly.".len();
+        let kept = trimmed("rent", &[source(1, text)], budget);
+        assert_eq!(kept, ["Rent is due monthly. … Rent rises yearly."]);
+    }
+
+    #[test]
+    fn term_sentences_go_first_then_neighbors_then_numbers() {
+        let text = "The deposit is held. Weather is mild. Lunch is served. Rent is 500 EUR. \
+                    Birds fly south. Snow is white.";
+        let at = |budget: &str| trimmed("deposit", &[source(1, text)], budget.chars().count());
+        assert_eq!(at("The deposit is held."), ["The deposit is held."]);
+        assert_eq!(
+            at("The deposit is held.Weather is mild."),
+            ["The deposit is held. Weather is mild."]
+        );
+        assert_eq!(
+            at("The deposit is held.Weather is mild.Rent is 500 EUR."),
+            ["The deposit is held. Weather is mild. … Rent is 500 EUR."]
+        );
+    }
+
+    #[test]
+    fn sentences_split_and_match_in_korean_japanese_chinese_and_english() {
+        let sources = [
+            source(1, "Payment is due in 30 days. Thanks for reading. Contact us."),
+            source(2, "保護期間は、著作者の死後七十年を経過するまでの間とする。この法律は文化の発展に寄与する。"),
+            source(3, "근로자는 연차 유급휴가를 받는다. 이 법은 근로조건의 기준을 정한다."),
+            source(4, "数据处理者应当履行义务。本法自公布之日起施行。"),
+        ];
+        let fit = |kept: &[&str]| kept.iter().map(|t| t.chars().count()).sum();
+        let terms = [
+            "근로자는 연차 유급휴가를 받는다.",
+            "数据处理者应当履行义务。",
+        ];
+        assert_eq!(
+            trimmed("연차 유급휴가 数据处理者", &sources, fit(&terms)),
+            terms
+        );
+        let numbers = [
+            "Payment is due in 30 days.",
+            "保護期間は、著作者の死後七十年を経過するまでの間とする。",
+        ];
+        assert_eq!(
+            trimmed("unrelated", &sources, fit(&numbers)),
+            numbers,
+            "digits and a kanji term count as numbers"
+        );
+    }
+
+    #[test]
+    fn a_list_number_alone_is_not_a_number() {
+        let text = "1. Nothing here.\nThe term is 3 years.";
+        let kept = trimmed(
+            "unrelated",
+            &[source(1, text)],
+            "The term is 3 years.".len(),
+        );
+        assert_eq!(kept, ["The term is 3 years."]);
+    }
+
+    #[test]
+    fn the_section_path_counts_toward_the_budget() {
+        let mut a = source(1, "The fee is low.");
+        a.section = Some("Terms".into());
+        assert_eq!(
+            trimmed("fee", std::slice::from_ref(&a), 20),
+            ["The fee is low."]
+        );
+        assert!(trimmed("fee", &[a], 19).is_empty());
+    }
+
+    #[test]
+    fn a_source_left_with_no_sentence_is_removed_and_the_rest_keep_their_chunks() {
+        let sources = [
+            source(1, "Nothing relevant here."),
+            source(2, "The deposit is refunded."),
+        ];
+        let kept = trim("deposit", &sources, "The deposit is refunded.".len(), chars).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].chunk_id, ChunkId(2));
+        assert_eq!(kept[0].page, Some(2));
+        assert_eq!(kept[0].text, "The deposit is refunded.");
+    }
+
+    #[test]
+    fn a_token_count_error_stops_the_trim() {
+        let r = trim("q", &[source(1, "Text.")], 100, |_| {
+            Err(RagError::Cancelled)
+        });
+        assert!(matches!(r, Err(RagError::Cancelled)));
     }
 
     #[test]
@@ -1996,6 +2318,7 @@ mod tests {
                 &sources,
                 level,
                 anyway,
+                ANSWER_TOKENS,
                 &cancel,
             )
             .unwrap()
@@ -2027,6 +2350,7 @@ mod tests {
             &sources,
             EvidenceLevel::Strong,
             false,
+            ANSWER_TOKENS,
             &cancel,
         );
         assert!(matches!(r, Err(RagError::Cancelled)));
@@ -2062,6 +2386,7 @@ mod tests {
             sources,
             EvidenceLevel::Strong,
             false,
+            ANSWER_TOKENS,
             &CancellationToken::new(),
         )
         .unwrap()

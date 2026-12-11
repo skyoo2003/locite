@@ -2197,3 +2197,73 @@ Answered counts replies the guard passed, not correct answers. `per_source` rais
 
 - The eval can count source listings and verbatim pastes among passed replies, or
 - a larger answer model replaces Phi-4-mini (ADR-060).
+
+## ADR-062. Answer sources trimmed to sentences
+
+- Date: 2026-12-12
+- Status: Accepted
+- Concerns: ADR-043 (cited answers and the time to the first token), ADR-048 (the evidence gate), ADR-060 (answer sources and seeds)
+
+### Context
+
+ADR-043 measured about 9.5 s to the first answer token on an M4 and put almost all of it in prefill, and named a smaller source budget as the lever left. `synthesizer::sources` sends the top hit chunks, at most `MAX_SOURCES` (6) within `SOURCE_TOKENS` (3000); on the evals the user message is about 2,200 tokens at p50. Neighbor chunks were rejected in ADR-060, so the sources are single hit chunks, not runs.
+
+Prefill on the M4 is linear in the prompt with almost no fixed cost (measured with Phi-4-mini-instruct Q4_K_M, one call per length): 231 tokens 0.86–0.92 s, 495 1.8–1.9 s, 979 3.4–3.5 s, 1,463 4.7–5.1 s, 1,947 6.3–6.9 s, about 250–310 tokens/s. So the time to the first token falls with every token cut, and only cutting tokens moves it. The goal was to cut without a model call doing the cutting, and without the answer eval getting worse.
+
+### Decision
+
+`synthesizer::trim` cuts each source to whole sentences before the prompt is built, until `ANSWER_TOKENS` (1,500) tokens of sentences and section paths:
+
+- Sentences are split by `sentence_ends`, which handles Korean, Japanese, Chinese, and English. A sentence's query terms come from `storage::analyzer` (`analyze`, `query_terms`), the same terms keyword search uses.
+- Sentences go in by priority: those holding more distinct query terms, then their neighbors (one on each side), then those holding a number (digits, or a Han numeral before a counter such as 七十年 or 第十二条), then their neighbors, then the rest, the better-ranked source first on a tie. Kept sentences stay in document order, with "…" where some were cut. A source left with no sentence is removed.
+- Each chunk's section path (`ChunkDetail.section_path`, such as "Act > Chapter 1 > Article 2") goes in the `<source>` tag as a `section` attribute, and counts toward the budget once per kept source. As a line of text, the model copied it back as a cited sentence (k10, k15 in a first sweep), the same echo ADR-043 fixed for the old header. The validator treats the section path as supported text, so "제26조" in the path supports a sentence that names it.
+- A kept source keeps its chunk id and page, so a citation opens and highlights the same place as before.
+- The evidence gate (ADR-048) still reads the untrimmed hits, so its calibration does not move.
+
+**Never drop a number, date, or query term: not as a hard rule.** The request was to pin every such sentence. In the statute corpora 63–72% of sentences hold a number (article references, amendment dates), so pinning them kept the prompt near its old size: ja at a 1,500 budget sent 1,981 tokens and took 9.3 s to the first token against 9.0 s on `main`. They are a priority instead, and count against the budget like any other sentence.
+
+**Scorer: query terms, not a model.** Ranking sentences by the default cross-encoder reranker's logit (`mmarco-mMiniLMv2-L12-H384-v1`, already loaded) at a 900 budget, one seed: answered en 21, ko 33, ja 14, zh 11 against 20, 31, 14, 9 with query terms, within one seed's spread (ADR-060). Scoring every sentence costs a model pass per sentence: a mean of 2.05 s per answer in en (126 sentences), 0.54 s in ko, 0.65 s in ja, 0.86 s in zh. That takes back most of what the cut saves in en, and the goal ruled out a model call to trim. The query-term scorer costs a tokenizer call per sentence and no model pass.
+
+### Measurements
+
+The answer eval (`examples/eval.rs --answer`, default reranker `mmarco-mMiniLMv2-L12-H384-v1:5:512`, Phi-4-mini-instruct Q4_K_M) on an M4 (16 GB) on AC power under `caffeinate -i`. `--source-tokens <n>` sets the budget.
+
+**Counts across seeds.** Mean answered [range] over the default seed and `--seed` 1–4 (ja, zh) or 1–2 (en, ko). "Cites" is answered queries that cite a file that answers them.
+
+| Budget | en answered (cites) | ko answered (cites) | ja answered (cites) | zh answered (cites) |
+| --- | --- | --- | --- | --- |
+| `main` (2012ab0) | 15.3 [14–16] (14.0) | 30.0 [28–31] (28.7) | 14.8 [14–16] (14.4) | 8.0 [7–9] (8.0) |
+| 1,500 | **16.7** [16–17] (15.3) | **30.7** [30–31] (29.7) | **15.0** [13–17] (15.0) | **8.4** [7–10] (8.4) |
+| 1,200 | 19, one seed | 33, one seed | 12.6 [12–13] | 10.4 [10–11] |
+| 900 | 22.0 [20–25] (21.7) | 32.0 [31–33] (30.7) | 14.2 [13–15] (14.2) | 10.4 [9–12] (10.4) |
+
+No-answer queries refused: en 9 of 9 and ja, zh 2 of 2 at every budget and seed. ko refuses 5 of 6 on `main` in every seed (k56 answered); at 1,500 it refuses 5, 5, and 6 (k55 answered on two seeds), at 900 6 of 6 on every seed.
+
+1,500 is the smallest budget that matches or beats `main` in every set. 900 does better in en, ko, and zh but trails `main` in ja: per seed it ties three times and loses by 1 and 2, never ahead. 1,200 is lower than 900 in ja on every seed, so the answered count does not rise with the budget: which sentences survive changes how Phi-4-mini samples, as ADR-060 found for wider sources.
+
+**Time, default seed, one run of each set at a time on an idle Mac (load average under 1).** First token is search plus prefill to the first streamed token.
+
+| Set | `main` first token p50 / p95 | 1,500 | 900 | `main` whole answer p50 | 1,500 | 900 |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 9,933 / 10,556 ms | **7,873 / 8,134** | 5,166 / 5,556 | 11,005 | 8,666 | 6,034 |
+| ko | 8,314 / 10,580 | **7,504 / 7,768** | 4,964 / 5,188 | 11,653 | 10,033 | 7,558 |
+| ja | 8,792 / 11,489 | **7,487 / 7,711** | 4,944 / 5,063 | 10,543 | 10,366 | 6,447 |
+| zh | 10,334 / 11,444 | **7,567 / 7,747** | 4,892 / 5,050 | 11,949 | 9,273 | 6,197 |
+
+User message tokens p50: about 2,200 on `main`, 1,665–1,745 at 1,500, 1,035–1,108 at 900. At 1,500 the first token comes 0.8–2.8 s sooner at p50 (ko least, because its untrimmed sources were already the shortest) and p95 falls by 2.4–3.8 s, because the budget caps every prompt. Decode stayed at 26–28 tokens/s. Runs taken while another build loaded the Mac (load average up to 74) decoded at 13–19 tokens/s and are not used for time.
+
+Typed search is untouched: the reranked Hybrid run's latency p95 is the same on `main` and with the trim (en 307.5 / 311.4 ms, ko 233 / 234, ja 209 / 219, zh 233 / 234).
+
+### What limits it now
+
+Prefill still. About 1,700 user tokens plus the system prompt at 250–310 tokens/s is the 7.5 s that remains; search and reranking take about 0.2 s of it. The next cut is the budget itself (900 gives 4.9–5.2 s) once the ja answers hold at it, or a faster prefill (a smaller or differently quantized model, or prompt caching of the fixed system prompt).
+
+### Known limits
+
+- "Answered" counts replies the validator passes, and some of them paste a source clause verbatim or repeat a citation many times (j14 at 1,500, also on `main`). The counts compare like with like but do not measure answer quality, the gap ADR-061 names.
+- Compare (`rag/compare.rs`) builds its prompt with the same `user_prompt`, so it now gets the `section` attribute too. It is not trimmed, and the attribute's effect on Compare was not measured.
+- Not measured on an 8 GB Mac.
+
+### Revisit when
+
+- A different answer model or prompt changes how Phi-4-mini reacts to shorter sources: rerun the sweep over several seeds, starting at 900.
