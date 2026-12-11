@@ -30,14 +30,18 @@
 	padding: 0 var(--space-12) 0 var(--space-8);
 	border: 0;
 	border-radius: var(--radius-pill);
+	--airgap-status: var(--success);
 	background: var(--success-soft);
-	color: var(--success);
+	color: var(--airgap-status);
 	font-weight: var(--text-headline-weight);
 	white-space: nowrap;
 }
 .airgap[data-on="false"] {
+	--airgap-status: var(--warning);
 	background: var(--warning-soft);
-	color: var(--warning);
+}
+.airgap svg {
+	color: var(--airgap-status);
 }
 .airgap:is(:hover, [data-demo="hover"]) {
 	box-shadow: inset 0 0 0 1px currentcolor;
@@ -45,8 +49,8 @@
 .airgap:is(:active, [data-demo="pressed"]) {
 	box-shadow: inset 0 0 0 2px currentcolor;
 }
+/* An inactive window dims only the label; the shield and the tint keep the status. */
 [data-window="inactive"] .airgap {
-	background: var(--bg-hover);
 	color: var(--fg-secondary);
 }
 

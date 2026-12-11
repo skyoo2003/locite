@@ -82,6 +82,9 @@ const PAIRS: [string, string, number][] = [
 	// Status pills: the Air-Gap indicator.
 	["--success", "--success-soft", 4.5],
 	["--warning", "--warning-soft", 4.5],
+	// The label of an inactive window's Air-Gap pill.
+	["--fg-secondary", "--success-soft", 4.5],
+	["--fg-secondary", "--warning-soft", 4.5],
 	["--fg-primary", "--bg-selected-inactive", 4.5],
 	["--fg-secondary", "--bg-selected-inactive", 4.5],
 	["--fg-primary", "--accent-soft", 4.5],
