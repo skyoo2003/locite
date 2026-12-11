@@ -25,7 +25,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Focus: a 3px accent focus ring on `:focus-visible`, always visible for keyboard users.
 - Cursor: the default arrow for buttons and list rows, as on macOS. The hand cursor is only for real links.
 - Text selection is off on chrome (buttons, labels, sidebar) and on in content (snippets, answers, viewer).
-- Motion: 120–200ms ease-out for show/hide, no bounce, nothing longer than 250ms. With `prefers-reduced-motion`, fade only.
+- Motion: 120–200ms ease-out for show/hide, no bounce, nothing longer than 250ms. With `prefers-reduced-motion`, fade only. The Ask typing indicator is a looping progress indicator, not a transition, so the 250ms limit does not apply; it is static with reduced motion.
 - Reduce Transparency: the sidebar and the quick-search panel paint opaque (`data-vibrancy` is dropped; ADR-031).
 - Live regions: polite only. Result counts once results arrive, indexing progress at most every 10s, toasts, and streamed answers one complete sentence at a time (`src/ui/LiveRegion.tsx`).
 - Icons: Lucide (ISC license), 16px with a 1.5px stroke in chrome, 14px in dense rows. Do not copy SF Symbols artwork.
@@ -44,7 +44,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Evidence level: Strong / Weak / None as icon and text, never color alone.
 - "Not found in the provided local documents" is its own neutral component, never styled as an error.
 - AI-generated text always carries a small "AI summary — check the sources" label.
-- Ask is a chat: a header with the avatar, the app name, and the Air-Gap indicator; the question in an accent bubble on the right; the answer in a neutral bubble on the left next to the avatar, with a source chip after each cited sentence; the input bar with a send button at the bottom. Only cited sentences are shown (absolute rule 7). While the answer model runs, a three-dot typing indicator (static with reduced motion) stands in for the answer; it covers the wait and never streams tokens.
+- Ask is a chat: a header with the avatar, the app name, and the Air-Gap indicator; the question in an accent bubble on the right (`--bg-question`, darkened so its text keeps 4.5:1 with every accent); the answer in a neutral bubble on the left next to the avatar, with a source chip after each cited sentence; the input bar with a send button at the bottom. Only cited sentences are shown (absolute rule 7). While the answer model runs, a three-dot typing indicator (static with reduced motion) stands in for the answer; it covers the wait and never streams tokens.
 
 ## States every screen must design
 

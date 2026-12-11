@@ -23,8 +23,8 @@
 }
 .chat-bubble[data-side="question"] {
 	align-self: flex-end;
-	background: var(--accent);
-	color: var(--fg-on-accent);
+	background: var(--bg-question);
+	color: var(--fg-on-question);
 }
 .chat-bubble[data-side="answer"] {
 	min-width: 0;

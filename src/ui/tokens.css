@@ -181,6 +181,12 @@
 	 * at 4.5:1 in every theme and with the system accents, which are tuned for fills. 45% is the
 	 * most accent that keeps 4.5:1 with Yellow and Orange (check-contrast.ts). */
 	--accent-text: color-mix(in srgb, var(--accent) 45%, var(--fg-primary));
+	/* The question bubble: the accent fill, darkened until its body text reads at 4.5:1 with the app
+	 * accent and every system accent (macOS Blue with white is 4.0:1 on the plain accent). The text
+	 * is --fg-on-accent, which is black on the light accents, so darkening keeps those above 4.5:1
+	 * too (check-contrast.ts). */
+	--bg-question: color-mix(in srgb, var(--accent) 80%, var(--prim-black));
+	--fg-on-question: var(--fg-on-accent);
 	/* Opaque and text-tuned: a 55% accent ring measured 2.2:1 (light) and 1.8:1 (dark); a ring
 	 * needs 3:1 against the surface (WCAG 1.4.11). check-contrast.ts checks it. */
 	--focus-ring: var(--accent-text);

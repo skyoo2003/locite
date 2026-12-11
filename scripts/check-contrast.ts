@@ -75,6 +75,8 @@ const PAIRS: [string, string, number][] = [
 		]),
 	),
 	["--fg-on-accent", "--accent", 4.5],
+	// Body text in the question bubble: no 3:1 exception.
+	["--fg-on-question", "--bg-question", 4.5],
 	// Selection is a tint: rows keep their own text colors on it.
 	["--fg-primary", "--bg-selected", 4.5],
 	["--fg-secondary", "--bg-selected", 4.5],
@@ -151,6 +153,7 @@ const WHITE: Rgba = { r: 1, g: 1, b: 1, a: 1 };
 // itself puts white on Blue at 4.0:1, so text on the accent fill needs the 3:1 appearance.ts keeps.
 const ACCENT_PAIRS = new Set([
 	"--fg-on-accent",
+	"--bg-question",
 	"--bg-selected",
 	"--accent-soft",
 	"--accent-text",
