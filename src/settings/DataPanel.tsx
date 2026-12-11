@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { APP_NAME } from "../brand";
 import { t } from "../lib/i18n";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 
@@ -33,11 +33,11 @@ export function DataPanel() {
 	};
 
 	return (
-		<Group title={t("data.heading")}>
-			<Row label={t("diag.body")}>
+		<SettingsGroup title={t("data.heading")}>
+			<SettingsRow label={t("diag.body")}>
 				<Button onClick={exportDiagnostics}>{t("diag.export")}</Button>
-			</Row>
-			<Row
+			</SettingsRow>
+			<SettingsRow
 				label={t("delete.title")}
 				note={
 					<>
@@ -58,11 +58,11 @@ export function DataPanel() {
 				>
 					{t("delete.button")}
 				</Button>
-			</Row>
+			</SettingsRow>
 			{status && (
-				<Row>
+				<SettingsRow>
 					<span role="status">{status}</span>
-				</Row>
+				</SettingsRow>
 			)}
 			<Alert
 				open={confirming}
@@ -74,6 +74,6 @@ export function DataPanel() {
 				cancelLabel={t("action.cancel")}
 				onConfirm={deleteAll}
 			/>
-		</Group>
+		</SettingsGroup>
 	);
 }

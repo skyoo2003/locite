@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { t } from "../lib/i18n";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import type { About } from "../ipc/About";
 import type { LegalText } from "../ipc/LegalText";
 
@@ -35,8 +35,8 @@ export function AboutPanel() {
 
 	if (!about) return null;
 	return (
-		<Group title={t("about.heading", { app: about.name })}>
-			<Row
+		<SettingsGroup title={t("about.heading", { app: about.name })}>
+			<SettingsRow
 				label={
 					<>
 						<strong>{about.name}</strong>
@@ -46,21 +46,21 @@ export function AboutPanel() {
 					</>
 				}
 			/>
-			<Row note={<p>{t("about.warranty")}</p>}>{about.copyright}</Row>
-			<Row
+			<SettingsRow note={<p>{t("about.warranty")}</p>}>{about.copyright}</SettingsRow>
+			<SettingsRow
 				label={t("about.license", { license: about.license })}
 				note={<span className="form-mono" data-selectable>{about.licenseUrl}</span>}
 			/>
-			<Row
+			<SettingsRow
 				label={t("about.source")}
 				note={<span className="form-mono" data-selectable>{about.sourceUrl}</span>}
 			/>
-			<Row>
+			<SettingsRow>
 				<LegalDetails which="license" label={t("about.showLicense")} />
-			</Row>
-			<Row>
+			</SettingsRow>
+			<SettingsRow>
 				<LegalDetails which="third_party_notices" label={t("about.showNotices")} />
-			</Row>
-		</Group>
+			</SettingsRow>
+		</SettingsGroup>
 	);
 }

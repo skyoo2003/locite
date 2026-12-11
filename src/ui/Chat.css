@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Ask as a chat (docs/design/DESIGN.md): Avatar, ChatBubble, ChatTyping, ChatInput. */
+.avatar {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--radius-pill);
+	background: var(--accent-gradient);
+	color: var(--fg-on-accent);
+}
+.avatar-large {
+	width: 36px;
+	height: 36px;
+}
+
+.chat-bubble {
+	max-width: 85%;
+	padding: var(--space-8) var(--space-16);
+	border-radius: var(--radius-card);
+	overflow-wrap: anywhere;
+}
+.chat-bubble[data-side="question"] {
+	align-self: flex-end;
+	background: var(--accent);
+	color: var(--fg-on-accent);
+}
+.chat-bubble[data-side="answer"] {
+	min-width: 0;
+	background: var(--bg-hover);
+	color: var(--fg-primary);
+}
+.chat-answer-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-8);
+}
+
+.chat-typing {
+	display: inline-flex;
+	gap: var(--space-4);
+	padding-block: var(--space-4);
+}
+.chat-typing i {
+	width: 8px;
+	height: 8px;
+	border-radius: var(--radius-pill);
+	background: var(--fg-secondary);
+	animation: chat-typing calc(var(--duration-normal) * 6) var(--ease-out)
+		infinite;
+}
+.chat-typing i:nth-child(2) {
+	animation-delay: var(--duration-normal);
+}
+.chat-typing i:nth-child(3) {
+	animation-delay: calc(var(--duration-normal) * 2);
+}
+/* Each dot fades for one step; no movement. */
+@keyframes chat-typing {
+	33% {
+		opacity: 0.3;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.chat-typing i {
+		animation: none;
+	}
+}
+
+.chat-input {
+	display: flex;
+	align-items: center;
+	gap: var(--space-8);
+	padding: var(--space-12) var(--space-16);
+	border-top: 1px solid var(--border-subtle);
+}
+/* Zero specificity, so a screen can restyle its field. */
+:where(.chat-input) > :where(:first-child) {
+	flex: 1;
+	min-width: 0;
+}
+:where(.chat-input) :where(.field-box) {
+	height: 36px;
+	padding: 0 var(--space-12);
+	background: var(--bg-window);
+}
+.chat-input-send {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-control);
+	background: var(--accent-gradient);
+	color: var(--fg-on-accent);
+}
+.chat-input-send:is(:hover, [data-demo="hover"]) {
+	background: var(--accent);
+}
+.chat-input-send:disabled {
+	background: var(--border-subtle);
+	color: var(--fg-tertiary);
+}

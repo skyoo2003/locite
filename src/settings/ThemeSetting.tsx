@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { APP_NAME } from "../brand";
 import { t } from "../lib/i18n";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { Select } from "../ui/Select";
 import type { Accent } from "../ipc/Accent";
 import type { Settings } from "../ipc/Settings";
@@ -24,8 +24,8 @@ export function ThemeSetting() {
 	}, []);
 
 	return (
-		<Group title={t("theme.heading")}>
-			<Row label={t("theme.label")}>
+		<SettingsGroup title={t("theme.heading")}>
+			<SettingsRow label={t("theme.label")}>
 				<Select
 					label={t("theme.label")}
 					value={settings?.theme ?? "system"}
@@ -35,8 +35,8 @@ export function ThemeSetting() {
 						invoke<Settings>("set_theme", { theme }).then(setSettings)
 					}
 				/>
-			</Row>
-			<Row label={t("accent.label")}>
+			</SettingsRow>
+			<SettingsRow label={t("accent.label")}>
 				<Select
 					label={t("accent.label")}
 					value={settings?.accent ?? "system"}
@@ -49,8 +49,8 @@ export function ThemeSetting() {
 						invoke<Settings>("set_accent", { accent }).then(setSettings)
 					}
 				/>
-			</Row>
-			<Row label={t("textSize.label")}>
+			</SettingsRow>
+			<SettingsRow label={t("textSize.label")}>
 				<Select
 					label={t("textSize.label")}
 					value={settings?.textSize ?? "default"}
@@ -60,7 +60,7 @@ export function ThemeSetting() {
 						invoke<Settings>("set_text_size", { size }).then(setSettings)
 					}
 				/>
-			</Row>
-		</Group>
+			</SettingsRow>
+		</SettingsGroup>
 	);
 }

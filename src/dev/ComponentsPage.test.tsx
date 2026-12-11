@@ -20,4 +20,6 @@ it.each([false, true])(
 			),
 		).toEqual([]);
 	},
+	// axe walks every component in every state; under a full parallel run that passes 5s.
+	20_000,
 );

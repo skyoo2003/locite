@@ -19,7 +19,7 @@ import {
 	modelErrorText,
 	percent,
 } from "../lib/models";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { APP_NAME } from "../brand";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
@@ -75,8 +75,8 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 	};
 
 	return (
-		<Group title={t("settings.privacy")}>
-			<Row
+		<SettingsGroup title={t("settings.privacy")}>
+			<SettingsRow
 				label={t("security.airGapLabel")}
 				note={
 					<>
@@ -96,12 +96,12 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 					disabled={airGap.on === null || toggling}
 					onCheckedChange={(v) => void toggle(v)}
 				/>
-			</Row>
+			</SettingsRow>
 			{(error ?? airGap.error) && (
 				<Banner tone="error">{error ?? airGap.error}</Banner>
 			)}
 			<PiiWarningRow />
-		</Group>
+		</SettingsGroup>
 	);
 }
 
@@ -127,7 +127,7 @@ function PiiWarningRow() {
 	};
 	return (
 		<>
-			<Row label={t("pii.warningLabel")} note={t("pii.warningNote")}>
+			<SettingsRow label={t("pii.warningLabel")} note={t("pii.warningNote")}>
 				<Switch
 					label={t("pii.warningLabel")}
 					className="form-switch-only"
@@ -135,7 +135,7 @@ function PiiWarningRow() {
 					disabled={on === null}
 					onCheckedChange={(v) => void toggle(v)}
 				/>
-			</Row>
+			</SettingsRow>
 			{error && <Banner tone="error">{error}</Banner>}
 		</>
 	);
@@ -235,8 +235,8 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 	return (
 		<>
 			{firstRun && (
-				<Group title={t("models.firstRun.legend")}>
-					<Row
+				<SettingsGroup title={t("models.firstRun.legend")}>
+					<SettingsRow
 						label={t("models.firstRun.install", {
 							id: firstRun.id,
 							size: formatBytes(firstRun.size),
@@ -253,8 +253,8 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 								? t("models.firstRun.downloadAirGap")
 								: t("models.download")}
 						</Button>
-					</Row>
-					<Row
+					</SettingsRow>
+					<SettingsRow
 						label={t("models.firstRun.offline")}
 						note={
 							<details>
@@ -266,14 +266,14 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 						<Button icon={FileInput} onClick={() => void importFile()}>
 							{t("models.importFile")}
 						</Button>
-					</Row>
-				</Group>
+					</SettingsRow>
+				</SettingsGroup>
 			)}
-			<Group title={t("settings.models")}>
+			<SettingsGroup title={t("settings.models")}>
 				{models.map((m) => {
 					const p = progress[m.id];
 					return (
-						<Row
+						<SettingsRow
 							key={m.id}
 							label={
 								<>
@@ -347,15 +347,15 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 										: t("models.download")}
 								</Button>
 							)}
-						</Row>
+						</SettingsRow>
 					);
 				})}
-				<Row>
+				<SettingsRow>
 					<Button icon={FileInput} onClick={() => void importFile()}>
 						{t("models.importModelFile")}
 					</Button>
-				</Row>
-			</Group>
+				</SettingsRow>
+			</SettingsGroup>
 			{notice && <Banner tone="success">{notice}</Banner>}
 			{error && <Banner tone="error">{error}</Banner>}
 			<Alert
@@ -412,8 +412,8 @@ export function UpdatePanel({ airGap }: { airGap: AirGap }) {
 
 	const unknown = airGap.on === null;
 	return (
-		<Group title={t("update.heading")} description={t("update.manualNote")}>
-			<Row
+		<SettingsGroup title={t("update.heading")} description={t("update.manualNote")}>
+			<SettingsRow
 				label={<span role="status">{status}</span>}
 				note={airGap.on ? t("update.airGapOnNote") : undefined}
 			>
@@ -429,7 +429,7 @@ export function UpdatePanel({ airGap }: { airGap: AirGap }) {
 						{t("update.install")}
 					</Button>
 				)}
-			</Row>
-		</Group>
+			</SettingsRow>
+		</SettingsGroup>
 	);
 }

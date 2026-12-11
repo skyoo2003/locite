@@ -5,7 +5,7 @@ import { APP_NAME, SPONSOR_URLS } from "../brand";
 import { type Qr, QrLink } from "../components/QrLink";
 import { t } from "../lib/i18n";
 import type { SponsorLink } from "../ipc/SponsorLink";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { Button } from "../ui/Button";
 
 // Settings > Sponsor. Sponsoring unlocks nothing, so the pane only links out.
@@ -31,23 +31,23 @@ export function SponsorPanel({ trayQr }: { trayQr: Qr | null }) {
 	}
 
 	return (
-		<Group
+		<SettingsGroup
 			title={t("main.sponsor")}
 			description={<p>{t("sponsor.body", { app: APP_NAME })}</p>}
 		>
-			<Row>
+			<SettingsRow>
 				{SPONSOR_URLS.map((url, i) => (
 					<Button key={url} onClick={() => open(i)}>
 						{t(`sponsor.channel.${i as 0 | 1}`)}
 					</Button>
 				))}
-			</Row>
+			</SettingsRow>
 			{qr && <QrLink qr={qr} />}
 			{notice && (
-				<Row>
+				<SettingsRow>
 					<span role="status">{notice}</span>
-				</Row>
+				</SettingsRow>
 			)}
-		</Group>
+		</SettingsGroup>
 	);
 }
