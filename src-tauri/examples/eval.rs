@@ -21,6 +21,7 @@
 //! from another seed, to see how much of a difference between two runs is the sampling.
 //! `--neighbors` widens each answer source with the chunks before and after it in its document,
 //! to test how the model cites longer sources (ADR-060).
+//! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -109,6 +110,7 @@ struct Args {
     answer: bool,
     seed: Option<u32>,
     neighbors: bool,
+    source_tokens: usize,
     renamed: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
@@ -138,7 +140,7 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--neighbors] [--renamed] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--neighbors] [--source-tokens <n>] [--renamed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -148,6 +150,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         answer: false,
         seed: None,
         neighbors: false,
+        source_tokens: synthesizer::ANSWER_TOKENS,
         renamed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("evals/corpus")],
@@ -191,6 +194,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--answer" => a.answer = true,
             "--seed" => a.seed = Some(value()?.parse()?),
             "--neighbors" => a.neighbors = true,
+            "--source-tokens" => a.source_tokens = value()?.parse()?,
             "--renamed" => a.renamed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
@@ -583,14 +587,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         saved.modes.insert(name, per_query);
     }
     if args.answer {
-        answer_eval(
-            &db,
-            &embedder,
-            args.rerank.first(),
-            &queries,
-            args.seed,
-            args.neighbors,
-        )?;
+        answer_eval(&db, &embedder, args.rerank.first(), &queries, &args)?;
     }
     if let Some(p) = &args.save {
         std::fs::write(p, serde_json::to_string_pretty(&saved)? + "\n")?;
@@ -628,6 +625,8 @@ struct Recorded<'a> {
     start: Instant,
     first_token: std::sync::Mutex<Option<f64>>,
     raw: std::sync::Mutex<String>,
+    /// Tokens of the user message the model read.
+    prompt_tokens: std::sync::Mutex<Option<usize>>,
 }
 
 impl Llm for Recorded<'_> {
@@ -641,6 +640,7 @@ impl Llm for Recorded<'_> {
         cancel: &tokio_util::sync::CancellationToken,
         on_text: &mut dyn FnMut(&str) -> std::ops::ControlFlow<()>,
     ) -> Result<(), locite_lib::rag::error::RagError> {
+        *self.prompt_tokens.lock().unwrap() = Some(self.llm.count_tokens(user)?);
         let mut record = |t: &str| {
             let at = self.start.elapsed().as_secs_f64() * 1000.0;
             self.first_token.lock().unwrap().get_or_insert(at);
@@ -712,8 +712,7 @@ fn answer_eval(
     embedder: &Arc<CandleEmbedder>,
     rerank: Option<&Rerank>,
     queries: &[Query],
-    seed: Option<u32>,
-    neighbors: bool,
+    args: &Args,
 ) -> Result<(), Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
     let service = SearchService::new(embedder.clone(), Box::new(NoopReranker));
@@ -721,13 +720,17 @@ fn answer_eval(
         service.set_reranker(load_reranker(r)?);
     }
     let llm = Llama::new(&models)?;
-    let llm = match seed {
+    let llm = match args.seed {
         Some(seed) => llm.with_seed(seed),
         None => llm,
     };
     let t = Instant::now();
     llm.count_tokens("warm up")?;
-    println!("\n== Answers ({}) ==", synthesizer::LLM_ID);
+    println!(
+        "\n== Answers ({}, sources trimmed to {} tokens) ==",
+        synthesizer::LLM_ID,
+        args.source_tokens
+    );
     println!("model load: {:.1} s", t.elapsed().as_secs_f64());
     let cancel = tokio_util::sync::CancellationToken::new();
     let (mut ok, mut gated, mut not_found, mut relevant_cited) = (0, 0, 0, 0);
@@ -736,7 +739,7 @@ fn answer_eval(
     let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
     let (mut raw_cited, mut raw_sentences) = (0, 0);
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
-    let (mut token_ms, mut decode_tok_s) = (Vec::new(), Vec::new());
+    let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
     let verbose = std::env::var_os("EVAL_ANSWERS").is_some();
     // EVAL_REPLIES=<file>: replay the replies saved there, or save this run's replies to it.
     let replies_path = std::env::var_os("EVAL_REPLIES").map(PathBuf::from);
@@ -756,7 +759,7 @@ fn answer_eval(
             LIMIT,
         )?;
         let mut sources = synthesizer::sources(db, &r.hits)?;
-        if neighbors {
+        if args.neighbors {
             widen(db, &mut sources)?;
         }
         let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
@@ -769,9 +772,18 @@ fn answer_eval(
             start: t,
             first_token: Default::default(),
             raw: Default::default(),
+            prompt_tokens: Default::default(),
         };
         // Weak is answered as if the user pressed "Summarize anyway"; `weak` counts how often.
-        let a = synthesizer::answer(&rec, &q.query, &sources, evidence, true, &cancel)?;
+        let a = synthesizer::answer(
+            &rec,
+            &q.query,
+            &sources,
+            evidence,
+            true,
+            args.source_tokens,
+            &cancel,
+        )?;
         if evidence == EvidenceLevel::Weak {
             weak.push(q.id.as_str());
         }
@@ -780,6 +792,9 @@ fn answer_eval(
         let (c, n) = cited_sentences(&raw);
         raw_cited += c;
         raw_sentences += n;
+        if let Some(n) = rec.prompt_tokens.into_inner().unwrap() {
+            prompt_tokens.push(n as f64);
+        }
         replies.insert(q.id.clone(), raw.clone());
         if let Some(ft) = rec.first_token.into_inner().unwrap() {
             token_ms.push(ft);
@@ -874,6 +889,11 @@ fn answer_eval(
             percentile(&mut token_ms, 0.5),
             percentile(&mut token_ms, 0.95),
             percentile(&mut decode_tok_s, 0.5)
+        );
+        println!(
+            "user message tokens: p50 {:.0}  p95 {:.0}",
+            percentile(&mut prompt_tokens, 0.5),
+            percentile(&mut prompt_tokens, 0.95)
         );
     }
     if !tok_s.is_empty() {

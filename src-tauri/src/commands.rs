@@ -360,6 +360,7 @@ pub async fn ask<R: Runtime>(
                 &sources,
                 evidence,
                 summarize_anyway,
+                synthesizer::ANSWER_TOKENS,
                 &cancel,
             )
             .map_err(answer_error)
