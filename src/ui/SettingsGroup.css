@@ -39,6 +39,12 @@
 	min-width: 0;
 }
 
+/* A label with a note under it is the row's title; a label that is itself the explanation stays
+ * regular. */
+.form-row:has(> .form-row-note) .form-row-label {
+	font-weight: var(--text-headline-weight);
+}
+
 .form-row-control {
 	display: flex;
 	margin-left: auto;

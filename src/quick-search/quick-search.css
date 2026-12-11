@@ -235,6 +235,9 @@
 	gap: var(--space-8);
 	margin-block: var(--space-4);
 }
+.quick-preview-actions .btn {
+	font-weight: var(--text-headline-weight);
+}
 .quick-preview .source-chip {
 	max-width: 100%;
 }

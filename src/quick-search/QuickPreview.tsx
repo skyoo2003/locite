@@ -68,7 +68,6 @@ export function QuickPreview({
 				aria-label={t("detail.actions")}
 			>
 				<Button
-					size="small"
 					variant="primary"
 					icon={ExternalLink}
 					tabIndex={-1}
@@ -78,7 +77,6 @@ export function QuickPreview({
 					{t("search.keys.open")}
 				</Button>
 				<Button
-					size="small"
 					icon={FolderSearch}
 					tabIndex={-1}
 					onMouseDown={keepFocus}
@@ -87,7 +85,6 @@ export function QuickPreview({
 					{t("search.keys.reveal")}
 				</Button>
 				<Button
-					size="small"
 					icon={Copy}
 					tabIndex={-1}
 					onMouseDown={keepFocus}
