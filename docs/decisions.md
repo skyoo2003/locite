@@ -2152,3 +2152,48 @@ The model did not get worse at finding the answer; it got worse at citing it. Ov
 - a larger answer model replaces Phi-4-mini.
 
 The run builder (merge, budget, MMR) and its tests are not kept; the design above is enough to rebuild it.
+
+## ADR-061. Prompt changes for the citation rate on longer sources: none adopted
+
+- Date: 2026-12-11
+- Status: Rejected
+- Concerns: ADR-043 (cited answers and the sentence validator), ADR-060 (neighbor chunks)
+
+### Context
+
+ADR-060 found that wider answer sources lower the share of reply sentences that carry a citation, and absolute rule 7 drops every uncited sentence (#194). The answer eval now prints that share (`reply sentences with a citation`), counted on the raw reply before the guard, and `--neighbors` widens each source with the chunks before and after it in its document. Three prompt changes were tried on top of the current prompt, alone and with neighbors:
+
+- `example`: the system prompt ends with an example reply, "The notice period is 30 days [2]. It starts on delivery of the notice [2][4]."
+- `per_source`: each `</source>` is followed by "(Cite facts from this source as [n].)".
+- `format`: the system prompt adds "Write at most four short sentences, each ending with its citation. Never write a sentence without a citation; leave out what you cannot cite."
+
+### Measurements
+
+The answer eval on `main` (2012ab0) with the default reranker, ja and zh, 20 answerable queries each, M4 on AC power. Mean answered over seeds [range], the share of reply sentences with a citation over all runs, and, where the replies were logged, how many replies the guard passed are source listings (three or more lines that each open with `[n]`).
+
+| Sources and prompt | Seeds | ja answered | ja cited | zh answered | zh cited | Listings ja / zh |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hit chunks, current prompt | 5 | **15.2** [14–16] | 68% | **10.0** [9–12] | 29% | 3 of 31 / 0 of 21 (2 seeds) |
+| Hit chunks, `per_source` | 5 | 14.6 [14–15] | 66% | 15.0 [15–15] | 74% | 15 of 73 / 9 of 75 |
+| Hit chunks, `per_source` + `format` | 3 | 15.0 [15–15] | 74% | 13.0 [12–14] | 52% | 7 of 45 / 0 of 39 |
+| Neighbors, current prompt | 5 | 12.8 [10–14] | 63% | 6.6 [5–8] | 19% | |
+| Neighbors, `example` | 3 | 10.7 [10–12] | 64% | 8.7 [7–10] | 40% | |
+| Neighbors, `format` | 3 | 12.3 [12–13] | 75% | 8.3 [7–10] | 24% | |
+| Neighbors, `per_source` | 5 | 15.2 [13–17] | 63% | 9.6 [9–11] | 32% | |
+
+No run answered a no-answer query past the gate. "Cites a relevant file" stayed within one of answered in every run.
+
+### Why none is adopted
+
+Answered counts replies the guard passed, not correct answers. `per_source` raises zh from 10 to 15 on hit chunks, but read reply by reply (zh, seed 5), one of the six new answers (z12) answers directly. Four list several sources one per line, each cited and quoted, so the validator passes them, and one of those puts a consumer-law word into a copyright clause. The sixth quotes a clause and echoes a `</source>` tag. With `format` the listings stop in zh, but the new answers still include a quoted clause that does not answer the question and echoed `</sources>` tags. `example` and `format` alone answer fewer than the current prompt. With neighbors, `per_source` matches the hit-chunk answered count in ja and nearly in zh while its cited share stays at the neighbor level, so the recovery comes from more replies of the same kind, not from citing more of each reply.
+
+### Decision
+
+- The prompt stays as it is, and so do the answer sources (ADR-060).
+- The eval keeps the cited share and `--neighbors`.
+- A prompt change is judged by more than answered: the eval needs a signal that separates an answer from a pasted source before prompt hill-climbing can be trusted.
+
+### Revisit when
+
+- The eval can count source listings and verbatim pastes among passed replies, or
+- a larger answer model replaces Phi-4-mini (ADR-060).
