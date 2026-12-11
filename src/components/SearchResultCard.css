@@ -32,6 +32,12 @@
 	display: flex;
 	flex: 0 1 auto;
 	min-width: 0;
+	font-weight: var(--text-headline-weight);
+}
+
+/* A matched term in the name: heavier than the semibold name, so it still stands out. */
+.hit-name b {
+	font-weight: 800;
 }
 
 .hit-name-stem,
@@ -39,10 +45,6 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.hit-name {
-	font-weight: var(--text-headline-weight);
 }
 
 /* The location gives way first, so the file name keeps its room. */
