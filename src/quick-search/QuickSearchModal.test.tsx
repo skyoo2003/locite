@@ -97,10 +97,9 @@ it("follows the open method from Settings, and ⌥Return opens the other way", a
 	await screen.findAllByRole("option", {}, { timeout: 2000 });
 	await user.keyboard("{Alt>}{Enter}{/Alt}");
 	await waitFor(() => expect(calls("hide_window")).toHaveLength(2));
-	expect(calls("open_source").map((a) => (a as { mode: string }).mode)).toEqual([
-		"open",
-		"in_app",
-	]);
+	expect(calls("open_source").map((a) => (a as { mode: string }).mode)).toEqual(
+		["open", "in_app"],
+	);
 });
 
 it("Esc hides the panel", async () => {
@@ -140,6 +139,19 @@ it("Tab asks; without the answer model it shows install guidance and keeps the r
 	await screen.findByText(/Answers need the answer model/);
 	expect(screen.getAllByRole("option")).toHaveLength(10);
 	expect(calls("open_source")).toEqual([]);
+});
+
+it("the question bubble keeps the question that was asked while the field changes", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	await user.keyboard("{Tab}{Enter}");
+	await screen.findByText(/Answers need the answer model/);
+	await user.keyboard(" plan");
+	expect(
+		document.querySelector(".chat-bubble[data-side='question']")?.textContent,
+	).toBe("Question:budget");
 });
 
 function withLlm() {
@@ -191,17 +203,27 @@ it("weak evidence warns first; Return or the button summarizes anyway, a new que
 	await screen.findAllByRole("option", {}, { timeout: 2000 });
 	await user.keyboard("{Tab}{Enter}");
 	await screen.findByText(/only partly match the question/);
-	expect(screen.queryByText("AI-generated summary — check the sources.")).toBeNull();
+	expect(
+		screen.queryByText("AI-generated summary — check the sources."),
+	).toBeNull();
 
 	await user.keyboard("{Enter}");
 	await screen.findByText("AI-generated summary — check the sources.");
-	expect(calls("ask").map((a) => (a as { summarizeAnyway: boolean }).summarizeAnyway)).toEqual([false, true]);
+	expect(
+		calls("ask").map(
+			(a) => (a as { summarizeAnyway: boolean }).summarizeAnyway,
+		),
+	).toEqual([false, true]);
 
 	await user.keyboard(" plan{Enter}");
 	await screen.findByText(/only partly match the question/);
 	await user.click(screen.getByRole("button", { name: "Summarize Anyway" }));
 	await screen.findByText("AI-generated summary — check the sources.");
-	expect(calls("ask").map((a) => (a as { summarizeAnyway: boolean }).summarizeAnyway)).toEqual([false, true, false, true]);
+	expect(
+		calls("ask").map(
+			(a) => (a as { summarizeAnyway: boolean }).summarizeAnyway,
+		),
+	).toEqual([false, true, false, true]);
 	expect(document.activeElement).toBe(screen.getByRole("combobox"));
 });
 
@@ -336,8 +358,13 @@ it("⌘X marks results by document, and ⇧Return or the button sends them to Co
 	await user.keyboard("budget");
 	const options = await screen.findAllByRole("option", {}, { timeout: 2000 });
 	await user.keyboard("{Meta>}x{/Meta}{ArrowDown}{Meta>}x{/Meta}");
-	expect(options.slice(0, 2).map((o) => o.hasAttribute("data-marked"))).toEqual([true, true]);
-	expect(screen.getByRole("button", { name: /Compare 2/ })).toHaveProperty("disabled", false);
+	expect(options.slice(0, 2).map((o) => o.hasAttribute("data-marked"))).toEqual(
+		[true, true],
+	);
+	expect(screen.getByRole("button", { name: /Compare 2/ })).toHaveProperty(
+		"disabled",
+		false,
+	);
 	// ⌘X again unmarks; ⌘-click marks without opening.
 	await user.keyboard("{Meta>}x{/Meta}");
 	expect(options[1]?.hasAttribute("data-marked")).toBe(false);
@@ -352,7 +379,9 @@ it("⌘X marks results by document, and ⇧Return or the button sends them to Co
 				kind: "compare",
 				query: "budget",
 				filter: "",
-				docIds: [0, 2].map((i) => baseFixture().search("budget").hits[i]?.docId),
+				docIds: [0, 2].map(
+					(i) => baseFixture().search("budget").hits[i]?.docId,
+				),
 			},
 		},
 	]);

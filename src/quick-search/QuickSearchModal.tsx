@@ -707,7 +707,7 @@ export function QuickSearchModal() {
 					{chat && (
 						<QuickAnswer
 							ask={ask}
-							question={fullQuery}
+							question={askedQuery.current}
 							hits={hits}
 							airGap={airGap}
 							onAirGap={openPrivacy}
