@@ -466,6 +466,12 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "quick-search",
+		state: "demo",
+		note: "Just opened, answer model installed: where the landing page demo starts (pnpm ui:demo)",
+		setup: withAnswerModel,
+	},
+	{
+		screen: "quick-search",
 		state: "loading",
 		note: "Query typed, search still running: skeleton after 150ms",
 		setup: (f) => {
