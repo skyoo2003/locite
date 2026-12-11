@@ -7,7 +7,7 @@
 	font-size: var(--text-callout-size);
 	line-height: var(--text-callout-line);
 	border-radius: var(--radius-control);
-	box-shadow: var(--shadow-popover);
+	box-shadow: var(--shadow-soft);
 	transform-origin: var(--radix-tooltip-content-transform-origin);
 	z-index: 60;
 }

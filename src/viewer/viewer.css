@@ -48,7 +48,7 @@
 	/* Centred while it fits, scrollable from its left edge when it does not. */
 	margin-inline: auto;
 	background: var(--bg-paper);
-	box-shadow: var(--shadow-popover);
+	box-shadow: var(--shadow-soft);
 	--scale-round-x: 1px;
 	--scale-round-y: 1px;
 }

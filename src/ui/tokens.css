@@ -36,19 +36,11 @@
 	--prim-gray-d12: #eeede9;
 	--prim-black: #000000;
 	--prim-white: #ffffff;
-	/* Primitives: the app's own accent, muted indigo */
-	--prim-indigo-1: #fbfbfe;
-	--prim-indigo-2: #f5f6fc;
-	--prim-indigo-3: #eceefa;
-	--prim-indigo-4: #dfe2f6;
-	--prim-indigo-5: #d0d4f0;
-	--prim-indigo-6: #bcc1e6;
-	--prim-indigo-7: #a1a7d8;
-	--prim-indigo-8: #7d84c4;
-	--prim-indigo-9: #5b62ad;
-	--prim-indigo-10: #4f5599;
-	--prim-indigo-11: #454b86;
-	--prim-indigo-12: #23264a;
+	/* Primitives: the app's own accent, indigo-violet (Settings › Appearance › Accent color › {app}).
+	 * White text on it measures 5.5:1. */
+	--prim-indigo: #5653e8;
+	/* The far end of the accent gradient on the avatar and the send button. */
+	--prim-violet: #8b5cf6;
 	/* Primitives: status, a light-theme and a dark-theme value each */
 	--prim-green-l: #1e7a3c;
 	--prim-green-d: #5cc97f;
@@ -113,7 +105,7 @@
 	--text-reading-line: 1.55;
 	--text-reading-weight: 400;
 	--measure-reading: 72ch;
-	/* Swiss style: tight tracking on titles, open tracking on mono labels and shortcuts. */
+	/* Tight tracking on titles, open tracking on mono labels and shortcuts. */
 	--tracking-tight: -0.01em;
 	--tracking-label: 0.08em;
 	--space-4: 4px;
@@ -123,16 +115,16 @@
 	--space-20: 20px;
 	--space-24: 24px;
 	--space-32: 32px;
-	/* Swiss style: square corners everywhere, pills and dots included. */
-	--radius-control: 0;
-	--radius-card: 0;
-	--radius-panel: 0;
-	--radius-pill: 0;
+	/* Soft, rounded surfaces: controls 10, cards and panels 16, pills and switches fully round. */
+	--radius-control: 10px;
+	--radius-card: 16px;
+	--radius-panel: 16px;
+	--radius-pill: 999px;
+	/* A checkbox: 10px would turn its 16px box into a radio button. */
+	--radius-small: 4px;
 	/* Native window corners (the quick-search window's vibrancy radius in tauri.conf.json); the OS
 	 * draws them, so they stay round. */
 	--radius-window: 12px;
-	/* The one rounded control: a square switch reads as a checkbox or a button. */
-	--radius-switch: 4px;
 	--toolbar-height: 52px;
 	/* Quick-search panel: 680 wide, 56 with the input alone, never taller than 520. */
 	--quick-width: 680px;
@@ -144,9 +136,15 @@
 	--hit-height: calc(52px * var(--text-scale));
 	--result-list-width: 360px;
 	--delay-skeleton: 150ms;
-	/* Swiss style: flat. Floating surfaces get a hairline rule, not a blur; it follows each theme. */
-	--shadow-popover: 0 0 0 1px var(--border-strong);
-	--shadow-panel: 0 0 0 1px var(--border-strong);
+	/* Soft shadows: --shadow-soft for cards and small floating surfaces (menus, popovers, tooltips),
+	 * --shadow-lift for panels and sheets. A hairline ring keeps the edge where the shadow is lost
+	 * (dark themes, Increase Contrast). Dark themes redefine both below. */
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(15 23 42 / 0.04),
+		0 12px 32px -12px rgb(15 23 42 / 0.18);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(15 23 42 / 0.06),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 35%, transparent);
 	--duration-fast: 120ms;
 	--duration-normal: 180ms;
 	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -161,7 +159,10 @@
 	--bg-elevated: var(--prim-white);
 	--bg-sidebar: transparent;
 	--bg-hover: var(--prim-gray-l3);
-	--bg-selected: var(--accent);
+	/* Selection: an accent tint with an accent outline; text keeps its own colors. In a window that
+	 * is not key, gray with no outline. */
+	--bg-selected: var(--accent-soft);
+	--border-selected: color-mix(in srgb, var(--accent) 45%, var(--bg-content));
 	--bg-selected-inactive: var(--prim-gray-l5);
 	--fg-primary: var(--prim-gray-l12);
 	--fg-secondary: var(--prim-gray-l11);
@@ -169,17 +170,26 @@
 	--fg-on-accent: var(--prim-white);
 	--border-subtle: var(--prim-gray-l6);
 	--border-strong: var(--prim-gray-l8);
-	--accent: var(--prim-indigo-9);
+	--accent: var(--prim-indigo);
 	--accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg-content));
+	--accent-gradient: linear-gradient(
+		135deg,
+		var(--accent),
+		color-mix(in srgb, var(--accent) 70%, var(--prim-violet))
+	);
 	/* Accent as small text (chip numbers, text buttons): pulled toward the text color so it reads
-	 * at 4.5:1 in every theme and with the system accents, which are tuned for fills. */
-	--accent-text: color-mix(in srgb, var(--accent) 65%, var(--fg-primary));
+	 * at 4.5:1 in every theme and with the system accents, which are tuned for fills. 45% is the
+	 * most accent that keeps 4.5:1 with Yellow and Orange (check-contrast.ts). */
+	--accent-text: color-mix(in srgb, var(--accent) 45%, var(--fg-primary));
 	/* Opaque and text-tuned: a 55% accent ring measured 2.2:1 (light) and 1.8:1 (dark); a ring
 	 * needs 3:1 against the surface (WCAG 1.4.11). check-contrast.ts checks it. */
 	--focus-ring: var(--accent-text);
 	--success: var(--prim-green-l);
 	--warning: var(--prim-amber-l);
 	--danger: var(--prim-red-l);
+	/* Status pills (the Air-Gap indicator): the status color as text on its own tint. */
+	--success-soft: color-mix(in srgb, var(--success) 12%, var(--bg-content));
+	--warning-soft: color-mix(in srgb, var(--warning) 12%, var(--bg-content));
 	--highlight-mark: var(--prim-yellow-l);
 	--bg-scrim: color-mix(in srgb, var(--bg-window) 50%, transparent);
 	/* The quick-search panel over native vibrancy. The material takes the color of whatever is behind
@@ -206,11 +216,17 @@
 	--fg-tertiary: var(--prim-gray-d10);
 	--border-subtle: var(--prim-gray-d6);
 	--border-strong: var(--prim-gray-d8);
-	--accent: var(--prim-indigo-9);
+	--accent: var(--prim-indigo);
 	--success: var(--prim-green-d);
 	--warning: var(--prim-amber-d);
 	--danger: var(--prim-red-d);
 	--highlight-mark: var(--prim-yellow-d);
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 16px 40px -12px rgb(0 0 0 / 0.6);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
 /* Same declarations as [data-theme="dark"]; check-contrast.ts fails if they drift apart. */
@@ -227,11 +243,17 @@
 		--fg-tertiary: var(--prim-gray-d10);
 		--border-subtle: var(--prim-gray-d6);
 		--border-strong: var(--prim-gray-d8);
-		--accent: var(--prim-indigo-9);
+		--accent: var(--prim-indigo);
 		--success: var(--prim-green-d);
 		--warning: var(--prim-amber-d);
 		--danger: var(--prim-red-d);
 		--highlight-mark: var(--prim-yellow-d);
+		--shadow-soft:
+			0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+			0 16px 40px -12px rgb(0 0 0 / 0.6);
+		--shadow-lift:
+			0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+			0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
 	}
 }
 
@@ -247,11 +269,17 @@
 	--fg-tertiary: var(--prim-gray-d10);
 	--border-subtle: var(--prim-gray-d5);
 	--border-strong: var(--prim-gray-d8);
-	--accent: var(--prim-indigo-9);
+	--accent: var(--prim-indigo);
 	--success: var(--prim-green-d);
 	--warning: var(--prim-amber-d);
 	--danger: var(--prim-red-d);
 	--highlight-mark: var(--prim-yellow-d);
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 16px 40px -12px rgb(0 0 0 / 0.6);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
 :root[data-theme="terminal"] {
@@ -273,6 +301,12 @@
 	--warning: var(--prim-term-amber);
 	--danger: var(--prim-term-red);
 	--highlight-mark: var(--prim-term-line);
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 16px 40px -12px rgb(0 0 0 / 0.6);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
 /* Text size Small and Large: Body 13px becomes 12px or 15px; every text style and the rows that
@@ -305,5 +339,9 @@
 			var(--fg-primary) 70%,
 			var(--bg-content)
 		);
+		--border-selected: var(--accent-text);
+		/* The ring carries the edge; the soft shadow alone can vanish. */
+		--shadow-soft: 0 0 0 1px var(--border-strong);
+		--shadow-lift: 0 0 0 1px var(--border-strong);
 	}
 }

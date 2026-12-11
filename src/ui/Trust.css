@@ -21,32 +21,33 @@
 	color: var(--fg-tertiary);
 }
 
+/* A pill in the status color on its own tint: calm green when on, amber when off. */
 .airgap {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--space-4);
 	height: 24px;
-	padding: 0 var(--space-8);
+	padding: 0 var(--space-12) 0 var(--space-8);
 	border: 0;
-	border-radius: var(--radius-control);
-	background: transparent;
-	color: var(--fg-secondary);
+	border-radius: var(--radius-pill);
+	background: var(--success-soft);
+	color: var(--success);
+	font-weight: var(--text-headline-weight);
 	white-space: nowrap;
 }
-.airgap[data-on="true"] svg {
-	color: var(--success);
-}
-.airgap[data-on="false"] svg {
+.airgap[data-on="false"] {
+	background: var(--warning-soft);
 	color: var(--warning);
 }
 .airgap:is(:hover, [data-demo="hover"]) {
-	background: var(--bg-hover);
+	box-shadow: inset 0 0 0 1px currentcolor;
 }
 .airgap:is(:active, [data-demo="pressed"]) {
-	background: var(--border-subtle);
+	box-shadow: inset 0 0 0 2px currentcolor;
 }
 [data-window="inactive"] .airgap {
-	color: var(--fg-tertiary);
+	background: var(--bg-hover);
+	color: var(--fg-secondary);
 }
 
 .source-chip {

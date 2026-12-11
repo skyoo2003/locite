@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Checks that every fg/bg semantic pair used for text (4.5:1) and the focus ring (3:1) meets
-// WCAG AA in every theme of src/ui/tokens.css, with and without Increase Contrast. Also fails if
-// the system-dark block drifts from [data-theme="dark"].
+// WCAG AA in every theme of src/ui/tokens.css, with and without Increase Contrast, with the app's
+// accent and with each macOS system accent. Also fails if the system-dark block drifts from
+// [data-theme="dark"].
 // Run: node scripts/check-contrast.ts
 import { readFileSync } from "node:fs";
 import {
@@ -74,7 +75,13 @@ const PAIRS: [string, string, number][] = [
 		]),
 	),
 	["--fg-on-accent", "--accent", 4.5],
-	["--fg-on-accent", "--bg-selected", 4.5],
+	// Selection is a tint: rows keep their own text colors on it.
+	["--fg-primary", "--bg-selected", 4.5],
+	["--fg-secondary", "--bg-selected", 4.5],
+	["--accent-text", "--bg-selected", 4.5],
+	// Status pills: the Air-Gap indicator.
+	["--success", "--success-soft", 4.5],
+	["--warning", "--warning-soft", 4.5],
 	["--fg-primary", "--bg-selected-inactive", 4.5],
 	["--fg-secondary", "--bg-selected-inactive", 4.5],
 	["--fg-primary", "--accent-soft", 4.5],
@@ -121,12 +128,68 @@ const DESKTOPS: Record<string, Rgba> = {
 	white: { r: 1, g: 1, b: 1, a: 1 },
 };
 
+// macOS system accents (NSColor.controlAccentColor, light and dark appearance), as appearance.ts
+// sets them inline: --accent, and --fg-on-accent white unless white is under 3:1 on it.
+const SYSTEM_ACCENTS = [
+	"#007aff",
+	"#0a84ff",
+	"#953d96",
+	"#a550a7",
+	"#f74f9e",
+	"#e0383e",
+	"#ff5257",
+	"#f7821b",
+	"#ffc600",
+	"#62ba46",
+	"#8c8c8c",
+];
+const WHITE: Rgba = { r: 1, g: 1, b: 1, a: 1 };
+// The pairs whose colors come from the accent. The system accents are tuned for fills, and macOS
+// itself puts white on Blue at 4.0:1, so text on the accent fill needs the 3:1 appearance.ts keeps.
+const ACCENT_PAIRS = new Set([
+	"--fg-on-accent",
+	"--bg-selected",
+	"--accent-soft",
+	"--accent-text",
+	"--focus-ring",
+]);
+const ACCENTS: [string, Decls][] = [
+	["", new Map()],
+	...SYSTEM_ACCENTS.map((hex): [string, Decls] => {
+		const c = parseHex(hex);
+		if (!c) throw new Error(hex);
+		const fg = contrast(WHITE, c) >= 3 ? "white" : "black";
+		return [
+			` + system accent ${hex}`,
+			new Map([
+				["--accent", hex],
+				["--fg-on-accent", `var(--prim-${fg})`],
+			]),
+		];
+	}),
+];
+
 let checked = 0;
 for (const [theme, layers] of Object.entries(THEMES)) {
 	for (const increase of [false, true]) {
 		const decls: Decls = new Map(
 			[base, ...layers, ...(increase ? [more] : [])].flatMap((d) => [...d]),
 		);
+		for (const [name, accent] of ACCENTS.slice(1)) {
+			const with_ = new Map([...decls, ...accent]);
+			const content = resolve(with_, "var(--bg-content)");
+			for (const [fg, bg, min] of PAIRS) {
+				if (!ACCENT_PAIRS.has(fg) && !ACCENT_PAIRS.has(bg)) continue;
+				const need = fg === "--fg-on-accent" ? 3 : min;
+				const b = over(resolve(with_, `var(${bg})`), content);
+				const ratio = contrast(over(resolve(with_, `var(${fg})`), b), b);
+				checked++;
+				if (ratio < need)
+					failures.push(
+						`${theme}${increase ? " + Increase Contrast" : ""}${name}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1, needs ${need}:1`,
+					);
+			}
+		}
 		const content = resolve(decls, "var(--bg-content)");
 		for (const [fg, bg, min] of PAIRS) {
 			const b = over(resolve(decls, `var(${bg})`), content);

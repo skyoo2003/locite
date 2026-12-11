@@ -76,8 +76,9 @@
 	color: var(--fg-tertiary);
 }
 
+/* The sidebar keeps the accent fill (selected rows elsewhere are tinted). */
 .sidebar-item[aria-current="page"] {
-	background: var(--bg-selected);
+	background: var(--accent);
 	color: var(--fg-on-accent);
 }
 

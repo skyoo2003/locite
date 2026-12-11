@@ -6,7 +6,7 @@
 	background: var(--bg-elevated);
 	color: var(--fg-primary);
 	border-radius: var(--radius-card);
-	box-shadow: var(--shadow-popover);
+	box-shadow: var(--shadow-soft);
 	transform-origin: var(
 		--radix-dropdown-menu-content-transform-origin,
 		var(--radix-context-menu-content-transform-origin)

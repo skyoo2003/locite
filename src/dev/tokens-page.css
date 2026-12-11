@@ -114,9 +114,3 @@
 	background: var(--overlay-bbox);
 	border: 1px solid var(--accent);
 }
-
-.tp-on-accent,
-.tp-on-accent code,
-.tp-on-accent .tp-resolved::after {
-	color: var(--fg-on-accent);
-}

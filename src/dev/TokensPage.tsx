@@ -37,6 +37,7 @@ const SURFACES = [
 type Tone = "primary" | "secondary" | "tertiary";
 /** Where scripts/check-contrast.ts allows fewer tones, the page shows only those. */
 const TONES: Record<string, Tone[]> = {
+	"--bg-selected": ["primary", "secondary"],
 	"--bg-selected-inactive": ["primary", "secondary"],
 	"--accent-soft": ["primary"],
 	"--highlight-mark": ["primary"],
@@ -51,6 +52,9 @@ const FILLS = [
 	"--border-subtle",
 	"--border-strong",
 	"--accent",
+	"--border-selected",
+	"--success-soft",
+	"--warning-soft",
 	"--focus-ring",
 	"--overlay-bbox",
 ];
@@ -64,8 +68,8 @@ const FOREGROUNDS = [
 	"--danger",
 ];
 const SPACES = [4, 8, 12, 16, 20, 24, 32];
-const RADII = ["control", "card", "panel"];
-const SHADOWS = ["popover", "panel"];
+const RADII = ["small", "control", "card", "panel", "pill"];
+const SHADOWS = ["soft", "lift"];
 const MOTION = [
 	"--duration-fast",
 	"--duration-normal",
@@ -180,7 +184,7 @@ export function TokensPage() {
 					{SURFACES.map((bg) => (
 						<div
 							key={bg}
-							className={bg === "--bg-selected" ? "tp-surface tp-on-accent" : "tp-surface"}
+							className="tp-surface"
 							style={{ background: `var(${bg})` }}
 						>
 							<code
@@ -193,17 +197,11 @@ export function TokensPage() {
 								{bg}
 							</code>
 							<Resolved token={bg} />
-							{bg === "--bg-selected" ? (
-								<span style={{ color: "var(--fg-on-accent)" }}>
-									On accent text
-								</span>
-							) : (
-								(TONES[bg] ?? (["primary", "secondary", "tertiary"] as Tone[])).map((tone) => (
-									<Text key={tone} tone={tone}>
-										{LABELS[tone]}
-									</Text>
-								))
-							)}
+							{(TONES[bg] ?? (["primary", "secondary", "tertiary"] as Tone[])).map((tone) => (
+								<Text key={tone} tone={tone}>
+									{LABELS[tone]}
+								</Text>
+							))}
 						</div>
 					))}
 				</div>
