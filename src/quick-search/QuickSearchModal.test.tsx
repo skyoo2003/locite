@@ -181,7 +181,7 @@ it("a citation chip in the answer goes to its result card", async () => {
 	expect(document.activeElement).toBe(field);
 });
 
-it("weak evidence warns first; Return or the button summarizes anyway, a new question does not", async () => {
+it("weak evidence warns first; Return, the send button, or Summarize Anyway summarizes anyway, a new question does not", async () => {
 	withLlm();
 	invoke.mockRestore();
 	const internals = (
@@ -225,6 +225,18 @@ it("weak evidence warns first; Return or the button summarizes anyway, a new que
 		),
 	).toEqual([false, true, false, true]);
 	expect(document.activeElement).toBe(screen.getByRole("combobox"));
+
+	// The send button does what Return does.
+	await user.keyboard(" now");
+	await user.click(screen.getByRole("button", { name: "Ask" }));
+	await screen.findByText(/only partly match the question/);
+	await user.click(screen.getByRole("button", { name: "Ask" }));
+	await screen.findByText("AI-generated summary — check the sources.");
+	expect(
+		calls("ask")
+			.slice(4)
+			.map((a) => (a as { summarizeAnyway: boolean }).summarizeAnyway),
+	).toEqual([false, true]);
 });
 
 it("Stop ends the answer and leaves the field ready to ask again", async () => {

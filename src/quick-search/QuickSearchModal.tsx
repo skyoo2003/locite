@@ -197,6 +197,14 @@ export function QuickSearchModal() {
 			},
 		);
 	};
+	/** Return or the send button: asking the same question again after the weak-evidence warning
+	 * summarizes anyway. */
+	const send = () =>
+		startAsking(
+			ask?.kind === "done" &&
+				ask.answer.status === "weak_evidence" &&
+				fullQuery === askedQuery.current,
+		);
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
 	// The window is created once and shown on each shortcut. Select the last query so typing
@@ -464,12 +472,7 @@ export function QuickSearchModal() {
 			body.kind !== "modelMissing"
 		) {
 			e.preventDefault();
-			// Return again on the same question after the weak-evidence warning summarizes anyway.
-			startAsking(
-				ask.kind === "done" &&
-					ask.answer.status === "weak_evidence" &&
-					fullQuery === askedQuery.current,
-			);
+			send();
 			return;
 		}
 		// → opens the preview only once the caret is at the end, so it still moves the caret; on
@@ -510,7 +513,12 @@ export function QuickSearchModal() {
 			return;
 		}
 		const cmd = keyCommand(
-			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey },
+			{
+				key: e.key,
+				metaKey: e.metaKey,
+				shiftKey: e.shiftKey,
+				altKey: e.altKey,
+			},
 			textSelected,
 		);
 		if (cmd === "close") return palette ? undefined : hide();
@@ -553,7 +561,7 @@ export function QuickSearchModal() {
 				<ChatInput
 					className="quick-input"
 					sendLabel={t("ask.send")}
-					onSend={chat ? () => startAsking() : undefined}
+					onSend={chat ? send : undefined}
 					sendDisabled={!fullQuery.trim() || ask?.kind === "running"}
 				>
 					<SearchField
