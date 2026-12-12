@@ -10,11 +10,14 @@
 	height: 20px;
 }
 
-/* The ring goes on the whole box, not on the input inside it. */
-.searchfield:is(:focus-within, :has([data-demo="focus"])) {
-	outline: var(--focus-ring-width) solid var(--focus-ring);
-	outline-offset: 1px;
+/* A screen's main search field. */
+.searchfield-large {
+	gap: var(--space-8);
+	height: calc(32px * var(--text-scale));
+	padding: 0 var(--space-8) 0 var(--space-12);
 }
+
+/* The box shows focus (TextField.css), not the input inside it. */
 .searchfield-input:focus,
 .searchfield-input[data-demo="focus"] {
 	outline: none;

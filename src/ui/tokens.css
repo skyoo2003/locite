@@ -120,7 +120,7 @@
 	--radius-card: 16px;
 	--radius-panel: 16px;
 	--radius-pill: 999px;
-	/* A checkbox: 10px would turn its 16px box into a radio button. */
+	/* A checkbox (10px would turn its 16px box into a radio button) and marks on a line of text. */
 	--radius-small: 4px;
 	/* Native window corners (the quick-search window's vibrancy radius in tauri.conf.json); the OS
 	 * draws them, so they stay round. */

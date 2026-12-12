@@ -91,17 +91,10 @@
 	overflow-wrap: anywhere;
 }
 
-.form-textarea {
-	width: 100%;
+textarea.form-textarea.field-box {
 	min-height: 72px;
-	padding: var(--space-4) var(--space-8);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-control);
-	background: var(--bg-content);
-	color: var(--fg-primary);
 	font-family: var(--font-mono);
 	font-size: var(--text-callout-size);
-	resize: vertical;
 }
 
 .form-list {
@@ -114,9 +107,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-4);
+	padding-block: var(--space-4);
 }
 .skips-group + .skips-group {
-	padding-top: var(--space-8);
 	border-top: 1px solid var(--border-subtle);
 }
 .skips-head {

@@ -137,7 +137,7 @@ export function PackPage({ openRequest }: { openRequest: number }) {
 			align="end"
 			trigger={
 				<Button
-					size="small"
+					size={text ? "regular" : "small"}
 					variant={text ? "secondary" : "plain"}
 					icon={Copy}
 					aria-label={text ? undefined : label}
@@ -258,7 +258,7 @@ export function PackPage({ openRequest }: { openRequest: number }) {
 				aria-label={t("pack.actions")}
 			>
 				{copyButton("all", items, t("pack.copyAll"), t("pack.copyAll"))}
-				<Button size="small" icon={X} onClick={close}>
+				<Button icon={X} onClick={close}>
 					{t("pack.close")}
 				</Button>
 			</div>

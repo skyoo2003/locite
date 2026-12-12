@@ -447,7 +447,7 @@ const fieldRows: Row[] = [
 			<TextField aria-label={x.name} invalid defaultValue="" {...d} />
 		),
 	},
-	...SIZES.map((size) => ({
+	...([...SIZES, "large"] as const).map((size) => ({
 		label: `search ${size}`,
 		render: (d: Demo) => (
 			<SearchField

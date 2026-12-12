@@ -108,12 +108,6 @@ mark {
 	outline: none;
 }
 
-/* WebKit focuses a time field's hour and minute parts, and the field never matches :focus-visible. */
-input:is([type="time"], [type="date"]):focus-within {
-	outline: var(--focus-ring-width) solid var(--focus-ring);
-	outline-offset: 1px;
-}
-
 /* Reduced motion: fades only. Movement and size transitions stop; keyframe animations end at once. */
 @media (prefers-reduced-motion: reduce) {
 	*,

@@ -160,7 +160,7 @@ export function PackSheet({
 						</label>
 						<textarea
 							id="pack-note"
-							className="pack-note"
+							className="field-box"
 							rows={2}
 							value={note}
 							maxLength={MAX_NOTE}

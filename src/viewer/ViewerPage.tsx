@@ -64,7 +64,7 @@ export function ViewerPage({
 			setState({ kind: "error", code: (e as Partial<AppError>)?.code ?? null }),
 		);
 	const fallback = (
-		<Button size="small" icon={ExternalLink} onClick={openInApp}>
+		<Button icon={ExternalLink} onClick={openInApp}>
 			{t("viewer.openInApp")}
 		</Button>
 	);

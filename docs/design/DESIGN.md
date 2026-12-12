@@ -20,10 +20,10 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Color: semantic tokens only (tokens.css). Support light and dark (`prefers-color-scheme`) and Increase Contrast (`prefers-contrast: more`). Follow the system accent color, pushed from Rust as a CSS variable. Locite's own accent, indigo-violet `#5653e8` (`--prim-indigo`; white text on it is 5.5:1), applies only when the user picks it in Settings › Appearance. `--accent-text` carries the accent as small text at 4.5:1 with every system accent.
 - Materials: the sidebar and the quick-search panel use native vibrancy (window-vibrancy crate: Sidebar, HUDWindow/Popover) with a transparent web background behind them. Content areas are opaque.
 - Window chrome: titleBarStyle Overlay with a hidden title. Leave room for the traffic lights (about 78px left inset). The toolbar area is draggable (`data-tauri-drag-region`) except for its controls.
-- Controls: native sizes (regular 22–28px tall, small 18–20px). Corners: controls and rows 10px (`--radius-control`), cards, groups, and panels 16px (`--radius-card`, `--radius-panel`), pills, chips, and switches fully round (`--radius-pill`), the checkbox 4px (`--radius-small`) so it does not read as a radio button. The quick-search panel follows its native 12px window corners (`--radius-window`).
+- Controls: native sizes (regular 22–28px tall, small 18–20px). Corners: controls and rows 10px (`--radius-control`), cards, groups, and panels 16px (`--radius-card`, `--radius-panel`), pills, chips, and switches fully round (`--radius-pill`), the checkbox 4px (`--radius-small`) so it does not read as a radio button, and marks on a line of text in the viewer 4px too. A screen's main search field is 32px tall (`SearchField size="large"`). Button labels are semibold; a pop-up button's value is regular. Badges are pills in the text font, a status or accent color on its own tint. The quick-search panel follows its native 12px window corners (`--radius-window`).
 - Shadows: soft, never a hard drop. `--shadow-soft` for cards and small floating surfaces (menus, popovers, tooltips, toasts), `--shadow-lift` for panels and sheets. Both carry a 1px hairline ring so the edge survives dark themes; with Increase Contrast they become a `--border-strong` ring alone. Titles are bold with tight tracking (`--tracking-tight`); mono labels and shortcuts use `--tracking-label`.
 - Focus: a 3px accent focus ring on `:focus-visible`, always visible for keyboard users.
-  The main window's search field, which holds focus most of the time, shows it as a glow instead: an accent edge with a soft accent halo. Increase Contrast brings back the full ring.
+  Text fields, which hold focus while the user types, show it as a glow instead: an accent edge with a soft accent halo (`.field-box`, `TextField.css`). Increase Contrast brings back the full ring.
 - Cursor: the default arrow for buttons and list rows, as on macOS. The hand cursor is only for real links.
 - Text selection is off on chrome (buttons, labels, sidebar) and on in content (snippets, answers, viewer).
 - Motion: 120–200ms ease-out for show/hide, no bounce, nothing longer than 250ms. With `prefers-reduced-motion`, fade only. The Ask typing indicator is a looping progress indicator, not a transition, so the 250ms limit does not apply; it is static with reduced motion.
@@ -36,7 +36,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 
 - 4px grid: 4, 8, 12, 16, 20, 24, 32.
 - Main window default 1080x720, minimum 760x520. Sidebar 220px, resizable 180–300.
-- List rows are 28px (dense) or 44–60px with a secondary line. No zebra striping. A selected row is an accent-tinted card (`--bg-selected`) with an accent outline (`--border-selected`), and its text keeps its own colors (tertiary moves to secondary), when the window is key; gray with no outline (`--bg-selected-inactive`) when it is not. The sidebar's selected item and menu highlights keep the accent fill with `--fg-on-accent` text, as on macOS.
+- List rows are 28px (dense) or 44–60px with a secondary line. No zebra striping. A selected row is an accent-tinted card (`--bg-selected`) with an accent outline (`--border-selected`), and its text keeps its own colors (tertiary moves to secondary), when the window is key; gray with no outline (`--bg-selected-inactive`) when it is not. Lists on a page (changes, failed files, a pack's excerpts) sit in a rounded, bordered group like the groups in Settings, with file names semibold. The sidebar's selected item and menu highlights keep the accent fill with `--fg-on-accent` text, as on macOS.
 
 ## Trust UI (identical everywhere)
 
@@ -44,7 +44,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Source chip: `[n] file label · p.X`, monospaced number, accent outline. Hover shows the excerpt, and a click jumps to the source.
 - Evidence level: Strong / Weak / None as icon and text, never color alone.
 - "Not found in the provided local documents" is its own neutral component, never styled as an error.
-- AI-generated text always carries a small "AI summary — check the sources" label.
+- AI-generated text always carries a small "AI summary — check the sources" label and sits in a neutral bubble (`--bg-hover`), in Ask and in Compare.
 - Ask is a chat: a header with the avatar, the app name, and the Air-Gap indicator; the question in an accent bubble on the right (`--bg-question`, darkened so its text keeps 4.5:1 with every accent); the answer in a neutral bubble on the left next to the avatar, with a source chip after each cited sentence; the input bar with a send button at the bottom. Only cited sentences are shown (absolute rule 7). While the answer model runs, a three-dot typing indicator (static with reduced motion) stands in for the answer; it covers the wait and never streams tokens.
 
 ## States every screen must design

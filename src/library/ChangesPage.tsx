@@ -233,7 +233,7 @@ export function ChangesPage({
 								<Badge tone={TONE[c.kind]}>{t(`changes.kind.${c.kind}`)}</Badge>
 								<div className="changes-file">
 									{name !== null ? (
-										<Text>{name}</Text>
+										<Text variant="headline">{name}</Text>
 									) : (
 										<Text tone="secondary">{t("changes.deletedFile")}</Text>
 									)}

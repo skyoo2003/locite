@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-.select-trigger {
+/* A pop-up button shows a value, not an action, so it stays regular. */
+.btn.select-trigger {
+	font-weight: var(--text-body-weight);
 	justify-content: space-between;
 	gap: var(--space-8);
 	padding-right: var(--space-4);

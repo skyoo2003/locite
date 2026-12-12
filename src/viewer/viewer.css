@@ -64,7 +64,7 @@
 	position: absolute;
 	z-index: 2;
 	pointer-events: none;
-	border-radius: var(--radius-control);
+	border-radius: var(--radius-small);
 	background: color-mix(in srgb, var(--accent) 28%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
 }
@@ -97,7 +97,7 @@
 .viewer-chunk,
 .viewer-term {
 	color: inherit;
-	border-radius: var(--radius-control);
+	border-radius: var(--radius-small);
 	background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 

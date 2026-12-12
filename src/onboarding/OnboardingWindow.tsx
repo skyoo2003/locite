@@ -481,6 +481,7 @@ function TryIt({
 			</div>
 			{shortcutError && <Banner tone="error">{shortcutError}</Banner>}
 			<SearchField
+				size="large"
 				value={query}
 				onChange={(q) => {
 					setQuery(q);

@@ -20,7 +20,8 @@ export type SearchFieldProps = Omit<
 	clearLabel: string;
 	/** Filter chips (usually Tag) shown inside the field before the text. */
 	chips?: ReactNode;
-	size?: ControlSize;
+	/** `large` is a screen's main search field. */
+	size?: ControlSize | "large";
 };
 
 export function SearchField({
