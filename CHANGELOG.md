@@ -4,11 +4,18 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-12
+
 ### Changed
 
+- A new look: rounded cards, soft shadows, and tinted selection instead of square corners and flat surfaces. Questions in quick search read as a chat, with your question, the cited answer, and a send button that does the same as Return. The quick-search preview starts with the file name and has Open, Show in Finder, and Copy Citation buttons.
 - Answers start sooner. Locite now sends the answer model only the sentences of each passage that matter to your question, plus the sentences around them, instead of whole passages. Citations still open and highlight the same place in the file.
 - A file you move or rename inside your folders keeps its place in the index. Locite no longer reads, OCRs, and embeds it again, and Changes lists it as renamed instead of deleted and added. A renamed file's passages are embedded again under its new name once indexing is idle.
 - Settings > Folders no longer saves an exclude pattern that is not valid, such as one with an unclosed `{`. It says so and keeps the saved patterns. Before, such a line was saved and silently ignored.
+
+### Fixed
+
+- Japanese answers no longer lose a cited sentence only because it uses different particles or verb endings than the source.
 
 ## [0.1.8] - 2026-12-09
 
@@ -147,7 +154,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/skyoo2003/locite/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/skyoo2003/locite/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/skyoo2003/locite/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/skyoo2003/locite/compare/v0.1.5...v0.1.6
