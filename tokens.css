@@ -1,0 +1,353 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Design tokens (docs/design/DESIGN.md). Three layers:
+ *   primitives  --prim-*   raw values; only this file may use them
+ *   semantic    --bg-* --fg-* --border-* --accent ...   what components use for color
+ *   non-color   --font-* --text-* --space-* --radius-* --shadow-* --duration-* --ease-*
+ * A theme is a `data-theme` on <html> that overrides semantic tokens only. "system" (or no
+ * attribute) is light or dark by prefers-color-scheme. src/ui/appearance.ts sets data-theme and,
+ * for the system accent, --accent and --fg-on-accent inline. scripts/check-contrast.ts checks it. */
+
+:root {
+	/* Primitives: warm-neutral grays, light */
+	--prim-gray-l1: #fdfdfc;
+	--prim-gray-l2: #f8f7f5;
+	--prim-gray-l3: #f1f0ee;
+	--prim-gray-l4: #e9e8e5;
+	--prim-gray-l5: #e1e0dc;
+	--prim-gray-l6: #d8d6d2;
+	--prim-gray-l7: #cbc9c4;
+	--prim-gray-l8: #b5b3ac;
+	--prim-gray-l9: #8c8a83;
+	--prim-gray-l10: #6b6963;
+	--prim-gray-l11: #57554f;
+	--prim-gray-l12: #1f1e1b;
+	/* Primitives: warm-neutral grays, dark */
+	--prim-gray-d1: #121211;
+	--prim-gray-d2: #1a1918;
+	--prim-gray-d3: #232220;
+	--prim-gray-d4: #2b2a27;
+	--prim-gray-d5: #33322f;
+	--prim-gray-d6: #3d3c38;
+	--prim-gray-d7: #4b4a45;
+	--prim-gray-d8: #63615b;
+	--prim-gray-d9: #75736c;
+	--prim-gray-d10: #9a988f;
+	--prim-gray-d11: #bcbab3;
+	--prim-gray-d12: #eeede9;
+	--prim-black: #000000;
+	--prim-white: #ffffff;
+	/* Primitives: the app's own accent, indigo-violet (Settings › Appearance › Accent color › {app}).
+	 * White text on it measures 5.5:1. */
+	--prim-indigo: #5653e8;
+	/* The far end of the accent gradient on the avatar and the send button. */
+	--prim-violet: #8b5cf6;
+	/* Primitives: status, a light-theme and a dark-theme value each */
+	--prim-green-l: #1e7a3c;
+	--prim-green-d: #5cc97f;
+	--prim-amber-l: #8a5800;
+	--prim-amber-d: #e9a73d;
+	--prim-red-l: #c22f2a;
+	--prim-red-d: #ff6f66;
+	--prim-blue-l: #1f62c9;
+	--prim-blue-d: #6aa7ff;
+	--prim-yellow-l: #fbe38e;
+	--prim-yellow-d: #6b5714;
+	/* Primitives: Terminal theme */
+	--prim-term-bg: #0a0f0a;
+	--prim-term-bg-raised: #111a11;
+	--prim-term-bg-hover: #182618;
+	--prim-term-line: #1f3a24;
+	--prim-term-green: #39ff7a;
+	--prim-term-green-dim: #2bc75f;
+	--prim-term-green-faint: #24a650;
+	--prim-term-amber: #ffc23d;
+	--prim-term-red: #ff6b5e;
+
+	/* Non-color */
+	--font-text:
+		-apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo",
+		sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+	/* Settings › General › Text size: data-text-size (appearance.ts) sets the scale. */
+	--text-scale: 1;
+	--text-large-title-size: calc(26px * var(--text-scale));
+	--text-large-title-line: calc(32px * var(--text-scale));
+	--text-large-title-weight: 700;
+	--text-title1-size: calc(22px * var(--text-scale));
+	--text-title1-line: calc(26px * var(--text-scale));
+	--text-title1-weight: 700;
+	--text-title2-size: calc(17px * var(--text-scale));
+	--text-title2-line: calc(22px * var(--text-scale));
+	--text-title2-weight: 600;
+	--text-title3-size: calc(15px * var(--text-scale));
+	--text-title3-line: calc(20px * var(--text-scale));
+	--text-title3-weight: 600;
+	--text-headline-size: calc(13px * var(--text-scale));
+	--text-headline-line: calc(16px * var(--text-scale));
+	--text-headline-weight: 600;
+	--text-body-size: calc(13px * var(--text-scale));
+	--text-body-line: calc(16px * var(--text-scale));
+	--text-body-weight: 400;
+	--text-callout-size: calc(12px * var(--text-scale));
+	--text-callout-line: calc(15px * var(--text-scale));
+	--text-callout-weight: 400;
+	--text-subheadline-size: calc(11px * var(--text-scale));
+	--text-subheadline-line: calc(14px * var(--text-scale));
+	--text-subheadline-weight: 400;
+	--text-footnote-size: calc(10px * var(--text-scale));
+	--text-footnote-line: calc(13px * var(--text-scale));
+	--text-footnote-weight: 400;
+	/* The quick-search field only, sized like Spotlight's; not a text style for anything else. */
+	--text-quick-input-size: calc(20px * var(--text-scale));
+	--text-quick-input-line: calc(24px * var(--text-scale));
+	/* Reading: answers and expanded context only, where users read for minutes, not scan. */
+	--text-reading-size: calc(15px * var(--text-scale));
+	--text-reading-line: 1.55;
+	--text-reading-weight: 400;
+	--measure-reading: 72ch;
+	/* Tight tracking on titles, open tracking on mono labels and shortcuts. */
+	--tracking-tight: -0.01em;
+	--tracking-label: 0.08em;
+	--space-4: 4px;
+	--space-8: 8px;
+	--space-12: 12px;
+	--space-16: 16px;
+	--space-20: 20px;
+	--space-24: 24px;
+	--space-32: 32px;
+	/* Soft, rounded surfaces: controls 10, cards and panels 16, pills and switches fully round. */
+	--radius-control: 10px;
+	--radius-card: 16px;
+	--radius-panel: 16px;
+	--radius-pill: 999px;
+	/* A checkbox: 10px would turn its 16px box into a radio button. */
+	--radius-small: 4px;
+	/* Native window corners (the quick-search window's vibrancy radius in tauri.conf.json); the OS
+	 * draws them, so they stay round. */
+	--radius-window: 12px;
+	--toolbar-height: 52px;
+	/* Quick-search panel: 680 wide, 56 with the input alone, never taller than 520. */
+	--quick-width: 680px;
+	--quick-input-height: 56px;
+	--quick-max-height: 520px;
+	--quick-footer-height: 24px;
+	/* A search hit: a 16px title line and two 14px snippet lines in a rounded row, fixed so arriving
+	 * results never shift the rows around them. */
+	--hit-height: calc(60px * var(--text-scale));
+	--result-list-width: 360px;
+	--delay-skeleton: 150ms;
+	/* Soft shadows: --shadow-soft for cards and small floating surfaces (menus, popovers, tooltips),
+	 * --shadow-lift for panels and sheets. A hairline ring keeps the edge where the shadow is lost
+	 * (dark themes, Increase Contrast). Dark themes redefine both below. */
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(15 23 42 / 0.04),
+		0 12px 32px -12px rgb(15 23 42 / 0.18);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(15 23 42 / 0.06),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 35%, transparent);
+	--duration-fast: 120ms;
+	--duration-normal: 180ms;
+	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--focus-ring-width: 3px;
+	/* A document page in the viewer: white paper in every theme, as in Preview. */
+	--bg-paper: var(--prim-white);
+
+	/* Semantic: light (the default) */
+	color-scheme: light;
+	--bg-window: var(--prim-gray-l2);
+	--bg-content: var(--prim-white);
+	--bg-elevated: var(--prim-white);
+	--bg-sidebar: transparent;
+	--bg-hover: var(--prim-gray-l3);
+	/* Selection: an accent tint with an accent outline; text keeps its own colors. In a window that
+	 * is not key, gray with no outline. */
+	--bg-selected: var(--accent-soft);
+	--border-selected: color-mix(in srgb, var(--accent) 45%, var(--bg-content));
+	--bg-selected-inactive: var(--prim-gray-l5);
+	--fg-primary: var(--prim-gray-l12);
+	--fg-secondary: var(--prim-gray-l11);
+	--fg-tertiary: var(--prim-gray-l10);
+	--fg-on-accent: var(--prim-white);
+	--border-subtle: var(--prim-gray-l6);
+	--border-strong: var(--prim-gray-l8);
+	--accent: var(--prim-indigo);
+	--accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg-content));
+	--accent-gradient: linear-gradient(
+		135deg,
+		var(--accent),
+		color-mix(in srgb, var(--accent) 70%, var(--prim-violet))
+	);
+	/* Accent as small text (chip numbers, text buttons): pulled toward the text color so it reads
+	 * at 4.5:1 in every theme and with the system accents, which are tuned for fills. 45% is the
+	 * most accent that keeps 4.5:1 with Yellow and Orange (check-contrast.ts). */
+	--accent-text: color-mix(in srgb, var(--accent) 45%, var(--fg-primary));
+	/* The question bubble: the accent fill, darkened until its body text reads at 4.5:1 with the app
+	 * accent and every system accent (macOS Blue with white is 4.0:1 on the plain accent). The text
+	 * is --fg-on-accent, which is black on the light accents, so darkening keeps those above 4.5:1
+	 * too (check-contrast.ts). */
+	--bg-question: color-mix(in srgb, var(--accent) 80%, var(--prim-black));
+	--fg-on-question: var(--fg-on-accent);
+	/* Opaque and text-tuned: a 55% accent ring measured 2.2:1 (light) and 1.8:1 (dark); a ring
+	 * needs 3:1 against the surface (WCAG 1.4.11). check-contrast.ts checks it. */
+	--focus-ring: var(--accent-text);
+	--success: var(--prim-green-l);
+	--warning: var(--prim-amber-l);
+	--danger: var(--prim-red-l);
+	/* Status pills (the Air-Gap indicator): the status color as text on its own tint. */
+	--success-soft: color-mix(in srgb, var(--success) 12%, var(--bg-content));
+	--warning-soft: color-mix(in srgb, var(--warning) 12%, var(--bg-content));
+	--highlight-mark: var(--prim-yellow-l);
+	--bg-scrim: color-mix(in srgb, var(--bg-window) 50%, transparent);
+	/* The quick-search panel over native vibrancy. The material takes the color of whatever is behind
+	 * the window, so text on it alone measured 2.0:1 over a dark desktop. With 85% of the theme's
+	 * surface, primary and secondary text keep 4.5:1 over a black or a white desktop in every theme
+	 * (82% is the least; check-contrast.ts). Tertiary would need 94%, so the panel uses secondary. */
+	--bg-vibrant-panel: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+	--overlay-bbox: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--bg-window: var(--prim-gray-d2);
+	--bg-content: var(--prim-gray-d1);
+	--bg-elevated: var(--prim-gray-d3);
+	--bg-hover: var(--prim-gray-d4);
+	--bg-selected-inactive: var(--prim-gray-d6);
+	--fg-primary: var(--prim-gray-d12);
+	--fg-secondary: var(--prim-gray-d11);
+	--fg-tertiary: var(--prim-gray-d10);
+	--border-subtle: var(--prim-gray-d6);
+	--border-strong: var(--prim-gray-d8);
+	--accent: var(--prim-indigo);
+	--success: var(--prim-green-d);
+	--warning: var(--prim-amber-d);
+	--danger: var(--prim-red-d);
+	--highlight-mark: var(--prim-yellow-d);
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 16px 40px -12px rgb(0 0 0 / 0.6);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+/* Same declarations as [data-theme="dark"]; check-contrast.ts fails if they drift apart. */
+@media (prefers-color-scheme: dark) {
+	:root:is([data-theme="system"], :not([data-theme])) {
+		color-scheme: dark;
+		--bg-window: var(--prim-gray-d2);
+		--bg-content: var(--prim-gray-d1);
+		--bg-elevated: var(--prim-gray-d3);
+		--bg-hover: var(--prim-gray-d4);
+		--bg-selected-inactive: var(--prim-gray-d6);
+		--fg-primary: var(--prim-gray-d12);
+		--fg-secondary: var(--prim-gray-d11);
+		--fg-tertiary: var(--prim-gray-d10);
+		--border-subtle: var(--prim-gray-d6);
+		--border-strong: var(--prim-gray-d8);
+		--accent: var(--prim-indigo);
+		--success: var(--prim-green-d);
+		--warning: var(--prim-amber-d);
+		--danger: var(--prim-red-d);
+		--highlight-mark: var(--prim-yellow-d);
+		--shadow-soft:
+			0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+			0 16px 40px -12px rgb(0 0 0 / 0.6);
+		--shadow-lift:
+			0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+			0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
+	}
+}
+
+:root[data-theme="oled_dark"] {
+	color-scheme: dark;
+	--bg-window: var(--prim-black);
+	--bg-content: var(--prim-black);
+	--bg-elevated: var(--prim-gray-d2);
+	--bg-hover: var(--prim-gray-d3);
+	--bg-selected-inactive: var(--prim-gray-d5);
+	--fg-primary: var(--prim-gray-d12);
+	--fg-secondary: var(--prim-gray-d11);
+	--fg-tertiary: var(--prim-gray-d10);
+	--border-subtle: var(--prim-gray-d5);
+	--border-strong: var(--prim-gray-d8);
+	--accent: var(--prim-indigo);
+	--success: var(--prim-green-d);
+	--warning: var(--prim-amber-d);
+	--danger: var(--prim-red-d);
+	--highlight-mark: var(--prim-yellow-d);
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 16px 40px -12px rgb(0 0 0 / 0.6);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+:root[data-theme="terminal"] {
+	color-scheme: dark;
+	--font-text: var(--font-mono);
+	--bg-window: var(--prim-term-bg);
+	--bg-content: var(--prim-term-bg);
+	--bg-elevated: var(--prim-term-bg-raised);
+	--bg-hover: var(--prim-term-bg-hover);
+	--bg-selected-inactive: var(--prim-term-line);
+	--fg-primary: var(--prim-term-green);
+	--fg-secondary: var(--prim-term-green-dim);
+	--fg-tertiary: var(--prim-term-green-faint);
+	--fg-on-accent: var(--prim-term-bg);
+	--border-subtle: var(--prim-term-line);
+	--border-strong: var(--prim-term-green-faint);
+	--accent: var(--prim-term-green);
+	--success: var(--prim-term-green);
+	--warning: var(--prim-term-amber);
+	--danger: var(--prim-term-red);
+	--highlight-mark: var(--prim-term-line);
+	--shadow-soft:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 16px 40px -12px rgb(0 0 0 / 0.6);
+	--shadow-lift:
+		0 0 0 1px var(--border-subtle), 0 1px 2px rgb(0 0 0 / 0.3),
+		0 20px 48px -16px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+/* Text size Small and Large: Body 13px becomes 12px or 15px; every text style and the rows that
+ * hold text scale with it. */
+:root[data-text-size="small"] {
+	--text-scale: calc(12 / 13);
+}
+
+:root[data-text-size="large"] {
+	--text-scale: calc(15 / 13);
+}
+
+/* Increase Contrast: secondary text and borders move toward the primary text color. `:is(*, …)`
+ * lifts the specificity to that of the theme rules above, so this wins in every theme. */
+@media (prefers-contrast: more) {
+	:root:is(*, [data-theme]) {
+		--fg-secondary: color-mix(
+			in srgb,
+			var(--fg-primary) 85%,
+			var(--bg-content)
+		);
+		--fg-tertiary: color-mix(in srgb, var(--fg-primary) 75%, var(--bg-content));
+		--border-subtle: color-mix(
+			in srgb,
+			var(--fg-primary) 45%,
+			var(--bg-content)
+		);
+		--border-strong: color-mix(
+			in srgb,
+			var(--fg-primary) 70%,
+			var(--bg-content)
+		);
+		--border-selected: var(--accent-text);
+		/* The ring carries the edge; the soft shadow alone can vanish. */
+		--shadow-soft: 0 0 0 1px var(--border-strong);
+		--shadow-lift: 0 0 0 1px var(--border-strong);
+	}
+}

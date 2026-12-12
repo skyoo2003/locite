@@ -1,0 +1,337 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+	<meta name="referrer" content="no-referrer">
+	<title>Locite：在 Mac 上搜索文档，结果附带出处</title>
+	<meta name="description" content="Locite 为你选择的文件夹建立索引并搜索其中的文档，全程只在你的 Mac 上运行，每条结果都标明出处。软件免费开源，采用 GPL-3.0 许可证。">
+	<meta name="color-scheme" content="light dark">
+	<link rel="canonical" href="https://skyoo2003.github.io/locite/zh/">
+	<link rel="alternate" hreflang="en" href="https://skyoo2003.github.io/locite/">
+	<link rel="alternate" hreflang="ko" href="https://skyoo2003.github.io/locite/ko/">
+	<link rel="alternate" hreflang="ja" href="https://skyoo2003.github.io/locite/ja/">
+	<link rel="alternate" hreflang="zh-CN" href="https://skyoo2003.github.io/locite/zh/">
+	<link rel="alternate" hreflang="x-default" href="https://skyoo2003.github.io/locite/">
+	<link rel="icon" href="../icon.svg" type="image/svg+xml">
+	<link rel="icon" href="../icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+	<link rel="stylesheet" href="../tokens.css">
+	<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top">
+	<nav aria-label="网站导航">
+		<a class="wordmark" href="./"><img src="../icon.png" alt="" width="32" height="32">Locite</a>
+		<ul>
+			<li><a href="#features">功能</a></li>
+			<li><a href="#privacy">隐私</a></li>
+			<li><a href="#roadmap">路线图</a></li>
+			<li><a href="#faq">常见问题</a></li>
+			<li><a href="https://github.com/skyoo2003/locite">源代码</a></li>
+		</ul>
+		<details class="lang"><summary aria-label="语言">简体中文</summary><ul><li><a href="../" hreflang="en" lang="en">English</a></li><li><a href="../ko/" hreflang="ko" lang="ko">한국어</a></li><li><a href="../ja/" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/" hreflang="zh-CN" lang="zh-CN" aria-current="page">简体中文</a></li></ul></details>
+		<a class="button primary nav-cta" href="https://github.com/skyoo2003/locite/releases/latest">下载 Mac 版</a>
+	</nav>
+</header>
+
+<main id="main">
+	<section class="hero band" aria-labelledby="hero-title">
+		<div class="hero-text">
+			<a class="eyebrow" href="https://github.com/skyoo2003/locite">免费开源 · GPL-3.0</a>
+			<h1 id="hero-title">在 Mac 上搜索你的文档， <span class="grad">每条结果都标明出处。</span></h1>
+			<p class="lede">Locite 为你选择的文件夹建立索引。你可以按语义或关键词搜索，也可以像平时说话一样直接提问。每条结果、回答里的每一句话，都会标明出自哪个文件、哪一页，并附上原文摘录。索引、搜索和回答都在你的 Mac 上完成，应用不会通过网络发送任何与你的文档有关的内容。</p>
+			<div class="actions">
+				<a class="button primary arrow" href="https://github.com/skyoo2003/locite/releases/latest">下载 Mac 版</a>
+				<a class="button" href="https://github.com/skyoo2003/locite">查看源代码</a>
+			</div>
+			<p class="install"><span class="label">Homebrew</span> <code>brew install --cask skyoo2003/tap/locite</code></p>
+			<p class="fine">需要搭载 Apple 芯片的 Mac，以及 macOS 最新的两个主要版本之一。这是早期版本，后续版本可能会改变一些功能的运作方式。</p>
+		</div>
+		<figure class="demo">
+			<video class="demo-video" autoplay muted loop playsinline controls preload="auto" width="680" height="520" aria-label="快速搜索演示：输入 budget 后，面板列出匹配的文件和高亮的摘录，预览区显示文件、出处标签和段落。接着按 Tab 切换为提问，回答的每句话后都附有出处。">
+				<source src="../assets/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+				<source src="../assets/demo-light.mp4" type="video/mp4">
+			</video>
+			<picture class="demo-still">
+				<source srcset="../assets/screens/quick-search-preview-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="../assets/screens/quick-search-preview-light.webp" width="1360" height="1040" loading="lazy" alt="快速搜索 budget：匹配的文件列表带有高亮摘录，预览区显示出处标签、文件和段落。">
+			</picture>
+			<figcaption>按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd> 可以在任何应用上方打开快速搜索，按 <kbd>Tab</kbd> 则改为提问。示例文件均为虚构。应用界面支持英语和韩语。</figcaption>
+		</figure>
+	</section>
+
+	<section class="formats" aria-labelledby="formats-title">
+		<h2 id="formats-title">直接读取你现有的文件</h2>
+		<ul class="tiles">
+			<li><span class="badge pdf" aria-hidden="true">PDF</span>PDF</li>
+			<li><span class="badge doc" aria-hidden="true">DOC</span>DOCX</li>
+			<li><span class="badge md" aria-hidden="true">MD</span>Markdown</li>
+			<li><span class="badge txt" aria-hidden="true">TXT</span>TXT</li>
+			<li><span class="badge png" aria-hidden="true">PNG</span>PNG</li>
+			<li><span class="badge jpg" aria-hidden="true">JPG</span>JPEG</li>
+		</ul>
+	</section>
+
+	<section class="stats" aria-label="概览">
+		<dl>
+			<div><dt>15 ms</dt><dd>在 2,000 个文件、12,135 个文本块中搜索的耗时中位数</dd></div>
+			<div><dt>0</dt><dd>开启 Air-Gap 模式时发出的网络请求数</dd></div>
+			<div><dt>2</dt><dd>网络请求的种类，每种都只在你要求时发出</dd></div>
+			<div><dt>4</dt><dd>关键词搜索按各自规则切分的语言：英语、韩语、日语和中文</dd></div>
+		</dl>
+		<p class="fine">在配备 16 GB 内存的 M4 Mac 上测得。具体数据见 <a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>。网络相关的数字可以按照 <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">Air-Gap 验证步骤</a>自行检查。</p>
+	</section>
+
+	<section id="how" class="band" aria-labelledby="how-title">
+		<h2 id="how-title">使用方法</h2>
+		<ol class="steps">
+			<li><h3>添加模型</h3><p>从 Hugging Face 下载一次嵌入模型，或者从 U 盘导入模型包。回答模型是可选的，只有提问时才需要。</p></li>
+			<li><h3>选择文件夹</h3><p>Locite 只读取你添加的文件夹。文件有改动时，索引会随之更新。</p></li>
+			<li><h3>在任何应用中搜索</h3><p>按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd>。可以按语义或关键词搜索，也可以按 <kbd>Tab</kbd> 直接提问。</p></li>
+			<li><h3>核对出处</h3><p>每条结果和回答里的每一句话都标明文件、页码和位置，并显示原文摘录。你可以打开原文并直接跳到这一段，也可以复制引用。</p></li>
+		</ol>
+	</section>
+
+	<section id="features" aria-labelledby="features-title">
+		<h2 id="features-title">功能</h2>
+		<h3 class="sub" id="citations">每条结果都有出处</h3>
+		<p class="section-lede">每条搜索结果都会显示出处。你提问后，本地模型会给出回答，应用只显示引用了你某份文档的句子。如果你的文档里找不到答案，它会直接告诉你。</p>
+		<div class="split">
+			<div class="mock" role="group" aria-label="带出处标签的搜索结果示例">
+				<p class="mock-bar"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="sr">搜索词：</span> <span class="q">供应商合同里的解约费用</span></p>
+				<div class="mock-body">
+				<ul class="chips">
+					<li><span class="chip"><span class="chip-n">[1]</span> 供应商合同草案.docx · 第 7 条</span></li>
+					<li><span class="chip"><span class="chip-n">[2]</span> 2026 预算方案.pdf · 第 4 页</span></li>
+				</ul>
+				<blockquote class="excerpt">任何一方均可提前 60 天书面通知终止本协议；<mark>解约费用预算</mark>设有上限。</blockquote>
+				<p class="meta">工作 · 2026 年 5 月 25 日修改</p>
+				</div>
+			</div>
+			<div class="mock not-found" role="note" aria-label="缺少依据时的回答示例">
+				<div class="chat-body">
+					<p class="bubble me"><span class="sr">问题：</span> 2023 年我们付了多少审计费？</p>
+					<div class="bot-row">
+						<span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
+						<div class="bubble bot">
+							<p class="not-found-title"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg> 在提供的本地文档中未找到</p>
+							<p class="meta">已索引的文件都没有提到这一点，所以不显示回答。</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<p class="fine">示例文件均为虚构。</p>
+		<picture>
+			<source srcset="../assets/screens/main-search-results-dark.webp" media="(prefers-color-scheme: dark)">
+			<img class="shot" src="../assets/screens/main-search-results-light.webp" width="2160" height="1440" loading="lazy" decoding="async" alt="在主窗口中搜索 budget：结果列表带有高亮摘录，详情面板显示出处标签，以及“打开”“在访达中显示”“复制引用”按钮。">
+		</picture>
+		<h3 class="sub" id="quick-search">在任何应用中快速搜索</h3>
+		<p class="section-lede">按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd> 可以在任何应用上方打开快速搜索。下列按键作用于当前选中的结果。</p>
+		<div class="split">
+			<div>
+				<p class="hotkey"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd></p>
+				<table class="keys">
+					<caption class="sr">快速搜索快捷键</caption>
+					<tbody>
+						<tr><th scope="row"><kbd>↩</kbd></th><td>打开原文并跳到该段落</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>↩</kbd></th><td>在访达中显示</td></tr>
+						<tr><th scope="row"><kbd>⌘</kbd><kbd>C</kbd></th><td>复制引用</td></tr>
+						<tr><th scope="row"><kbd>→</kbd></th><td>预览段落</td></tr>
+						<tr><th scope="row"><kbd>esc</kbd></th><td>关闭快速搜索</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<figure class="term">
+				<p class="term-bar" aria-hidden="true"><i></i><i></i><i></i></p>
+				<pre><code><span class="ln q"><span class="prompt" aria-hidden="true">›</span> <span class="op">"</span>解约费用<span class="op">"</span> <span class="op">ext:</span>pdf <span class="op">folder:</span>工作 <span class="op">after:</span>2025-01</span><span class="ln"><span class="dim">[1]</span> 2026 预算方案.pdf · 第 4 页</span><span class="ln ex"><span class="dim">…</span><mark>解约费用</mark>预算以附件 B 所列金额为上限。</span><span class="ln"><span class="dim">[2]</span> 供应商评估.pdf · 第 12 页</span><span class="ln ex"><span class="dim">…</span><mark>解约费用</mark>由提出解约的一方承担。</span></code></pre>
+				<figcaption>运算符可以缩小搜索范围。示例文件均为虚构。</figcaption>
+			</figure>
+		</div>
+		<picture>
+			<source srcset="../assets/screens/quick-search-results-dark.webp" media="(prefers-color-scheme: dark)">
+			<img class="shot" src="../assets/screens/quick-search-results-light.webp" width="1360" height="1040" loading="lazy" decoding="async" alt="快速搜索 budget：Air-Gap 标识，以及带高亮摘录的圆角文件行，第一行处于选中状态。">
+		</picture>
+		<h3 class="sub">更多功能</h3>
+		<ul class="cards three">
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span><h3>原文查看器</h3><p>打开一条结果时，应用会在内部显示原文，翻到引用的那一页，并高亮对应段落。支持 PDF、DOCX、Markdown、纯文本和图片。按 <kbd>⌥</kbd><kbd>↩</kbd> 则改用文件的默认应用打开。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></span><h3>文档对比</h3><p>把 2 到 5 份文档并排对比，每份都附有带引用的摘要。如果几份文档对同一件事给出的数字不一样，对比功能会标出可能存在的冲突。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><h3>相关文档</h3><p>结果旁边会列出最多 8 份相似的文档，并说明相似的原因，例如在同一个文件夹里，或者有相同的关键词。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a17 17 0 0 1-3 3.8M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span><h3>个人信息检查</h3><p>复制引用或回答之前，应用会检查其中有没有电子邮件地址、电话号码、银行卡号等个人信息，并提供遮盖了这些信息的副本。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></span><h3><code>.locitepack</code></h3><p>把带引用的摘录导出为一个用密码保护的文件。默认遮盖个人信息，并略去文件名。收到文件的人只能以只读方式打开。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><h3>索引</h3><p>读取纯文本、Markdown、DOCX、PDF 和图片（PNG、JPEG）。图片和扫描版 PDF 里的文字由 macOS Vision 识别。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span><h3>混合搜索</h3><p>用倒数排名融合（RRF）合并语义（向量）搜索和关键词搜索的结果。如果安装了可选的本地交叉编码器，它会对靠前的结果重新排序。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></svg></span><h3>后台索引</h3><p>你搜索时，索引会暂停。用电池供电、开着低电量模式或 Mac 发热时，索引会放慢。你也可以手动暂停索引，或者限定它只在设定的时段运行。</p></li>
+			<li class="card"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 4.2-2.7M10.7 5.1A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 5.2-2.7M16.8 10.7A10 10 0 0 1 19 12.5M8.5 16a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"/></svg></span><h3>离线安装</h3><p>每个版本都附带模型包，所以在从没联过网的 Mac 上也能安装和使用 Locite。</p></li>
+		</ul>
+	</section>
+
+	<section id="privacy" class="band" aria-labelledby="privacy-title">
+		<h2 id="privacy-title">隐私与安全</h2>
+		<div class="cards three">
+			<article class="card">
+				<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="11" rx="2"/><path d="M2 20h20"/></svg></span>
+				<h3>本机处理</h3>
+				<p>解析、识别扫描件中的文字、生成嵌入向量和搜索，全部在你的 Mac 上完成。文档内容、文本块、嵌入向量、搜索词和文件路径都不会通过网络发送。</p>
+			</article>
+			<article class="card">
+				<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+				<h3>SQLCipher 与钥匙串</h3>
+				<p>索引存放在一个用 SQLCipher 加密的数据库中，密钥保存在 macOS 钥匙串里。应用不会写入明文缓存或临时文件。日志从不记录文档内容、搜索词或文件名。</p>
+			</article>
+			<article class="card">
+				<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
+				<h3>Air-Gap 模式</h3>
+				<p>Air-Gap 模式默认开启。开启期间，应用会在每个对外请求发出之前就拒绝它。所有 HTTP 请求都经由同一个客户端，它会先检查每个请求。</p>
+			</article>
+		</div>
+		<div class="split">
+			<div>
+				<h3>仅有的两种网络请求</h3>
+				<p>只有在 Air-Gap 模式关闭并且由你发起时，应用才会发出这两种请求：</p>
+				<ol class="plain">
+					<li><b>下载模型。</b>从 <code>huggingface.co</code> 下载你选择的嵌入模型，以及可选的回答模型。每个文件都必须与应用内置的 SHA-256 哈希值一致。在离线的 Mac 上，也可以改为导入这些文件。</li>
+					<li><b>检查更新。</b>在你点击“Check for Updates”（检查更新）时运行，读取 <code>github.com</code> 上的 GitHub Releases。只有签名与应用内置的密钥相符时，才会安装更新。</li>
+				</ol>
+				<p><b>没有遥测。</b>应用不发送分析数据、崩溃报告或使用统计。赞助链接在浏览器中打开。开启 Air-Gap 模式时，应用不会打开任何链接，而是把链接显示成它自己绘制的二维码。</p>
+			</div>
+			<picture>
+				<source srcset="../assets/screens/settings-privacy-dark.webp" media="(prefers-color-scheme: dark)">
+				<img src="../assets/screens/settings-privacy-light.webp" width="1360" height="560" loading="lazy" decoding="async" alt="设置中的隐私与 Air-Gap：Air-Gap 模式已开启。开启。任何内容都不会离开这台电脑。">
+			</picture>
+		</div>
+		<h3 class="sub" id="verify">亲自验证</h3>
+		<p class="section-lede">每个官方版本都由公开仓库的代码构建。项目没有私有模块。</p>
+		<div class="cards two">
+			<article class="card">
+				<h3>从源代码构建</h3>
+				<p>需要搭载 Apple 芯片的 Mac，以及 Xcode Command Line Tools、Rust、Node.js 和 pnpm。<a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">docs/building.md</a> 介绍了如何构建应用，以及如何用 <code>SHA256SUMS</code> 和证明（attestation）核对官方版本。</p>
+			</article>
+			<article class="card">
+				<h3>查看网络代码</h3>
+				<p>所有网络代码都集中在 <a href="https://github.com/skyoo2003/locite/blob/main/src-tauri/src/net.rs"><code>src-tauri/src/net.rs</code></a> 这一个模块中。如果某项改动在其他地方调用网络 API，CI 会拒绝它。还有一项测试会确认，在 Air-Gap 模式开启时，索引、搜索和复制引用都不会发出网络调用。</p>
+			</article>
+			<article class="card">
+				<h3>用防火墙监视</h3>
+				<p>安装 <a href="https://objective-see.org/products/lulu.html">LuLu</a>（免费开源）或 Little Snitch，并设置为每有新连接就发出提醒。开启 Air-Gap 模式。先在关闭 Wi-Fi 时把所有功能用一遍，再打开 Wi-Fi 重复一遍，同时用 <code>nettop -p "$(pgrep -x locite)"</code> 记录网络流量。如果应用没有尝试发起任何连接，测试就通过。完整步骤大约需要 15 分钟，见 <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">docs/airgap-verification.md</a>。</p>
+			</article>
+			<article class="card">
+				<h3>在不联网的 Mac 上安装</h3>
+				<p>每个版本都提供应用和模型包，模型包里有嵌入模型及其许可证。下载这两个文件和 <code>SHA256SUMS</code>，复制到 U 盘。在离线的 Mac 上用 <code>shasum -a 256 -c SHA256SUMS</code> 校验，然后导入模型包。具体步骤见 <a href="https://github.com/skyoo2003/locite/blob/main/docs/offline-install.md">docs/offline-install.md</a>。</p>
+			</article>
+		</div>
+		<p class="note">如果发现应用发起了网络连接，请通过<a href="https://github.com/skyoo2003/locite/security/advisories/new">私密漏洞报告</a>告诉我们，不要提交公开 issue。报告中不要包含文档内容和文件路径。</p>
+	</section>
+
+	<section id="roadmap" aria-labelledby="roadmap-title">
+		<h2 id="roadmap-title">后续计划</h2>
+		<p class="section-lede">以下功能还在计划中，顺序和时间都还没有确定。</p>
+		<ul class="cards four">
+			<li class="card"><h3>在主窗口中提问</h3><p>目前可以在快速搜索中提问。主窗口之后会有专门的“Ask”（提问）标签页。</p></li>
+			<li class="card"><h3>追问</h3><p>在第一个回答的基础上继续提问。</p></li>
+			<li class="card"><h3>逐句显示回答</h3><p>本地模型每写出一句带引用的句子，就立刻显示出来。</p></li>
+			<li class="card"><h3>Apple 公证</h3><p>经过公证的版本打开时，不再需要点击“仍要打开”。这需要加入付费的 Apple 开发者计划。</p></li>
+		</ul>
+		<p>想法和投票请发到 <a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a>。发现 bug 请在 <a href="https://github.com/skyoo2003/locite/issues">issues</a> 中报告。</p>
+	</section>
+
+	<section id="sponsor" class="band" aria-labelledby="sponsor-title">
+		<h2 id="sponsor-title">赞助</h2>
+		<p class="principle">Locite 是免费开源软件。</p>
+		<p class="section-lede">赞助用于项目维护。无论是否赞助，每个人能用的功能都一样。</p>
+		<div class="split">
+			<div>
+				<div class="actions">
+					<a class="button primary" href="https://github.com/sponsors/skyoo2003">GitHub Sponsors</a>
+					<a class="button" href="https://buymeacoffee.com/skyoo2003">Buy Me a Coffee</a>
+				</div>
+			</div>
+			<div class="card">
+				<h3>致谢</h3>
+				<p>经本人同意，赞助者会以自己选择的名称或账号列在 README 中。</p>
+			</div>
+		</div>
+	</section>
+
+	<section id="faq" aria-labelledby="faq-title">
+		<h2 id="faq-title">常见问题</h2>
+		<details>
+			<summary>如何安装？</summary>
+			<p>使用 Homebrew（<code>brew install --cask skyoo2003/tap/locite</code>）安装，或从 <a href="https://github.com/skyoo2003/locite/releases/latest">GitHub Releases</a> 下载 DMG。发布版本使用项目自己的证书签名，但尚未经过 Apple 公证。如果从 DMG 安装，首次打开时 macOS 会阻止应用运行。请打开“系统设置”，进入“隐私与安全性”，然后点击<b>仍要打开</b>。</p>
+		</details>
+		<details>
+			<summary>为什么免费？</summary>
+			<p>Locite 免费开源，是为了让任何人都能阅读代码、自行构建，并检查它会怎样处理自己的文档。赞助用于项目维护。无论你是否赞助，功能都一样。</p>
+		</details>
+		<details>
+			<summary>谁在开发？</summary>
+			<p>这是一个独立的开源项目，由维护者 <a href="https://github.com/skyoo2003">@skyoo2003</a> 主导。任何人都可以参与贡献。决策方式见 <a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">GOVERNANCE.md</a>。</p>
+		</details>
+		<details>
+			<summary>可以 fork 吗？</summary>
+			<p>可以，但要遵守 GPL-3.0-or-later 许可证。只要公开你的源代码，就可以修改、再分发，也可以出售。按照 <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">TRADEMARK.md</a> 的说明，你分发的 fork 需要换一个名称和图标。你可以注明它基于 Locite。</p>
+		</details>
+		<details>
+			<summary>会收集数据吗？</summary>
+			<p>不会。应用没有遥测，本网站也没有分析工具、Cookie 或脚本。详见<a href="privacy.html">隐私页面</a>。</p>
+		</details>
+		<details>
+			<summary>能搜索中文文档吗？</summary>
+			<p>关键词搜索按英语、韩语、日语和中文各自的规则切分文本。语义搜索的效果取决于你选择的嵌入模型。应用界面支持英语和韩语。</p>
+		</details>
+	</section>
+
+	<section class="closing" aria-labelledby="closing-title">
+		<h2 id="closing-title">用你自己的文件夹试一试</h2>
+		<div class="actions">
+			<a class="button primary arrow" href="https://github.com/skyoo2003/locite/releases/latest">下载 Mac 版</a>
+			<a class="button" href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">先验证 Air-Gap</a>
+		</div>
+		<p class="install"><span class="label">Homebrew</span> <code>brew install --cask skyoo2003/tap/locite</code></p>
+	</section>
+</main>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<footer class="foot">
+	<div class="foot-cols">
+		<nav aria-label="产品">
+			<h2>产品</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/releases/latest">下载 Mac 版</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/CHANGELOG.md">更新日志</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/roadmap.md">路线图</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SUPPORT.md">支持的 macOS 版本</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="验证">
+			<h2>验证</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">Air-Gap 验证</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">从源代码构建</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">基准测试</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SECURITY.md">安全策略</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="项目">
+			<h2>项目</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite">源代码</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/discussions">讨论区</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">项目治理</a></li>
+				<li><a href="../zh/#sponsor">赞助</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="语言">
+			<h2>语言</h2>
+			<ul><li><a href="../" hreflang="en" lang="en">English</a></li><li><a href="../ko/" hreflang="ko" lang="ko">한국어</a></li><li><a href="../ja/" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/" hreflang="zh-CN" lang="zh-CN" aria-current="page">简体中文</a></li></ul>
+		</nav>
+	</div>
+	<p>Locite 和本网站都是自由软件，采用 <a href="https://github.com/skyoo2003/locite/blob/main/LICENSE">GPL-3.0-or-later</a> 许可证。 <a href="https://github.com/skyoo2003/locite/tree/main/site">网站源代码</a> · <a href="privacy.html">隐私</a> · <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">商标</a></p>
+</footer>
+
+</body>
+</html>

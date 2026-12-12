@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="ko">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+	<meta name="referrer" content="no-referrer">
+	<title>개인정보 보호: Locite</title>
+	<meta name="description" content="Locite와 이 웹사이트는 아무것도 수집하지 않습니다. 텔레메트리도, 분석 도구도, 쿠키도 없습니다.">
+	<meta name="color-scheme" content="light dark">
+	<link rel="canonical" href="https://skyoo2003.github.io/locite/ko/privacy.html">
+	<link rel="alternate" hreflang="en" href="https://skyoo2003.github.io/locite/privacy.html">
+	<link rel="alternate" hreflang="ko" href="https://skyoo2003.github.io/locite/ko/privacy.html">
+	<link rel="alternate" hreflang="ja" href="https://skyoo2003.github.io/locite/ja/privacy.html">
+	<link rel="alternate" hreflang="zh-CN" href="https://skyoo2003.github.io/locite/zh/privacy.html">
+	<link rel="alternate" hreflang="x-default" href="https://skyoo2003.github.io/locite/privacy.html">
+	<link rel="icon" href="../icon.svg" type="image/svg+xml">
+	<link rel="icon" href="../icon.png" sizes="128x128">
+	<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+	<link rel="stylesheet" href="../tokens.css">
+	<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<header class="top">
+	<nav aria-label="사이트">
+		<a class="wordmark" href="./"><img src="../icon.png" alt="" width="32" height="32">Locite</a>
+		<ul>
+			<li><a href="./#privacy">개인정보 보호와 보안</a></li>
+			<li><a href="https://github.com/skyoo2003/locite">소스 코드</a></li>
+		</ul>
+		<details class="lang"><summary aria-label="언어">한국어</summary><ul><li><a href="../privacy.html" hreflang="en" lang="en">English</a></li><li><a href="../ko/privacy.html" hreflang="ko" lang="ko" aria-current="page">한국어</a></li><li><a href="../ja/privacy.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/privacy.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li></ul></details>
+	</nav>
+</header>
+
+<main id="main" class="prose">
+	<h1>개인정보 보호</h1>
+	<p class="lede">앱도 이 사이트도 사용자에 관한 정보를 수집하지 않습니다.</p>
+
+	<h2>앱</h2>
+	<ul>
+		<li>문서와 문서에서 추출한 텍스트, 임베딩, 검색어, 파일 경로는 Mac에만 남습니다. 네트워크로 보내는 일은 없습니다.</li>
+		<li>색인은 SQLCipher로 암호화한 데이터베이스 하나에 저장하고 키는 macOS 키체인에 둡니다.</li>
+		<li>앱이 네트워크 요청을 보내는 경우는 두 가지뿐입니다. <code>huggingface.co</code>에서 모델을 내려받을 때와 <code>github.com</code>에서 업데이트를 확인할 때입니다. 둘 다 에어갭 모드가 꺼져 있고 사용자가 직접 실행할 때만 보냅니다. 어느 요청에도 문서에 관한 정보는 들어 있지 않습니다.</li>
+		<li>텔레메트리는 없습니다. 앱에는 분석 도구, 크래시 보고서, 사용 통계, 계정이 없습니다.</li>
+		<li>로그는 Mac에만 남고 문서 본문, 검색어, 파일 이름, 키를 담지 않습니다.</li>
+	</ul>
+	<p>직접 확인하려면 <a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">에어갭 검증 절차</a>를 따라 해 보세요.</p>
+
+	<h2>이 웹사이트</h2>
+	<ul>
+		<li>이 사이트에는 스크립트, 쿠키, 분석 도구, 추적 픽셀, 외부 글꼴이 없습니다. 페이지가 불러오는 파일은 모두 이 사이트에서 오고, 콘텐츠 보안 정책(CSP)이 그 밖의 것을 모두 막습니다.</li>
+		<li>이 사이트는 GitHub Pages에서 호스팅됩니다. GitHub는 서비스 운영과 보안을 위해 IP 주소 같은 기술 정보를 기록할 수 있습니다. 자세한 내용은 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 개인정보 처리방침</a>에 있습니다. 프로젝트는 이 기록을 볼 수 없습니다.</li>
+		<li>GitHub, GitHub Sponsors, Buy Me a Coffee 링크를 누르면 해당 서비스로 이동합니다. 그곳에서는 각 서비스의 개인정보 처리방침이 적용됩니다. 이 사이트는 리퍼러를 보내지 않습니다.</li>
+	</ul>
+
+	<h2>후원자</h2>
+	<p>후원은 GitHub Sponsors와 Buy Me a Coffee로 받습니다. 프로젝트는 후원자 이름이나 후원 금액을 공개하지 않습니다. 유일한 예외는 README의 감사 목록이며, 후원자가 서면으로 동의한 경우에만 이름을 올립니다. 목록에서 빼 달라는 요청은 언제든 할 수 있습니다.</p>
+
+	<h2>문의</h2>
+	<p>질문은 <a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a>에 남겨 주세요. 보안 문제는 <a href="https://github.com/skyoo2003/locite/security/advisories/new">비공개 취약점 제보</a>로 알려 주세요.</p>
+</main>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<footer class="foot">
+	<div class="foot-cols">
+		<nav aria-label="제품">
+			<h2>제품</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/releases/latest">Mac용 다운로드</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/CHANGELOG.md">변경 기록</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/roadmap.md">로드맵</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SUPPORT.md">지원하는 macOS 버전</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="검증">
+			<h2>검증</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/airgap-verification.md">에어갭 검증</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/building.md">소스로 빌드하기</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/docs/benchmarks.md">벤치마크</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/SECURITY.md">보안 정책</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="프로젝트">
+			<h2>프로젝트</h2>
+			<ul>
+				<li><a href="https://github.com/skyoo2003/locite">소스 코드</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/discussions">GitHub Discussions</a></li>
+				<li><a href="https://github.com/skyoo2003/locite/blob/main/GOVERNANCE.md">거버넌스</a></li>
+				<li><a href="../ko/#sponsor">후원</a></li>
+			</ul>
+		</nav>
+		<nav aria-label="언어">
+			<h2>언어</h2>
+			<ul><li><a href="../privacy.html" hreflang="en" lang="en">English</a></li><li><a href="../ko/privacy.html" hreflang="ko" lang="ko" aria-current="page">한국어</a></li><li><a href="../ja/privacy.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../zh/privacy.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li></ul>
+		</nav>
+	</div>
+	<p>Locite와 이 사이트는 <a href="https://github.com/skyoo2003/locite/blob/main/LICENSE">GPL-3.0-or-later</a>를 따르는 자유 소프트웨어입니다. <a href="https://github.com/skyoo2003/locite/tree/main/site">사이트 소스</a> · <a href="privacy.html">개인정보 보호</a> · <a href="https://github.com/skyoo2003/locite/blob/main/TRADEMARK.md">상표</a></p>
+</footer>
+
+</body>
+</html>
