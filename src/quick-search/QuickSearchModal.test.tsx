@@ -126,6 +126,22 @@ it("Enter on a missing model opens Settings at Models", async () => {
 	expect(calls("open_settings")).toEqual([{ pane: "models" }]);
 });
 
+it("Tab on an empty field shows the chat at once, and Tab again goes back", async () => {
+	const user = userEvent.setup();
+	const { container } = render(<QuickSearchModal />);
+	await user.keyboard("{Tab}");
+	expect(container.querySelector(".quick-chat")).not.toBeNull();
+	expect(container.querySelector(".quick-tips")).toBeNull();
+	expect(screen.getByRole("button", { name: "Ask" })).toHaveProperty(
+		"disabled",
+		true,
+	);
+	expect(document.activeElement).toBe(screen.getByRole("combobox"));
+	await user.keyboard("{Tab}");
+	expect(container.querySelector(".quick-chat")).toBeNull();
+	expect(container.querySelector(".quick-tips")).not.toBeNull();
+});
+
 it("Tab asks; without the answer model it shows install guidance and keeps the results", async () => {
 	const user = userEvent.setup();
 	render(<QuickSearchModal />);

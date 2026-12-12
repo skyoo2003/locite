@@ -319,7 +319,7 @@ export function FolderAndSchedulePanel() {
 				<SettingsRow>
 					<textarea
 						id="exclude-patterns"
-						className="form-textarea"
+						className="field-box form-textarea"
 						aria-label={t("folders.excludeLabel")}
 						aria-describedby="exclude-help"
 						rows={4}

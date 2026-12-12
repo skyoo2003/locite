@@ -24,6 +24,38 @@
 	color: var(--fg-primary);
 	transition: border-color var(--duration-fast) var(--ease-out);
 }
+textarea.field-box {
+	width: 100%;
+	height: auto;
+	padding: var(--space-4) var(--space-8);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	resize: vertical;
+}
+
+/* A field holds focus while the user types, so it shows a glow: an accent edge and a soft halo.
+ * On the whole box, never on an input inside it. Increase Contrast brings back the full ring. */
+.field-box:is(
+		:focus-within,
+		[data-demo="focus"],
+		:has([data-demo="focus"])
+	) {
+	outline: none;
+	box-shadow:
+		0 0 0 1px var(--focus-ring),
+		0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+@media (prefers-contrast: more) {
+	.field-box:is(
+			:focus-within,
+			[data-demo="focus"],
+			:has([data-demo="focus"])
+		) {
+		outline: var(--focus-ring-width) solid var(--focus-ring);
+		outline-offset: 1px;
+		box-shadow: none;
+	}
+}
 
 .textfield {
 	padding: 0 var(--space-8);

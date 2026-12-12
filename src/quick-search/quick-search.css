@@ -56,6 +56,7 @@
 /* The whole panel is the field, as in Spotlight. The caret shows focus, not a ring. */
 .quick-field.searchfield:focus-within {
 	outline: none;
+	box-shadow: none;
 }
 .quick-field .searchfield-icon {
 	width: 20px;
@@ -235,9 +236,6 @@
 	gap: var(--space-8);
 	margin-block: var(--space-4);
 }
-.quick-preview-actions .btn {
-	font-weight: var(--text-headline-weight);
-}
 .quick-preview .source-chip {
 	max-width: 100%;
 }
@@ -307,6 +305,11 @@
 	gap: var(--space-12);
 	padding: var(--space-12) var(--space-16);
 	border-bottom: 1px solid var(--border-subtle);
+}
+/* With nothing below it, the input bar draws the line. */
+.quick-chat:last-child,
+.quick-chat-head:last-child {
+	border-bottom: 0;
 }
 .quick-chat-name {
 	flex: 1;

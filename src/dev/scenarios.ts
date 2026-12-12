@@ -597,6 +597,12 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "quick-search",
+		state: "ask-empty",
+		note: "Tab on an empty field: the chat layout at once",
+		steps: [{ key: "Tab" }, { wait: ".quick-chat" }],
+	},
+	{
+		screen: "quick-search",
 		state: "ask",
 		note: "Tab: Q&A mode, results kept below the hint",
 		steps: [...query(BUDGET), results, { key: "Tab" }, { wait: ".quick-line" }],
@@ -648,6 +654,20 @@ export const SCENARIOS: Scenario[] = [
 		steps: [
 			...query({ en: "zebra crossing", ko: "얼룩말" }),
 			{ wait: ".quick-line" },
+		],
+	},
+	{
+		screen: "quick-search",
+		state: "ask-model-missing",
+		note: "Tab with no embedding model: the chat layout, the install banner, and no send",
+		setup: (f) => {
+			f.fail.search = "model_missing";
+		},
+		steps: [
+			...query(BUDGET),
+			{ wait: ".quick-body .banner" },
+			{ key: "Tab" },
+			{ wait: ".quick-chat" },
 		],
 	},
 	{

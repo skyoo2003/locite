@@ -364,6 +364,7 @@ export function MainWindow() {
 						<SearchField
 							ref={field}
 							className="library-search-field"
+							size="large"
 							role="combobox"
 							aria-label={t("search.label")}
 							aria-expanded={search.hits.length > 0 && route.kind === "search"}

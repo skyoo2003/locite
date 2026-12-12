@@ -282,9 +282,8 @@ export function QuickSearchModal() {
 		body.kind === "hits" || body.kind === "noResults"
 			? body.shown.results.filters
 			: [];
-	/** Q&A with something to answer from: the chat layout, with the Air-Gap status in its header. */
-	const chat =
-		ask !== null && body.kind !== "tips" && body.kind !== "modelMissing";
+	/** Q&A: the chat layout as soon as Tab switches, with the Air-Gap status in its header. */
+	const chat = ask !== null;
 	const partial =
 		pending > 0 && (body.kind === "hits" || body.kind === "noResults");
 
@@ -562,7 +561,11 @@ export function QuickSearchModal() {
 					className="quick-input"
 					sendLabel={t("ask.send")}
 					onSend={chat ? send : undefined}
-					sendDisabled={!fullQuery.trim() || ask?.kind === "running"}
+					sendDisabled={
+						!fullQuery.trim() ||
+						ask?.kind === "running" ||
+						body.kind === "modelMissing"
+					}
 				>
 					<SearchField
 						ref={input}
@@ -715,6 +718,8 @@ export function QuickSearchModal() {
 					{chat && (
 						<QuickAnswer
 							ask={ask}
+							// Without the search model the banner below says what to do instead.
+							hint={body.kind !== "modelMissing"}
 							question={askedQuery.current}
 							hits={hits}
 							airGap={airGap}
@@ -744,7 +749,7 @@ export function QuickSearchModal() {
 							}
 						/>
 					)}
-					{!sheet && !palette && (
+					{!sheet && !palette && !(chat && body.kind === "tips") && (
 						<PanelBody
 							body={body}
 							airGap={airGap === true}

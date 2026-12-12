@@ -30,6 +30,10 @@
 	box-shadow: var(--shadow-lift);
 	z-index: 41;
 }
+/* The sheet takes focus itself only when it holds no control; it is not one to mark. */
+.sheet:focus-visible {
+	outline: none;
+}
 .sheet[data-state="open"] {
 	animation: sheet-in var(--duration-normal) var(--ease-out);
 }
@@ -39,9 +43,9 @@
 
 .sheet-title {
 	margin: 0;
-	font-size: var(--text-headline-size);
-	line-height: var(--text-headline-line);
-	font-weight: var(--text-headline-weight);
+	font-size: var(--text-title3-size);
+	line-height: var(--text-title3-line);
+	font-weight: var(--text-title3-weight);
 }
 .sheet-description {
 	margin: 0;

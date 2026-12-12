@@ -71,27 +71,9 @@
 	background: var(--bg-content);
 }
 
-/* Centered and roomy, as in the site's mockup; the focus ring is the glow. */
 .library-search-field.searchfield {
 	width: min(420px, 40vw);
 	max-width: 100%;
-	height: calc(32px * var(--text-scale));
-	padding: 0 var(--space-8) 0 var(--space-12);
-	gap: var(--space-8);
-}
-
-/* The site's focus glow: an accent edge and a soft halo. Increase Contrast keeps the full ring. */
-.library-search-field.searchfield:is(:focus-within, :has([data-demo="focus"])) {
-	outline: none;
-	box-shadow:
-		0 0 0 1px var(--focus-ring),
-		0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-@media (prefers-contrast: more) {
-	.library-search-field.searchfield:is(:focus-within, :has([data-demo="focus"])) {
-		outline: var(--focus-ring-width) solid var(--focus-ring);
-		box-shadow: none;
-	}
 }
 
 .library-content {
@@ -105,15 +87,19 @@
 	margin-bottom: var(--space-12);
 }
 
-/* Search fills the content area: filter chips over the result list and the detail pane. */
-.library-content[data-route="search"] {
+/* Search and the viewer fill the content area and draw their own insets. */
+.library-content:is([data-route="search"], [data-route="viewer"]) {
 	display: flex;
 	flex-direction: column;
 	padding: 0;
 	overflow: hidden;
 }
 
-.library-content[data-route="search"] > .banner {
+.library-search > .banner {
+	margin: var(--space-12) var(--space-16) 0;
+}
+
+.library-content:is([data-route="search"], [data-route="viewer"]) > .banner {
 	margin: var(--space-12) var(--space-16) 0;
 }
 
@@ -122,10 +108,6 @@
 	flex: 1;
 	flex-direction: column;
 	min-height: 0;
-}
-
-.library-search > .banner {
-	margin: var(--space-12) var(--space-16) 0;
 }
 
 .library-search > .empty-state {
@@ -166,6 +148,7 @@
 
 .search-list-head {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: var(--space-8);
 	padding: var(--space-8) var(--space-12);
@@ -226,10 +209,6 @@
 	gap: var(--space-8);
 }
 
-.search-detail-actions .btn {
-	font-weight: var(--text-headline-weight);
-}
-
 .search-detail-text {
 	flex: 1;
 	min-height: 0;
@@ -277,6 +256,7 @@
 }
 
 .related-doc-name {
+	font-weight: var(--text-headline-weight);
 	overflow-wrap: anywhere;
 }
 
@@ -338,12 +318,19 @@
 	margin: var(--space-8) 0 0;
 }
 
+/* Lists on a page sit in a rounded group, like the groups in Settings. */
+.folder-failed,
+.changes-list,
+.pack-page .pack-items {
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-card);
+	background: var(--bg-content);
+}
+
 .folder-failed {
 	margin: 0;
 	padding: 0;
 	list-style: none;
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-card);
 }
 
 .folder-failed li {
@@ -447,7 +434,7 @@
 	align-items: center;
 	gap: var(--space-12);
 	min-width: 0;
-	padding-block: var(--space-4);
+	padding: var(--space-8);
 }
 
 .changes-row .badge {
@@ -492,6 +479,12 @@
 	flex: 1 1 auto;
 }
 
+/* As tall as the field beside it. */
+.compare-question .btn {
+	height: auto;
+	padding: 0 var(--space-16);
+}
+
 .compare-summary {
 	display: flex;
 	flex-direction: column;
@@ -500,6 +493,20 @@
 
 .compare-notes {
 	margin: 0;
+}
+
+/* What the model wrote, in the same neutral bubble as an Ask answer, its label on top. */
+.compare-ai {
+	margin: 0;
+	padding: var(--space-8) var(--space-12);
+	border-radius: var(--radius-control);
+	background: var(--bg-hover);
+	overflow-wrap: anywhere;
+}
+
+.compare-ai .ai-label {
+	display: flex;
+	margin-bottom: var(--space-4);
 }
 
 .compare-sentence .source-chip {
@@ -519,7 +526,9 @@
 	grid-auto-flow: column;
 	gap: var(--space-12);
 	overflow-x: auto;
-	padding-bottom: var(--space-4);
+	/* Keeps a focused column's ring clear of the scroll clip. */
+	margin: calc(-1 * var(--space-4));
+	padding: var(--space-4);
 }
 
 .compare-column {
@@ -614,18 +623,6 @@
 	gap: var(--space-12);
 }
 
-.pack-note {
-	width: 100%;
-	padding: var(--space-4) var(--space-8);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-control);
-	background: var(--bg-content);
-	color: var(--fg-primary);
-	font-size: var(--text-body-size);
-	line-height: var(--text-body-line);
-	resize: vertical;
-}
-
 .pack-options {
 	display: flex;
 	flex-direction: column;
@@ -714,6 +711,18 @@
 	display: flex;
 	justify-content: flex-end;
 	gap: var(--space-8);
+}
+
+.pack-page .pack-items {
+	gap: 0;
+}
+
+.pack-page .pack-item {
+	padding: var(--space-12) var(--space-16);
+}
+
+.pack-page .pack-item + .pack-item {
+	border-top: 1px solid var(--border-subtle);
 }
 
 .pack-page .pack-item-head > .btn {

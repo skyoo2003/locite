@@ -252,6 +252,7 @@ export function ComparePage({
 				>
 					<SearchField
 						ref={field}
+						size="large"
 						aria-label={t("compare.question")}
 						placeholder={t("compare.placeholder")}
 						clearLabel={t("ui.clear")}
@@ -330,7 +331,7 @@ export function ComparePage({
 									onClick={() => setConflictsOpen(true)}
 								>
 									<Badge tone="warning">
-										<TriangleAlert size={12} aria-hidden />{" "}
+										<TriangleAlert size={12} aria-hidden />
 										{t("compare.conflicts", { count: conflicts.length })}
 									</Badge>
 								</button>{" "}
@@ -340,7 +341,7 @@ export function ComparePage({
 							</p>
 						)}
 						{notes.length > 0 && (
-							<p className="compare-notes">
+							<p className="compare-ai">
 								<AiLabel label={t("compare.aiNotes")} /> {notes}
 							</p>
 						)}
@@ -356,7 +357,6 @@ export function ComparePage({
 								align="start"
 								trigger={
 									<Button
-										size="small"
 										icon={Copy}
 										disabled={allHits.length === 0}
 										onClick={() =>
@@ -381,7 +381,6 @@ export function ComparePage({
 								)}
 							</Popover>
 							<Button
-								size="small"
 								icon={PackageOpen}
 								disabled={!pack}
 								onClick={() => pack && onExportPack(pack)}
@@ -440,7 +439,7 @@ export function ComparePage({
 									) : (
 										<>
 											{summary.length > 0 && (
-												<p className="compare-notes">
+												<p className="compare-ai">
 													<AiLabel label={t("compare.aiSummary")} /> {summary}
 												</p>
 											)}

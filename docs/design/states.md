@@ -12,6 +12,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 |---|---|---|---|
 | Loading | Skeleton rows after 150ms. Nothing before that. | — | `quick-search/loading` |
 | Empty | Two tips, never past queries. | `quick.tipType`, `quick.tipKeys` | `quick-search/empty` |
+| Ask, before a question | Tab switches to the chat at once, with or without text in the field: the header, a line on how to ask, and the input bar. | `ask.hint` | `quick-search/ask-empty`, `quick-search/ask` |
 | No results | Neutral line. With filters, a hint to drop one. | `search.noResults`, `quick.removeFilter` | `quick-search/no-results`, `quick-search/filters-no-results` |
 | Partial | Results, and "Indexing N files" in the footer. | `quick.indexing` | `quick-search/partial-indexing` |
 | Error | Error banner. Typing again retries. | `search.failed` | `quick-search/error` |
