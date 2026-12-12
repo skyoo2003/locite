@@ -71,9 +71,27 @@
 	background: var(--bg-content);
 }
 
-.library-search-field {
+/* Centered and roomy, as in the site's mockup; the focus ring is the glow. */
+.library-search-field.searchfield {
 	width: min(420px, 40vw);
 	max-width: 100%;
+	height: calc(32px * var(--text-scale));
+	padding: 0 var(--space-8) 0 var(--space-12);
+	gap: var(--space-8);
+}
+
+/* The site's focus glow: an accent edge and a soft halo. Increase Contrast keeps the full ring. */
+.library-search-field.searchfield:is(:focus-within, :has([data-demo="focus"])) {
+	outline: none;
+	box-shadow:
+		0 0 0 1px var(--focus-ring),
+		0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+@media (prefers-contrast: more) {
+	.library-search-field.searchfield:is(:focus-within, :has([data-demo="focus"])) {
+		outline: var(--focus-ring-width) solid var(--focus-ring);
+		box-shadow: none;
+	}
 }
 
 .library-content {
@@ -206,6 +224,10 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--space-8);
+}
+
+.search-detail-actions .btn {
+	font-weight: var(--text-headline-weight);
 }
 
 .search-detail-text {

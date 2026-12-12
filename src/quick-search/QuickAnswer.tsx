@@ -1,19 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Q&A view of quick search: the cited answer above the search results it was built from.
+// The Q&A view of quick search, laid out as a chat: a header with the Air-Gap status, the question,
+// and the cited answer, above the search results it was built from. The field below is the input.
 import { Copy } from "lucide-react";
+import type { ReactNode } from "react";
+import { APP_NAME } from "../brand";
 import { t } from "../lib/i18n";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { AskState } from "../lib/quickSearch";
 import { AiLabel } from "../ui/AiLabel";
+import { AirGapIndicator } from "../ui/AirGapIndicator";
+import { Avatar } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { ChatBubble, ChatTyping } from "../ui/ChatBubble";
 import { NotFoundState } from "../ui/NotFoundState";
 import { SourceChip } from "../ui/SourceChip";
 import { hitPlace } from "../components/SearchResultCard";
 
 type Props = {
 	ask: AskState;
+	/** What was asked; shown once an answer is on its way. */
+	question: string;
 	hits: SearchHit[];
+	/** Null until known; the indicator stays hidden rather than guess. */
+	airGap: boolean | null;
+	onAirGap(): void;
 	/** Selects result card `i`. */
 	onCite(i: number): void;
 	onStop(): void;
@@ -26,16 +37,51 @@ type Props = {
 
 export function QuickAnswer({
 	ask,
+	question,
+	airGap,
+	onAirGap,
+	...rest
+}: Props) {
+	return (
+		<div className="quick-chat">
+			<header className="quick-chat-head">
+				<Avatar size="large" />
+				<span className="quick-chat-name">{APP_NAME}</span>
+				{airGap !== null && (
+					<AirGapIndicator
+						on={airGap}
+						label={t(airGap ? "airgap.on" : "airgap.off")}
+						tabIndex={-1}
+						onClick={onAirGap}
+					/>
+				)}
+			</header>
+			{ask.kind === "idle" ? (
+				<p className="quick-line">{t("ask.hint")}</p>
+			) : (
+				<div className="quick-chat-body">
+					<ChatBubble side="question" speaker={t("ask.question")}>
+						{question}
+					</ChatBubble>
+					<Reply ask={ask} {...rest} />
+				</div>
+			)}
+		</div>
+	);
+}
+
+function Reply({
+	ask,
 	hits,
 	onCite,
 	onStop,
 	onOpenModels,
 	onSummarizeAnyway,
 	onCopy,
-}: Props) {
+}: Omit<Props, "question" | "airGap" | "onAirGap">): ReactNode {
 	switch (ask.kind) {
 		case "idle":
-			return <p className="quick-line">{t("ask.hint")}</p>;
+			return null;
 		case "llmMissing":
 			return (
 				<Banner
@@ -73,21 +119,29 @@ export function QuickAnswer({
 				);
 			if (ask.answer.status !== "ok")
 				return (
-					<NotFoundState
-						className="quick-not-found"
-						title={t("answer.notFound")}
-						description={
-							ask.answer.status === "insufficient_evidence"
-								? t("ask.insufficient")
-								: undefined
-						}
-					/>
+					<ChatBubble side="answer" speaker={t("ask.answer")}>
+						<NotFoundState
+							className="quick-not-found"
+							title={t("answer.notFound")}
+							description={
+								ask.answer.status === "insufficient_evidence"
+									? t("ask.insufficient")
+									: undefined
+							}
+						/>
+					</ChatBubble>
 				);
 	}
 	const running = ask.kind === "running";
 	const sentences = running ? [] : ask.answer.sentences;
 	return (
-		<section className="quick-answer" aria-busy={running} aria-live="polite">
+		<ChatBubble
+			side="answer"
+			speaker={t("ask.answer")}
+			className="quick-answer"
+			aria-busy={running}
+			aria-live="polite"
+		>
 			<div className="quick-answer-head">
 				<AiLabel label={t("answer.aiLabel")} />
 				{running && (
@@ -101,30 +155,33 @@ export function QuickAnswer({
 					</Button>
 				)}
 			</div>
-			<p className="quick-answer-text text-reading">
-				{running && t("ask.answering")}
-				{sentences.map((s, i) => (
-					// The sentences of one answer never change, so the index is stable.
-					// biome-ignore lint/suspicious/noArrayIndexKey: see above
-					<span key={i}>
-						{s.text}{" "}
-						{s.citations.map((chunkId) => {
-							const card = hits.findIndex((h) => h.chunkId === chunkId);
-							const hit = hits[card];
-							return hit ? (
-								<SourceChip
-									key={chunkId}
-									tabIndex={-1}
-									index={card + 1}
-									label={hit.fileName}
-									location={hitPlace(hit)}
-									onOpen={() => onCite(card)}
-								/>
-							) : null;
-						})}{" "}
-					</span>
-				))}
-			</p>
-		</section>
+			{running ? (
+				<ChatTyping label={t("ask.answering")} />
+			) : (
+				<p className="quick-answer-text text-reading">
+					{sentences.map((s, i) => (
+						// The sentences of one answer never change, so the index is stable.
+						// biome-ignore lint/suspicious/noArrayIndexKey: see above
+						<span key={i}>
+							{s.text}{" "}
+							{s.citations.map((chunkId) => {
+								const card = hits.findIndex((h) => h.chunkId === chunkId);
+								const hit = hits[card];
+								return hit ? (
+									<SourceChip
+										key={chunkId}
+										tabIndex={-1}
+										index={card + 1}
+										label={hit.fileName}
+										location={hitPlace(hit)}
+										onOpen={() => onCite(card)}
+									/>
+								) : null;
+							})}{" "}
+						</span>
+					))}
+				</p>
+			)}
+		</ChatBubble>
 	);
 }

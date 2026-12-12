@@ -18,6 +18,9 @@ import { type ReactNode, useState } from "react";
 import { APP_NAME } from "../brand";
 import { locale, t } from "../lib/i18n";
 import { AiLabel } from "../ui/AiLabel";
+import { Avatar } from "../ui/Avatar";
+import { ChatBubble, ChatTyping } from "../ui/ChatBubble";
+import { ChatInput } from "../ui/ChatInput";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
 import { Alert } from "../ui/Alert";
 import { Badge, type BadgeTone } from "../ui/Badge";
@@ -39,6 +42,7 @@ import { ProgressRing } from "../ui/ProgressRing";
 import { SearchField } from "../ui/SearchField";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Select } from "../ui/Select";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { Sheet } from "../ui/Sheet";
 import { Sidebar, type SidebarSection } from "../ui/Sidebar";
 import { Skeleton } from "../ui/Skeleton";
@@ -150,6 +154,12 @@ const TEXT = {
 			"Your documents stay where they are. Only the search index is removed.",
 		toastTitle: "Citation copied",
 		toastBody: "Paste it into any document.",
+		chatQuestion: "How does the 2026 budget change field research?",
+		chatAnswer: "The 2026 budget allocates 18% more to field research.",
+		chatAnswer2:
+			"It also freezes travel spending until the second-quarter review.",
+		airGapRow: "Air-Gap mode",
+		airGapNote: "On. Nothing leaves this computer.",
 		undo: "Undo",
 		undoAlt: "Undo copying the citation",
 		popover: "Popover",
@@ -255,6 +265,11 @@ const TEXT = {
 		deleteBody: "문서는 그대로 남습니다. 검색 색인만 지워집니다.",
 		toastTitle: "인용을 복사했습니다",
 		toastBody: "아무 문서에나 붙여 넣으세요.",
+		chatQuestion: "2026년 예산에서 현장 연구는 어떻게 바뀌나요?",
+		chatAnswer: "2026년 예산은 현장 연구에 18% 더 배정합니다.",
+		chatAnswer2: "2분기 검토까지 출장비도 동결합니다.",
+		airGapRow: "Air-Gap 모드",
+		airGapNote: "켜짐. 이 컴퓨터 밖으로 아무것도 나가지 않습니다.",
 		undo: "실행 취소",
 		undoAlt: "인용 복사 실행 취소",
 		popover: "팝오버",
@@ -861,6 +876,73 @@ function AllComponents() {
 					/>
 					<KeyboardShortcut keys={{ key: "Enter" }} />
 				</div>
+			</Section>
+
+			<Section title="Chat (Ask): avatar, bubbles, typing, input">
+				<div className="cp-chat">
+					<div className="cp-row">
+						<Avatar />
+						<Avatar size="large" />
+					</div>
+					<ChatBubble side="question" speaker={t("ask.question")}>
+						{x.chatQuestion}
+					</ChatBubble>
+					<ChatBubble side="answer" speaker={t("ask.answer")}>
+						<AiLabel label={t("answer.aiLabel")} />
+						<p className="text-reading">
+							{x.chatAnswer}{" "}
+							<SourceChip
+								index={1}
+								label={x.chipShort}
+								location={t("card.page", { page: 4 })}
+								onOpen={noop}
+							/>{" "}
+							{x.chatAnswer2}{" "}
+							<SourceChip
+								index={1}
+								label={x.chipShort}
+								location={t("card.page", { page: 4 })}
+								onOpen={noop}
+							/>
+						</p>
+					</ChatBubble>
+					<ChatBubble side="answer" speaker={t("ask.answer")}>
+						<ChatTyping label={t("ask.answering")} />
+					</ChatBubble>
+					<ChatInput sendLabel={t("ask.send")} onSend={noop}>
+						<TextField
+							aria-label={t("ask.placeholder")}
+							placeholder={t("ask.placeholder")}
+						/>
+					</ChatInput>
+					<ChatInput sendLabel={t("ask.send")} onSend={noop} sendDisabled>
+						<TextField
+							aria-label={t("ask.placeholder")}
+							placeholder={t("ask.placeholder")}
+						/>
+					</ChatInput>
+				</div>
+			</Section>
+
+			<Section title="Settings group">
+				<SettingsGroup title={t("settings.privacy")}>
+					<SettingsRow label={x.airGapRow} note={x.airGapNote}>
+						<Switch
+							className="form-switch-only"
+							checked
+							onCheckedChange={noop}
+							label={x.airGapRow}
+						/>
+					</SettingsRow>
+					<SettingsRow label={x.watch}>
+						<Switch
+							className="form-switch-only"
+							checked={false}
+							onCheckedChange={noop}
+							label={x.watch}
+						/>
+					</SettingsRow>
+				</SettingsGroup>
 			</Section>
 
 			<Section title="Trust">

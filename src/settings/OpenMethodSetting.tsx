@@ -6,7 +6,7 @@ import { t } from "../lib/i18n";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { Settings } from "../ipc/Settings";
 import { Select } from "../ui/Select";
-import { Group, Row } from "./Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 
 const METHODS: OpenMethod[] = ["viewer", "app"];
 
@@ -17,8 +17,8 @@ export function OpenMethodSetting() {
 		invoke<Settings>("get_settings").then(setSettings, () => {});
 	}, []);
 	return (
-		<Group title={t("openMethod.heading")}>
-			<Row label={t("openMethod.label")} note={t("openMethod.note")}>
+		<SettingsGroup title={t("openMethod.heading")}>
+			<SettingsRow label={t("openMethod.label")} note={t("openMethod.note")}>
 				<Select
 					label={t("openMethod.label")}
 					value={settings?.openMethod ?? "viewer"}
@@ -31,7 +31,7 @@ export function OpenMethodSetting() {
 						invoke<Settings>("set_open_method", { method }).then(setSettings, () => {})
 					}
 				/>
-			</Row>
-		</Group>
+			</SettingsRow>
+		</SettingsGroup>
 	);
 }

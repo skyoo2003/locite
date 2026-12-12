@@ -610,6 +610,16 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "quick-search",
+		state: "ask-running",
+		note: "The answer model is writing: the typing indicator and Stop",
+		setup: (f) => {
+			withAnswerModel(f);
+			f.hang = ["ask"];
+		},
+		steps: [...ask(BUDGET), { wait: ".chat-typing" }],
+	},
+	{
+		screen: "quick-search",
 		state: "ask-llm-missing",
 		note: "No answer model: install guidance, the results stay",
 		steps: [...ask(BUDGET), { wait: ".quick-banner" }],

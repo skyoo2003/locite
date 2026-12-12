@@ -56,6 +56,7 @@ import { citationSource, useCopyGuard } from "../lib/copyGuard";
 import type { CopySource } from "../ipc/CopySource";
 import { PiiPreview } from "../components/PiiPreview";
 import { AirGapIndicator } from "../ui/AirGapIndicator";
+import { ChatInput } from "../ui/ChatInput";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import type { PaletteCommand } from "../ipc/PaletteCommand";
@@ -196,6 +197,14 @@ export function QuickSearchModal() {
 			},
 		);
 	};
+	/** Return or the send button: asking the same question again after the weak-evidence warning
+	 * summarizes anyway. */
+	const send = () =>
+		startAsking(
+			ask?.kind === "done" &&
+				ask.answer.status === "weak_evidence" &&
+				fullQuery === askedQuery.current,
+		);
 	useEffect(() => () => searcher.cancel(), [searcher]);
 
 	// The window is created once and shown on each shortcut. Select the last query so typing
@@ -273,6 +282,9 @@ export function QuickSearchModal() {
 		body.kind === "hits" || body.kind === "noResults"
 			? body.shown.results.filters
 			: [];
+	/** Q&A with something to answer from: the chat layout, with the Air-Gap status in its header. */
+	const chat =
+		ask !== null && body.kind !== "tips" && body.kind !== "modelMissing";
 	const partial =
 		pending > 0 && (body.kind === "hits" || body.kind === "noResults");
 
@@ -325,6 +337,7 @@ export function QuickSearchModal() {
 
 	// Settings takes focus, and the blur hides this panel (desktop.rs).
 	const openModels = () => void invoke("open_settings", { pane: "models" });
+	const openPrivacy = () => void invoke("open_settings", { pane: "privacy" });
 
 	const acceptSuggestion = (s: FilterSuggestion) => {
 		setChips((c) => withChip(c, s.chip));
@@ -459,12 +472,7 @@ export function QuickSearchModal() {
 			body.kind !== "modelMissing"
 		) {
 			e.preventDefault();
-			// Return again on the same question after the weak-evidence warning summarizes anyway.
-			startAsking(
-				ask.kind === "done" &&
-					ask.answer.status === "weak_evidence" &&
-					fullQuery === askedQuery.current,
-			);
+			send();
 			return;
 		}
 		// → opens the preview only once the caret is at the end, so it still moves the caret; on
@@ -505,7 +513,12 @@ export function QuickSearchModal() {
 			return;
 		}
 		const cmd = keyCommand(
-			{ key: e.key, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey },
+			{
+				key: e.key,
+				metaKey: e.metaKey,
+				shiftKey: e.shiftKey,
+				altKey: e.altKey,
+			},
 			textSelected,
 		);
 		if (cmd === "close") return palette ? undefined : hide();
@@ -538,11 +551,19 @@ export function QuickSearchModal() {
 				ref={panel}
 				className="quick quick-enter"
 				data-preview={showPreview || undefined}
+				data-ask={chat ? "" : undefined}
 			>
 				<VisuallyHidden.Root asChild>
 					<h1>{t("shortcuts.quickSearch")}</h1>
 				</VisuallyHidden.Root>
-				<div className="quick-input">
+				{/* The same element in both modes, so the field keeps focus and caret when Tab switches. In
+				Q&A it is the chat's input bar, drawn under the answer (quick-search.css). */}
+				<ChatInput
+					className="quick-input"
+					sendLabel={t("ask.send")}
+					onSend={chat ? send : undefined}
+					sendDisabled={!fullQuery.trim() || ask?.kind === "running"}
+				>
 					<SearchField
 						ref={input}
 						className="quick-field"
@@ -592,15 +613,15 @@ export function QuickSearchModal() {
 						autoFocus
 						onKeyDown={onKeyDown}
 					/>
-					{airGap !== null && (
+					{airGap !== null && !chat && (
 						<AirGapIndicator
 							on={airGap}
 							label={t(airGap ? "airgap.on" : "airgap.off")}
 							tabIndex={-1}
-							onClick={() => void invoke("open_settings", { pane: "privacy" })}
+							onClick={openPrivacy}
 						/>
 					)}
-				</div>
+				</ChatInput>
 				<div className="quick-body">
 					{sheet && (
 						<section className="quick-sheet" aria-label={t("quick.shortcuts")}>
@@ -691,10 +712,13 @@ export function QuickSearchModal() {
 							{t("search.indexing", { count: pending })}
 						</Banner>
 					)}
-					{ask && body.kind !== "tips" && body.kind !== "modelMissing" && (
+					{chat && (
 						<QuickAnswer
 							ask={ask}
+							question={askedQuery.current}
 							hits={hits}
+							airGap={airGap}
+							onAirGap={openPrivacy}
 							// A clicked chip or Stop takes focus from the field; give it back for typing.
 							onCite={(card) => {
 								setSelected(card);
@@ -745,6 +769,8 @@ export function QuickSearchModal() {
 										copyChoice={copyChoice}
 										onCopy={(context) => copyHit(current, context)}
 										onOpen={() => void act("open", current)}
+										onReveal={() => void act("reveal", current)}
+										onCopyCitation={() => setCopyChoice(true)}
 									/>
 								) : null
 							}

@@ -6,9 +6,13 @@
 	grid-template-rows: 16px 28px;
 	column-gap: var(--space-8);
 	height: var(--hit-height);
-	padding: var(--space-4) var(--space-8);
-	border-radius: var(--radius-control);
+	padding: var(--space-8) var(--space-12);
+	border-radius: var(--radius-card);
 	color: var(--fg-primary);
+}
+
+.hit + .hit {
+	margin-top: var(--space-4);
 }
 
 .hit-icon {
@@ -28,6 +32,12 @@
 	display: flex;
 	flex: 0 1 auto;
 	min-width: 0;
+	font-weight: var(--text-headline-weight);
+}
+
+/* A matched term in the name: heavier than the semibold name, so it still stands out. */
+.hit-name b {
+	font-weight: 800;
 }
 
 .hit-name-stem,
@@ -35,10 +45,6 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.hit-name b {
-	font-weight: var(--text-headline-weight);
 }
 
 /* The location gives way first, so the file name keeps its room. */
@@ -76,12 +82,6 @@
 	transform: rotate(90deg);
 }
 
-.hit[aria-selected="true"] .hit-versions .badge {
-	background: transparent;
-	box-shadow: inset 0 0 0 1px currentcolor;
-	color: inherit;
-}
-
 .hit-nested {
 	padding-inline-start: var(--space-24);
 }
@@ -103,24 +103,26 @@
 	color: var(--fg-primary);
 }
 
+/* Selected: the accent-tinted card (List.css); text keeps its colors, tertiary moves to secondary. */
 .hit[aria-selected="true"] {
 	background: var(--bg-selected);
-	color: var(--fg-on-accent);
+	box-shadow: inset 0 0 0 1px var(--border-selected);
 }
 
-.hit[aria-selected="true"]
-	:is(.hit-icon, .hit-where, .hit-versions, .hit-date, .hit-snippet) {
-	color: inherit;
+.hit[aria-selected="true"] .hit-icon {
+	color: var(--accent-text);
+}
+
+.hit[aria-selected="true"] .hit-date {
+	color: var(--fg-secondary);
 }
 
 [data-window="inactive"] .hit[aria-selected="true"] {
 	background: var(--bg-selected-inactive);
-	color: var(--fg-primary);
+	box-shadow: none;
 }
 
-[data-window="inactive"]
-	.hit[aria-selected="true"]
-	:is(.hit-where, .hit-snippet) {
+[data-window="inactive"] .hit[aria-selected="true"] .hit-icon {
 	color: var(--fg-secondary);
 }
 

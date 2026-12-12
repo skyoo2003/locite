@@ -15,7 +15,7 @@ import type { ScheduleSettings } from "../ipc/ScheduleSettings";
 import type { ScheduleStatus } from "../ipc/ScheduleStatus";
 import type { Settings } from "../ipc/Settings";
 import { fromTime, SCHEDULE_EVENT, scheduleText, toTime } from "../lib/schedule";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { Alert } from "../ui/Alert";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -186,7 +186,7 @@ export function FolderAndSchedulePanel() {
 	const removing = folders.find((f) => f.id === confirming);
 	return (
 		<>
-			<Group
+			<SettingsGroup
 				title={t("folders.heading")}
 				description={
 					<span role="status">
@@ -194,9 +194,9 @@ export function FolderAndSchedulePanel() {
 					</span>
 				}
 			>
-				{folders.length === 0 && <Row label={t("folders.empty")} />}
+				{folders.length === 0 && <SettingsRow label={t("folders.empty")} />}
 				{folders.map((f) => (
-					<Row
+					<SettingsRow
 						key={f.id}
 						label={
 							<>
@@ -282,14 +282,14 @@ export function FolderAndSchedulePanel() {
 						>
 							{t("folders.removePrompt")}
 						</Button>
-					</Row>
+					</SettingsRow>
 				))}
-				<Row>
+				<SettingsRow>
 					<Button icon={FolderPlus} disabled={busy} onClick={() => void add()}>
 						{t("folders.add")}
 					</Button>
-				</Row>
-			</Group>
+				</SettingsRow>
+			</SettingsGroup>
 			<FolderSkipsSheet
 				folder={folders.find((f) => f.id === skipsOf)}
 				onClose={() => setSkipsOf(null)}
@@ -306,7 +306,7 @@ export function FolderAndSchedulePanel() {
 				cancelLabel={t("action.cancel")}
 				onConfirm={() => removing && void remove(removing)}
 			/>
-			<Group
+			<SettingsGroup
 				title={t("folders.excludeLabel")}
 				description={
 					<span id="exclude-help">
@@ -316,7 +316,7 @@ export function FolderAndSchedulePanel() {
 					</span>
 				}
 			>
-				<Row>
+				<SettingsRow>
 					<textarea
 						id="exclude-patterns"
 						className="form-textarea"
@@ -326,17 +326,17 @@ export function FolderAndSchedulePanel() {
 						value={patterns}
 						onChange={(e) => setPatterns(e.currentTarget.value)}
 					/>
-				</Row>
-				<Row>
+				</SettingsRow>
+				<SettingsRow>
 					<Button
 						disabled={busy || patterns === savedPatterns}
 						onClick={() => void savePatterns()}
 					>
 						{t("folders.savePatterns")}
 					</Button>
-				</Row>
-			</Group>
-			<Group
+				</SettingsRow>
+			</SettingsGroup>
+			<SettingsGroup
 				title={t("schedule.heading")}
 				description={
 					<span role="status" id="schedule-status">
@@ -346,7 +346,7 @@ export function FolderAndSchedulePanel() {
 			>
 				{sched && (
 					<>
-						<Row label={t("schedule.modeLegend")}>
+						<SettingsRow label={t("schedule.modeLegend")}>
 							<SegmentedControl
 								label={t("schedule.modeLegend")}
 								disabled={busy}
@@ -356,8 +356,8 @@ export function FolderAndSchedulePanel() {
 								value={sched.mode}
 								onValueChange={(mode) => void saveSchedule({ ...sched, mode })}
 							/>
-						</Row>
-						<Row
+						</SettingsRow>
+						<SettingsRow
 							label={
 								<Checkbox
 									label={t("schedule.onlyBetween")}
@@ -398,8 +398,8 @@ export function FolderAndSchedulePanel() {
 									/>
 								</>
 							)}
-						</Row>
-						<Row label={t("schedule.lowPowerLabel")}>
+						</SettingsRow>
+						<SettingsRow label={t("schedule.lowPowerLabel")}>
 							<Select
 								label={t("schedule.lowPowerLabel")}
 								disabled={busy}
@@ -412,10 +412,10 @@ export function FolderAndSchedulePanel() {
 									void saveSchedule({ ...sched, lowPower })
 								}
 							/>
-						</Row>
+						</SettingsRow>
 					</>
 				)}
-			</Group>
+			</SettingsGroup>
 		</>
 	);
 }

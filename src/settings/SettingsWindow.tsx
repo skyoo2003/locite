@@ -37,7 +37,7 @@ import { formatShortcut } from "../lib/shortcut";
 import { ShortcutTable } from "../library/ShortcutTable";
 import { Button } from "../ui/Button";
 import { Sheet } from "../ui/Sheet";
-import { Group } from "./Form";
+import { SettingsGroup } from "../ui/SettingsGroup";
 import "./settings.css";
 
 // Must match `desktop::SETTINGS_PANE_EVENT`, `desktop::AIR_GAP_EVENT`, `sponsor::QR_EVENT`,
@@ -131,11 +131,11 @@ export function SettingsWindow() {
 		shortcuts: (
 			<>
 				<ShortcutSetting />
-				<Group title={t("shortcuts.title")}>
+				<SettingsGroup title={t("shortcuts.title")}>
 					<div className="form-row">
 						<ShortcutTable quickSearch={airGap.shortcut} />
 					</div>
-				</Group>
+				</SettingsGroup>
 			</>
 		),
 		appearance: <ThemeSetting />,

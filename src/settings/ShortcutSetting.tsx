@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { t } from "../lib/i18n";
-import { Group, Row } from "../settings/Form";
+import { SettingsGroup, SettingsRow } from "../ui/SettingsGroup";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import type { AppError } from "../ipc/AppError";
@@ -64,8 +64,8 @@ export function ShortcutSetting() {
       ? formatShortcut(settings.shortcut)
       : "…";
   return (
-    <Group title={t("shortcut.heading")}>
-      <Row
+    <SettingsGroup title={t("shortcut.heading")}>
+      <SettingsRow
         label={t("shortcut.buttonLabel")}
         note={
           (error ?? (settings && !settings.shortcutRegistered)) && (
@@ -89,7 +89,7 @@ export function ShortcutSetting() {
         >
           {shown}
         </Button>
-      </Row>
-    </Group>
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

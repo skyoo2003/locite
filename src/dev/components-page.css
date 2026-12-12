@@ -40,6 +40,13 @@
 	min-width: 0;
 }
 
+.cp-chat {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+	max-width: 560px;
+}
+
 .cp-pair {
 	display: grid;
 	grid-template-columns: 1fr 1fr;

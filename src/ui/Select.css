@@ -18,7 +18,7 @@
 	padding: var(--space-4);
 	border-radius: var(--radius-card);
 	background: var(--bg-elevated);
-	box-shadow: var(--shadow-popover);
+	box-shadow: var(--shadow-soft);
 	color: var(--fg-primary);
 	font-size: var(--text-body-size);
 	line-height: var(--text-body-line);
@@ -38,8 +38,9 @@
 	outline: none;
 	white-space: nowrap;
 }
+/* A menu highlight, as in Menu.css: the accent fill. */
 .select-item[data-highlighted] {
-	background: var(--bg-selected);
+	background: var(--accent);
 	color: var(--fg-on-accent);
 }
 .select-item[data-disabled] {

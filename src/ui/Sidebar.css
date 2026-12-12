@@ -76,8 +76,9 @@
 	color: var(--fg-tertiary);
 }
 
+/* The sidebar keeps the accent fill (selected rows elsewhere are tinted). */
 .sidebar-item[aria-current="page"] {
-	background: var(--bg-selected);
+	background: var(--accent);
 	color: var(--fg-on-accent);
 }
 
@@ -86,16 +87,13 @@
 	color: inherit;
 }
 
-/* As in Finder, only the view that holds keyboard focus shows the accent selection. */
-[data-window="inactive"] .sidebar-item[aria-current="page"],
-.sidebar:not(:focus-within) .sidebar-item[aria-current="page"] {
+/* Gray when the window is not key. */
+[data-window="inactive"] .sidebar-item[aria-current="page"] {
 	background: var(--bg-selected-inactive);
 	color: var(--fg-primary);
 }
 
-:is([data-window="inactive"], .sidebar:not(:focus-within))
-	.sidebar-item[aria-current="page"]
-	.sidebar-item-count {
+[data-window="inactive"] .sidebar-item[aria-current="page"] .sidebar-item-count {
 	/* Tertiary text is too faint on the gray selection. */
 	color: var(--fg-secondary);
 }

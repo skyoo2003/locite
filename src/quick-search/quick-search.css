@@ -35,14 +35,15 @@
 	}
 }
 
-/* Input row: icon, field with filter chips, Search | Ask, Air-Gap dot. */
-.quick-input {
+/* Input row: icon, field with filter chips, the Air-Gap pill. */
+.quick .quick-input {
 	display: flex;
 	flex: none;
 	align-items: center;
 	gap: var(--space-12);
 	height: var(--quick-input-height);
 	padding: 0 var(--space-16);
+	border-top: 0;
 }
 .quick-field.searchfield {
 	flex: 1;
@@ -65,6 +66,34 @@
 	line-height: var(--text-quick-input-line);
 }
 
+/* Q&A: the field becomes the chat's input bar, under the conversation and the results. The DOM
+ * keeps it first (it holds focus throughout); only the paint order changes. */
+.quick[data-ask] .quick-input {
+	order: 1;
+	height: auto;
+	padding: var(--space-12) var(--space-16);
+	border-top: 1px solid var(--border-subtle);
+}
+.quick[data-ask] .quick-field.searchfield {
+	height: calc(40px * var(--text-scale));
+	padding: 0 var(--space-12);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-control);
+	background: var(--bg-content);
+}
+.quick[data-ask] .quick-field .searchfield-icon {
+	width: 16px;
+	height: 16px;
+}
+.quick[data-ask] .quick-field .searchfield-input {
+	font-size: var(--text-title3-size);
+	line-height: var(--text-title3-line);
+}
+.quick[data-ask] .chat-input-send {
+	width: calc(40px * var(--text-scale));
+	height: calc(40px * var(--text-scale));
+}
+
 /* Body: tips, a one-line state, or the results with an optional preview. */
 .quick-body {
 	display: flex;
@@ -75,6 +104,10 @@
 }
 .quick-body:empty {
 	display: none;
+}
+/* In Q&A the body is on top, under the panel's own edge, and the chat header draws the line. */
+.quick[data-ask] .quick-body {
+	border-top: 0;
 }
 
 .quick-banner {
@@ -150,12 +183,7 @@
 }
 .quick-results[data-stale] .hit[aria-selected="true"] {
 	background: var(--bg-selected-inactive);
-	color: var(--fg-primary);
-}
-.quick-results[data-stale]
-	.hit[aria-selected="true"]
-	:is(.hit-where, .hit-snippet) {
-	color: var(--fg-secondary);
+	box-shadow: none;
 }
 
 .quick-group {
@@ -183,12 +211,32 @@
 	flex: 1;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: var(--space-4);
+	gap: var(--space-8);
 	min-width: 0;
 	min-height: calc(var(--hit-height) * 6);
 	max-height: calc(var(--hit-height) * 8 + var(--space-8));
-	padding: var(--space-12) var(--space-16);
+	padding: var(--space-16) var(--space-20);
 	border-left: 1px solid var(--border-subtle);
+}
+/* The conversation leads; the results it cites stay below, shorter. */
+.quick[data-ask] :is(.quick-list, .quick-preview) {
+	max-height: calc(var(--hit-height) * 3 + var(--space-16));
+}
+.quick[data-ask] .quick-preview {
+	min-height: 0;
+}
+.quick-preview-name {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+.quick-preview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-8);
+	margin-block: var(--space-4);
+}
+.quick-preview-actions .btn {
+	font-weight: var(--text-headline-weight);
 }
 .quick-preview .source-chip {
 	max-width: 100%;
@@ -210,6 +258,10 @@
 .hit-context-near {
 	color: var(--fg-secondary);
 }
+/* The cited passage stands out from the context around it. */
+.hit-context-hit {
+	font-weight: var(--text-headline-weight);
+}
 .quick-preview mark {
 	background: var(--highlight-mark);
 	color: var(--fg-primary);
@@ -230,6 +282,8 @@
 	font-size: var(--text-subheadline-size);
 	line-height: var(--text-subheadline-line);
 	white-space: nowrap;
+	/* Under the input bar in Q&A, which paints it last (order: 1). */
+	order: 2;
 }
 .quick-hint {
 	display: inline-flex;
@@ -240,28 +294,61 @@
 	margin-left: auto;
 }
 
-/* Q&A (Tab): the cited answer sits above the results it cites. */
-.quick-answer {
-	padding: var(--space-12) var(--space-16) var(--space-8);
+/* Q&A (Tab): a chat header, the question and the cited answer, above the results it cites. */
+.quick-chat {
+	display: flex;
+	flex: none;
+	flex-direction: column;
 	border-bottom: 1px solid var(--border-subtle);
+}
+.quick-chat-head {
+	display: flex;
+	align-items: center;
+	gap: var(--space-12);
+	padding: var(--space-12) var(--space-16);
+	border-bottom: 1px solid var(--border-subtle);
+}
+.quick-chat-name {
+	flex: 1;
+	font-size: var(--text-title3-size);
+	font-weight: var(--text-headline-weight);
+	line-height: var(--text-title3-line);
+}
+.quick-chat-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-12);
+	max-height: calc(var(--hit-height) * 4);
+	padding: var(--space-12) var(--space-16);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.quick-chat-body .quick-banner {
+	margin: 0;
 }
 .quick-answer-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--space-8);
-	margin-bottom: var(--space-8);
+	margin-bottom: var(--space-4);
 }
 .quick-answer-text {
 	margin: 0;
-	max-height: calc(var(--hit-height) * 3);
-	overflow-y: auto;
 }
 .quick-answer-text .source-chip {
 	vertical-align: baseline;
 }
-.quick-not-found {
-	padding: var(--space-12) var(--space-16);
+/* Not found answers in the bubble, left-aligned like any answer; still neutral, never an error. */
+.chat-bubble .quick-not-found {
+	align-items: flex-start;
+	gap: var(--space-4);
+	padding: var(--space-4) 0;
+	text-align: start;
+}
+.chat-bubble .quick-not-found .not-found-icon {
+	width: 20px;
+	height: 20px;
 }
 
 /* Filter chips: a click edits the value in place; Rust checks it before it replaces the chip. */
@@ -304,14 +391,11 @@
 }
 .quick-option[aria-selected="true"] {
 	background: var(--bg-selected);
-	color: var(--fg-on-accent);
+	box-shadow: inset 0 0 0 1px var(--border-selected);
 }
 .quick-option-note {
 	color: var(--fg-secondary);
 	font-size: var(--text-subheadline-size);
-}
-.quick-option[aria-selected="true"] .quick-option-note {
-	color: inherit;
 }
 
 /* ⌘/: every quick-search key. */

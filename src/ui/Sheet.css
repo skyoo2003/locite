@@ -27,7 +27,7 @@
 	background: var(--bg-window);
 	color: var(--fg-primary);
 	border-radius: 0 0 var(--radius-panel) var(--radius-panel);
-	box-shadow: var(--shadow-panel);
+	box-shadow: var(--shadow-lift);
 	z-index: 41;
 }
 .sheet[data-state="open"] {

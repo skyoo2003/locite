@@ -33,7 +33,7 @@ pub enum Accent {
     /// The accent color picked in System Settings › Appearance.
     #[default]
     System,
-    /// The app's own muted indigo.
+    /// The app's own indigo-violet, #5653e8 (tokens.css `--prim-indigo`).
     Brand,
 }
 

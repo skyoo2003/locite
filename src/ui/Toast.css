@@ -23,7 +23,7 @@
 	background: var(--bg-elevated);
 	color: var(--fg-primary);
 	border-radius: var(--radius-card);
-	box-shadow: var(--shadow-popover);
+	box-shadow: var(--shadow-soft);
 }
 .toast[data-state="open"] {
 	animation: toast-in var(--duration-normal) var(--ease-out);

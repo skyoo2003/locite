@@ -74,7 +74,6 @@ export function SearchDetail({
 				aria-label={t("detail.actions")}
 			>
 				<Button
-					size="small"
 					variant="primary"
 					icon={ExternalLink}
 					onClick={() => act("open", hit)}
@@ -82,7 +81,6 @@ export function SearchDetail({
 					{t("search.keys.open")}
 				</Button>
 				<Button
-					size="small"
 					icon={FolderSearch}
 					onClick={() => act("reveal", hit)}
 				>
@@ -95,7 +93,6 @@ export function SearchDetail({
 					align="end"
 					trigger={
 						<Button
-							size="small"
 							icon={Copy}
 							// While the preview is open, a click on its anchor closes it.
 							onClick={() => guard.pending === null && onCopy()}

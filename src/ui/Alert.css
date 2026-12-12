@@ -23,7 +23,7 @@
 	background: var(--bg-elevated);
 	color: var(--fg-primary);
 	border-radius: var(--radius-panel);
-	box-shadow: var(--shadow-panel);
+	box-shadow: var(--shadow-lift);
 	text-align: center;
 	z-index: 81;
 }
