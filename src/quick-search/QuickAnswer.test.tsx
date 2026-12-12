@@ -13,6 +13,7 @@ function renderAsk(ask: AskState, airGap: boolean | null = true) {
 	return render(
 		<QuickAnswer
 			ask={ask}
+			hint
 			question="budget"
 			hits={hits}
 			airGap={airGap}

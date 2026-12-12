@@ -19,6 +19,8 @@ import { hitPlace } from "../components/SearchResultCard";
 
 type Props = {
 	ask: AskState;
+	/** Says how to ask, before the first question. */
+	hint: boolean;
 	/** What was asked; shown once an answer is on its way. */
 	question: string;
 	hits: SearchHit[];
@@ -37,6 +39,7 @@ type Props = {
 
 export function QuickAnswer({
 	ask,
+	hint,
 	question,
 	airGap,
 	onAirGap,
@@ -57,7 +60,7 @@ export function QuickAnswer({
 				)}
 			</header>
 			{ask.kind === "idle" ? (
-				<p className="quick-line">{t("ask.hint")}</p>
+				hint && <p className="quick-line">{t("ask.hint")}</p>
 			) : (
 				<div className="quick-chat-body">
 					<ChatBubble side="question" speaker={t("ask.question")}>
@@ -78,7 +81,7 @@ function Reply({
 	onOpenModels,
 	onSummarizeAnyway,
 	onCopy,
-}: Omit<Props, "question" | "airGap" | "onAirGap">): ReactNode {
+}: Omit<Props, "hint" | "question" | "airGap" | "onAirGap">): ReactNode {
 	switch (ask.kind) {
 		case "idle":
 			return null;
