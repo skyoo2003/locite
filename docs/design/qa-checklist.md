@@ -5,6 +5,7 @@ The UI harness (`pnpm ui:axe`, `pnpm ui:snap`) runs the web pages in WebKit with
 ## Windows and materials
 
 - [ ] **Vibrancy, sidebar.** Over a busy desktop picture, the library sidebar shows the blurred desktop through it, in light and dark. Content areas stay opaque.
+- [ ] **Theme against the system.** With Theme set to Dark on a light macOS, and Light on a dark macOS, the sidebar's material follows the theme and its text stays readable, both at once after the change and after a relaunch. Back on System, it follows macOS.
 - [ ] **Vibrancy, quick search.** The panel shows the HUD material, 12px corners, and the native shadow. Secondary text stays readable over a black and over a white desktop.
 - [ ] **Reduce Transparency.** Turn on System Settings › Accessibility › Display › Reduce Transparency while the app runs. The sidebar and the quick-search panel turn opaque at once (`ui://reduce-transparency`), and back when it is turned off.
 - [ ] **Increase Contrast.** With Increase Contrast on, secondary text and borders darken in every window, and the focus ring stays visible.

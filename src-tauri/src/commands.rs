@@ -1393,6 +1393,7 @@ pub fn set_theme<R: Runtime>(
 ) -> Result<Settings, AppError> {
     let value = serde_json::to_string(&theme).map_err(|e| AppError::internal(&e.to_string()))?;
     save(&db, THEME_SETTING, &value)?;
+    theme.apply_native(&app);
     let s = get_settings(app.clone(), db, net);
     Appearance::new(s.theme, s.accent, s.text_size).emit(&app);
     Ok(s)

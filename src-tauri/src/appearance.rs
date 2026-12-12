@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Theme, accent, and text size for every window: the saved settings plus the macOS accent color and
 //! Reduce Transparency, pushed to the frontend, which turns them into `data-theme`, `--accent`,
-//! `data-text-size`, and `data-vibrancy` (src/ui/appearance.ts).
+//! `data-text-size`, and `data-vibrancy` (src/ui/appearance.ts). The theme also sets the windows'
+//! native appearance.
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// Payload `String`: the system accent as `#rrggbb` (sRGB), after the user changes it.
 pub const ACCENT_EVENT: &str = "ui://accent";
@@ -24,6 +25,27 @@ pub enum Theme {
     Dark,
     OledDark,
     Terminal,
+}
+
+impl Theme {
+    /// The native appearance whose materials suit this theme's text; None follows the system.
+    fn native(self) -> Option<tauri::Theme> {
+        match self {
+            Theme::System => None,
+            Theme::Light => Some(tauri::Theme::Light),
+            Theme::Dark | Theme::OledDark | Theme::Terminal => Some(tauri::Theme::Dark),
+        }
+    }
+
+    /// Sets the native appearance of every window, which the sidebar's vibrancy is drawn in.
+    /// Not `AppHandle::set_theme`: Tauri's mock runtime panics on it.
+    pub fn apply_native<R: Runtime>(self, app: &AppHandle<R>) {
+        for w in app.webview_windows().values() {
+            if let Err(e) = w.set_theme(self.native()) {
+                tracing::warn!(error = %e, "native theme not set");
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -179,6 +201,15 @@ mod tests {
             serde_json::to_string(&TextSize::Large).unwrap(),
             "\"large\""
         );
+    }
+
+    #[test]
+    fn the_native_appearance_matches_the_theme() {
+        assert_eq!(Theme::System.native(), None);
+        assert_eq!(Theme::Light.native(), Some(tauri::Theme::Light));
+        for t in [Theme::Dark, Theme::OledDark, Theme::Terminal] {
+            assert_eq!(t.native(), Some(tauri::Theme::Dark), "{t:?}");
+        }
     }
 
     #[cfg(target_os = "macos")]

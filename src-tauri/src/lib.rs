@@ -124,6 +124,10 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         let air_gap = guard.is_enabled();
         app.manage(net::Client::new(guard)?);
         app.manage(db.clone());
+        // Before `desktop::setup` shows a window, so none paints in the system's appearance first.
+        commands::get_appearance(app.state())
+            .theme
+            .apply_native(app.handle());
         desktop::setup(app.handle(), &db, air_gap)?;
         appearance::watch_system(app.handle().clone());
         app.manage(rag::models::ModelManager::new(
