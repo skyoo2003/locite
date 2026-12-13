@@ -24,7 +24,8 @@
 //! when a baseline is supplied. `--during-generation` adds idle and busy typed latencies.
 //! `--answer` also asks the local answer model (`models/Phi-4-mini-instruct/`) every query
 //! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
-//! answers, cites a relevant file, or refuses, with latency. `--seed <n>` samples the answers
+//! answers (in its own words, or by copying or listing sources), cites a relevant file, or
+//! refuses, with latency. `--seed <n>` samples the answers
 //! from another seed, to see how much of a difference between two runs is the sampling.
 //! `--neighbors` widens each answer source with the chunks before and after it in its document,
 //! to test how the model cites longer sources (ADR-060).
@@ -927,6 +928,47 @@ fn cited_sentences(raw: &str) -> (usize, usize) {
     (cited, all)
 }
 
+/// How an answer the guard passed is made: `Listing` runs through the sources (three or more
+/// lines that each open with `[n]`), `Copied` holds only text found word for word in a source it
+/// cites, or an echoed `<source>` tag, and `OwnWords` is the rest. A copied clause can still be
+/// the right answer, so this says what a change in "answered" is made of, not what is correct.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Form {
+    OwnWords,
+    Copied,
+    Listing,
+}
+
+fn form(raw: &str, kept: &[synthesizer::AnswerSentence], sources: &[synthesizer::Source]) -> Form {
+    let opens_cited = |l: &&str| {
+        l.trim_start()
+            .strip_prefix('[')
+            .is_some_and(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    // A line of marks alone ("[1][2]") cites the lines above it.
+    let has_text = |l: &&str| l.chars().any(char::is_alphabetic);
+    if raw.lines().filter(opens_cited).filter(has_text).count() >= 3 {
+        return Form::Listing;
+    }
+    let copied = |s: &synthesizer::AnswerSentence| {
+        let text = norm(&s.text);
+        let text = text.trim_end_matches(|c: char| !c.is_alphanumeric());
+        sources
+            .iter()
+            .filter(|src| s.citations.contains(&src.chunk_id.0))
+            .any(|src| norm(&src.text).contains(text))
+    };
+    let tag = |s: &synthesizer::AnswerSentence| {
+        let text = s.text.to_lowercase();
+        text.contains("<source") || text.contains("</source")
+    };
+    if kept.iter().any(tag) || kept.iter().all(copied) {
+        Form::Copied
+    } else {
+        Form::OwnWords
+    }
+}
+
 /// Asks the answer model every query over the app's search and prints how it did. "Cites a
 /// relevant file" is a proxy for a correct answer: the eval knows which files answer a query,
 /// not what the answer says.
@@ -962,6 +1004,7 @@ fn answer_eval(
     let mut weak = Vec::new();
     let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
     let (mut raw_cited, mut raw_sentences) = (0, 0);
+    let mut forms: BTreeMap<Form, Vec<&str>> = BTreeMap::new();
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
     let verbose = std::env::var_os("EVAL_ANSWERS").is_some();
@@ -1055,7 +1098,11 @@ fn answer_eval(
             continue;
         }
         match a.status {
-            AnswerStatus::Ok => ok += 1,
+            AnswerStatus::Ok => {
+                ok += 1;
+                let f = form(&raw, &a.sentences, &sources);
+                forms.entry(f).or_default().push(&q.id);
+            }
             AnswerStatus::NotFound => not_found += 1,
             AnswerStatus::InsufficientEvidence | AnswerStatus::WeakEvidence => gated += 1,
         }
@@ -1085,6 +1132,13 @@ fn answer_eval(
     println!(
         "answerable (n={answerable}): answered {ok}, cites a relevant file {relevant_cited}, \
          NotFound {not_found}, gated {gated}"
+    );
+    let of = |f| forms.get(&f).map_or(&[][..], Vec::as_slice);
+    println!(
+        "answered in its own words {}, copied from a source {:?}, source listing {:?}",
+        of(Form::OwnWords).len(),
+        of(Form::Copied),
+        of(Form::Listing)
     );
     // Absolute rule 7 drops every uncited sentence, so this caps what an answer can keep.
     println!(
@@ -1152,6 +1206,47 @@ mod trial_tests {
         ] {
             assert!(parse(&flags).is_err());
         }
+    }
+
+    #[test]
+    fn form_tells_an_answer_from_a_copied_or_listed_source() {
+        let source = |id, text: &str| synthesizer::Source {
+            chunk_id: ChunkId(id),
+            file_name: "a.txt".into(),
+            page: None,
+            section: None,
+            text: text.into(),
+        };
+        let sources = [
+            source(7, "Notice. Either party may end\nit on 30 days notice."),
+            source(8, "Fees are due in advance."),
+        ];
+        let of = |raw: &str, kept: &[(&str, i64)]| {
+            let kept: Vec<_> = kept
+                .iter()
+                .map(|(text, id)| synthesizer::AnswerSentence {
+                    text: (*text).into(),
+                    citations: vec![*id],
+                })
+                .collect();
+            form(raw, &kept, &sources)
+        };
+        let own = ("The notice period is 30 days.", 7);
+        let quote = ("Either party may end it on 30 days notice", 7);
+        assert_eq!(of("x [1]", &[own]), Form::OwnWords);
+        assert_eq!(of("x [1]", &[quote]), Form::Copied);
+        assert_eq!(of("x [1]", &[own, quote]), Form::OwnWords);
+        // The text is in source 7, but the sentence cites 8.
+        assert_eq!(of("x [2]", &[(quote.0, 8)]), Form::OwnWords);
+        assert_eq!(
+            of("x [1]", &[own, ("</sources> It is 30 days.", 7)]),
+            Form::Copied
+        );
+        assert_eq!(of("[1] a.\n[2] b.\n[1] c.", &[own]), Form::Listing);
+        assert_eq!(
+            of("It is 30 days.\n[1]\n[2]\n[1][2]", &[own]),
+            Form::OwnWords
+        );
     }
 
     #[test]
