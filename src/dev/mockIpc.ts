@@ -16,6 +16,7 @@ import type { DocChange } from "../ipc/DocChange";
 import type { Snapshot } from "../ipc/Snapshot";
 import type { PiiKind } from "../ipc/PiiKind";
 import type { RelatedDoc } from "../ipc/RelatedDoc";
+import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { Appearance } from "../ipc/Appearance";
 import type { ExpandedContext } from "../ipc/ExpandedContext";
@@ -61,7 +62,12 @@ export const MOCK_MARKER = "__LOCITE_MOCK_IPC__";
 
 /** Every command the frontend invokes: arguments as the frontend sends them, results as Rust returns them. */
 export type Commands = {
-	search: (a: { query: string; utcOffsetMinutes: number }) => SearchResults;
+	search: (a: {
+		query: string;
+		utcOffsetMinutes: number;
+		searchId?: number;
+	}) => SearchResults;
+	cancel_rerank: () => null;
 	compare: (a: {
 		query: string;
 		docIds: number[] | null;
@@ -158,6 +164,7 @@ export type Command = keyof Commands;
 export type Events = {
 	"index://progress": IndexProgress;
 	"answer://results": AnswerResultsEvent;
+	"search://reranked": RerankedEvent;
 	"index://schedule": Current;
 	"models://progress": DownloadProgress;
 	"sponsor://qr": SponsorLink;
@@ -368,6 +375,7 @@ function handlers(f: Fixture): Commands {
 				throw { code: "model_missing", message: "mock" } satisfies AppError;
 			return remember(f.search(query));
 		},
+		cancel_rerank: () => null,
 		compare: ({ query, docIds }) => {
 			const r = f.compare(query, docIds);
 			for (const c of r.columns)

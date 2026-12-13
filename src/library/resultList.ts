@@ -28,6 +28,24 @@ export function foldVersions(hits: SearchHit[]): Row[] {
 	return rows;
 }
 
+export const rowHits = (row: Row) => [row.lead, ...row.versions];
+
+/** A row that keeps its place in the list while a deeper order fills in around it. */
+export type Held = { at: number; row: Row };
+
+/** The list's rows: `hits` folded and sorted, around the held rows. `held` is in list order. */
+export function arrangeRows(hits: SearchHit[], sort: Sort, held: Held[]): Row[] {
+	const taken = new Set(
+		held.flatMap((h) => rowHits(h.row)).map((h) => h.chunkId),
+	);
+	const rows = sortRows(
+		foldVersions(hits.filter((h) => !taken.has(h.chunkId))),
+		sort,
+	);
+	for (const { at, row } of held) rows.splice(at, 0, row);
+	return rows;
+}
+
 /** Other documents in the row. A document with several matching passages counts once. */
 export const versionCount = (row: Row) =>
 	new Set(row.versions.map((v) => v.docId)).size;
@@ -49,7 +67,7 @@ export function sortRows(rows: Row[], sort: Sort): Row[] {
 /** The hits the list shows, in order: each row, then its versions while it is expanded. */
 export function visibleHits(rows: Row[], expanded: ReadonlySet<number>) {
 	return rows.flatMap((r) =>
-		expanded.has(r.lead.chunkId) ? [r.lead, ...r.versions] : [r.lead],
+		expanded.has(r.lead.chunkId) ? rowHits(r) : [r.lead],
 	);
 }
 

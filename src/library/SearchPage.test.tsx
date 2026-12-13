@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The library's Search page end to end on the harness's mocked IPC and fixtures, keyboard first.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { baseFixture } from "../dev/fixtures/state";
@@ -79,6 +80,76 @@ it("selects, shows versions, reads in context, and cites from the search field",
 			.getAllByRole("button")
 			.filter((b) => (b as HTMLButtonElement).disabled),
 	).toEqual([]);
+});
+
+const rows = () => screen.getAllByRole("option");
+const texts = () => rows().map((o) => o.textContent);
+const heading = () =>
+	within(detail()).getByRole("heading", { level: 2 }).textContent;
+
+/** Types "budget", then sends its hits back in reverse as the deeper order. */
+async function typeBudget(user: ReturnType<typeof userEvent.setup>) {
+	render(<MainWindow />);
+	field().focus();
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	const { searchId } = calls("search").at(-1) as { searchId: number };
+	const hits = baseFixture().search("budget").hits;
+	return (id = searchId, next = [...hits].reverse()) =>
+		act(() => emit("search://reranked", { searchId: id, hits: next }));
+}
+
+it("takes a deeper order and stays on the hit being read", async () => {
+	const user = userEvent.setup();
+	const rerank = await typeBudget(user);
+	const before = texts();
+	const reading = heading();
+	await rerank();
+	expect(texts()).not.toEqual(before);
+	expect(heading()).toBe(reading);
+	expect(
+		screen.getByText("Results updated. The selected result is the same."),
+	).toBeTruthy();
+});
+
+it("ignores a deeper order once the query changed", async () => {
+	const user = userEvent.setup();
+	const rerank = await typeBudget(user);
+	const before = texts();
+	await user.keyboard("s");
+	await rerank();
+	expect(texts()).toEqual(before);
+});
+
+it("keeps the rows the user touched in place while the rest reorders", async () => {
+	const user = userEvent.setup();
+	const rerank = await typeBudget(user);
+	// Opens the first row's versions, then marks and stays on a row below them.
+	await user.keyboard("{ArrowRight}{ArrowDown}{ArrowDown}{ArrowDown}{Meta>}x{/Meta}");
+	const before = texts();
+	await rerank();
+	const after = texts();
+	expect(field().getAttribute("aria-activedescendant")).toBe("hit-3");
+	expect(after[0]).toBe(before[0]);
+	expect(after[1]).toBe(before[1]);
+	expect(after[3]).toBe(before[3]);
+	expect(after).not.toEqual(before);
+	expect([...after].sort()).toEqual([...before].sort());
+});
+
+it("keeps a marked hit that the deeper order dropped", async () => {
+	const user = userEvent.setup();
+	const rerank = await typeBudget(user);
+	await user.keyboard("{ArrowDown}{Meta>}x{/Meta}{ArrowUp}");
+	const marked = rows()[1]?.textContent;
+	const dropped = baseFixture()
+		.search("budget")
+		.hits.filter((h) => !marked?.includes(h.snippet.slice(0, 20)));
+	await rerank(undefined, dropped);
+	expect(rows()[1]?.textContent).toBe(marked);
+	// Another sort lets the row go, but not the hit.
+	await user.click(screen.getByRole("radio", { name: "Date" }));
+	expect(texts()).toContain(marked);
 });
 
 it("sorts by date and keeps the selected hit", async () => {

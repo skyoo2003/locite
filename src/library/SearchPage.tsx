@@ -72,6 +72,7 @@ export function SearchPage({
 		act,
 		error,
 		status,
+		reordered,
 	} = search;
 	const list = useRef<HTMLDivElement>(null);
 
@@ -247,9 +248,14 @@ export function SearchPage({
 			</p>
 			<LiveRegion
 				text={
-					update.kind === "done" && query.trim()
-						? t("search.count", { query: query.trim(), count: hits.length })
-						: null
+					update.kind !== "done" || !query.trim()
+						? null
+						: reordered
+							? t("search.reordered")
+							: t("search.count", {
+									query: query.trim(),
+									count: hits.length,
+								})
 				}
 			/>
 		</div>

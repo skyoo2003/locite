@@ -10,6 +10,7 @@ import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -23,6 +24,7 @@ import type { FilterSuggestion } from "../ipc/FilterSuggestion";
 import type { IndexProgress } from "../ipc/IndexProgress";
 import type { IndexStatus } from "../ipc/IndexStatus";
 import type { QueryFilter } from "../ipc/QueryFilter";
+import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
 import {
 	type AskState,
@@ -41,13 +43,18 @@ import {
 } from "../lib/quickSearch";
 import {
 	createSearcher,
+	DEBOUNCE_MS,
+	keepSelected,
 	keyCommand,
 	moveSelection,
+	sameOrder,
 	type SearchUpdate,
 } from "../lib/search";
 import {
 	actOnHit,
+	cancelRerank,
 	type HitCommand,
+	onReranked,
 	runSearch,
 	searchErrorKey,
 } from "../lib/searchCommands";
@@ -114,6 +121,14 @@ export function QuickSearchModal() {
 	const [copyChoice, setCopyChoice] = useState(false);
 	const [update, setUpdate] = useState<SearchUpdate<Shown>>({ kind: "idle" });
 	const [selected, setSelected] = useState(0);
+	/** The user picked the selected row, so a deeper order must not move it. */
+	const moved = useRef(false);
+	const select = (i: number) => {
+		moved.current = true;
+		setSelected(i);
+	};
+	/** The shown hits took the deeper order, which VoiceOver is told once. */
+	const [reordered, setReordered] = useState(false);
 	/** Results marked for Compare, one per document, in the order marked. */
 	const [marked, setMarked] = useState<SearchHit[]>([]);
 	const [preview, setPreview] = useState(false);
@@ -142,11 +157,16 @@ export function QuickSearchModal() {
 	const searcher = useMemo(
 		() =>
 			createSearcher(
-				(q: string) => runSearch(q).then((results) => ({ query: q, results })),
+				(q: string, id) =>
+					runSearch(q, id).then((results) => ({ query: q, results })),
 				(u) => {
 					setUpdate(u);
 					setSelected(0);
+					moved.current = false;
+					setReordered(false);
 				},
+				DEBOUNCE_MS,
+				cancelRerank,
 			),
 		[],
 	);
@@ -154,10 +174,27 @@ export function QuickSearchModal() {
 	const fullQuery = palette ? "" : chipQuery(chips, query);
 	useEffect(() => searcher.set(fullQuery), [searcher, fullQuery]);
 
+	const applyReranked = useEffectEvent(({ searchId, hits: next }: RerankedEvent) => {
+		if (!searcher.isShown(searchId) || update.kind !== "done") return;
+		const { query, results } = update.result;
+		const kept = keepSelected(results.hits, selected, moved.current, next);
+		if (sameOrder(kept.hits, results.hits)) return;
+		setUpdate({
+			kind: "done",
+			result: { query, results: { ...results, hits: kept.hits } },
+		});
+		setSelected(kept.selected);
+		setReordered(true);
+	});
+	useEffect(() => onReranked(applyReranked), []);
+
 	// The cards become the results the answer is built from, so each citation has its card.
 	useEffect(() => {
 		const un = listen<AnswerResultsEvent>(RESULTS_EVENT, ({ payload }) => {
 			if (payload.askId !== askId.current) return;
+			// A deeper order of the search before would move the cards under the citations.
+			searcher.cancel();
+			setReordered(false);
 			setUpdate({
 				kind: "done",
 				result: { query: askedQuery.current, results: payload.results },
@@ -167,7 +204,7 @@ export function QuickSearchModal() {
 			);
 		});
 		return () => void un.then((f) => f());
-	}, []);
+	}, [searcher]);
 
 	const stopAsking = () => {
 		void invoke("cancel_ask", { askId: askId.current }).catch(() => {});
@@ -523,7 +560,7 @@ export function QuickSearchModal() {
 		if (cmd === "close") return palette ? undefined : hide();
 		if (cmd === "up" || cmd === "down") {
 			e.preventDefault();
-			setSelected((i) => moveSelection(i, cmd, hits.length));
+			select(moveSelection(selected, cmd, hits.length));
 			return;
 		}
 		if ((cmd === "copy" || cmd === "copyMasked") && answer) {
@@ -726,7 +763,7 @@ export function QuickSearchModal() {
 							onAirGap={openPrivacy}
 							// A clicked chip or Stop takes focus from the field; give it back for typing.
 							onCite={(card) => {
-								setSelected(card);
+								select(card);
 								input.current?.focus();
 							}}
 							onStop={() => {
@@ -755,7 +792,7 @@ export function QuickSearchModal() {
 							airGap={airGap === true}
 							filters={filters}
 							selected={selected}
-							onSelect={setSelected}
+							onSelect={select}
 							marked={marked}
 							onMark={(hit) => {
 								mark(hit);
@@ -784,12 +821,14 @@ export function QuickSearchModal() {
 				</div>
 				<LiveRegion
 					text={
-						body.kind === "hits" && !body.stale
-							? t("search.count", {
-									query: fullQuery,
-									count: body.shown.results.hits.length,
-								})
-							: null
+						body.kind !== "hits" || body.stale
+							? null
+							: reordered
+								? t("search.reordered")
+								: t("search.count", {
+										query: fullQuery,
+										count: body.shown.results.hits.length,
+									})
 					}
 				/>
 				<footer className="quick-footer">

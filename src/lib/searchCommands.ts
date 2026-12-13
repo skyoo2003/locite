@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The search and source commands, shared by quick search and the library window.
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { MessageKey } from "./i18n";
 import type { AppError } from "../ipc/AppError";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { OpenMode } from "../ipc/OpenMode";
+import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { SearchResults } from "../ipc/SearchResults";
 
@@ -23,11 +25,29 @@ export function searchErrorKey(e: unknown): MessageKey {
 	}
 }
 
-export const runSearch = (query: string) =>
+/** `searchId`: this window's number for the search, which its `onReranked` event carries back. */
+export const runSearch = (query: string, searchId: number) =>
 	invoke<SearchResults>("search", {
 		query,
 		utcOffsetMinutes: -new Date().getTimezoneOffset(),
+		searchId,
 	});
+
+/** Stops the deeper rerank of the last search, whose order the changed query made stale. */
+export const cancelRerank = () => void invoke("cancel_rerank").catch(() => {});
+
+// Must match `rag::hybrid::RERANKED_EVENT`.
+const RERANKED_EVENT = "search://reranked";
+
+/** Calls `apply` with the deeper order of each search this window ran. Returns the cleanup.
+ * Listens on this webview, because the global `listen` also hears events sent to other windows,
+ * whose searches have the same numbers. */
+export function onReranked(apply: (e: RerankedEvent) => void): () => void {
+	const un = getCurrentWebview().listen<RerankedEvent>(RERANKED_EVENT, (e) =>
+		apply(e.payload),
+	);
+	return () => void un.then((f) => f());
+}
 
 /** `open` uses the method Settings picks, `openOther` the other one, `reveal` shows it in Finder. */
 export type HitCommand = "open" | "openOther" | "reveal";

@@ -1,30 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Search state for the library window. The toolbar field drives it, and the Search page shows it.
-import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useEffectEvent,
+	useMemo,
+	useState,
+} from "react";
 import { t } from "../lib/i18n";
 import type { OpenMethod } from "../ipc/OpenMethod";
+import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { SearchResults } from "../ipc/SearchResults";
 import {
 	createSearcher,
+	DEBOUNCE_MS,
 	keyCommand,
 	moveSelection,
+	sameOrder,
 	type SearchUpdate,
 } from "../lib/search";
 import { MARK_ACCEL } from "../lib/quickSearch";
 import {
 	actOnHit,
+	cancelRerank,
 	type HitCommand,
+	onReranked,
 	runSearch,
 	searchErrorKey,
 } from "../lib/searchCommands";
 import { matchesAccel } from "../ui/KeyboardShortcut";
 import { citationSource, useCopyGuard } from "../lib/copyGuard";
 import {
-	foldVersions,
+	arrangeRows,
+	type Held,
 	type Row,
+	rowHits,
 	type Sort,
-	sortRows,
 	visibleHits,
 } from "./resultList";
 
@@ -37,7 +49,15 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 	});
 	// By chunk id, so sorting or opening versions keeps the hit the user is reading.
 	const [selectedId, setSelectedId] = useState<number | null>(null);
-	const [sort, setSort] = useState<Sort>("relevance");
+	const [sort, sortBy] = useState<Sort>("relevance");
+	/** Rows the user was on when the deeper order arrived. A new sort lets them go. */
+	const [held, setHeld] = useState<Held[]>([]);
+	const setSort = (s: Sort) => {
+		setHeld([]);
+		sortBy(s);
+	};
+	/** The list took the deeper order, which VoiceOver is told once. */
+	const [reordered, setReordered] = useState(false);
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
 	const [status, setStatus] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
@@ -46,12 +66,19 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 
 	const searcher = useMemo(
 		() =>
-			createSearcher(runSearch, (u) => {
-				setUpdate(u);
-				setSelectedId(null);
-				setExpanded(new Set());
-				setMarks(new Set());
-			}),
+			createSearcher(
+				runSearch,
+				(u) => {
+					setUpdate(u);
+					setSelectedId(null);
+					setExpanded(new Set());
+					setMarks(new Set());
+					setHeld([]);
+					setReordered(false);
+				},
+				DEBOUNCE_MS,
+				cancelRerank,
+			),
 		[],
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: guard.cancel only bumps a ref and clears state; this runs per query
@@ -66,8 +93,8 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 
 	const results = update.kind === "done" ? update.result : null;
 	const rows = useMemo(
-		() => sortRows(foldVersions(results?.hits ?? []), sort),
-		[results, sort],
+		() => arrangeRows(results?.hits ?? [], sort, held),
+		[results, sort, held],
 	);
 	const hits = useMemo(() => visibleHits(rows, expanded), [rows, expanded]);
 	const found = hits.findIndex((h) => h.chunkId === selectedId);
@@ -78,8 +105,40 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 		guard.cancel();
 		setSelectedId(hits[i]?.chunkId ?? null);
 	};
+
+	// Rows the user touched keep their place and the rest reorders around them: the selected row
+	// once the selection moved, marked rows, and rows with their versions open. An untouched
+	// selection stays on its hit and moves with it, unless the new order has no row for it.
+	const applyReranked = useEffectEvent(({ searchId, hits: next }: RerankedEvent) => {
+		if (!searcher.isShown(searchId) || !results || !current) return;
+		const leads = arrangeRows(next, sort, []).map((r) => r.lead.chunkId);
+		const hold =
+			selectedId !== null || !leads.includes(current.chunkId);
+		const keep = rows
+			.map((row, at) => ({ at, row }))
+			.filter(
+				({ row }) =>
+					expanded.has(row.lead.chunkId) ||
+					rowHits(row).some(
+						(h) => marks.has(h.chunkId) || (hold && h === current),
+					),
+			);
+		const ids = new Set(next.map((h) => h.chunkId));
+		const dropped = keep
+			.flatMap(({ row }) => rowHits(row))
+			.filter((h) => !ids.has(h.chunkId));
+		const all = [...next, ...dropped];
+		setUpdate({ kind: "done", result: { ...results, hits: all } });
+		setHeld(keep);
+		setSelectedId(current.chunkId);
+		setReordered(
+			!sameOrder(visibleHits(arrangeRows(all, sort, keep), expanded), hits),
+		);
+	});
+	useEffect(() => onReranked(applyReranked), []);
+
 	const rowOf = (hit: SearchHit): Row | undefined =>
-		rows.find((r) => r.lead === hit || r.versions.includes(hit));
+		rows.find((r) => rowHits(r).includes(hit));
 
 	const toggleMark = (hit: SearchHit) =>
 		setMarks((m) => {
@@ -89,7 +148,7 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 		});
 	/** Marked hits in list order, versions folded or not. */
 	const markedIds = rows
-		.flatMap((r) => [r.lead, ...r.versions])
+		.flatMap(rowHits)
 		.filter((h) => marks.has(h.chunkId))
 		.map((h) => h.chunkId);
 
@@ -208,6 +267,7 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 		onKeyDown,
 		error,
 		status,
+		reordered,
 		openMethod,
 	};
 }

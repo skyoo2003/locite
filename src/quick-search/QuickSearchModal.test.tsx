@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The panel end to end, keyboard only, on the harness's mocked IPC and fixtures.
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { baseFixture, llm } from "../dev/fixtures/state";
 import { installMockIpc } from "../dev/mockIpc";
+import type { SearchHit } from "../ipc/SearchHit";
 import { QuickSearchModal } from "./QuickSearchModal";
 
 let invoke: MockInstance;
@@ -75,6 +77,99 @@ it("searches, moves, previews, cites, and opens without a mouse", async () => {
 		{ chunkId: 30, mode: "in_app", terms: ["budget"] },
 	]);
 	expect((field as HTMLInputElement).value).toBe("");
+});
+
+const chunkIds = (hits: SearchHit[]) => hits.map((h) => h.chunkId);
+const names = () =>
+	screen.getAllByRole("option").map((o) => o.querySelector(".hit-name")?.textContent);
+const selectedRow = () => screen.getByRole("option", { selected: true });
+
+/** Types "budget" and returns its hits and the number this window gave the search. */
+async function typeBudget(user: ReturnType<typeof userEvent.setup>) {
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	const { searchId } = calls("search").at(-1) as { searchId: number };
+	return { hits: baseFixture().search("budget").hits, searchId };
+}
+const rerank = (searchId: number, hits: SearchHit[]) =>
+	act(() => emit("search://reranked", { searchId, hits }));
+
+it("takes a deeper order without moving off the hit the selection is on", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	const { hits, searchId } = await typeBudget(user);
+	const before = names();
+	const first = selectedRow().textContent;
+	expect(new Set(chunkIds(hits)).size).toBe(hits.length);
+
+	await rerank(searchId, [...hits].reverse());
+	expect(names()).toEqual([...before].reverse());
+	expect(selectedRow().textContent).toBe(first);
+	expect(screen.getByRole("combobox").getAttribute("aria-activedescendant")).toBe(
+		`hit-${hits.length - 1}`,
+	);
+	expect(
+		screen.getByText("Results updated. The selected result is the same."),
+	).toBeTruthy();
+	await user.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(calls("open_source")).toEqual([
+			expect.objectContaining({ chunkId: hits[0]?.chunkId }),
+		]),
+	);
+});
+
+it("keeps the row under a selection the user moved, and fills in around it", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	const { hits, searchId } = await typeBudget(user);
+	await user.keyboard("{ArrowDown}{ArrowDown}");
+	const before = names();
+	const held = selectedRow();
+	const text = held.textContent;
+
+	await rerank(searchId, [...hits].reverse());
+	expect(selectedRow().id).toBe("hit-2");
+	expect(selectedRow().textContent).toBe(text);
+	const others = before.filter((_, i) => i !== 2).reverse();
+	expect(names()).toEqual([...others.slice(0, 2), before[2], ...others.slice(2)]);
+});
+
+it("ignores a deeper order for an older search or a query that changed since", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	const { hits, searchId } = await typeBudget(user);
+	const before = names();
+	await rerank(searchId - 1, [...hits].reverse());
+	expect(names()).toEqual(before);
+
+	// One more key: the next search has not started, and the old order is already stale.
+	expect(calls("cancel_rerank")).toEqual([]);
+	await user.keyboard("s");
+	expect(calls("cancel_rerank")).toHaveLength(1);
+	await rerank(searchId, [...hits].reverse());
+	expect(names()).toEqual(before);
+	expect(screen.queryByText(/^Results updated/)).toBeNull();
+});
+
+it("leaves an answer's cards in the order its citations point at", async () => {
+	const f = baseFixture();
+	f.models = [...f.models.filter((m) => m.kind !== "llm"), llm(true)];
+	installMockIpc("quick-search", f);
+	invoke = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	const { hits, searchId } = await typeBudget(user);
+	await user.keyboard("{Tab}{Enter}");
+	await waitFor(() => expect(calls("ask")).toHaveLength(1));
+	await screen.findByRole("button", { name: /Copy/ });
+	const before = names();
+	await rerank(searchId, [...hits].reverse());
+	expect(names()).toEqual(before);
 });
 
 it("follows the open method from Settings, and ⌥Return opens the other way", async () => {
