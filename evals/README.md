@@ -24,7 +24,7 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 `ms-marco-MiniLM-L6-v2` and `jina-reranker-v1-tiny-en` also load for `--rerank` and `rerank_bench`, from `models/{id}/` without catalog pins (`examples/shared/bert_reranker.rs`). They are English-only and not in the app. ADR-051 holds their numbers.
 
-`--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf` adds Hybrid runs with that fusion over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. The app uses RRF with k = 60 (ADR-041).
+`--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf` adds Hybrid runs with that fusion over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. Without it, each query gets the fusion of its profile, as in the app (ADR-065): convex with α = 0.4 for Latin script, RRF with k = 60 for the rest and for quoted phrases. `EVAL_SIGNALS=1` prints each profile.
 
 The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
@@ -96,8 +96,8 @@ during the timed searches. No generated text is printed.
 | --- | --- | --- | --- | --- | --- |
 | en (41 answerable) | bge-small-en-v1.5 | VectorOnly | 0.824 | 0.890 | 0.809 |
 | | | KeywordOnly | 0.896 | 0.951 | 0.873 |
-| | | Hybrid | 0.836 | 0.939 | 0.810 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.913 | 0.976 | 0.890 |
+| | | Hybrid | 0.925 | 0.976 | 0.911 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.928 | 1.000 | 0.902 |
 | | | + refine to top 30 (final order in the app) | 0.928 | 1.000 | 0.902 |
 | ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
 | | | KeywordOnly | 0.728 | 0.794 | 0.708 |
@@ -123,7 +123,7 @@ One JSON object per line:
 {"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
 ```
 
-A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
+A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066). The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
 
 ## Corpus sources
 

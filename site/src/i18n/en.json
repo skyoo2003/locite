@@ -53,7 +53,7 @@
 	"f_index_title": "Indexing",
 	"f_index": "Reads plain text, Markdown, DOCX, PDF, and images (PNG, JPEG). Text in images and scanned PDFs is recognized with macOS Vision.",
 	"f_hybrid_title": "Hybrid search",
-	"f_hybrid": "Combines semantic (vector) and keyword results with reciprocal rank fusion. If you install the optional local cross-encoder, it reorders the top results.",
+	"f_hybrid": "Combines semantic (vector) and keyword results, weighted to suit the query. If you install the optional local cross-encoder, it reorders the top results.",
 	"f_bg_title": "Background indexing",
 	"f_bg": "Indexing pauses while you search. It slows down on battery power, in Low Power Mode, or when the Mac is hot. You can pause it or limit it to set hours.",
 	"f_offline_title": "Offline install",

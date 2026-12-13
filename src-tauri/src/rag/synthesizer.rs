@@ -17,8 +17,9 @@ use tokio_util::sync::CancellationToken;
 use super::embedder::{IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::hybrid::SearchHit;
+use super::query_profile::QueryScript;
 use crate::security::paths::ScopedPath;
-use crate::storage::analyzer::{analyze, query_terms, Term, STOPWORDS};
+use crate::storage::analyzer::{analyze, query_readings, query_terms, Term, STOPWORDS};
 use crate::storage::db::{ChunkId, Db};
 
 pub const LLM_ID: &str = "Phi-4-mini-instruct";
@@ -140,9 +141,10 @@ pub const EVIDENCE_TEXTS: usize = 3;
 const NONE_TOP: f32 = -4.5;
 const STRONG_TOP: f32 = -2.0;
 const STRONG_GAP: f32 = 0.5;
-/// Without a reranker the term ratio is the only signal: 80 of 132 answerable and none of the
-/// 19 no-answer queries reach it.
+/// Without a reranker the term ratio is the only signal. Short words of Japanese and Chinese
+/// questions ("期限", "赔偿") are in unrelated texts too, so those need more of them (ADR-066).
 const STRONG_RATIO: f32 = 0.75;
+const STRONG_RATIO_HAN: f32 = 0.85;
 
 /// The signals EvidenceGuard reads, for a search with at least one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -150,40 +152,51 @@ pub struct Evidence {
     /// The top hit's reranker logit and its lead over the second (infinite with one hit). None
     /// without a reranker, whose fusion scores say nothing about relevance.
     pub rerank: Option<(f32, f32)>,
-    /// Share of the query's terms found in the top `EVIDENCE_TEXTS` chunk texts; 1.0 when the
-    /// query has no terms (only stopwords). With a reranker it adds nothing to the logit on the
-    /// evals, so only the no-reranker level reads it.
+    /// Share of the query's terms found in the top `EVIDENCE_TEXTS` chunk texts, in the reading
+    /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).
+    /// With a reranker it adds nothing to the logit on the evals, so only the no-reranker level
+    /// reads it.
     pub term_ratio: f32,
+    pub script: QueryScript,
 }
 
 impl Evidence {
     /// None when there are no hits.
     pub fn of(query: &str, hits: &[SearchHit], reranked: bool, texts: &[&str]) -> Option<Self> {
         let top = hits.first()?.score;
-        let terms = query_terms(query);
         let found: HashSet<String> = texts
             .iter()
             .take(EVIDENCE_TEXTS)
             .flat_map(|t| analyze(t))
             .map(|t| t.text)
             .collect();
-        let term_ratio = if terms.is_empty() {
-            1.0
-        } else {
-            terms.iter().filter(|t| found.contains(*t)).count() as f32 / terms.len() as f32
-        };
+        let term_ratio = query_readings(query)
+            .iter()
+            .map(|terms| {
+                if terms.is_empty() {
+                    1.0
+                } else {
+                    terms.iter().filter(|t| found.contains(*t)).count() as f32 / terms.len() as f32
+                }
+            })
+            .fold(0.0, f32::max);
         let gap = hits.get(1).map_or(f32::INFINITY, |h| top - h.score);
         Some(Self {
             rerank: reranked.then_some((top, gap)),
             term_ratio,
+            script: QueryScript::of(query),
         })
     }
 
     pub fn level(&self) -> EvidenceLevel {
+        let strong_ratio = match self.script {
+            QueryScript::Han => STRONG_RATIO_HAN,
+            QueryScript::Latin | QueryScript::Hangul => STRONG_RATIO,
+        };
         match self.rerank {
             Some((top, _)) if top < NONE_TOP => EvidenceLevel::None,
             Some((top, gap)) if top >= STRONG_TOP && gap >= STRONG_GAP => EvidenceLevel::Strong,
-            None if self.term_ratio >= STRONG_RATIO => EvidenceLevel::Strong,
+            None if self.term_ratio >= strong_ratio => EvidenceLevel::Strong,
             _ => EvidenceLevel::Weak,
         }
     }
@@ -1991,6 +2004,26 @@ mod tests {
         );
         assert_eq!(lvl("what is it"), EvidenceLevel::Strong, "only stopwords");
         assert_eq!(level("payment", &[], false, &[]), EvidenceLevel::None);
+    }
+
+    #[test]
+    fn a_chinese_question_without_a_reranker_counts_one_reading_of_its_words() {
+        let lvl = |q, text| level(q, &[1.0], false, &[text]);
+        // z17 and its article.
+        let law = "国家建立数据分类分级保护制度，对数据实行分类分级保护。";
+        assert_eq!(lvl("数据分类分级保护制度", law), EvidenceLevel::Strong);
+        // z32, which no text answers, shares four of its five words with a liability article.
+        let other = "侵权人应当按照实际损失给予赔偿；赔偿数额由人民法院确定。";
+        let q = "专利侵权的赔偿数额如何确定";
+        let e = Evidence::of(q, &[hit(1.0)], false, &[other]).unwrap();
+        assert!((0.75..0.85).contains(&e.term_ratio), "{}", e.term_ratio);
+        assert_eq!(e.level(), EvidenceLevel::Weak);
+        // The same share is enough in Korean.
+        let e = Evidence {
+            script: QueryScript::Hangul,
+            ..e
+        };
+        assert_eq!(e.level(), EvidenceLevel::Strong);
     }
 
     #[test]

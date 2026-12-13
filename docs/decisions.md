@@ -2377,3 +2377,140 @@ search p95 against 300 ms and count deadline fallbacks during generation. A low
 p95 for scoring alone or for searches that fell back would not justify changing
 the UI. If Metal cannot run this model, record the failing operation and try
 another on-device backend before deciding #213.
+
+## ADR-065. Pick the fusion from a query profile: a convex mix for Latin script, RRF for the rest
+
+- Date: 2026-12-13
+- Status: Accepted
+- Amends: ADR-041 (RRF with k = 60 for every query)
+
+### Context
+
+ADR-041 found that a convex mix beat RRF on English and hurt Korean, so no single weight was adopted. In the English set without a reranker, keyword search alone (0.896 nDCG@10) beat Hybrid (0.836).
+
+### Decisions
+
+1. **`rag::query_profile::QueryProfile` describes a query from its text alone**: script, whether it has a quoted phrase, the share of words with a digit, and the number of distinct terms. It runs no model and adds no crate, migration, or network use.
+2. **`TABLE` maps a profile to a `Fusion`, first row that applies wins.**
+
+   | Profile | Fusion |
+   | --- | --- |
+   | Quoted phrase | RRF, k = 60 |
+   | Latin: no Hangul, kana, or Han | Convex, α = 0.4 |
+   | Everything else | RRF, k = 60 |
+
+3. **Script has three values, not two.** The table needs only Latin or not. The evidence gate (ADR-066) also needs Korean apart from Japanese and Chinese, and one type serves both.
+4. **No row reads the number share or the term count.** Rows for them did not hold on held-out queries (below). The eval prints both with `EVAL_SIGNALS=1` for the next fit.
+5. **Quoted phrases keep RRF** because no eval query has one, so there is nothing to fit.
+
+### How the table was fitted
+
+The split was fixed before any score was read. Within each language and query kind, queries alternate between two halves. A table is fitted on one half and scored on the other, in both directions. Candidates were RRF (k = 60, vector weight 0.25, 0.5, 1, 2) and convex (α 0.1 to 0.7). A row leaves RRF only when its fit half gains at least 0.02 nDCG@10, averaged over search with and without the reranker, since one table serves both.
+
+Held-out nDCG@10, all 132 answerable queries, each scored by the table fitted on the other half:
+
+| Rows split by | No reranker (RRF 0.808) | Reranked (RRF 0.884) | Queries worse / better, no reranker |
+| --- | --- | --- | --- |
+| **Script** | **0.832** | **0.889** | **1 / 9** |
+| Script, has a number | 0.818 | 0.884 | 6 / 8 |
+| Script, at most 2 terms | 0.828 | 0.890 | 5 / 14 |
+| Script, at most 4 terms | 0.830 | 0.903 | 7 / 17 |
+| Script, number, at most 2 terms | 0.814 | 0.881 | 10 / 12 |
+
+- Splitting by script alone changed no language but English, in either direction: 0.849 to 0.904 and 0.825 to 0.921.
+- The two halves picked α = 0.6 and α = 0.4. The app uses 0.4, which the other embedding models also support (below). That choice, unlike the table above, saw all the queries.
+- "At most 4 terms" scores higher with a reranker, but it lowered Japanese from 0.750 to 0.700 on one held-out half, and for Japanese the sign of the effect changes when the limit moves by one term. The number row lowered English on one half.
+
+### Results
+
+nDCG@10 / Recall@5 / MRR@10 without a reranker. Two runs gave identical scores for every query, so there is no run-to-run noise.
+
+| Set | RRF k = 60 (before) | Profile (after) |
+| --- | --- | --- |
+| en (41) | 0.836 / 0.939 / 0.810 | 0.925 / 0.976 / 0.911 |
+| ko (51) | 0.756 / 0.833 / 0.720 | same |
+| ja (20) | 0.782 / 0.850 / 0.758 | same |
+| zh (20) | 0.907 / 0.950 / 0.892 | same |
+| All (132) | 0.808 | 0.835 |
+
+nDCG@10 with the mMiniLM reranker, and the final order in the app after `refine` to the top 30 (ADR-063):
+
+| Set | Top 5, before | after | Final order, before | after |
+| --- | --- | --- | --- | --- |
+| en | 0.913 | 0.928 | 0.928 | 0.928 |
+| ko | 0.852 | 0.852 | 0.915 | 0.915 |
+| ja | 0.863 | 0.863 | 0.908 | 0.908 |
+| zh | 0.932 | 0.932 | 0.907 | 0.907 |
+| All (132) | 0.884 | 0.889 | 0.917 | 0.917 |
+
+No query scores lower than before in any of these modes.
+
+The English set with the other embedding models, no reranker, nDCG@10:
+
+| Model | RRF | α 0.3 | α 0.4 | α 0.5 | α 0.6 |
+| --- | --- | --- | --- | --- | --- |
+| bge-small-en-v1.5 | 0.836 | 0.911 | 0.925 | 0.925 | 0.925 |
+| multilingual-e5-small | 0.900 | 0.921 | 0.931 | 0.930 | 0.910 |
+| Qwen3-Embedding-0.6B | 0.877 | 0.925 | 0.925 | 0.907 | 0.886 |
+
+Latency in ms, `--typed` with the reranker, median of five runs each. The two binaries alternated on one M4 under `caffeinate`, rounds 1 to 4 on battery and round 5 on AC power:
+
+| | en, before | en, after | ko, before | ko, after |
+| --- | --- | --- | --- | --- |
+| Hybrid p95 | 12.5 | 12.3 | 12.9 | 12.8 |
+| Typed p95 | 282.6 | 279.9 | 234.5 | 234.2 |
+| Typed p95, highest round | 304.4 | 298.3 | 243.4 | 241.5 |
+
+The differences are smaller than the spread between rounds, so typed search costs the same.
+
+### Known limits
+
+- "Latin" covers every script without Hangul, kana, or Han. Only English was measured, so other Latin languages and Cyrillic get the English weight untested.
+- A Korean question about an English document ("GPL 3조") counts as Korean and keeps RRF.
+- Each half has about 20 English queries, so one query moves its mean by up to 0.05.
+
+### Revisit when
+
+- The default embedding model changes, or the eval gains quoted-phrase queries or a larger Japanese and Chinese set.
+
+## ADR-066. Count one reading of Han words in the matched-term ratio
+
+- Date: 2026-12-13
+- Status: Accepted
+- Amends: ADR-048 (the no-reranker rule)
+
+### Context
+
+Without a reranker, Strong needs 75% of the query's terms in the top three chunks. No Chinese question reached it. The cause was not the threshold. `query_terms` analyzes a Han-only word with the Japanese, Chinese, and Korean dictionaries, because nothing says which language it is. Search needs all those readings, but the ratio counted them too. A Chinese text can match the Chinese reading only, so the others held the ratio down.
+
+### Decisions
+
+1. **The ratio is that of the best single reading.** `analyzer::query_readings` returns the terms per language, and `Evidence` takes the highest share. A query without a Han-only word has one reading, the same as before.
+2. **Japanese and Chinese need a ratio of 0.85, not 0.75.** At 0.75, no-answer questions got Strong in both languages (z28 and z32 at 0.80, j30 at 0.80, j32 at 0.75), because everyday legal words such as "赔偿" and "期限" occur in unrelated laws. Below seven terms, 0.85 means every term.
+3. **None is unchanged.** It still needs no hits at all, so it keeps every answerable query.
+
+Rejected: character bigrams at 0.75. They also rate none of those questions Strong, but only 8 of 20 Chinese and 8 of 20 Japanese questions, against 16 and 10. Vector similarity does not separate the two groups: z32 has a higher top cosine (0.886) than three answerable Chinese questions.
+
+### Calibration
+
+The Japanese and Chinese sets had two no-answer queries each. Ten more per language were written before their scores were seen, and the rule was chosen on those. Ten further queries in each of the four languages were written after the rule was fixed and before any run on them.
+
+Strong without a reranker, on all current queries. "Before" is ADR-048's rule with RRF:
+
+| Set | Answerable, before | after | No-answer, before | after |
+| --- | --- | --- | --- | --- |
+| en | 30/41 | 32/41 | 2/19 | 2/19 |
+| ko | 34/51 | 34/51 | 3/16 | 3/16 |
+| ja | 16/20 | 10/20 | 5/22 | 1/22 |
+| zh | 0/20 | 16/20 | 0/22 | 0/22 |
+
+- On the fresh Chinese queries, 0 of 10 are Strong.
+- **No no-answer query becomes Strong through this change, but ADR-048's rule does not hold on the fresh queries**, before or after it. Some no-answer questions have all their words in unrelated texts ("意匠権の登録手続", "What is the statute of limitations for breach of contract?", both at 1.0), so no threshold on this ratio can reject them.
+
+### Consequences
+
+- Chinese questions mostly get an answer without "Summarize Anyway" and without a reranker.
+- Six more of the 20 Japanese questions need "Summarize Anyway". That is the price of removing four of the five false Strong levels. Both languages share one threshold because a Han-only query does not say which it is.
+- The model can still answer NOT_FOUND, and the citation guard still drops uncited sentences, when a no-answer question reaches Strong.
+- The gate's rule with a reranker did not change, but the new English order (ADR-065) moves one answerable query (q36) from Strong to Weak, 35 to 34 of 41. On the larger no-answer sets that rule also lets some through, the same ones before and after: 1 of 19 in English, 3 of 16 in Korean, 1 of 22 in Japanese, and 1 of 22 in Chinese.
+- In English without a reranker, the new order raises three answerable queries to Strong (q15, q21, q34) and lowers one to Weak (q46).

@@ -12,7 +12,8 @@
 //! Each `--rerank` adds a Hybrid run through that cross-encoder over the same index, compared
 //! against the baseline's Hybrid run. Each `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`
 //! adds Hybrid runs with that fusion, without and with each `--rerank`, named `Hybrid@<spec>`
-//! and compared against the baseline's run of the same name without `@<spec>`.
+//! and compared against the baseline's run of the same name without `@<spec>`. Every other Hybrid
+//! run uses the fusion of each query's profile, as the app does (ADR-065).
 //! `--renamed` indexes a copy of each corpus under names like `doc_0001.txt`, then renames every
 //! file back and rescans: the files keep their vectors, embedded with the neutral names, and only
 //! the keyword title follows the real name (ADR-059). Compare it against a run without it.
@@ -51,6 +52,7 @@ use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{
     Fusion, NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
 };
+use locite_lib::rag::query_profile::QueryProfile;
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
@@ -102,7 +104,8 @@ struct Saved {
 struct Run<'a> {
     name: String,
     mode: SearchMode,
-    fusion: Fusion,
+    /// None for the fusion of each query's profile, as in the app.
+    fusion: Option<Fusion>,
     rerank: Option<&'a Rerank>,
     typed: bool,
 }
@@ -455,13 +458,16 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         .map(|m| Run {
             name: format!("{m:?}"),
             mode: *m,
-            fusion: Fusion::default(),
+            fusion: None,
             rerank: None,
             typed: false,
         })
         .collect();
-    let fusions = std::iter::once((String::new(), Fusion::default()))
-        .chain(args.fusion.iter().map(|(spec, f)| (format!("@{spec}"), *f)));
+    let fusions = std::iter::once((String::new(), None)).chain(
+        args.fusion
+            .iter()
+            .map(|(spec, f)| (format!("@{spec}"), Some(*f))),
+    );
     for (i, (suffix, fusion)) in fusions.enumerate() {
         let reranks = args.rerank.iter().map(Some);
         let reranks: Vec<Option<&Rerank>> = if i == 0 {
@@ -486,7 +492,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         runs.push(Run {
             name: format!("Typed+{}:{}:{}", r.id, r.top_n, r.max_tokens),
             mode: SearchMode::Hybrid,
-            fusion: Fusion::default(),
+            fusion: None,
             rerank: Some(r),
             typed: true,
         });
@@ -509,9 +515,11 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         typed,
     } in runs
     {
-        let service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
-            .with_fusion(fusion)
+        let mut service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
             .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
+        if let Some(f) = fusion {
+            service = service.with_fusion(f);
+        }
         if let Some(r) = rerank {
             match args.trial {
                 Some(trial) => service.set_reranker(Box::new(TrialReranker::load(
@@ -524,7 +532,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         let (mut recall, mut mrr, mut ndcg) = (0.0, 0.0, 0.0);
-        let mut by_kind: BTreeMap<Kind, (f64, f64, usize)> = BTreeMap::new();
+        let mut by_kind: BTreeMap<Kind, (f64, f64, f64, usize)> = BTreeMap::new();
         let (mut top_none, mut top_ans) = (Vec::new(), Vec::new());
         let mut misses = Vec::new();
         let mut levels: BTreeMap<(bool, String), usize> = BTreeMap::new();
@@ -570,12 +578,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 *levels.entry((none, format!("{level:?}"))).or_default() += 1;
                 let rerank = e.and_then(|e| e.rerank);
                 signals.push(format!(
-                    "  {} {:<10} top {:>6} gap {:>6} terms {:.2} {level:?}",
+                    "  {} {:<10} top {:>6} gap {:>6} terms {:.2} {level:?} {:?}",
                     q.id,
                     if none { "no_answer" } else { "answerable" },
                     rerank.map_or("-".into(), |(t, _)| format!("{t:.2}")),
                     rerank.map_or("-".into(), |(_, g)| format!("{g:.2}")),
                     e.map_or(0.0, |e| e.term_ratio),
+                    QueryProfile::of(&q.query, false),
                 ));
             }
             if q.kind == Kind::NoAnswer {
@@ -591,7 +600,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             let k = by_kind.entry(q.kind).or_default();
             k.0 += s.ndcg10;
             k.1 += s.recall5;
-            k.2 += 1;
+            k.2 += s.rr;
+            k.3 += 1;
             if s.recall5 < 1.0 {
                 let first = if s.rr > 0.0 {
                     format!("first relevant at rank {}", (1.0 / s.rr).round())
@@ -638,12 +648,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 );
             }
         }
-        for (kind, (nd, rc, count)) in &by_kind {
+        for (kind, (nd, rc, rr, count)) in &by_kind {
             let c = *count as f64;
             println!(
-                "  {kind:?}: nDCG@10 {:.3}  Recall@5 {:.3} (n={count})",
+                "  {kind:?}: nDCG@10 {:.3}  Recall@5 {:.3}  MRR@10 {:.3} (n={count})",
                 nd / c,
-                rc / c
+                rc / c,
+                rr / c
             );
         }
         if misses.is_empty() {

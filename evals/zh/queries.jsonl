@@ -20,3 +20,23 @@
 {"id": "z20", "query": "教科书汇编作品是否需要许可", "kind": "concept", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "为实施义务教育和国家教育规划而编写出版教科书"}]}
 {"id": "z21", "query": "专利申请的审查期限", "kind": "no_answer", "relevant": []}
 {"id": "z22", "query": "道路交通安全法的限速规定", "kind": "no_answer", "relevant": []}
+{"id": "z23", "query": "商标注册的有效期", "kind": "no_answer", "relevant": []}
+{"id": "z24", "query": "个人所得税的起征点是多少", "kind": "no_answer", "relevant": []}
+{"id": "z25", "query": "婚姻登记需要哪些材料", "kind": "no_answer", "relevant": []}
+{"id": "z26", "query": "房屋租赁合同的最长期限", "kind": "no_answer", "relevant": []}
+{"id": "z27", "query": "工伤认定的申请期限", "kind": "no_answer", "relevant": []}
+{"id": "z28", "query": "养老保险的最低缴费年限", "kind": "no_answer", "relevant": []}
+{"id": "z29", "query": "遗产的法定继承顺序", "kind": "no_answer", "relevant": []}
+{"id": "z30", "query": "网约车平台的经营许可条件", "kind": "no_answer", "relevant": []}
+{"id": "z31", "query": "食品安全事故的报告时限", "kind": "no_answer", "relevant": []}
+{"id": "z32", "query": "专利侵权的赔偿数额如何确定", "kind": "no_answer", "relevant": []}
+{"id": "z33", "query": "机动车驾驶证的有效期限", "kind": "no_answer", "relevant": []}
+{"id": "z34", "query": "离婚时夫妻财产如何分割", "kind": "no_answer", "relevant": []}
+{"id": "z35", "query": "增值税的税率是多少", "kind": "no_answer", "relevant": []}
+{"id": "z36", "query": "建设工程的质量保修期", "kind": "no_answer", "relevant": []}
+{"id": "z37", "query": "医疗事故的赔偿标准", "kind": "no_answer", "relevant": []}
+{"id": "z38", "query": "公司董事的任期和职责", "kind": "no_answer", "relevant": []}
+{"id": "z39", "query": "土地使用权的出让年限", "kind": "no_answer", "relevant": []}
+{"id": "z40", "query": "排放污染物的许可制度", "kind": "no_answer", "relevant": []}
+{"id": "z41", "query": "药品生产企业的许可条件", "kind": "no_answer", "relevant": []}
+{"id": "z42", "query": "居民身份证的申请条件", "kind": "no_answer", "relevant": []}

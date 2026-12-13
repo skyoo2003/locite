@@ -7,7 +7,7 @@ Locite is a Tauri v2 app. A Rust backend (`src-tauri/`) does all the work, and a
 | Module | Job | Must not |
 | --- | --- | --- |
 | `ingest/` | Turns a file into a `ParsedDocument` and then `Vec<Chunk>`. Holds the scanner, the folder watcher, the index queue and its scheduler, the PDF and image parsers, OCR, and the chunker. | Touch the DB, except `ingest/pipeline.rs`, which calls `Db` methods. All SQL stays in `storage/`. |
-| `rag/` | The model catalog, embeddings (`CandleEmbedder`, BERT and Qwen3 on candle), the vector store, the search-operator parser, hybrid search (vector + keyword, fused by RRF), and the cross-encoder reranker. Cited answers (`synthesizer`) and evidence packs (`locitepack`, ADR-050), built and opened in memory. | Touch the file system. |
+| `rag/` | The model catalog, embeddings (`CandleEmbedder`, BERT and Qwen3 on candle), the vector store, the search-operator parser, hybrid search (vector + keyword, with the fusion that the query's profile picks, ADR-065), and the cross-encoder reranker. Cited answers (`synthesizer`) and evidence packs (`locitepack`, ADR-050), built and opened in memory. | Touch the file system. |
 | `storage/` | The SQLCipher connection, migrations, FTS5, sqlite-vec, the keyword analyzer (Lindera with ko-dic, IPADIC, and Jieba, plus English Snowball stemming), change history, and the keychain key. | Write anything outside the one encrypted DB. |
 | `security/` | `AirGapGuard`, `ScopedPath`, and the PII guard. | Depend on any other app module. |
 | `net.rs` | The only HTTP client. Every request passes `AirGapGuard::check(NetPurpose)` first. | Carry document content, chunks, embeddings, queries, or paths. |
@@ -54,14 +54,14 @@ flowchart TD
   P --> E["Embed thread<br/>CandleEmbedder, local weights"]
   E --> C["commit<br/>chunks + vectors + FTS in one transaction"]
   C --> DB[("SQLCipher DB")]
-  QY["Search query from the UI"] --> H["Hybrid search<br/>KNN + keyword, fused by RRF,<br/>top hits reranked"]
+  QY["Search query from the UI"] --> H["Hybrid search<br/>KNN + keyword, fused by the query's profile,<br/>top hits reranked"]
   DB --> H
   H --> R["SearchHit<br/>file, page, location, excerpt"]
 ```
 
 1. The user picks a folder through the native picker. It is registered in the DB, and from then on `ScopedPath` allows reads only inside it, with no `..` and no symlink escapes.
 2. The scanner and the watcher submit index jobs. The queue parses, chunks, embeds, and commits each file, at the pace the scheduler sets from search focus, power, idle time, and the user's schedule. A file that changed or vanished during indexing is requeued or removed. A file moved or renamed between registered folders keeps its document. The new path's job takes over the row whose file vanished, matched by file id or content hash, and parses nothing again. If the file name changed, its chunks are embedded again under the new name when no file job is due, before OCR pages (ADR-059). Parsing never runs OCR: a scanned PDF page or an image goes into the `ocr_pages` table, which the same parse threads drain one page at a time when no file job is due (recently modified documents first, then documents with tables, then shorter ones). Each page is searchable as soon as its own commit lands. `ingest/layout.rs` orders OCR lines, and the words of PDF pages with ruled tables, into columns, and writes each table row as `column name: value` pairs (ADR-053).
-3. Search parses operators (`ext:`, `type:`, `folder:`, `after:`, `before:`, quoted phrases), embeds the query locally, runs KNN and keyword search, fuses them with RRF, reranks the top 5 with the cross-encoder when one is installed, and returns hits that each carry their source. Then a background job reranks the top 30 and sends the new order to the window that typed, as `search://reranked` with that window's search number. The next keystroke or search stops the job (ADR-063). Queries are never stored or logged.
+3. Search parses operators (`ext:`, `type:`, `folder:`, `after:`, `before:`, quoted phrases), embeds the query locally, runs KNN and keyword search, fuses them (a convex score mix for a query without Korean, Japanese, or Chinese, RRF for the rest and for quoted phrases, ADR-065), reranks the top 5 with the cross-encoder when one is installed, and returns hits that each carry their source. Then a background job reranks the top 30 and sends the new order to the window that typed, as `search://reranked` with that window's search number. The next keystroke or search stops the job (ADR-063). Queries are never stored or logged.
 
 ## Network boundary
 
