@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Search results get more accurate about a second after you stop typing. With a ranking model installed, Locite shows results as fast as before, then compares your query with 30 passages instead of 5 and updates the order. The result you have selected stays selected, and a row you moved to stays where it is.
+
 ## [0.1.9] - 2026-12-12
 
 ### Changed

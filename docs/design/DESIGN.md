@@ -28,7 +28,7 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - Text selection is off on chrome (buttons, labels, sidebar) and on in content (snippets, answers, viewer).
 - Motion: 120–200ms ease-out for show/hide, no bounce, nothing longer than 250ms. With `prefers-reduced-motion`, fade only. The Ask typing indicator is a looping progress indicator, not a transition, so the 250ms limit does not apply; it is static with reduced motion.
 - Reduce Transparency: the sidebar and the quick-search panel paint opaque (`data-vibrancy` is dropped; ADR-031).
-- Live regions: polite only. Result counts once results arrive, indexing progress at most every 10s, toasts, and streamed answers one complete sentence at a time (`src/ui/LiveRegion.tsx`).
+- Live regions: polite only. Result counts once results arrive, a deeper result order once when it lands, indexing progress at most every 10s, toasts, and streamed answers one complete sentence at a time (`src/ui/LiveRegion.tsx`).
 - Icons: Lucide (ISC license), 16px with a 1.5px stroke in chrome, 14px in dense rows. Do not copy SF Symbols artwork.
 - No sounds.
 
@@ -37,6 +37,16 @@ Locite is a quiet, native-feeling macOS utility. Content (excerpts and their sou
 - 4px grid: 4, 8, 12, 16, 20, 24, 32.
 - Main window default 1080x720, minimum 760x520. Sidebar 220px, resizable 180–300.
 - List rows are 28px (dense) or 44–60px with a secondary line. No zebra striping. A selected row is an accent-tinted card (`--bg-selected`) with an accent outline (`--border-selected`), and its text keeps its own colors (tertiary moves to secondary), when the window is key; gray with no outline (`--bg-selected-inactive`) when it is not. Lists on a page (changes, failed files, a pack's excerpts) sit in a rounded, bordered group like the groups in Settings, with file names semibold. The sidebar's selected item and menu highlights keep the accent fill with `--fg-on-accent` text, as on macOS.
+
+## Results that reorder (ADR-063)
+
+Search shows its first order at once and may replace it about a second later, when the deeper rerank ends. The library and quick search follow the same rules:
+
+- **Typing comes first.** A new order applies only after 200ms without a keystroke (`DEBOUNCE_MS`). The search itself starts after that pause, and the next keystroke makes its order stale, so no second timer is needed. At 60 words a minute keys are about 200ms apart. A shorter pause would start a search between most keys.
+- **The selected hit stays selected.** If the user has not moved the selection, the new order applies in full, and the selection goes with its hit to the new rank. Return opens the same file before and after.
+- **A row the user chose does not move.** After an arrow key, a click, or a hover in quick search, the selected row keeps its place and the other rows change around it. In the library, marked rows and rows with their versions open keep their place too, even when the new order no longer has them.
+- **Say it once.** `LiveRegion` reads `search.reordered`, and only when the rows on screen changed. There is no animation, spinner, or badge.
+- **An answer's cards never reorder.** Citations point at them.
 
 ## Trust UI (identical everywhere)
 

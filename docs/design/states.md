@@ -14,6 +14,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Empty | Two tips, never past queries. | `quick.tipType`, `quick.tipKeys` | `quick-search/empty` |
 | Ask, before a question | Tab switches to the chat at once, with or without text in the field: the header, a line on how to ask, and the input bar. | `ask.hint` | `quick-search/ask-empty`, `quick-search/ask` |
 | No results | Neutral line. With filters, a hint to drop one. | `search.noResults`, `quick.removeFilter` | `quick-search/no-results`, `quick-search/filters-no-results` |
+| Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `quick-search/results`) |
 | Partial | Results, and "Indexing N files" in the footer. | `quick.indexing` | `quick-search/partial-indexing` |
 | Error | Error banner. Typing again retries. | `search.failed` | `quick-search/error` |
 | Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
@@ -35,6 +36,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | First indexing finished | Toast: "Indexing finished. N documents are ready to search." | `first.done`, `first.doneBody` | `main/first-indexing-done` |
 | Empty | Search hint with the filter syntax. | `search.placeholder`, `search.hint` | `main/search-empty` |
 | No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |
+| Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `main/search-results`) |
 | Partial | Results under an info banner: "Still indexing N files." | `search.indexing` | `main/search-partial-indexing` |
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |

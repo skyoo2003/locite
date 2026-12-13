@@ -2267,3 +2267,71 @@ Prefill still. About 1,700 user tokens plus the system prompt at 250–310 token
 ### Revisit when
 
 - A different answer model or prompt changes how Phi-4-mini reacts to shorter sources: rerun the sweep over several seeds, starting at 900.
+
+## ADR-063. Two-phase results: show the top 5 rerank, then refine to the top 30
+
+- Date: 2026-12-13
+- Status: Accepted
+- Amends: ADR-051 (two-phase display was "not built"), ADR-040 (a typed search scores 5 candidates)
+
+### Context
+
+ADR-051 measured that reranking 30 candidates instead of 5 raises nDCG@10 from 0.852 to 0.915 in ko and Recall@5 from 0.976 to 1.000 in en. It also takes over a second, so typed search kept the top 5. The goal here is the top-30 order without slower typing, and without rows moving under the keyboard. `docs/design/audit.md` records that moving rows broke selection before.
+
+### Decisions
+
+1. **Typed search is unchanged, and a second pass follows it.** `search_typed` still scores the top 5 (`TOP_N`) within `RERANK_DEADLINE`. It now also returns a `Refinement`: the fused candidates with the logits they already have. `SearchService::refine` scores the other candidates up to 30 (`DEEP_N`) and returns the new hits. It runs no second search or embedding, and scores no pair twice. There is no new crate, model, network use, migration, or file on disk.
+2. **The order arrives as an event for one window.** `search` takes the window's number for the search, `search_id`, and returns before `refine` starts. `search://reranked` then carries `RerankedEvent { search_id, hits }` to that window only. Library and quick search number their searches separately, so the UI listens on its own webview: Tauri's global `listen` also hears events sent to other windows. Without a `search_id` (onboarding), no second pass runs.
+3. **A keystroke cancels it.** Each search takes a new turn, and `refine` checks its turn before every pair. Waiting for the next search to do this was not enough: the pair being scored still ran when that search began. A first run put the next search's p95 at 320 ms in en against 302 ms, though without the control below. So the UI calls `cancel_rerank` at the first keystroke, 200 ms before the next search starts. Ask and Compare also take a turn, so they stop it too.
+4. **The "stopped typing" rule is the 200 ms debounce.** A search starts 200 ms after the last keystroke, and the next keystroke makes its number stale. So an order can only land after at least 200 ms without a key, and a second timer would add delay for nothing. The brief's range was 150–200 ms. At 60 words a minute keys are about 200 ms apart, so a shorter pause would start searches between keys.
+5. **The selection never changes hit, and a chosen row never moves.** If the user has not moved the selection, the new order applies in full and the selection follows its hit. Once they have, that row keeps its place and the rest fills in around it. The library also holds marked rows and rows with versions open. A held hit that the new order dropped stays, so a list can be a row longer than its limit. `docs/design/DESIGN.md` has the full rule.
+6. **Answer cards never reorder.** Citations point at them.
+
+Rejected: a `refine` command that the UI calls after a search. It would have to search and embed again, or keep candidates in Rust between calls.
+
+### Results
+
+Apple M4 (10 cores, 16 GB), default reranker `mmarco-mMiniLMv2-L12-H384-v1` at 512 tokens, `examples/eval.rs --typed`. There is no M1 here, and an M1 will be slower.
+
+**Ranking.** The final order has the same nDCG@10, Recall@5, and MRR@10 as `main` with `:30:512`, and the same nDCG@10 as ADR-051 in en and ko.
+
+| Set | nDCG@10 before (top 5) | after (final order) | Recall@5 before | after | Queries better / worse |
+| --- | --- | --- | --- | --- | --- |
+| en (41) | 0.913 | 0.928 | 0.976 | 1.000 | 1 / 0 |
+| ko (51) | 0.852 | 0.915 | 0.863 | 0.961 | 7 / 3 (k45 1.0 → 0.631, k46 0.5 → 0, k48 1.0 → 0.431) |
+| ja (20) | 0.863 | 0.908 | 0.900 | 1.000 | 2 / 1 (j15 1.0 → 0.631) |
+| zh (20) | **0.932** | **0.907** | 0.950 | 0.950 | 0 / 1 (z20 1.0 → 0.5) |
+
+zh gets worse. One query out of 20 moves its mean, so the set cannot tell a real loss from chance. The other three sets gain, and one depth serves every language because a query's language is not known before the search.
+
+**Typed search latency.** `main` and this change alternated (A-B-B-A-A-B-B-A, 45 s apart, 8 runs each; one slot of the eight ran on battery). Median p95 [range]:
+
+| Set | `main` | this change |
+| --- | --- | --- |
+| en | 256 ms [254–266] | 257 ms [255–259] |
+| ko | 210 ms [204–214] | 210 ms [207–211] |
+
+ja and zh were not paired. On battery, five runs on `main` gave a median p95 of 224 and 250 ms, and one run of this change gave 241 and 242 ms.
+
+**Typing on while a refine runs.** The next search starts 300 ms after the last one returned. The control has no refine in between. Two rounds, p95:
+
+| Set | Control | A keystroke stopped a refine |
+| --- | --- | --- |
+| en | 278, 276 ms | 276, 283 ms |
+| ko | 224, 237 ms | 222, 226 ms |
+
+**When the new order lands.** `refine` takes p50 / p95 1,161 / 1,295 ms in en, 901 / 1,015 in ko, 815 / 999 in ja, and 951 / 1,012 in zh (on battery). On `main` a whole top-30 search took 1,330, 1,078, 1,050, and 1,169 ms at p95. It changed the hits of 138 of 151 queries, so a reorder is the normal case.
+
+**What limits it.** Scoring runs one pair at a time on the CPU (ADR-040), and `refine` scores up to 25 pairs.
+
+### Known limits
+
+- Results change about a second after they show. Someone who reads the first row at once can see it move down, though the selection goes with it.
+- With `bge-reranker-v2-m3`, the new order would land 7 to 10 s later (ADR-040's top-30 time). There is no time limit on `refine`, and a keystroke or an arrow key works as usual meanwhile.
+- The CPU stays busy for about a second after each pause in typing. Battery use was not measured.
+- en p95 is close to the 300 ms budget. On battery `main` itself measured up to 305 ms.
+
+### Revisit when
+
+- The reranker can run on the GPU (measure first; candle's Metal backend failed on this model in ADR-040). A fast enough top 30 would make the second phase unnecessary.
+- The zh set grows enough to show whether the loss is real.
