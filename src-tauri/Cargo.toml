@@ -9,6 +9,10 @@ publish = false
 name = "locite_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Opt in only for the reranker experiments (ADR-064). Also enables candle-nn/metal.
+bench-metal = ["candle-transformers/metal"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -87,6 +91,14 @@ test = true
 
 [[example]]
 name = "make_corpus"
+test = true
+
+[[example]]
+name = "rerank_bench"
+test = true
+
+[[example]]
+name = "eval"
 test = true
 
 [lints.clippy]

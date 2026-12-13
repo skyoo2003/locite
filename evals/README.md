@@ -30,6 +30,64 @@ The ja and zh queries were written while reading the statutes, so they share mor
 
 `--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. `--seed <n>` samples the answers from another seed. It also prints the share of reply sentences that carry a citation, before the guard: absolute rule 7 drops every other sentence, so a prompt that lowers this share loses answers. `--neighbors` widens each answer source with the chunks before and after it in its document, the wider sources of ADR-060. A run repeats exactly, so one run is one sample: compare a change over several seeds (ADR-060). `--source-tokens <n>` trims the sources to `n` tokens instead of the app's budget (ADR-062). Each answer takes about 9 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
 
+## Reranker device trials (ADR-064)
+
+On Apple Silicon, follow the build setup in [CONTRIBUTING.md](../CONTRIBUTING.md).
+Install the three files listed for `mmarco-mMiniLMv2-L12-H384-v1` in
+`models/catalog.json` under `models/mmarco-mMiniLMv2-L12-H384-v1/`. The scripts do
+not fetch weights. Use AC power and an idle machine. From the repository root, run
+
+```sh
+caffeinate -i bash scripts/bench-rerank.sh timing
+```
+
+This compares F32 on CPU and Metal at 5 and 30 pairs, serially and in a single
+batch. Each pair fills 512 tokens including the query and special tokens. Each
+case reports load time (device creation, file reads, hashes, parsing and weight
+upload), then nearest-rank p50 and p95 over 30 calls after one warm-up. Scoring
+includes tokenization, padding, transfers and reading the logits back. Record
+the maximum resident set size from macOS `/usr/bin/time -l` in bytes for each
+process. This includes load and host allocations and is not a GPU allocation
+counter. Separate `--check` runs print maximum absolute logit error and ordering
+agreement against the app's serial CPU scorer for both full and mixed lengths.
+
+To try smaller batches or short inputs, run from `src-tauri/` with the same model ID
+
+```sh
+cargo run --release --features bench-metal --example rerank_bench -- \
+  mmarco-mMiniLMv2-L12-H384-v1 --trial metal:8 --pairs 30 --tokens 128 --runs 50
+```
+
+`--trial` takes `cpu:N` or `metal:N` with a positive batch size. `--pairs` takes
+5 or 30, `--tokens` takes 64, 128, 256 or 512, and `--runs` must be at least 20.
+A Metal error fails the run. Without trial options, the original word-count
+benchmark still runs.
+
+For ranking and contention, also install the two baseline embedding models and
+the catalog's Phi-4-mini answer model. From the repository root, repeat for the
+batch sizes under consideration
+
+```sh
+caffeinate -i bash scripts/bench-rerank.sh eval cpu:1
+caffeinate -i bash scripts/bench-rerank.sh eval metal:8
+```
+
+For each language, `eval --trial` with `--baseline` requires the exact reranked
+mode, embedding model, query IDs and per-query nDCG@10 (tolerance 1e-9).
+The script uses the checked-in top-5 scores and a fresh CPU top-30 reference.
+Trials list both gains and drops by query ID. If any score changes beyond the
+tolerance, the script finishes both depths, the generation measurements and
+all four languages before exiting with status 3. Missing references, mismatched
+query sets and execution errors still stop the run immediately. Run `--typed`
+separately from `--trial`.
+
+The ordinary Hybrid run measures complete search without a deadline. The
+additional `--during-generation` run times `search_typed` with its actual
+deadline, first idle and then during local decode of a fixed synthetic prompt.
+Check the reranked count alongside p95. A fast fused fallback does not mean
+the top 30 fit. Decode rate is approximate, from retokenizing text emitted
+during the timed searches. No generated text is printed.
+
 ## Baselines and Loss Rate
 
 `baselines/{en,ko,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.

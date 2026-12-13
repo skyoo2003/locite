@@ -2335,3 +2335,45 @@ ja and zh were not paired. On battery, five runs on `main` gave a median p95 of 
 
 - The reranker can run on the GPU (measure first; candle's Metal backend failed on this model in ADR-040). A fast enough top 30 would make the second phase unnecessary.
 - The zh set grows enough to show whether the loss is real.
+
+## ADR-064. Measure the reranker on Metal before changing search
+
+- Date: 2026-12-13
+- Status: Experiment in progress (#213)
+
+### Scope and dependencies
+
+Keep the shipped reranker on CPU. The examples opt into the existing Candle 0.11.1
+transformer stack's `metal` feature with `--features bench-metal`. This enables Metal in
+both `candle-core` and `candle-nn`. The latter gates the LayerNorm Metal implementation
+in this release. The error in ADR-013 does not establish that this combination fails.
+
+The additional transitive crates are `candle-metal-kernels` (MIT OR Apache-2.0, GPU
+kernels) and `objc2-metal` (Zlib OR Apache-2.0 OR MIT, Apple Metal bindings). Neither
+uses the network. No new model, downloader, or app setting. Both devices use the
+same local catalog files, checked against their SHA-256 pins before parsing.
+
+### Checks and decision
+
+An isolated Rust build on Linux x86-64 compared the example with the app's
+serial CPU scorer using the pinned mmarco weights. The mixed case replaces
+alternating passages with short ones to exercise padding and the last partial
+batch. All four orders matched.
+
+| Pairs | CPU batch | Max absolute logit difference, 512 tokens | Max difference, mixed lengths |
+| ---: | ---: | ---: | ---: |
+| 5 | 4 | 0.0000001 | 0.0000019 |
+| 30 | 8 | 0.0000005 | 0.0000033 |
+
+The isolated benchmark passed Clippy targeting `aarch64-apple-darwin` with
+Accelerate and Metal enabled. No Metal execution, live decode or full-corpus
+ranking results were available on this host.
+
+Leave the search path unchanged. On an Apple Silicon Mac, run the
+[device trials](../evals/README.md#reranker-device-trials-adr-064) and record the
+chip, memory, OS, power state, per-case latency, load time and peak RSS. Require
+per-query nDCG@10 agreement separately at each depth. Check complete top-30
+search p95 against 300 ms and count deadline fallbacks during generation. A low
+p95 for scoring alone or for searches that fell back would not justify changing
+the UI. If Metal cannot run this model, record the failing operation and try
+another on-device backend before deciding #213.
