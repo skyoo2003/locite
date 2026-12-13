@@ -20,3 +20,23 @@
 {"id": "j20", "query": "個人データの安全管理措置", "kind": "concept", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "個人データの漏えい、滅失又は毀損の防止その他の個人データの安全管理のために必要かつ適切な措置"}]}
 {"id": "j21", "query": "特許権の存続期間", "kind": "no_answer", "relevant": []}
 {"id": "j22", "query": "道路交通法の速度制限", "kind": "no_answer", "relevant": []}
+{"id": "j23", "query": "商標権の存続期間", "kind": "no_answer", "relevant": []}
+{"id": "j24", "query": "所得税の確定申告の期限", "kind": "no_answer", "relevant": []}
+{"id": "j25", "query": "婚姻届に必要な書類", "kind": "no_answer", "relevant": []}
+{"id": "j26", "query": "労災保険の給付の種類", "kind": "no_answer", "relevant": []}
+{"id": "j27", "query": "建物賃貸借の更新拒絶の通知期間", "kind": "no_answer", "relevant": []}
+{"id": "j28", "query": "株式会社の最低資本金", "kind": "no_answer", "relevant": []}
+{"id": "j29", "query": "運転免許の更新期間", "kind": "no_answer", "relevant": []}
+{"id": "j30", "query": "特許侵害の損害賠償額の算定", "kind": "no_answer", "relevant": []}
+{"id": "j31", "query": "厚生年金の受給資格期間", "kind": "no_answer", "relevant": []}
+{"id": "j32", "query": "食品表示の義務の内容", "kind": "no_answer", "relevant": []}
+{"id": "j33", "query": "相続の順位と相続分", "kind": "no_answer", "relevant": []}
+{"id": "j34", "query": "意匠権の登録手続", "kind": "no_answer", "relevant": []}
+{"id": "j35", "query": "建築確認の申請に必要な書類", "kind": "no_answer", "relevant": []}
+{"id": "j36", "query": "自動車の車検の有効期間", "kind": "no_answer", "relevant": []}
+{"id": "j37", "query": "国民年金の保険料の免除", "kind": "no_answer", "relevant": []}
+{"id": "j38", "query": "離婚の際の財産分与の請求", "kind": "no_answer", "relevant": []}
+{"id": "j39", "query": "廃棄物の処理業の許可", "kind": "no_answer", "relevant": []}
+{"id": "j40", "query": "会社の取締役の任期", "kind": "no_answer", "relevant": []}
+{"id": "j41", "query": "消費税の税率の変更", "kind": "no_answer", "relevant": []}
+{"id": "j42", "query": "医師の免許の取消し", "kind": "no_answer", "relevant": []}
