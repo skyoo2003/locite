@@ -28,7 +28,7 @@ Or download the DMG from [GitHub Releases](https://github.com/skyoo2003/locite/r
 ## Features
 
 - **Indexing**: Reads text, Markdown, DOCX, PDF, and images (PNG, JPEG). Images and scanned PDFs go through OCR with macOS Vision. When a file changes, the index follows right away.
-- **Hybrid search**: Merges semantic (vector) and keyword results with RRF. Install a local cross-encoder and it reorders the top hits once more. Keywords are split the right way for English, Korean, Japanese, and Chinese.
+- **Hybrid search**: Merges semantic (vector) and keyword results, weighted to suit the query. Install a local cross-encoder and it reorders the top hits once more. Keywords are split the right way for English, Korean, Japanese, and Chinese.
 - **Quick search**: Press `Cmd+Shift+Space` in any app to open a search panel. Open the file, show it in Finder, or copy the citation without touching the mouse.
 - **Questions**: In quick search, press Tab, type a question, and press Return. A local model you install in Settings > Models answers from your documents, and every sentence cites the passage it came from. A sentence with no source is never shown. When your documents don't cover the question, the answer says so. Asking in the library window's **Ask** tab is not there yet.
 - **Compare and Changes**: See what 2 to 5 documents say about one question, side by side, each column with cited passages, a summary, and possible conflicts flagged. See which documents were added, changed, renamed, or deleted in the past 7 or 30 days, or since a point you marked.

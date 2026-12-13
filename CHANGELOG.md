@@ -6,6 +6,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- English searches put the right passage first more often, most of all without a ranking model. Locite now weighs exact words and meaning to suit the language of your query. Korean, Japanese, and Chinese searches, and searches with a quoted phrase, keep their order.
+- Without a ranking model, most Chinese questions now get an answer right away instead of asking you to choose Summarize Anyway. Some Japanese questions now ask for it where they did not before, because the check let through questions your documents don't answer.
 - Search results get more accurate about a second after you stop typing. With a ranking model installed, Locite shows results as fast as before, then compares your query with 30 passages instead of 5 and updates the order. The result you have selected stays selected, and a row you moved to stays where it is.
 
 ## [0.1.9] - 2026-12-12
