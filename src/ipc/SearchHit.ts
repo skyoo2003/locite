@@ -10,7 +10,7 @@ export type SearchHit = { chunkId: number, docId: number, fileName: string, relP
  */
 highlights: Array<[number, number]>, 
 /**
- * RRF score in Hybrid mode (rank-only, not comparable across queries); cosine
+ * Fusion score in Hybrid mode (not comparable across queries); cosine
  * similarity in VectorOnly mode; negated bm25 in KeywordOnly mode. With a reranker on,
  * the reranked top candidates carry its relevance logit instead.
  */

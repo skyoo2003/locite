@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns a query into ranked, cited hits. Vector KNN and keyword search are fused (RRF by default),
-//! then reranked, capped per document, and given snippets. Calls block; run them in
+//! Turns a query into ranked, cited hits. Vector KNN and keyword search are fused (as the query's
+//! profile says), then reranked, capped per document, and given snippets. Calls block; run them in
 //! `spawn_blocking` or a worker.
 
 use std::collections::{HashMap, HashSet};
@@ -16,6 +16,7 @@ use super::embedder::Embedder;
 use super::error::RagError;
 use super::locitepack::PackItem;
 use super::query_parser::QueryFilter;
+use super::query_profile::QueryProfile;
 use super::reranker::{DEEP_N, TOP_N};
 use super::revisions;
 use super::synthesizer::AnswerSentence;
@@ -70,7 +71,7 @@ pub struct SearchHit {
     pub snippet: String,
     /// `[start, end)` of query-term matches in `snippet`, in UTF-16 code units.
     pub highlights: Vec<(usize, usize)>,
-    /// RRF score in Hybrid mode (rank-only, not comparable across queries); cosine
+    /// Fusion score in Hybrid mode (not comparable across queries); cosine
     /// similarity in VectorOnly mode; negated bm25 in KeywordOnly mode. With a reranker on,
     /// the reranked top candidates carry its relevance logit instead.
     pub score: f32,
@@ -94,7 +95,7 @@ pub struct SearchResults {
     /// Best cosine similarity among the KNN candidates; 0.0 when there are none.
     pub top_score: f32,
     /// Cosine similarities of all KNN candidates, descending. The relevance signal for an
-    /// insufficient-evidence check; RRF scores cannot serve it.
+    /// insufficient-evidence check; fusion scores cannot serve it.
     pub scores: Vec<f32>,
     /// Operators parsed from the query, for the read-only chips. Set by the `search` command.
     pub filters: Vec<QueryFilter>,
@@ -104,7 +105,8 @@ pub struct SearchResults {
     pub reranked: bool,
 }
 
-/// How Hybrid mode merges the vector and keyword lists (ADR-041). Each list is best first.
+/// How Hybrid mode merges the vector and keyword lists (ADR-041); `QueryProfile::fusion` picks one
+/// per query (ADR-065). Each list is best first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fusion {
     /// Sum of `weight / (k + rank)` per list, rank 1-based; the keyword weight is 1.
@@ -177,7 +179,8 @@ pub struct SearchService {
     embedder: Arc<dyn Embedder>,
     /// Swapped by the Settings switch without a relaunch.
     reranker: RwLock<Arc<dyn Reranker>>,
-    fusion: Fusion,
+    /// Overrides the fusion of each query's profile.
+    fusion: Option<Fusion>,
     top_n: usize,
     /// Bumped by each search and `stop_reranks`, so an older typed one still reranking stops.
     turn: AtomicU64,
@@ -188,15 +191,15 @@ impl SearchService {
         Self {
             embedder,
             reranker: RwLock::new(Arc::from(reranker)),
-            fusion: Fusion::default(),
+            fusion: None,
             top_n: TOP_N,
             turn: AtomicU64::new(0),
         }
     }
 
-    /// For the eval's comparisons.
+    /// One fusion for every query, for the eval's comparisons.
     pub fn with_fusion(mut self, fusion: Fusion) -> Self {
-        self.fusion = fusion;
+        self.fusion = Some(fusion);
         self
     }
 
@@ -322,7 +325,10 @@ impl SearchService {
                     .into_iter()
                     .map(|(id, bm25)| (id, -bm25 as f32))
                     .collect();
-                fuse(self.fusion, &vector, &keyword)
+                let fusion = self.fusion.unwrap_or_else(|| {
+                    QueryProfile::of(query, !filter.phrases.is_empty()).fusion()
+                });
+                fuse(fusion, &vector, &keyword)
             }
         };
         let ids: Vec<ChunkId> = ranked.iter().map(|r| r.0).collect();
@@ -1065,6 +1071,31 @@ pub(crate) mod tests {
         assert!((v.hits[0].score - 1.0).abs() < 1e-4);
         let empty = search(&s, &db, "  ", SearchMode::Hybrid, 10);
         assert!(empty.hits.is_empty() && empty.scores.is_empty() && empty.top_score == 0.0);
+    }
+
+    #[test]
+    fn the_query_profile_picks_the_fusion_unless_one_is_set() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        add_doc(&db, f, "a.txt", &["apple 사과 banana"], &FakeEmbedder);
+        let top = |s: &SearchService, q: &str, filter: &SearchFilter| {
+            s.search(&db, q, SearchMode::Hybrid, filter, 10)
+                .unwrap()
+                .hits[0]
+                .score
+        };
+        let (any, rrf) = (SearchFilter::default(), 2.0 / 61.0);
+        let s = service(FakeEmbedder);
+        // The only candidate tops both lists: 1 in a convex mix, 1/61 from each list in RRF.
+        assert!((top(&s, "apple", &any) - 1.0).abs() < 1e-6);
+        assert!((top(&s, "사과", &any) - rrf).abs() < 1e-6);
+        let quoted = SearchFilter {
+            phrases: vec!["apple".into()],
+            ..SearchFilter::default()
+        };
+        assert!((top(&s, "apple", &quoted) - rrf).abs() < 1e-6);
+        let fixed = service(FakeEmbedder).with_fusion(Fusion::default());
+        assert!((top(&fixed, "apple", &any) - rrf).abs() < 1e-6);
     }
 
     /// Reverses the order of the top n, or fails.

@@ -155,7 +155,6 @@ pub fn index_text(text: &str) -> String {
 /// also analyzed alone ("계약서를 해지" reads "해지" as 하 + 지, but "해지" alone is the noun),
 /// and a Han-only word as Japanese, Chinese, and Korean, since nothing says which it is.
 pub fn query_terms(query: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
     let alone = words(query).into_iter().flat_map(|(a, b)| {
         let word = &query[a..b];
         let hans: &[Lang] = match Lang::of(word, Lang::Zh) {
@@ -172,9 +171,27 @@ pub fn query_terms(query: &str) -> Vec<String> {
             })
             .collect::<Vec<_>>()
     });
-    analyze(query)
+    distinct_terms(query, analyze(query).into_iter().chain(alone))
+}
+
+/// The query's terms once per language its Han-only words can be read in, or just `query_terms`
+/// when it has none. `query_terms` holds every reading at once, which helps a search, but a text
+/// matches the terms of one language only, so a share of matched terms must count one reading.
+pub fn query_readings(query: &str) -> Vec<Vec<String>> {
+    let han_only = |&(a, b): &(usize, usize)| Lang::of(&query[a..b], Lang::Zh) == Some(Lang::Zh);
+    if !words(query).iter().any(han_only) {
+        return vec![query_terms(query)];
+    }
+    [Lang::Ja, Lang::Zh, Lang::Ko]
+        .map(|han| distinct_terms(query, analyze_as(query, han)))
+        .into()
+}
+
+/// The texts of whole-word terms of `query`, once each, without stopwords.
+fn distinct_terms(query: &str, terms: impl IntoIterator<Item = Term>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    terms
         .into_iter()
-        .chain(alone)
         // Stopwords are checked as written: "does" stems to "doe".
         .filter(|t| !t.part && !STOPWORDS.contains(&query[t.start..t.end].to_lowercase().as_str()))
         .map(|t| t.text)
@@ -291,22 +308,22 @@ fn term(start: usize, end: usize, text: &str, part: bool) -> Term {
     }
 }
 
-fn is_hangul(c: char) -> bool {
+pub(crate) fn is_hangul(c: char) -> bool {
     matches!(c, '\u{AC00}'..='\u{D7A3}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}')
 }
 
 /// Hiragana and katakana, including half-width katakana.
-fn is_kana(c: char) -> bool {
+pub(crate) fn is_kana(c: char) -> bool {
     matches!(c, '\u{3040}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}' | '\u{FF66}'..='\u{FF9F}')
 }
 
 /// CJK unified ideographs, extension A, and compatibility ideographs.
-fn is_han(c: char) -> bool {
+pub(crate) fn is_han(c: char) -> bool {
     matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}')
 }
 
 /// Byte ranges of maximal alphanumeric runs.
-fn words(s: &str) -> Vec<(usize, usize)> {
+pub(crate) fn words(s: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, ch) in s.char_indices() {
@@ -389,6 +406,21 @@ mod tests {
         // In a Japanese text, Han-only words take the Japanese dictionary.
         assert_eq!(Lang::of_han("情報の保護"), Lang::Ja);
         assert_eq!(Lang::of_han("个人信息保护法"), Lang::Zh);
+    }
+
+    #[test]
+    fn a_reading_holds_the_terms_of_one_language() {
+        let q = "数据分类分级保护制度";
+        let readings = query_readings(q);
+        assert_eq!(readings.len(), 3);
+        // The Chinese reading is the one a Chinese text can match in full.
+        let zh: HashSet<String> = texts(q).into_iter().collect();
+        assert!(readings.iter().any(|r| r.iter().all(|t| zh.contains(t))));
+        assert!(!query_terms(q).iter().all(|t| zh.contains(t)));
+        // Nothing to choose between without a Han-only word.
+        for q in ["What is the GPL", "계약서를 해지", "休業手当の金額"] {
+            assert_eq!(query_readings(q), [query_terms(q)]);
+        }
     }
 
     #[test]
