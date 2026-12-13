@@ -2514,3 +2514,78 @@ Strong without a reranker, on all current queries. "Before" is ADR-048's rule wi
 - The model can still answer NOT_FOUND, and the citation guard still drops uncited sentences, when a no-answer question reaches Strong.
 - The gate's rule with a reranker did not change, but the new English order (ADR-065) moves one answerable query (q36) from Strong to Weak, 35 to 34 of 41. On the larger no-answer sets that rule also lets some through, the same ones before and after: 1 of 19 in English, 3 of 16 in Korean, 1 of 22 in Japanese, and 1 of 22 in Chinese.
 - In English without a reranker, the new order raises three answerable queries to Strong (q15, q21, q34) and lowers one to Weak (q46).
+
+## ADR-067. Answers split by form: the prompt and the answer sources stay
+
+- Date: 2026-12-14
+- Status: Rejected (prompt changes and neighbor chunks); the eval signal is accepted
+- Concerns: ADR-060 (neighbor chunks), ADR-061 (prompt changes), ADR-062 (trimmed sources)
+
+### Context
+
+ADR-061 could not judge a prompt, because answered counts a pasted source like an answer. It asked for a signal that separates the two. ADR-062 has since trimmed the sources to 1,500 tokens, so the numbers of ADR-060 and ADR-061 no longer describe the app. Both experiments of #194 were rerun with the signal.
+
+### The signal
+
+The answer eval splits the answered queries by `form`:
+
+- **Listing:** three or more lines of the raw reply open with `[n]` and hold text.
+- **Copied:** every sentence shown is word for word in a source it cites, or one echoes a `<source>` tag.
+- **Own words:** the rest.
+
+The form does not say whether an answer is right. A copied clause often is the answer (z03, z07), and a sentence in own words can miss the question. It shows what a change in answered is made of.
+
+### Measurements
+
+The rule was set before the runs. A prompt is adopted if answers other than pastes rise in ja or zh by more than the spread between seeds, answered falls in neither, and no more no-answer queries are answered.
+
+`per_source` and `format` are the changes of ADR-061. `direct` adds to the system prompt "State the answer itself in one to three sentences of your own. Do not list the sources and do not copy their text." Settings as in ADR-062 on `main` (3195829), M4 on AC power. Each set has 20 answerable and 22 no-answer queries. Values are means over the default seed and `--seed` 1–4, or 1–2 where the table says 3 seeds. "No-answer answered" counts Strong evidence and "Summarize anyway" together.
+
+| ja | Seeds | Answered | Own words / copied / listing | Cited | No-answer answered |
+| --- | --- | --- | --- | --- | --- |
+| Hit chunks, current prompt | 5 | 15.2 [14–16] | 10.4 / 4.4 / 0.4 | 60% | 2.6 |
+| Hit chunks, `per_source` | 5 | 16.6 [16–18] | 9.6 / 5.6 / 1.4 | 62% | 5.2 |
+| Hit chunks, `direct` | 5 | 14.6 [14–15] | 10.8 / 3.8 / 0 | 64% | 3.8 |
+| Hit chunks, `per_source` + `direct` | 3 | 15.3 [15–16] | 11.3 / 3.0 / 1.0 | 65% | 5.7 |
+| Hit chunks, `per_source` + `format` | 3 | 14.0 [14–14] | 11.0 / 3.0 / 0 | 63% | 6.0 |
+| Neighbors, current prompt | 5 | 15.2 [14–16] | 11.6 / 3.6 / 0 | 72% | 1.0 |
+| Neighbors, `per_source` | 3 | 15.7 [15–16] | 9.0 / 4.0 / 2.7 | 67% | 3.0 |
+
+| zh | Seeds | Answered | Own words / copied / listing | Cited | No-answer answered |
+| --- | --- | --- | --- | --- | --- |
+| Hit chunks, current prompt | 5 | 8.8 [8–10] | 4.6 / 4.2 / 0 | 36% | 1.8 |
+| Hit chunks, `per_source` | 5 | 13.4 [12–15] | 3.8 / 9.2 / 0.4 | 42% | 2.8 |
+| Hit chunks, `direct` | 5 | 11.0 [10–12] | 4.2 / 6.8 / 0 | 56% | 2.8 |
+| Hit chunks, `per_source` + `direct` | 3 | 11.7 [11–12] | 3.7 / 8.0 / 0 | 62% | 3.0 |
+| Hit chunks, `per_source` + `format` | 3 | 13.7 [13–14] | 6.0 / 7.7 / 0 | 62% | 3.0 |
+| Neighbors, current prompt | 5 | 6.4 [5–9] | 2.4 / 4.0 / 0 | 58% | 2.4 |
+| Neighbors, `per_source` | 3 | 11.3 [11–12] | 3.7 / 7.7 / 0 | 52% | 3.0 |
+
+Three more neighbor settings ran on 3 seeds each: `direct`, `per_source` + `direct`, and `per_source` + `format`. They answer 13.7–15.0 ja queries (11.0–12.0 in own words) and 8.3–11.7 zh queries (2.0–3.3 in own words).
+
+### Why no prompt is adopted
+
+- **The gain is copied text.** `per_source` adds 4.6 zh answers and 5.0 copied ones. Some are right: in z06 the current prompt writes the same sentence with the wrong source number, and the guard drops it. Others are not: z02 asks who is responsible for personal information and gets a clause about the authority's powers.
+- **Every variant answers more no-answer queries on hit chunks.** With `per_source`, the model pastes a clause where it now replies NOT_FOUND. j27 asks about a building lease and gets the renewal of a certification. j30 asks about patent damages and gets the copyright clause.
+- **`per_source` + `format` is the only variant with more own-words answers in zh** (6.0 [5–7] against 4.6 [4–6], overlapping). It answers fewer ja queries and more than twice as many ja no-answer queries.
+
+### Why neighbors stay out
+
+With the current prompt, neighbors no longer lower the cited share. The trim explains it: the user message is as long with neighbors as without (p50 1,653 and 1,674 tokens in ja, 1,640 and 1,684 in zh), so the sources are no longer longer. They still answer no more: the same in ja and 2.4 fewer in zh, probably because the neighbors' sentences take budget from the hit's own (not measured).
+
+### What limits zh now
+
+Not the cited share alone. Of the 56 zh replies lost over five seeds with the current prompt, 41 hold a line with text and a citation that the guard dropped. A trace of the default seed shows two causes:
+
+- **Wrong source number.** In z05, z06, z09, z10, and z12 the sentence is supported by source 1, and the model cites `[2]` (z10 `[2][3]`). The guard is right to drop it. `per_source` corrects the number in z05 and z06.
+- **The term check.** In z11, z13, and z15 the cited source holds the answer, but the sentence joins the question's words in a way the source does not ("信息包括" gives the pair "息包"). ADR-043 accepts this loss to stop false answers.
+
+### Decision
+
+- The prompt and the answer sources stay. #194 is done: the cited share holds under the trim, and wider sources still do not answer more.
+- The eval keeps `form`.
+- en and ko were not run, since no change ships.
+
+### Revisit when
+
+- A larger or different answer model replaces Phi-4-mini.
