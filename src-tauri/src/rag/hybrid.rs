@@ -16,6 +16,7 @@ use super::embedder::Embedder;
 use super::error::RagError;
 use super::locitepack::PackItem;
 use super::query_parser::QueryFilter;
+use super::reranker::{DEEP_N, TOP_N};
 use super::revisions;
 use super::synthesizer::AnswerSentence;
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
@@ -30,6 +31,8 @@ const PER_DOC: usize = 3;
 const SNIPPET_CHARS: usize = 300;
 /// A typed search shows the fused order rather than wait longer than this for the reranker.
 pub const RERANK_DEADLINE: Duration = Duration::from_millis(300);
+/// Carries the deeper order of a typed search (`SearchService::refine`) to the window that typed it.
+pub const RERANKED_EVENT: &str = "search://reranked";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchMode {
@@ -132,12 +135,14 @@ pub struct Candidate {
 }
 
 pub trait Reranker: Send + Sync {
-    /// Reorders, rescores, or drops `candidates` in place; best first. Returns
-    /// `RagError::RerankStopped`, with `candidates` untouched, once `stop` says so.
+    /// Reorders, rescores, or drops the first `top_n` of `candidates` in place; best first. A
+    /// candidate already `reranked` keeps its score. Returns `RagError::RerankStopped`, with
+    /// `candidates` untouched, once `stop` says so.
     fn rerank(
         &self,
         query: &str,
         candidates: &mut Vec<Candidate>,
+        top_n: usize,
         stop: &dyn Fn() -> bool,
     ) -> Result<(), RagError>;
 }
@@ -150,10 +155,22 @@ impl Reranker for NoopReranker {
         &self,
         _: &str,
         _: &mut Vec<Candidate>,
+        _: usize,
         _: &dyn Fn() -> bool,
     ) -> Result<(), RagError> {
         Ok(())
     }
+}
+
+/// What a typed search leaves for `SearchService::refine`: its candidates with the logits it
+/// already has, so the deeper pass neither searches again nor scores a pair twice.
+pub struct Refinement {
+    query: String,
+    limit: usize,
+    candidates: Vec<Candidate>,
+    reranker: Arc<dyn Reranker>,
+    /// The search's turn in `SearchService::turn`.
+    turn: u64,
 }
 
 pub struct SearchService {
@@ -161,8 +178,9 @@ pub struct SearchService {
     /// Swapped by the Settings switch without a relaunch.
     reranker: RwLock<Arc<dyn Reranker>>,
     fusion: Fusion,
-    /// Bumped by each typed search, so an older one still reranking stops.
-    typed: AtomicU64,
+    top_n: usize,
+    /// Bumped by each search and `stop_reranks`, so an older typed one still reranking stops.
+    turn: AtomicU64,
 }
 
 impl SearchService {
@@ -171,13 +189,20 @@ impl SearchService {
             embedder,
             reranker: RwLock::new(Arc::from(reranker)),
             fusion: Fusion::default(),
-            typed: AtomicU64::new(0),
+            top_n: TOP_N,
+            turn: AtomicU64::new(0),
         }
     }
 
     /// For the eval's comparisons.
     pub fn with_fusion(mut self, fusion: Fusion) -> Self {
         self.fusion = fusion;
+        self
+    }
+
+    /// For the eval's comparisons.
+    pub fn with_top_n(mut self, top_n: usize) -> Self {
+        self.top_n = top_n;
         self
     }
 
@@ -197,26 +222,60 @@ impl SearchService {
         filter: &SearchFilter,
         limit: usize,
     ) -> Result<SearchResults, RagError> {
-        self.search_until(db, query, mode, filter, limit, &|| false)
+        self.next_turn();
+        let (results, _) = self.search_until(db, query, mode, filter, limit, &|| false)?;
+        Ok(results)
+    }
+
+    /// Stops the reranking of every typed search so far; the shown order stays.
+    pub fn stop_reranks(&self) {
+        self.next_turn();
+    }
+
+    fn next_turn(&self) -> u64 {
+        self.turn.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// A search as the user types: its reranking stops, leaving the fused order, past
-    /// `RERANK_DEADLINE` or once a newer typed search starts, so results never wait on it.
+    /// `RERANK_DEADLINE` or once a newer search starts, so results never wait on it. Pass the
+    /// `Refinement` to `refine` for the order of a deeper rerank.
     pub fn search_typed(
         &self,
         db: &Db,
         query: &str,
         filter: &SearchFilter,
         limit: usize,
-    ) -> Result<SearchResults, RagError> {
-        let mine = self.typed.fetch_add(1, Ordering::Relaxed) + 1;
+    ) -> Result<(SearchResults, Refinement), RagError> {
+        let mine = self.next_turn();
         // The deadline counts from the reranker's first check, not from the embedding before it.
         let started = std::cell::OnceCell::new();
         let stop = || {
             let t = started.get_or_init(Instant::now);
-            self.typed.load(Ordering::Relaxed) != mine || t.elapsed() > RERANK_DEADLINE
+            self.turn.load(Ordering::Relaxed) != mine || t.elapsed() > RERANK_DEADLINE
         };
-        self.search_until(db, query, SearchMode::Hybrid, filter, limit, &stop)
+        let (results, mut refinement) =
+            self.search_until(db, query, SearchMode::Hybrid, filter, limit, &stop)?;
+        refinement.turn = mine;
+        Ok((results, refinement))
+    }
+
+    /// The hits of a typed search after reranking its top `DEEP_N`, however long that takes.
+    /// None when a newer search or `stop_reranks` stopped it, no reranker is on, or no candidate
+    /// was left to score.
+    pub fn refine(&self, db: &Db, mut r: Refinement) -> Result<Option<Vec<SearchHit>>, RagError> {
+        let scored = |c: &[Candidate]| c.iter().filter(|c| c.reranked).count();
+        let before = scored(&r.candidates);
+        let stop = || self.turn.load(Ordering::Relaxed) != r.turn;
+        match r
+            .reranker
+            .rerank(&r.query, &mut r.candidates, DEEP_N, &stop)
+        {
+            Ok(()) if scored(&r.candidates) > before => {
+                hits(db, &r.candidates, &query_terms(&r.query), r.limit).map(Some)
+            }
+            Ok(()) | Err(RagError::RerankStopped) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn search_until(
@@ -227,9 +286,20 @@ impl SearchService {
         filter: &SearchFilter,
         limit: usize,
         stop: &dyn Fn() -> bool,
-    ) -> Result<SearchResults, RagError> {
+    ) -> Result<(SearchResults, Refinement), RagError> {
+        let mut refinement = Refinement {
+            query: query.to_string(),
+            limit,
+            candidates: Vec::new(),
+            reranker: self
+                .reranker
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            turn: 0,
+        };
         if query.trim().is_empty() || limit == 0 {
-            return Ok(SearchResults::default());
+            return Ok((SearchResults::default(), refinement));
         }
         let terms = query_terms(query);
         let knn = db.knn(&self.embedder.embed_query(query)?, POOL, filter)?;
@@ -257,7 +327,7 @@ impl SearchService {
         };
         let ids: Vec<ChunkId> = ranked.iter().map(|r| r.0).collect();
         let mut details = db.chunk_details(&ids)?;
-        let mut candidates: Vec<Candidate> = ranked
+        refinement.candidates = ranked
             .into_iter()
             .filter_map(|(chunk_id, score, match_kind)| {
                 Some(Candidate {
@@ -269,12 +339,10 @@ impl SearchService {
                 })
             })
             .collect();
-        let reranker = self
+        match refinement
             .reranker
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        match reranker.rerank(query, &mut candidates, stop) {
+            .rerank(query, &mut refinement.candidates, self.top_n, stop)
+        {
             Ok(()) => {}
             Err(RagError::RerankStopped) => {
                 tracing::debug!("rerank stopped; keeping the fused order")
@@ -282,28 +350,38 @@ impl SearchService {
             // A failed reranker leaves the fused order, so search still answers.
             Err(e) => tracing::warn!(error = %e, "rerank failed; keeping the fused order"),
         }
-        let reranked = candidates.first().is_some_and(|c| c.reranked);
-
-        let mut per_doc: HashMap<i64, usize> = HashMap::new();
-        let mut hits: Vec<SearchHit> = candidates
-            .into_iter()
-            .filter(|c| {
-                let n = per_doc.entry(c.detail.doc_id.0).or_insert(0);
-                *n += 1;
-                *n <= PER_DOC
-            })
-            .take(limit)
-            .map(|c| hit(c, &terms))
-            .collect();
-        revisions::group(&mut hits, |d| db.doc_vector(d))?;
-        Ok(SearchResults {
-            hits,
+        let candidates = &refinement.candidates;
+        let results = SearchResults {
+            hits: hits(db, candidates, &terms, limit)?,
             top_score: scores.first().copied().unwrap_or(0.0),
             scores,
             filters: Vec::new(),
-            reranked,
-        })
+            reranked: candidates.first().is_some_and(|c| c.reranked),
+        };
+        Ok((results, refinement))
     }
+}
+
+/// The first `limit` candidates as hits, at most `PER_DOC` per document.
+fn hits(
+    db: &Db,
+    candidates: &[Candidate],
+    terms: &[String],
+    limit: usize,
+) -> Result<Vec<SearchHit>, RagError> {
+    let mut per_doc: HashMap<i64, usize> = HashMap::new();
+    let mut hits: Vec<SearchHit> = candidates
+        .iter()
+        .filter(|c| {
+            let n = per_doc.entry(c.detail.doc_id.0).or_insert(0);
+            *n += 1;
+            *n <= PER_DOC
+        })
+        .take(limit)
+        .map(|c| hit(c, terms))
+        .collect();
+    revisions::group(&mut hits, |d| db.doc_vector(d))?;
+    Ok(hits)
 }
 
 /// Vectors are L2-normalized, so |a - b|² = 2 - 2cos.
@@ -384,17 +462,17 @@ fn dbsf(list: &[(ChunkId, f32)]) -> Vec<f32> {
         .collect()
 }
 
-fn hit(c: Candidate, terms: &[String]) -> SearchHit {
-    let d = c.detail;
+fn hit(c: &Candidate, terms: &[String]) -> SearchHit {
+    let d = &c.detail;
     let (snippet, highlights) = snippet(&d.text, terms);
     SearchHit {
         chunk_id: c.chunk_id.0,
         doc_id: d.doc_id.0,
         file_name: file_name(&d.rel_path).to_string(),
-        rel_path: d.rel_path,
-        folder_label: d.folder_label,
+        rel_path: d.rel_path.clone(),
+        folder_label: d.folder_label.clone(),
         page: d.page,
-        section_path: d.section_path,
+        section_path: d.section_path.clone(),
         snippet,
         highlights,
         score: c.score,
@@ -989,7 +1067,7 @@ pub(crate) mod tests {
         assert!(empty.hits.is_empty() && empty.scores.is_empty() && empty.top_score == 0.0);
     }
 
-    /// Reverses the order, or fails.
+    /// Reverses the order of the top n, or fails.
     struct Reverse(bool);
 
     impl Reranker for Reverse {
@@ -997,6 +1075,7 @@ pub(crate) mod tests {
             &self,
             _: &str,
             c: &mut Vec<Candidate>,
+            n: usize,
             stop: &dyn Fn() -> bool,
         ) -> Result<(), RagError> {
             if self.0 {
@@ -1005,8 +1084,9 @@ pub(crate) mod tests {
             if stop() {
                 return Err(RagError::RerankStopped);
             }
-            c.reverse();
-            c.iter_mut().for_each(|c| c.reranked = true);
+            let n = n.min(c.len());
+            c[..n].reverse();
+            c[..n].iter_mut().for_each(|c| c.reranked = true);
             Ok(())
         }
     }
@@ -1020,6 +1100,7 @@ pub(crate) mod tests {
             &self,
             q: &str,
             c: &mut Vec<Candidate>,
+            n: usize,
             stop: &dyn Fn() -> bool,
         ) -> Result<(), RagError> {
             let end = Instant::now() + self.0;
@@ -1029,7 +1110,7 @@ pub(crate) mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(1));
             }
-            Reverse(false).rerank(q, c, &|| false)
+            Reverse(false).rerank(q, c, n, &|| false)
         }
     }
 
@@ -1042,10 +1123,11 @@ pub(crate) mod tests {
             &self,
             q: &str,
             c: &mut Vec<Candidate>,
+            n: usize,
             stop: &dyn Fn() -> bool,
         ) -> Result<(), RagError> {
             let Some(entered) = self.0.lock().unwrap().take() else {
-                return Reverse(false).rerank(q, c, &|| false);
+                return Reverse(false).rerank(q, c, n, &|| false);
             };
             entered.send(()).unwrap();
             while !stop() {
@@ -1065,6 +1147,7 @@ pub(crate) mod tests {
         let typed = |s: &SearchService| {
             s.search_typed(&db, "apple banana", &SearchFilter::default(), 10)
                 .unwrap()
+                .0
         };
         s.set_reranker(Box::new(Slow(Duration::from_millis(20))));
         let r = typed(&s);
@@ -1097,13 +1180,14 @@ pub(crate) mod tests {
                 let r = s
                     .search_typed(&db, "apple banana", &SearchFilter::default(), 10)
                     .unwrap();
-                (r, t.elapsed())
+                (r.0, t.elapsed())
             });
             // Not a sleep: on a busy machine the newer search could take its turn first.
             in_rerank.recv().unwrap();
             let new = s
                 .search_typed(&db, "apple banana", &SearchFilter::default(), 10)
-                .unwrap();
+                .unwrap()
+                .0;
             (old.join().unwrap(), new)
         });
         assert!(
@@ -1113,6 +1197,102 @@ pub(crate) mod tests {
         // Stopped by the deadline, it would have taken at least RERANK_DEADLINE.
         assert!(old.1 < RERANK_DEADLINE, "{:?}", old.1);
         assert!(new.reranked);
+    }
+
+    /// Scores the file `best` above the rest, as a cross-encoder does, and counts scored pairs.
+    struct Prefers {
+        best: String,
+        pairs: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Reranker for Prefers {
+        fn rerank(
+            &self,
+            _: &str,
+            c: &mut Vec<Candidate>,
+            n: usize,
+            stop: &dyn Fn() -> bool,
+        ) -> Result<(), RagError> {
+            if stop() {
+                return Err(RagError::RerankStopped);
+            }
+            let n = n.min(c.len());
+            for c in c[..n].iter_mut().filter(|c| !c.reranked) {
+                self.pairs.fetch_add(1, Ordering::Relaxed);
+                c.score = f32::from(c.detail.rel_path == self.best);
+                c.reranked = true;
+            }
+            c[..n].sort_by(|a, b| b.score.total_cmp(&a.score));
+            Ok(())
+        }
+    }
+
+    fn eight_docs() -> (tempfile::TempDir, Db) {
+        let (dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        for i in 0..8 {
+            let text = format!("apple banana {}", "filler ".repeat(i));
+            add_doc(&db, f, &format!("{i}.txt"), &[&text], &FakeEmbedder);
+        }
+        (dir, db)
+    }
+
+    #[test]
+    fn refine_lifts_a_hit_past_the_typed_depth_and_scores_each_pair_once() {
+        let (_dir, db) = eight_docs();
+        let s = service(FakeEmbedder);
+        let typed = || {
+            s.search_typed(&db, "apple banana", &SearchFilter::default(), 10)
+                .unwrap()
+        };
+        let (fused, rest) = typed();
+        assert_eq!(fused.hits.len(), 8);
+        assert!(
+            s.refine(&db, rest).unwrap().is_none(),
+            "no reranker, no new order"
+        );
+
+        let best = fused.hits[7].rel_path.clone();
+        let pairs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        s.set_reranker(Box::new(Prefers {
+            best: best.clone(),
+            pairs: pairs.clone(),
+        }));
+        let (shown, rest) = typed();
+        assert_eq!(pairs.load(Ordering::Relaxed), TOP_N);
+        assert_ne!(shown.hits[0].rel_path, best);
+        let hits = s.refine(&db, rest).unwrap().expect("a deeper order");
+        assert_eq!(hits[0].rel_path, best);
+        assert!(hits.iter().all(|h| h.reranked));
+        assert_eq!(hits.len(), 8);
+        assert_eq!(pairs.load(Ordering::Relaxed), 8);
+
+        s.set_reranker(Box::new(Reverse(true)));
+        let (_, rest) = typed();
+        assert!(s.refine(&db, rest).is_err());
+    }
+
+    #[test]
+    fn a_newer_search_or_a_stop_ends_a_refine() {
+        let (_dir, db) = eight_docs();
+        let s = service(FakeEmbedder);
+        let filter = SearchFilter::default();
+        s.set_reranker(Box::new(Prefers {
+            best: String::new(),
+            pairs: Arc::default(),
+        }));
+        let typed = || s.search_typed(&db, "apple banana", &filter, 10).unwrap().1;
+        let old = typed();
+        let new = typed();
+        assert!(s.refine(&db, old).unwrap().is_none());
+        assert!(s.refine(&db, new).unwrap().is_some());
+        // A question needs the processor too.
+        let old = typed();
+        search(&s, &db, "apple banana", SearchMode::Hybrid, 10);
+        assert!(s.refine(&db, old).unwrap().is_none());
+        let old = typed();
+        s.stop_reranks();
+        assert!(s.refine(&db, old).unwrap().is_none());
     }
 
     #[test]

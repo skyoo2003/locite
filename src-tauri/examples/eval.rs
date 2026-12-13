@@ -15,6 +15,9 @@
 //! `--renamed` indexes a copy of each corpus under names like `doc_0001.txt`, then renames every
 //! file back and rescans: the files keep their vectors, embedded with the neutral names, and only
 //! the keyword title follows the real name (ADR-059). Compare it against a run without it.
+//! `--typed` adds, for each `--rerank`, the path of a search as the user types: `search_typed`,
+//! then `refine`. Its scores are those of the final order. It prints the latency of both steps,
+//! and of a typed search after a pause, without and with a `refine` that a keystroke stopped.
 //! `--answer` also asks the local answer model (`models/Phi-4-mini-instruct/`) every query
 //! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
 //! answers, cites a relevant file, or refuses, with latency. `--seed <n>` samples the answers
@@ -37,7 +40,7 @@ use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{
-    Fusion, NoopReranker, Reranker, SearchMode, SearchResults, SearchService,
+    Fusion, NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
 };
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Llama, Llm};
@@ -92,6 +95,7 @@ struct Run<'a> {
     mode: SearchMode,
     fusion: Fusion,
     rerank: Option<&'a Rerank>,
+    typed: bool,
 }
 
 /// One `--rerank` run.
@@ -112,6 +116,7 @@ struct Args {
     neighbors: bool,
     source_tokens: usize,
     renamed: bool,
+    typed: bool,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
 }
@@ -123,11 +128,10 @@ fn load_reranker(r: &Rerank) -> Result<Box<dyn Reranker>, Box<dyn Error>> {
         Box::new(bert_reranker::BertReranker::load(
             &models,
             &r.id,
-            r.top_n,
             r.max_tokens,
         )?)
     } else {
-        Box::new(CrossEncoderReranker::load(&models, &r.id)?.with_limits(r.top_n, r.max_tokens)?)
+        Box::new(CrossEncoderReranker::load(&models, &r.id)?.with_max_tokens(r.max_tokens)?)
     })
 }
 
@@ -140,7 +144,7 @@ fn main() {
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--neighbors] [--source-tokens <n>] [--renamed] [<queries.jsonl> <corpus_dir>...]";
+                         [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -152,6 +156,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
         renamed: false,
+        typed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("evals/corpus")],
     };
@@ -196,6 +201,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
             "--renamed" => a.renamed = true,
+            "--typed" => a.typed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
         }
@@ -419,6 +425,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             mode: *m,
             fusion: Fusion::default(),
             rerank: None,
+            typed: false,
         })
         .collect();
     let fusions = std::iter::once((String::new(), Fusion::default()))
@@ -439,8 +446,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                 mode: SearchMode::Hybrid,
                 fusion,
                 rerank,
+                typed: false,
             });
         }
+    }
+    for r in args.rerank.iter().filter(|_| args.typed) {
+        runs.push(Run {
+            name: format!("Typed+{}:{}:{}", r.id, r.top_n, r.max_tokens),
+            mode: SearchMode::Hybrid,
+            fusion: Fusion::default(),
+            rerank: Some(r),
+            typed: true,
+        });
     }
     if let Some(b) = &baseline {
         println!("baseline model: {}", b.model);
@@ -456,10 +473,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         mode,
         fusion,
         rerank,
+        typed,
     } in runs
     {
-        let service =
-            SearchService::new(embedder.clone(), Box::new(NoopReranker)).with_fusion(fusion);
+        let service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
+            .with_fusion(fusion)
+            .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
         if let Some(r) = rerank {
             service.set_reranker(load_reranker(r)?);
         }
@@ -471,10 +490,28 @@ fn run() -> Result<(), Box<dyn Error>> {
         let mut signals = Vec::new();
         let mut per_query = BTreeMap::new();
         let mut ms = Vec::new();
+        let mut refine_ms = Vec::new();
+        let mut reordered = 0;
         for q in &queries {
+            let filter = SearchFilter::default();
             let t = Instant::now();
-            let r = service.search(&db, &q.query, mode, &SearchFilter::default(), LIMIT)?;
-            ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            let r = if typed {
+                let (mut r, refinement) = service.search_typed(&db, &q.query, &filter, LIMIT)?;
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                let t = Instant::now();
+                if let Some(hits) = service.refine(&db, refinement)? {
+                    refine_ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                    let ids = |h: &[SearchHit]| h.iter().map(|h| h.chunk_id).collect::<Vec<_>>();
+                    reordered += usize::from(ids(&hits) != ids(&r.hits));
+                    r.reranked = hits.first().is_some_and(|h| h.reranked);
+                    r.hits = hits;
+                }
+                r
+            } else {
+                let r = service.search(&db, &q.query, mode, &filter, LIMIT)?;
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                r
+            };
             // A reranked run shows the cross-encoder's top logit: the candidate no-answer signal.
             let top = match rerank {
                 Some(_) => r.hits.first().map_or(f32::NEG_INFINITY, |h| h.score),
@@ -537,6 +574,26 @@ fn run() -> Result<(), Box<dyn Error>> {
             percentile(&mut ms, 0.95),
             ms.len()
         );
+        if typed {
+            println!(
+                "refine ms: p50 {:.1}  p95 {:.1}  (n={}, {reordered} changed the shown hits)",
+                percentile(&mut refine_ms, 0.5),
+                percentile(&mut refine_ms, 0.95),
+                refine_ms.len()
+            );
+            let (mut idle, mut after_refine) = typing_on_ms(&db, &service, &queries)?;
+            for (name, ms) in [
+                ("after a pause", &mut idle),
+                ("after a pause that stopped a refine", &mut after_refine),
+            ] {
+                println!(
+                    "latency ms, {name}: p50 {:.1}  p95 {:.1}  (n={})",
+                    percentile(ms, 0.5),
+                    percentile(ms, 0.95),
+                    ms.len()
+                );
+            }
+        }
         for (kind, (nd, rc, count)) in &by_kind {
             let c = *count as f64;
             println!(
@@ -594,6 +651,43 @@ fn run() -> Result<(), Box<dyn Error>> {
         println!("\nsaved per-query nDCG@10 to {}", p.display());
     }
     Ok(())
+}
+
+/// Times each query's typed search 300 ms after the one before it returned, the UI's 200 ms pause
+/// included. Returns the times with nothing in between, then with a `refine` that a keystroke
+/// stopped 100 ms in. The first is the control: a processor that idled is slower either way.
+fn typing_on_ms(
+    db: &Db,
+    service: &SearchService,
+    queries: &[Query],
+) -> Result<(Vec<f64>, Vec<f64>), Box<dyn Error>> {
+    let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    let typed = |q: &Query| service.search_typed(db, &q.query, &SearchFilter::default(), LIMIT);
+    let (mut idle, mut after_refine) = (Vec::new(), Vec::new());
+    for pair in queries.windows(2) {
+        for refines in [false, true] {
+            let (_, refinement) = typed(&pair[0])?;
+            std::thread::scope(|s| -> Result<(), Box<dyn Error>> {
+                let refine = refines.then(|| s.spawn(|| service.refine(db, refinement)));
+                pause(100);
+                service.stop_reranks();
+                pause(200);
+                let t = Instant::now();
+                typed(&pair[1])?;
+                let ms = t.elapsed().as_secs_f64() * 1000.0;
+                let Some(refine) = refine else {
+                    idle.push(ms);
+                    return Ok(());
+                };
+                after_refine.push(ms);
+                if refine.join().map_err(|_| "refine panicked")??.is_some() {
+                    return Err("the keystroke did not stop the refine".into());
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok((idle, after_refine))
 }
 
 /// Loss Rate: the share of queries in both runs whose nDCG@10 dropped, with the drops listed.
@@ -715,7 +809,8 @@ fn answer_eval(
     args: &Args,
 ) -> Result<(), Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
-    let service = SearchService::new(embedder.clone(), Box::new(NoopReranker));
+    let service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
+        .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
     if let Some(r) = rerank {
         service.set_reranker(load_reranker(r)?);
     }

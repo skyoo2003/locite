@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-rerank"
+description = "Enables the cancel_rerank command without any pre-configured scope."
+commands.allow = ["cancel_rerank"]
+
+[[permission]]
+identifier = "deny-cancel-rerank"
+description = "Denies the cancel_rerank command without any pre-configured scope."
+commands.deny = ["cancel_rerank"]

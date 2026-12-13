@@ -29,16 +29,10 @@ pub struct BertReranker {
     pooler: Linear,
     classifier: Linear,
     tokenizer: Tokenizer,
-    top_n: usize,
 }
 
 impl BertReranker {
-    pub fn load(
-        models: &Path,
-        id: &str,
-        top_n: usize,
-        max_tokens: usize,
-    ) -> Result<Self, Box<dyn Error>> {
+    pub fn load(models: &Path, id: &str, max_tokens: usize) -> Result<Self, Box<dyn Error>> {
         let dir = models.join(id);
         let config = std::fs::read(dir.join("config.json"))?;
         let mut tokenizer =
@@ -88,7 +82,6 @@ impl BertReranker {
             pooler: linear(hidden, hidden, vb.pp("bert.pooler.dense"))?,
             classifier: linear(hidden, 1, vb.pp("classifier"))?,
             tokenizer,
-            top_n,
         })
     }
 
@@ -131,9 +124,10 @@ impl Reranker for BertReranker {
         &self,
         query: &str,
         candidates: &mut Vec<Candidate>,
+        top_n: usize,
         stop: &dyn Fn() -> bool,
     ) -> Result<(), RagError> {
-        let n = candidates.len().min(self.top_n);
+        let n = candidates.len().min(top_n);
         let mut scores = Vec::with_capacity(n);
         for c in &candidates[..n] {
             if stop() {

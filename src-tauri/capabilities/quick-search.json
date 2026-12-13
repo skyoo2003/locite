@@ -5,6 +5,7 @@
   "windows": ["quick-search"],
   "permissions": [
     "allow-search",
+    "allow-cancel-rerank",
     "allow-ask",
     "allow-cancel-ask",
     "allow-expand-context",

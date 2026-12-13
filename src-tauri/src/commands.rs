@@ -27,7 +27,7 @@ use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
 use crate::rag::compare::{self, CompareResult};
 use crate::rag::error::{ModelError, PackError, RagError};
-use crate::rag::hybrid::{self, CopyText, SearchMode, SearchResults, SearchService};
+use crate::rag::hybrid::{self, CopyText, SearchHit, SearchMode, SearchResults, SearchService};
 use crate::rag::locitepack::{self, Pack, PackItem, Passphrase};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
 use crate::rag::query_parser;
@@ -72,40 +72,91 @@ fn wait_while<T>(
 const DEFAULT_LIMIT: u32 = 10;
 const MAX_LIMIT: u32 = 50;
 
+/// The hits of search `search_id` after its deeper rerank, on `hybrid::RERANKED_EVENT`.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct RerankedEvent {
+    pub search_id: u32,
+    pub hits: Vec<SearchHit>,
+}
+
+/// Returns as soon as a typed search does. With `search_id`, the window's number for this
+/// search, a deeper rerank runs on and sends `RerankedEvent` to the same window; the next
+/// search or `cancel_rerank` stops it.
 #[tauri::command]
 pub async fn search<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
     query: String,
     limit: Option<u32>,
     utc_offset_minutes: Option<i32>,
+    search_id: Option<u32>,
 ) -> Result<SearchResults, AppError> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
     // Each search means the user is typing; the indexer yields while they do.
     let _ = app.emit(desktop::FOCUS_EVENT, true);
-    tauri::async_runtime::spawn_blocking(move || {
-        let (results, text) = run_search(&app, &query, limit, utc_offset_minutes, true)?;
-        if !text.trim().is_empty() {
-            if let Some(db) = app.try_state::<Arc<Db>>() {
-                if let Err(e) = db.increment_search_count() {
-                    tracing::warn!(error = %e, "search count not saved");
-                }
+    let task = app.clone();
+    let (results, refinement) = tauri::async_runtime::spawn_blocking(move || {
+        let Parsed {
+            service,
+            db,
+            query: parsed,
+            filter,
+        } = parse_query(&task, &query, utc_offset_minutes)?;
+        let (mut results, refinement) = match filter {
+            Some(filter) => service
+                .search_typed(&db, &parsed.text, &filter, limit)
+                .map(|(results, r)| (results, Some(r)))
+                .map_err(search_error)?,
+            None => (SearchResults::default(), None),
+        };
+        results.filters = parsed.filters;
+        if !parsed.text.trim().is_empty() {
+            if let Err(e) = db.increment_search_count() {
+                tracing::warn!(error = %e, "search count not saved");
             }
         }
-        Ok(results)
+        Ok::<_, AppError>((results, refinement))
     })
     .await
-    .map_err(|_| AppError::internal("search task failed"))?
+    .map_err(|_| AppError::internal("search task failed"))??;
+    if let (Some(search_id), Some(refinement)) = (search_id, refinement) {
+        tauri::async_runtime::spawn_blocking(move || {
+            let (Some(service), Some(db)) =
+                (app.try_state::<SearchService>(), app.try_state::<Arc<Db>>())
+            else {
+                return;
+            };
+            match service.refine(&db, refinement) {
+                Ok(Some(hits)) => {
+                    let event = RerankedEvent { search_id, hits };
+                    let _ = app.emit_to(window.label(), hybrid::RERANKED_EVENT, event);
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "deep rerank failed; keeping the shown order"),
+            }
+        });
+    }
+    Ok(results)
 }
 
-/// Hybrid search with the query's operators applied; also returns the query without them.
-/// `typed`: the user is typing, so results never wait on the reranker (`search_typed`).
-/// Blocks: waits for an embedding model that is still loading.
+/// Stops the deeper rerank of the last search. The next search would stop it too, but a keystroke
+/// comes 200 ms sooner, so the pair being scored ends before that search needs the processor.
+#[tauri::command]
+pub fn cancel_rerank<R: Runtime>(app: AppHandle<R>) {
+    if let Some(service) = app.try_state::<SearchService>() {
+        service.stop_reranks();
+    }
+}
+
+/// Hybrid search for a question, with the query's operators applied; also returns the query
+/// without them. Blocks: waits for the reranker and for an embedding model still loading.
 fn run_search<R: Runtime>(
     app: &AppHandle<R>,
     query: &str,
     limit: usize,
     utc_offset_minutes: Option<i32>,
-    typed: bool,
 ) -> Result<(SearchResults, String), AppError> {
     let Parsed {
         service,
@@ -114,9 +165,6 @@ fn run_search<R: Runtime>(
         filter,
     } = parse_query(app, query, utc_offset_minutes)?;
     let mut results = match filter {
-        Some(filter) if typed => service
-            .search_typed(&db, &parsed.text, &filter, limit)
-            .map_err(search_error)?,
         Some(filter) => service
             .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
             .map_err(search_error)?,
@@ -338,13 +386,8 @@ pub async fn ask<R: Runtime>(
             s.set_answering(true);
         }
         let r = (|| {
-            let (results, text) = run_search(
-                &app,
-                &query,
-                DEFAULT_LIMIT as usize,
-                utc_offset_minutes,
-                false,
-            )?;
+            let (results, text) =
+                run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
             let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
             let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
             let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &texts);

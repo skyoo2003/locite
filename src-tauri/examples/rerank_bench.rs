@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let id = std::env::args().nth(1).ok_or("usage: rerank_bench <id>")?;
     let models = Path::new(ROOT).join("models");
     let score: Box<Score> = if bert_reranker::IDS.contains(&id.as_str()) {
-        let r = bert_reranker::BertReranker::load(&models, &id, 30, MAX_TOKENS)?;
+        let r = bert_reranker::BertReranker::load(&models, &id, MAX_TOKENS)?;
         Box::new(move |q, p| r.score(q, p))
     } else {
         let r = CrossEncoderReranker::load(&models, &id)?;

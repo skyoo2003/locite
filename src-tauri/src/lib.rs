@@ -25,6 +25,7 @@ use tracing_subscriber::EnvFilter;
 fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
         commands::search,
+        commands::cancel_rerank,
         commands::ask,
         commands::cancel_ask,
         commands::open_source,
@@ -696,6 +697,7 @@ mod tests {
             "parse_filter",
             "suggest_filters",
             "run_palette_command",
+            "cancel_rerank",
             "plugin:dialog|open",
         ] {
             assert_acl_denied(invoke(&onboarding, cmd));
@@ -939,6 +941,69 @@ mod tests {
             .unwrap();
         // Five searches with text; the operator-only one is not counted.
         assert_eq!(count, 5);
+    }
+
+    #[test]
+    fn a_deeper_order_goes_only_to_the_window_that_typed_and_names_its_search() {
+        use rag::hybrid::{Candidate, Reranker, SearchService, RERANKED_EVENT};
+        /// Marks the top n as scored, which is all `refine` looks at.
+        struct Scores;
+        impl Reranker for Scores {
+            fn rerank(
+                &self,
+                _: &str,
+                c: &mut Vec<Candidate>,
+                n: usize,
+                _: &dyn Fn() -> bool,
+            ) -> Result<(), rag::error::RagError> {
+                c.iter_mut().take(n).for_each(|c| c.reranked = true);
+                Ok(())
+            }
+        }
+        let app = builder(mock_builder())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let (_db_dir, db) = storage::db::tests::temp_db();
+        let folder = db.upsert_folder("/f", "f").unwrap();
+        for i in 0..7 {
+            rag::hybrid::tests::add_doc(
+                &db,
+                folder,
+                &format!("{i}.txt"),
+                &["launch date"],
+                &rag::embedder::FakeEmbedder,
+            );
+        }
+        app.manage(Arc::new(db));
+        app.manage(SearchService::new(
+            Arc::new(rag::embedder::FakeEmbedder),
+            Box::new(Scores),
+        ));
+        let quick = window(&app, "quick-search");
+        let main = window(&app, "main");
+        let (tx, events) = std::sync::mpsc::channel();
+        for w in [&quick, &main] {
+            let (tx, label) = (tx.clone(), w.label().to_string());
+            w.listen(RERANKED_EVENT, move |e| {
+                let v: serde_json::Value = serde_json::from_str(e.payload()).unwrap();
+                tx.send((label.clone(), v)).unwrap();
+            });
+        }
+        let search = |body: serde_json::Value| {
+            invoke_with(&quick, "search", tauri::ipc::InvokeBody::Json(body)).unwrap();
+        };
+        // No number, no deeper pass: onboarding searches this way.
+        search(serde_json::json!({ "query": "launch" }));
+        search(serde_json::json!({ "query": "launch date", "searchId": 7 }));
+        let (label, payload) = events
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(label, "quick-search");
+        assert_eq!(payload["searchId"], 7);
+        assert_eq!(payload["hits"].as_array().unwrap().len(), 7);
+        assert!(events
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_err());
     }
 
     #[test]

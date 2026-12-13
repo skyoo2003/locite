@@ -19,8 +19,10 @@ use crate::ingest::chunker::title;
 
 /// Reranker models this build can load. ADR-040 picks the first.
 pub const RERANKERS: &[&str] = &["mmarco-mMiniLMv2-L12-H384-v1", "bge-reranker-v2-m3"];
-/// Fused candidates scored per query; the rest keep their fused order after them.
+/// Fused candidates scored before results show; the rest keep their fused order after them.
 pub const TOP_N: usize = 5;
+/// Candidates scored after the results of a typed search show (`SearchService::refine`).
+pub const DEEP_N: usize = 30;
 /// Query and passage together; the passage is cut to fit.
 pub const MAX_TOKENS: usize = 512;
 const WEIGHTS: &str = "model.safetensors";
@@ -32,7 +34,6 @@ pub struct CrossEncoderReranker {
     models_dir: PathBuf,
     weights_sha256: String,
     model: IdleSlot<XLMRobertaForSequenceClassification>,
-    top_n: usize,
 }
 
 impl CrossEncoderReranker {
@@ -78,13 +79,11 @@ impl CrossEncoderReranker {
             models_dir: models_dir.to_owned(),
             weights_sha256,
             model,
-            top_n: TOP_N,
         })
     }
 
     /// For the eval's comparisons.
-    pub fn with_limits(mut self, top_n: usize, max_tokens: usize) -> Result<Self, RagError> {
-        self.top_n = top_n;
+    pub fn with_max_tokens(mut self, max_tokens: usize) -> Result<Self, RagError> {
         truncate(&mut self.tokenizer, max_tokens)?;
         Ok(self)
     }
@@ -110,6 +109,9 @@ impl CrossEncoderReranker {
         passages: &[String],
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<f32>, RagError> {
+        if passages.is_empty() {
+            return Ok(Vec::new());
+        }
         if stop() {
             return Err(RagError::RerankStopped);
         }
@@ -137,11 +139,13 @@ impl Reranker for CrossEncoderReranker {
         &self,
         query: &str,
         candidates: &mut Vec<Candidate>,
+        top_n: usize,
         stop: &dyn Fn() -> bool,
     ) -> Result<(), RagError> {
-        let n = candidates.len().min(self.top_n);
+        let n = candidates.len().min(top_n);
         let passages: Vec<String> = candidates[..n]
             .iter()
+            .filter(|c| !c.reranked)
             .map(|c| {
                 let d = &c.detail;
                 format!(
@@ -152,7 +156,7 @@ impl Reranker for CrossEncoderReranker {
             })
             .collect();
         let scores = self.score_until(query, &passages, stop)?;
-        for (c, s) in candidates.iter_mut().zip(scores) {
+        for (c, s) in candidates.iter_mut().filter(|c| !c.reranked).zip(scores) {
             c.score = s;
             c.reranked = true;
         }
