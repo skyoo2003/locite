@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns watched folders into index jobs. One actor thread owns the debouncer and the folder map;
-//! the debouncer's handler and the IPC side only send it messages. ADR-015.
+//! Turns watched folders into index jobs. One actor thread owns the file watcher and the folder map;
+//! its event handler and the IPC side only send it messages. ADR-015.
 //!
 //! Every event path is handled by what is on disk now, not by the event kind: a file is
 //! reindexed (the pipeline skips unchanged hashes), a directory is rescanned, a missing
