@@ -20,11 +20,10 @@ Goal: make Locite look and behave like a native macOS app. The main window becom
 
 ### Viewer placement
 
-The PDF viewer opens **inside the main window**. The pack viewer opens in **its own window**.
+The PDF viewer opens **inside the main window**.
 
 - PDF viewer in main. A source is opened from a search result, an answer citation, or a compare row, and the user then goes back to that result. The library already has back/forward history, so the viewer is one more route: ⌘[ returns to the result list with the selection and scroll kept. A separate window would lose that context and leave a pile of windows behind each click. Finder's Quick Look and Mail's message view make the same choice. "Open in Default App" stays as an action for anyone who wants Preview.
-- Pack viewer in its own window, one per pack. A `.locitepack` is a document someone else made. It arrives from Finder (double-click, `PACK_EXT` file association), it is not part of the user's library, and two packs may be compared side by side. Its own window can carry its own least-privilege capability (read that one pack, no folder or settings commands), and it keeps foreign content visibly apart from the user's own documents. This is how Preview and Pages treat documents.
-- Neither viewer existed when this was written, so this session built neither and only reserved the `viewer` route in main and the `pack-<id>` window label. Both have shipped since: the pack viewer in 0.1.5 and the source viewer in 0.1.6.
+- A viewer for `.locitepack` files shipped in 0.1.5 and was removed with the format (ADR-070).
 
 ## Main window
 
@@ -104,7 +103,7 @@ General carries Software Update and Data because neither has another home in the
 
 `settings-window.json` (window `settings`): `list_folders`, `add_watched_folder`, `remove_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `folder_skips`, `folder_skipped_files`, `set_folder_index_datasets`, `retry_document`, `set_exclude_patterns`, `get_index_status`, `get_schedule`, `set_schedule`, `get_settings`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `get_appearance`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`, event listen/unlisten.
 
-`main-window.json` keeps: `search`, `open_source`, `preview_copy`, `commit_copy`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `pack_preview`, `export_locitepack`, `export_pack_markdown`, `open_locitepack`, `unlock_locitepack` (ADR-050), `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
+`main-window.json` keeps: `search`, `open_source`, `preview_copy`, `commit_copy`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `pack_preview`, `export_pack_markdown` (ADR-070), `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
 
 Main loses: `remove_watched_folder`, `set_exclude_patterns`, `set_schedule`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`. A compromised main webview can no longer turn Air-Gap off or delete the index.
 
@@ -119,7 +118,7 @@ Built in Rust with the Tauri Menu API, rebuilt when the language or the shortcut
 | Locite | About Locite (Settings › About), Settings… ⌘,, Sponsor Locite… (Settings › Sponsor), —, Services, —, Hide Locite ⌘H, Hide Others ⌥⌘H, Show All, —, Quit Locite ⌘Q | always |
 | File | Add Folder… ⌘O | always (shows main first) |
 | | Open Quick Search (accelerator shows the current global shortcut) | the shortcut is registered |
-| | Export as .locitepack… ⇧⌘E | see open decision 1 |
+| | Export as Markdown… ⇧⌘E | see open decision 1 |
 | | Close Window ⌘W | a Locite window is key |
 | Edit | Undo ⌘Z, Redo ⇧⌘Z, —, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A (predefined items, so WKWebView text fields get them) | always (the responder chain decides) |
 | | Copy Citation | main is key and a result is selected |
@@ -183,7 +182,7 @@ Air-Gap off wins because it is the one state the user must not miss. The tooltip
 |---|---|---|
 | ⌘, | Settings | menu |
 | ⌘O | Add Folder | menu |
-| ⇧⌘E | Export .locitepack | menu |
+| ⇧⌘E | Export as Markdown | menu |
 | ⌘W | Close Window | menu |
 | ⌘F | Focus the toolbar search field | menu |
 | ⌘1–⌘4 | Search, Ask, Compare, Changes | menu |

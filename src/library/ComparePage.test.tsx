@@ -4,7 +4,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
-import { PACK_EXT } from "../brand";
 import { baseFixture } from "../dev/fixtures/state";
 import { installMockIpc } from "../dev/mockIpc";
 import type { CompareRequest } from "../ipc/CompareRequest";
@@ -53,7 +52,7 @@ it("shows each contract's source in its own column (DoD)", async () => {
 	expect(screen.getByRole("region", { name: "Summary of differences" }).textContent).toContain(
 		"The notice period differs: 30, 60, 90 days.",
 	);
-	expect(screen.getByRole("button", { name: `Export .${PACK_EXT}… ⇧⌘E` })).toHaveProperty(
+	expect(screen.getByRole("button", { name: "Export… ⇧⌘E" })).toHaveProperty(
 		"disabled",
 		false,
 	);

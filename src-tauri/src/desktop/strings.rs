@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use crate::brand::{APP_NAME, PACK_EXT};
+use crate::brand::APP_NAME;
 use crate::ingest::queue::IndexProgress;
 use crate::ingest::scheduler::{Current, Reason, SchedState};
 
@@ -58,7 +58,6 @@ pub enum S {
     AddFolder,
     OpenQuickSearch,
     ExportPack,
-    OpenPack,
     CloseWindow,
     CloseWindows,
     Edit,
@@ -131,10 +130,8 @@ pub fn s(lang: Lang, key: S) -> String {
         (S::AddFolder, Ko) => "폴더 추가…",
         (S::OpenQuickSearch, En) => "Open Quick Search",
         (S::OpenQuickSearch, Ko) => "빠른 검색 열기",
-        (S::ExportPack, En) => return format!("Export as .{PACK_EXT}…"),
-        (S::ExportPack, Ko) => return format!(".{PACK_EXT}으로 내보내기…"),
-        (S::OpenPack, En) => return format!("Open .{PACK_EXT}…"),
-        (S::OpenPack, Ko) => return format!(".{PACK_EXT} 열기…"),
+        (S::ExportPack, En) => "Export as Markdown…",
+        (S::ExportPack, Ko) => "Markdown으로 내보내기…",
         (S::CloseWindow, En) => "Close Window",
         (S::CloseWindow, Ko) => "윈도우 닫기",
         (S::CloseWindows, En) => return format!("Close {APP_NAME} Windows"),

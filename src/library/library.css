@@ -320,8 +320,7 @@
 
 /* Lists on a page sit in a rounded group, like the groups in Settings. */
 .folder-failed,
-.changes-list,
-.pack-page .pack-items {
+.changes-list {
 	border: 1px solid var(--border-subtle);
 	border-radius: var(--radius-card);
 	background: var(--bg-content);
@@ -616,7 +615,7 @@
 	min-width: 0;
 }
 
-/* The pack export sheet and the pack viewer's excerpts. */
+/* The export sheet. */
 .pack-form {
 	display: flex;
 	flex-direction: column;
@@ -660,71 +659,4 @@
 	margin: var(--space-4) 0 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-
-.pack-strength {
-	display: flex;
-	align-items: center;
-	gap: var(--space-8);
-}
-
-.pack-strength .progress-bar {
-	flex: 1 1 auto;
-}
-
-.pack-strength-text {
-	min-width: 6em;
-	color: var(--fg-secondary);
-}
-
-/* The read-only pack viewer. */
-.pack-page {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-12);
-}
-
-.pack-header {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-4);
-}
-
-.pack-header h1,
-.pack-note-text {
-	margin: 0;
-}
-
-.pack-note-text {
-	white-space: pre-wrap;
-}
-
-.pack-unlock {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-8);
-	width: min(320px, 100%);
-	text-align: start;
-}
-
-.pack-unlock-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: var(--space-8);
-}
-
-.pack-page .pack-items {
-	gap: 0;
-}
-
-.pack-page .pack-item {
-	padding: var(--space-12) var(--space-16);
-}
-
-.pack-page .pack-item + .pack-item {
-	border-top: 1px solid var(--border-subtle);
-}
-
-.pack-page .pack-item-head > .btn {
-	margin-left: auto;
 }

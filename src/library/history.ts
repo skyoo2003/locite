@@ -8,7 +8,6 @@ export type Route =
 	| { kind: "ask" }
 	| { kind: "compare" }
 	| { kind: "changes" }
-	| { kind: "pack" }
 	| { kind: "folder"; id: number }
 	/** A result in the in-app viewer, with the words to mark in it. */
 	| { kind: "viewer"; chunkId: number; terms: string[] };
@@ -57,8 +56,7 @@ export function routeFromKey(key: string): Route | null {
 	return key === "search" ||
 		key === "ask" ||
 		key === "compare" ||
-		key === "changes" ||
-		key === "pack"
+		key === "changes"
 		? { kind: key }
 		: null;
 }

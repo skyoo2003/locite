@@ -64,10 +64,7 @@ const COMMANDS: &[&str] = &[
     "set_reranker",
     "import_model_file",
     "pack_preview",
-    "export_locitepack",
     "export_pack_markdown",
-    "open_locitepack",
-    "unlock_locitepack",
     "check_for_update",
     "install_update",
     "export_diagnostics",
@@ -111,7 +108,6 @@ fn brand_ts() -> Res<String> {
         ("APP_SLUG", APP_SLUG),
         ("BUNDLE_ID", BUNDLE_ID),
         ("KEYCHAIN_SERVICE", KEYCHAIN_SERVICE),
-        ("PACK_EXT", PACK_EXT),
         ("SITE_URL", SITE_URL),
     ] {
         out += &format!(

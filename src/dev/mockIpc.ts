@@ -42,7 +42,6 @@ import type { OpenMethod } from "../ipc/OpenMethod";
 import type { OpenMode } from "../ipc/OpenMode";
 import type { SourceView } from "../ipc/SourceView";
 import type { ViewerRequest } from "../ipc/ViewerRequest";
-import type { Pack } from "../ipc/Pack";
 import type { PackItem } from "../ipc/PackItem";
 import type { PackRequest } from "../ipc/PackRequest";
 import type { ScheduleSettings } from "../ipc/ScheduleSettings";
@@ -153,10 +152,7 @@ export type Commands = {
 		maskPii: boolean;
 		includeFileNames: boolean;
 	}) => PackItem[];
-	export_locitepack: (a: { request: PackRequest; passphrase: string }) => boolean;
 	export_pack_markdown: (a: { request: PackRequest }) => boolean;
-	open_locitepack: () => boolean;
-	unlock_locitepack: (a: { passphrase: string }) => Pack;
 };
 export type Command = keyof Commands;
 
@@ -213,8 +209,6 @@ export type Fixture = {
 	addResult: AddedFolder | null;
 	/** What the save panel "picks"; false is a cancelled panel. */
 	saveResult: boolean;
-	/** The pack the open panel "picks", null for a cancelled panel, and its passphrase. */
-	pack: { pack: Pack; passphrase: string } | null;
 	/** `source_view` by chunk id, and the file `read_source_bytes` returns for it. */
 	sources: Record<number, { view: SourceView; file: () => Promise<ArrayBuffer> }>;
 	/** Commands that reject with this error code; "*" for every command. */
@@ -267,13 +261,6 @@ function copyPreview(
 			add(h.snippet.split(/\s+/).join(" "), true);
 			add('"');
 		});
-	else if (source.kind === "pack")
-		source.items.forEach((it, i) => {
-			const at = it.page !== null ? `p.${it.page}` : it.section;
-			add(`${i ? "\n" : ""}[${it.cite_no}] [${it.file_label}${at ? `, ${at}` : ""}] "`);
-			add(it.snippet.split(/\s+/).join(" "), true);
-			add('"');
-		});
 	else
 		for (const s of source.sentences) {
 			if (text) add(" ");
@@ -293,7 +280,7 @@ function copyPreview(
 	return { text, matches, warn: f.settings.piiWarning };
 }
 
-/** As `rag::locitepack::items`: "Document A".. per document unless names are asked for, the
+/** As `rag::pack::items`: "Document A".. per document unless names are asked for, the
  * snippet masked with labels. The hash is a stand-in. */
 function packItems(
 	shown: Map<number, SearchHit>,
@@ -562,22 +549,6 @@ function handlers(f: Fixture): Commands {
 		set_menu_context: () => null,
 		pack_preview: ({ chunkIds, maskPii, includeFileNames }) =>
 			packItems(shown, chunkIds, maskPii, includeFileNames),
-		export_locitepack: ({ request, passphrase }) => {
-			if ([...passphrase].length < 12)
-				throw { code: "pack_passphrase_too_short", message: "mock" } satisfies AppError;
-			packItems(shown, request.chunkIds, request.maskPii, request.includeFileNames);
-			return f.saveResult;
-		},
-		// As commands.rs: a wrong passphrase keeps the file for another try.
-		open_locitepack: () => f.pack !== null,
-		unlock_locitepack: ({ passphrase }) => {
-			if ([...passphrase].length < 12)
-				throw { code: "pack_passphrase_too_short", message: "mock" } satisfies AppError;
-			if (!f.pack) throw { code: "internal", message: "mock" } satisfies AppError;
-			if (passphrase !== f.pack.passphrase)
-				throw { code: "pack_passphrase_wrong", message: "mock" } satisfies AppError;
-			return f.pack.pack;
-		},
 		export_pack_markdown: ({ request }) => {
 			packItems(shown, request.chunkIds, request.maskPii, request.includeFileNames);
 			return f.saveResult;

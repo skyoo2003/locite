@@ -4,6 +4,5 @@ export const APP_NAME = "Locite" as const;
 export const APP_SLUG = "locite" as const;
 export const BUNDLE_ID = "io.github.skyoo2003.locite" as const;
 export const KEYCHAIN_SERVICE = "io.github.skyoo2003.locite" as const;
-export const PACK_EXT = "locitepack" as const;
 export const SITE_URL = "https://skyoo2003.github.io/locite" as const;
 export const SPONSOR_URLS = ["https://github.com/sponsors/skyoo2003","https://buymeacoffee.com/skyoo2003"] as const;

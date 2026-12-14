@@ -56,7 +56,6 @@ import {
 import { IndexFooter } from "./IndexFooter";
 import { ChangesPage } from "./ChangesPage";
 import { ComparePage } from "./ComparePage";
-import { PackPage } from "./PackPage";
 import { type PackDraft, PackSheet } from "./PackSheet";
 import { PlannedPage } from "./PlannedPage";
 import { SearchPage } from "./SearchPage";
@@ -115,8 +114,6 @@ export function MainWindow() {
 	// What Compare can export, and the export sheet's draft while it is open.
 	const [comparePack, setComparePack] = useState<PackDraft | null>(null);
 	const [packDraft, setPackDraft] = useState<PackDraft | null>(null);
-	// Bumped by File › Open (a pack); the pack page shows the open panel on each change.
-	const [openPack, setOpenPack] = useState(0);
 	const [notice, setNotice] = useState<{
 		tone: "info" | "error";
 		text: string;
@@ -250,10 +247,6 @@ export function MainWindow() {
 				}
 				case "show_shortcuts":
 					setShortcutsOpen(true);
-					break;
-				case "open_pack":
-					navigate({ kind: "pack" });
-					setOpenPack((n) => n + 1);
 					break;
 				case "export_pack":
 					if (exportableRef.current) setPackDraft(exportableRef.current);
@@ -470,12 +463,6 @@ export function MainWindow() {
 						chunkId={route.chunkId}
 						terms={route.terms}
 					/>
-				)}
-				{/* Kept mounted once opened, so an unlocked pack survives back and forward until Close Pack. */}
-				{(route.kind === "pack" || openPack > 0) && (
-					<div className="pack-route" hidden={route.kind !== "pack"}>
-						<PackPage openRequest={openPack} />
-					</div>
 				)}
 				{route.kind === "folder" && (
 					<FolderPage
