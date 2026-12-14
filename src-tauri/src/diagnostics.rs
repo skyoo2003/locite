@@ -1,21 +1,95 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Local crash reports and the "Export diagnostics" zip. Nothing here sends anything. A report
+//! The daily log files, local crash reports, and the "Export diagnostics" zip. Nothing here sends anything. A report
 //! stays in the app's log folder until the user exports a zip and shares it themselves.
 
 pub mod error;
 
 use std::backtrace::Backtrace;
-use std::io::Write;
+use std::fs::File;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zip::write::SimpleFileOptions;
 
+use crate::brand;
+use crate::rag::query_parser::civil_from_days;
 use crate::storage::db::Db;
 use error::DiagnosticsError;
 
 /// Crash reports live here, inside the app's log folder.
 pub const CRASH_DIR: &str = "crashes";
+
+/// Log files kept, today's included.
+const LOG_FILES: usize = 7;
+
+/// Appends to `<slug>.<UTC date>.log` in `dir`, a new file each day.
+pub struct DailyLog {
+    dir: PathBuf,
+    /// Days since 1970-01-01 UTC.
+    day: i64,
+    file: File,
+}
+
+impl DailyLog {
+    pub fn open(dir: &Path) -> io::Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let day = today();
+        Ok(Self {
+            dir: dir.to_owned(),
+            day,
+            file: open_log(dir, day)?,
+        })
+    }
+
+    /// Moves to the file of `day`. If it does not open, that day's lines go to the previous file.
+    fn roll(&mut self, day: i64) {
+        if day != self.day {
+            self.day = day;
+            if let Ok(file) = open_log(&self.dir, day) {
+                self.file = file;
+            }
+        }
+    }
+}
+
+impl Write for DailyLog {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.roll(today());
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+fn today() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| (d.as_secs() / 86_400) as i64)
+}
+
+/// Opens the log file of `day` and deletes the oldest others over [`LOG_FILES`].
+fn open_log(dir: &Path, day: i64) -> io::Result<File> {
+    let (y, m, d) = civil_from_days(day);
+    let name = format!("{}.{y:04}-{m:02}-{d:02}.log", brand::APP_SLUG);
+    // Names sort by date.
+    let mut old: Vec<_> = std::fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with(brand::APP_SLUG) && n.ends_with(".log") && *n != name)
+        .collect();
+    old.sort();
+    for n in old.iter().rev().skip(LOG_FILES - 1) {
+        let _ = std::fs::remove_file(dir.join(n));
+    }
+    File::options()
+        .append(true)
+        .create(true)
+        .open(dir.join(name))
+}
 
 /// Writes `crash-<unix seconds>-<pid>.txt` into `dir` on every panic.
 /// The panic message is left out, because it can quote a path or document text (a failed string
@@ -52,7 +126,7 @@ fn crash_report(
 ) -> String {
     let mut r = format!(
         "{} {} crash report\nsource: {}\nos: {} {}\nthread: {}\nlocation: {}\nbacktrace:\n",
-        crate::brand::APP_NAME,
+        brand::APP_NAME,
         env!("CARGO_PKG_VERSION"),
         crate::about::SOURCE_REV,
         std::env::consts::OS,
@@ -112,7 +186,7 @@ pub fn export(dest: &Path, log_dir: &Path, state: &AppState<'_>) -> Result<(), D
 fn summary(state: &AppState<'_>) -> Result<String, DiagnosticsError> {
     let mut s = format!(
         "app: {} {}\nsource: {}\nos: {} {}\ncores: {}\nair_gap: {}\nmodels: {}\n",
-        crate::brand::APP_NAME,
+        brand::APP_NAME,
         env!("CARGO_PKG_VERSION"),
         crate::about::SOURCE_REV,
         std::env::consts::OS,
@@ -165,6 +239,51 @@ mod tests {
     }
 
     #[test]
+    fn daily_log_rolls_at_midnight_and_keeps_seven_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = || {
+            let mut names: Vec<String> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|n| n.ends_with(".log"))
+                .collect();
+            names.sort();
+            names
+        };
+        let slug = brand::APP_SLUG;
+        for d in 1..=9 {
+            std::fs::write(dir.path().join(format!("{slug}.2020-01-0{d}.log")), "old").unwrap();
+        }
+        std::fs::write(dir.path().join("notes.txt"), "not a log").unwrap();
+
+        let mut log = DailyLog::open(dir.path()).unwrap();
+        log.write_all(b"first\n").unwrap();
+        let before = logs();
+        assert_eq!(before.len(), LOG_FILES);
+        assert_eq!(before[0], format!("{slug}.2020-01-04.log"));
+        let current = dir.path().join(before.last().unwrap());
+
+        // A second launch on the same day appends and deletes nothing.
+        let mut log = DailyLog::open(dir.path()).unwrap();
+        log.write_all(b"second\n").unwrap();
+        assert_eq!(logs(), before);
+        assert_eq!(
+            std::fs::read_to_string(&current).unwrap(),
+            "first\nsecond\n"
+        );
+
+        // 2100-01-01, as if midnight passed while the app runs.
+        log.roll(47_482);
+        log.file.write_all(b"next day\n").unwrap();
+        let after = logs();
+        assert_eq!(after.len(), LOG_FILES);
+        assert_eq!(after[0], format!("{slug}.2020-01-05.log"));
+        let next = dir.path().join(format!("{slug}.2100-01-01.log"));
+        assert_eq!(std::fs::read_to_string(next).unwrap(), "next day\n");
+        assert!(dir.path().join("notes.txt").exists());
+    }
+
+    #[test]
     fn crash_report_drops_the_message_and_build_folders() {
         let loc = std::panic::Location::caller();
         let r = crash_report(Some(loc), Some("index-worker"), &Backtrace::force_capture());
@@ -188,7 +307,7 @@ mod tests {
         })
         .unwrap();
         let logs = tempfile::tempdir().unwrap();
-        let log = format!("{}.2026-11-25.log", crate::brand::APP_SLUG);
+        let log = format!("{}.2026-11-25.log", brand::APP_SLUG);
         std::fs::write(logs.path().join(&log), "app started\n").unwrap();
         std::fs::create_dir(logs.path().join(CRASH_DIR)).unwrap();
         std::fs::write(logs.path().join(CRASH_DIR).join("crash-1-2.txt"), "boom").unwrap();

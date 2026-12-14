@@ -6209,7 +6209,6 @@ Used by:
   socket2 0.6.5
   stable_deref_trait 1.2.1
   string_cache 0.11.0
-  symlink 0.1.0
   tar 0.4.46
   tempfile 3.27.0
   tendril 0.5.1
@@ -10488,7 +10487,6 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 MIT License (MIT)
 Used by:
-  tracing-appender 0.2.5
   tracing-attributes 0.1.31
   tracing-core 0.1.36
   tracing-log 0.2.0
