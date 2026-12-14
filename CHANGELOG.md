@@ -13,6 +13,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - macOS now remembers where the main and Settings windows were. After this update each opens once at its default size. A window that was full screen when you quit opens at its normal size.
 - Export… saves the cited excerpts as a Markdown file. Personal data is still masked and file names still left out by default.
 
+- For contributors: the answer eval now checks what an answer says. It reports how many key facts the answers state, how many sentences cite a passage that holds the fact, and how often Locite refuses a question that the documents don't answer. The app itself does not change.
+
 ### Removed
 
 - Encrypted `.locitepack` files. Locite no longer makes or opens them. To open one you already have, use the `age` command-line tool: `age -d evidence.locitepack | tar -xO items.json` ([format](docs/locitepack-format.md)).

@@ -100,3 +100,17 @@
 {"id":"z100","query":"税务行政处罚的听证程序","kind":"no_answer","relevant":[]}
 {"id":"z101","query":"未成年人的监护人的指定","kind":"no_answer","relevant":[]}
 {"id":"z102","query":"公司合并的公告期限","kind":"no_answer","relevant":[]}
+{"id": "z103", "query": "试用期的最长期限和网购无理由退货的期限分别是多久", "kind": "multi_doc", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "试用期不得超过六个月"}, {"file": "中华人民共和国消费者权益保护法.md", "anchor": "消费者有权自收到商品之日起七日内退货，且无需说明理由"}]}
+{"id": "z104", "query": "著作权的保护期和竞业限制的期限分别是几年", "kind": "multi_doc", "relevant": [{"file": "中华人民共和国著作权法.md", "anchor": "截止于作者死亡后第五十年的12月31日"}, {"file": "中华人民共和国劳动合同法.md", "anchor": "竞业限制期限，不得超过二年"}]}
+{"id": "z105", "query": "未订立书面劳动合同和消费欺诈分别按几倍赔付", "kind": "multi_doc", "relevant": [{"file": "中华人民共和国劳动合同法.md", "anchor": "应当向劳动者每月支付二倍的工资"}, {"file": "中华人民共和国消费者权益保护法.md", "anchor": "增加赔偿的金额为消费者购买商品的价款或者接受服务的费用的三倍"}]}
+{"id": "z106", "query": "敏感个人信息和国家核心数据分别包括哪些", "kind": "multi_doc", "relevant": [{"file": "中华人民共和国个人信息保护法.md", "anchor": "包括生物识别、宗教信仰、特定身份、医疗健康"}, {"file": "中华人民共和国数据安全法.md", "anchor": "数据属于国家核心数据，实行更加严格的管理制度"}]}
+{"id": "z107", "query": "日本和中国的著作权保护期分别是作者死后多少年", "kind": "multi_doc", "relevant": [{"file": "著作権法.md", "anchor": "著作者の死後（共同著作物にあつては、最終に死亡した著作者の死後"}, {"file": "中华人民共和国著作权法.md", "anchor": "截止于作者死亡后第五十年的12月31日"}]}
+{"id": "z108", "query": "处理未成年人个人信息和在教科书中使用作品分别需要谁的同意或许可", "kind": "multi_doc", "relevant": [{"file": "中华人民共和国个人信息保护法.md", "anchor": "应当取得未成年人的父母或者其他监护人的同意"}, {"file": "中华人民共和国著作权法.md", "anchor": "为实施义务教育和国家教育规划而编写出版教科书"}]}
+{"id": "z109", "query": "专利权的保护期截止于发明人死亡后第几年", "kind": "no_answer", "relevant": []}
+{"id": "z110", "query": "实习协议的试用期最长多久", "kind": "no_answer", "relevant": []}
+{"id": "z111", "query": "实体店购买的商品几天内可以无理由退货", "kind": "no_answer", "relevant": []}
+{"id": "z112", "query": "商标权集体管理组织的性质", "kind": "no_answer", "relevant": []}
+{"id": "z113", "query": "外观设计的合理使用情形", "kind": "no_answer", "relevant": []}
+{"id": "z114", "query": "企业信息保护负责人的任期", "kind": "no_answer", "relevant": []}
+{"id": "z115", "query": "食品欺诈的十倍赔偿最低金额", "kind": "no_answer", "relevant": []}
+{"id": "z116", "query": "退休返聘人员解除协议时的经济补偿标准", "kind": "no_answer", "relevant": []}

@@ -118,3 +118,17 @@
 {"id":"q118","query":"penalty for breaking a mobile phone contract","kind":"no_answer","relevant":[]}
 {"id":"q119","query":"Which states tax software subscriptions?","kind":"no_answer","relevant":[]}
 {"id":"q120","query":"How do I renew a patent?","kind":"no_answer","relevant":[]}
+{"id": "q121", "query": "How do the Apache License and the MPL treat patent rights when a licensee files a patent lawsuit?", "kind": "multi_doc", "relevant": [{"file": "apache-2.0.txt", "anchor": "shall terminate as of the date such litigation is filed"}, {"file": "mpl-2.0.txt", "anchor": "If You initiate litigation against any entity by asserting a patent"}]}
+{"id": "q122", "query": "How fast must the provider delete customer content after the cloud agreement ends, and what happens to confidential information when the mutual NDA ends?", "kind": "multi_doc", "relevant": [{"file": "commonpaper-cloud-service-agreement.md", "anchor": "will delete Customer Content within 60 days"}, {"file": "commonpaper-mutual-nda.md", "anchor": "destroy all Confidential Information"}]}
+{"id": "q123", "query": "What are the deadlines for reporting a security incident and for requesting a service credit?", "kind": "multi_doc", "relevant": [{"file": "commonpaper-dpa.md", "anchor": "no later than 72 hours"}, {"file": "commonpaper-sla.md", "anchor": "within 7 days of the end of the month"}]}
+{"id": "q124", "query": "Which texts must copies include under the MIT License and under the BSD 2-Clause License?", "kind": "multi_doc", "relevant": [{"file": "mit.txt", "anchor": "The above copyright notice and this permission notice shall be included"}, {"file": "bsd-2-clause.txt", "anchor": "Redistributions in binary form must reproduce the above"}]}
+{"id": "q125", "query": "How much notice comes before a new subprocessor, and how long can a balance stay unpaid before suspension?", "kind": "multi_doc", "relevant": [{"file": "commonpaper-dpa.md", "anchor": "10 business days"}, {"file": "commonpaper-cloud-service-agreement.md", "anchor": "undisputed balance on its account for more than 30 days"}]}
+{"id": "q126", "query": "Do CC0 and the Apache License give any trademark rights?", "kind": "multi_doc", "relevant": [{"file": "cc0-1.0.txt", "anchor": "No trademark or patent rights held by Affirmer are waived"}, {"file": "apache-2.0.txt", "anchor": "This License does not grant permission to use the trade"}]}
+{"id": "q127", "query": "How many hours does the customer have to report a security incident to the provider?", "kind": "no_answer", "relevant": []}
+{"id": "q128", "query": "What uptime percentage does the SLA promise?", "kind": "no_answer", "relevant": []}
+{"id": "q129", "query": "How long may the provider keep usage data after termination?", "kind": "no_answer", "relevant": []}
+{"id": "q130", "query": "What interest rate applies to overdue fees under the cloud agreement?", "kind": "no_answer", "relevant": []}
+{"id": "q131", "query": "What royalty does a GPL licensee pay to the Free Software Foundation?", "kind": "no_answer", "relevant": []}
+{"id": "q132", "query": "What is the copyright term of code released under the Mozilla Public License?", "kind": "no_answer", "relevant": []}
+{"id": "q133", "query": "What fine does an agency pay for missing the 20 percent open source requirement?", "kind": "no_answer", "relevant": []}
+{"id": "q134", "query": "What is the dollar limit on liability in the mutual NDA?", "kind": "no_answer", "relevant": []}

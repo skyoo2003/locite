@@ -100,3 +100,17 @@
 {"id":"j100","query":"株式の譲渡の制限","kind":"no_answer","relevant":[]}
 {"id":"j101","query":"マンションの管理費の滞納","kind":"no_answer","relevant":[]}
 {"id":"j102","query":"障害者の雇用率の算定","kind":"no_answer","relevant":[]}
+{"id": "j103", "query": "解雇予告の日数と消費者契約の取消権の時効期間はそれぞれどれくらいか", "kind": "multi_doc", "relevant": [{"file": "労働基準法.md", "anchor": "少くとも三十日前にその予告をしなければならない"}, {"file": "消費者契約法.md", "anchor": "追認をすることができる時から一年間"}]}
+{"id": "j104", "query": "著作権の存続期間と年次有給休暇の日数はそれぞれどれくらいか", "kind": "multi_doc", "relevant": [{"file": "著作権法.md", "anchor": "著作者の死後（共同著作物にあつては、最終に死亡した著作者の死後"}, {"file": "労働基準法.md", "anchor": "十労働日の有給休暇を与えなければならない"}]}
+{"id": "j105", "query": "個人データの漏えい時の義務と公益通報者への禁止事項は何か", "kind": "multi_doc", "relevant": [{"file": "個人情報の保護に関する法律.md", "anchor": "当該事態が生じた旨を個人情報保護委員会に報告しなければならない"}, {"file": "公益通報者保護法.md", "anchor": "公益通報をしたことを理由として、当該公益通報者に対して、解雇その他不利益な取扱いをしてはならない"}]}
+{"id": "j106", "query": "休業手当の割合と消費者の支払遅延の違約金の上限の率はそれぞれいくらか", "kind": "multi_doc", "relevant": [{"file": "労働基準法.md", "anchor": "平均賃金の百分の六十以上の手当"}, {"file": "消費者契約法.md", "anchor": "年十四・六パーセントの割合"}]}
+{"id": "j107", "query": "適格消費者団体と公益通報者の定義はそれぞれ何か", "kind": "multi_doc", "relevant": [{"file": "消費者契約法.md", "anchor": "「適格消費者団体」とは"}, {"file": "公益通報者保護法.md", "anchor": "「公益通報者」とは、公益通報をした者をいう"}]}
+{"id": "j108", "query": "日本と中国の著作権の保護期間は著作者の死後それぞれ何年か", "kind": "multi_doc", "relevant": [{"file": "著作権法.md", "anchor": "著作者の死後（共同著作物にあつては、最終に死亡した著作者の死後"}, {"file": "中华人民共和国著作权法.md", "anchor": "截止于作者死亡后第五十年的12月31日"}]}
+{"id": "j109", "query": "実用新案権の存続期間は考案者の死後何年か", "kind": "no_answer", "relevant": []}
+{"id": "j110", "query": "共有に係る特許権の持分を譲渡する条件", "kind": "no_answer", "relevant": []}
+{"id": "j111", "query": "従業員が業務で作った意匠の権利者は誰か", "kind": "no_answer", "relevant": []}
+{"id": "j112", "query": "育児休業中の手当は平均賃金の何割か", "kind": "no_answer", "relevant": []}
+{"id": "j113", "query": "労働者が退職を申し出るのは何日前までか", "kind": "no_answer", "relevant": []}
+{"id": "j114", "query": "遺産分割の取消権の時効期間", "kind": "no_answer", "relevant": []}
+{"id": "j115", "query": "法人情報の第三者提供に同意は必要か", "kind": "no_answer", "relevant": []}
+{"id": "j116", "query": "他人の商標を引用するときの条件", "kind": "no_answer", "relevant": []}

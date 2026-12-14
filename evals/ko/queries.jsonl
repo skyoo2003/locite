@@ -125,3 +125,17 @@
 {"id":"k125","query":"주주총회 결의 취소의 소","kind":"no_answer","relevant":[]}
 {"id":"k126","query":"공직선거 후보자 등록 요건","kind":"no_answer","relevant":[]}
 {"id":"k127","query":"회계감사 대상 기준","kind":"no_answer","relevant":[]}
+{"id": "k128", "query": "해고 예고 기간과 묵시적으로 갱신된 주택 임대차의 해지 효력 발생 기간은 각각 얼마인가", "kind": "multi_doc", "relevant": [{"file": "근로기준법.md", "anchor": "적어도 30일 전에 예고를 하여야 하고"}, {"file": "주택임대차보호법.md", "anchor": "통지를 받은 날부터 3개월이 지나면 그 효력이 발생한다"}]}
+{"id": "k129", "query": "연차 유급휴가 일수와 주택 임대차 최단 기간은 각각 얼마인가", "kind": "multi_doc", "relevant": [{"file": "근로기준법.md", "anchor": "15일의 유급휴가를 주어야 한다"}, {"file": "주택임대차보호법.md", "anchor": "2년 미만으로 정한 임대차는 그 기간을 2년으로 본다"}]}
+{"id": "k130", "query": "개인정보 보호법 과징금 상한과 주택 임대료 증액 상한은 각각 얼마인가", "kind": "multi_doc", "relevant": [{"file": "개인정보 보호법.md", "anchor": "전체 매출액의 100분의 3을 초과하지 아니하는 범위에서 과징금을 부과할 수 있다"}, {"file": "주택임대차보호법.md", "anchor": "약정한 차임이나 보증금의 20분의 1의 금액을 초과하지 못한다"}]}
+{"id": "k131", "query": "저작재산권 보호기간과 임금채권 소멸시효는 각각 몇 년인가", "kind": "multi_doc", "relevant": [{"file": "저작권법.md", "anchor": "저작자가 생존하는 동안과 사망한 후 70년간 존속한다"}, {"file": "근로기준법.md", "anchor": "임금채권은 3년간 행사하지 아니하면 시효로 소멸한다"}]}
+{"id": "k132", "query": "개인정보 보호위원회와 주택임대차분쟁조정위원회는 각각 어디에 두나", "kind": "multi_doc", "relevant": [{"file": "개인정보 보호법.md", "anchor": "국무총리 소속으로 개인정보 보호위원회"}, {"file": "주택임대차보호법.md", "anchor": "대한법률구조공단"}]}
+{"id": "k133", "query": "고의로 낸 손해의 면책 약관과 전자서명의 효력을 법은 각각 어떻게 정하나", "kind": "multi_doc", "relevant": [{"file": "약관의 규제에 관한 법률.md", "anchor": "고의 또는 중대한 과실로 인한 법률상의 책임을 배제하는 조항"}, {"file": "전자서명법.md", "anchor": "전자서명은 전자적 형태라는 이유만으로 서명, 서명날인 또는 기명날인으로서의 효력이 부인되지 아니한다"}]}
+{"id": "k134", "query": "특허권은 발명자가 사망한 후 몇 년간 존속하나", "kind": "no_answer", "relevant": []}
+{"id": "k135", "query": "상가 임대차의 최단 기간은 몇 년인가", "kind": "no_answer", "relevant": []}
+{"id": "k136", "query": "육아휴직은 최대 몇 개월까지 쓸 수 있나", "kind": "no_answer", "relevant": []}
+{"id": "k137", "query": "공동인증서의 유효기간은 몇 년인가", "kind": "no_answer", "relevant": []}
+{"id": "k138", "query": "개인정보 보호책임자의 임기는 몇 년인가", "kind": "no_answer", "relevant": []}
+{"id": "k139", "query": "프리랜서 계약을 해지하려면 며칠 전에 예고해야 하나", "kind": "no_answer", "relevant": []}
+{"id": "k140", "query": "상표권 침해의 법정손해배상 한도액", "kind": "no_answer", "relevant": []}
+{"id": "k141", "query": "고양이 등록 의무를 위반하면 과태료는 얼마인가", "kind": "no_answer", "relevant": []}
