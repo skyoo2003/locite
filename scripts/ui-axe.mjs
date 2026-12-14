@@ -42,8 +42,10 @@ async function axe(page) {
 		);
 		// A modal layer (sheet, alert, menu, select) hides the page from assistive tech and traps
 		// focus, so only what is still exposed is checked. Page-level rules then do not apply.
+		// Radix marks what it hides with data-aria-hidden. That is not always #page or #root: the toast
+		// region inside them stays exposed.
 		const modal = document.querySelector(
-			"#page[aria-hidden=true], #root[aria-hidden=true], [aria-modal=true], [role=alertdialog]",
+			"[data-aria-hidden=true], [aria-modal=true], [role=alertdialog]",
 		);
 		const exposed = [...document.body.children].filter(
 			(el) =>
