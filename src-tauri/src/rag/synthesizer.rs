@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use super::embedder::{IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::hybrid::SearchHit;
-use super::query_profile::QueryScript;
+use crate::ingest::chunker::title;
 use crate::security::paths::ScopedPath;
 use crate::storage::analyzer::{analyze, query_readings, query_terms, Term, STOPWORDS};
 use crate::storage::db::{ChunkId, Db};
@@ -126,25 +126,26 @@ pub enum EvidenceLevel {
 }
 
 impl EvidenceLevel {
-    /// The level of a search's results; `texts` are the hits' chunk texts, best first (see
-    /// [`sources`]).
-    pub fn of(query: &str, hits: &[SearchHit], reranked: bool, texts: &[&str]) -> Self {
-        Evidence::of(query, hits, reranked, texts).map_or(Self::None, |e| e.level())
+    /// The level of a search's results; `sources` are the hits' [`sources`], best first.
+    pub fn of(query: &str, hits: &[SearchHit], reranked: bool, sources: &[Source]) -> Self {
+        Evidence::of(query, hits, reranked, sources).map_or(Self::None, |e| e.level())
     }
 }
 
-/// Chunk texts, best first, that the matched-term ratio reads.
+/// Sources, best first, that the matched-term ratio reads.
 pub const EVIDENCE_TEXTS: usize = 3;
 // Calibrated on the en, ko, ja, and zh search evals with the default reranker: 132 answerable
 // and 19 no-answer queries (ADR-048). No answerable query falls below NONE_TOP (lowest −4.43),
-// and no no-answer query reaches Strong; j21 (logit 1.12, gap 0.32) is why the gap counts.
+// and no no-answer query reached Strong; j21 (logit 1.12, gap 0.32) is why the gap counts. Of the
+// 239 no-answer queries the sets hold now, 29 do (#220).
 const NONE_TOP: f32 = -4.5;
 const STRONG_TOP: f32 = -2.0;
 const STRONG_GAP: f32 = 0.5;
-/// Without a reranker the term ratio is the only signal. Short words of Japanese and Chinese
-/// questions ("期限", "赔偿") are in unrelated texts too, so those need more of them (ADR-066).
-const STRONG_RATIO: f32 = 0.75;
-const STRONG_RATIO_HAN: f32 = 0.85;
+/// Without a reranker the term ratio is the only signal (ADR-068).
+const STRONG_RATIO: f32 = 0.8;
+/// Characters between two query terms that still count as near each other, about a clause. On the
+/// evals, 40 to 100 give nearly the same levels (ADR-068).
+const NEAR_CHARS: usize = 60;
 
 /// The signals EvidenceGuard reads, for a search with at least one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,54 +153,72 @@ pub struct Evidence {
     /// The top hit's reranker logit and its lead over the second (infinite with one hit). None
     /// without a reranker, whose fusion scores say nothing about relevance.
     pub rerank: Option<(f32, f32)>,
-    /// Share of the query's terms found in the top `EVIDENCE_TEXTS` chunk texts, in the reading
+    /// The best [`near_share`] of the top `EVIDENCE_TEXTS` sources, in the reading
     /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).
     /// With a reranker it adds nothing to the logit on the evals, so only the no-reranker level
     /// reads it.
     pub term_ratio: f32,
-    pub script: QueryScript,
 }
 
 impl Evidence {
     /// None when there are no hits.
-    pub fn of(query: &str, hits: &[SearchHit], reranked: bool, texts: &[&str]) -> Option<Self> {
+    pub fn of(query: &str, hits: &[SearchHit], reranked: bool, sources: &[Source]) -> Option<Self> {
         let top = hits.first()?.score;
-        let found: HashSet<String> = texts
+        let readings = query_readings(query);
+        let term_ratio = sources
             .iter()
             .take(EVIDENCE_TEXTS)
-            .flat_map(|t| analyze(t))
-            .map(|t| t.text)
-            .collect();
-        let term_ratio = query_readings(query)
-            .iter()
-            .map(|terms| {
-                if terms.is_empty() {
-                    1.0
-                } else {
-                    terms.iter().filter(|t| found.contains(*t)).count() as f32 / terms.len() as f32
-                }
-            })
+            .map(|s| near_share(&readings, s))
             .fold(0.0, f32::max);
         let gap = hits.get(1).map_or(f32::INFINITY, |h| top - h.score);
         Some(Self {
             rerank: reranked.then_some((top, gap)),
             term_ratio,
-            script: QueryScript::of(query),
         })
     }
 
     pub fn level(&self) -> EvidenceLevel {
-        let strong_ratio = match self.script {
-            QueryScript::Han => STRONG_RATIO_HAN,
-            QueryScript::Latin | QueryScript::Hangul => STRONG_RATIO,
-        };
         match self.rerank {
             Some((top, _)) if top < NONE_TOP => EvidenceLevel::None,
             Some((top, gap)) if top >= STRONG_TOP && gap >= STRONG_GAP => EvidenceLevel::Strong,
-            None if self.term_ratio >= strong_ratio => EvidenceLevel::Strong,
+            None if self.term_ratio >= STRONG_RATIO => EvidenceLevel::Strong,
             _ => EvidenceLevel::Weak,
         }
     }
+}
+
+/// The share of a reading's terms that `source` has together: in its title, or in its text near
+/// another of the terms. Words of an unrelated question also occur in a text, but far apart.
+fn near_share(readings: &[Vec<String>], source: &Source) -> f32 {
+    let about: HashSet<String> = analyze(&title(&source.file_name, source.section.as_deref()))
+        .into_iter()
+        .map(|t| t.text)
+        .collect();
+    let text = analyze(&source.text);
+    let share = |terms: &Vec<String>| {
+        if terms.is_empty() {
+            return 1.0;
+        }
+        let found: Vec<&Term> = text.iter().filter(|t| terms.contains(&t.text)).collect();
+        let mut together: HashSet<&str> = terms
+            .iter()
+            .map(String::as_str)
+            .filter(|t| about.contains(*t))
+            .collect();
+        // A query of one term has no other term to be near.
+        if let ([_], Some(only)) = (&terms[..], found.first()) {
+            together.insert(&only.text);
+        }
+        for pair in found.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let between = source.text.get(a.end..b.start).unwrap_or_default();
+            if a.text != b.text && between.chars().count() <= NEAR_CHARS {
+                together.extend([a.text.as_str(), b.text.as_str()]);
+            }
+        }
+        together.len() as f32 / terms.len() as f32
+    };
+    readings.iter().map(share).fold(0.0, f32::max)
 }
 
 /// The user message: numbered sources that fit `SOURCE_TOKENS`, then the question. Returns the
@@ -1945,9 +1964,13 @@ mod tests {
         }
     }
 
+    fn evidence_sources(texts: &[&str]) -> Vec<Source> {
+        texts.iter().map(|t| source(1, t)).collect()
+    }
+
     fn level(query: &str, scores: &[f32], reranked: bool, texts: &[&str]) -> EvidenceLevel {
         let hits: Vec<SearchHit> = scores.iter().map(|&x| hit(x)).collect();
-        EvidenceLevel::of(query, &hits, reranked, texts)
+        EvidenceLevel::of(query, &hits, reranked, &evidence_sources(texts))
     }
 
     #[test]
@@ -1977,8 +2000,8 @@ mod tests {
     #[test]
     fn evidence_without_a_reranker_reads_the_share_of_query_terms_found() {
         let texts = [
-            "Payment is due within 15 days of invoice.",
-            "Termination requires notice.",
+            "Payment is due within 15 days of invoice. Termination requires notice.",
+            "Arbitration takes place in Seoul.",
         ];
         // Fusion scores never count, however high.
         let lvl = |q| level(q, &[100.0, 0.0], false, &texts);
@@ -1988,8 +2011,13 @@ mod tests {
             "stems match"
         );
         assert_eq!(
-            lvl("payment due invoice arbitration"),
+            lvl("payment due days invoice arbitration"),
             EvidenceLevel::Strong,
+            "4 of 5"
+        );
+        assert_eq!(
+            lvl("payment due invoice arbitration"),
+            EvidenceLevel::Weak,
             "3 of 4"
         );
         assert_eq!(
@@ -2012,27 +2040,64 @@ mod tests {
         // z17 and its article.
         let law = "国家建立数据分类分级保护制度，对数据实行分类分级保护。";
         assert_eq!(lvl("数据分类分级保护制度", law), EvidenceLevel::Strong);
-        // z32, which no text answers, shares four of its five words with a liability article.
-        let other = "侵权人应当按照实际损失给予赔偿；赔偿数额由人民法院确定。";
-        let q = "专利侵权的赔偿数额如何确定";
-        let e = Evidence::of(q, &[hit(1.0)], false, &[other]).unwrap();
-        assert!((0.75..0.85).contains(&e.term_ratio), "{}", e.term_ratio);
-        assert_eq!(e.level(), EvidenceLevel::Weak);
-        // The same share is enough in Korean.
-        let e = Evidence {
-            script: QueryScript::Hangul,
-            ..e
+    }
+
+    #[test]
+    fn query_words_scattered_over_passages_are_not_strong_evidence() {
+        // q54: no text answers it, and the words come from different documents.
+        let q = "What is the statute of limitations for breach of contract?";
+        let apart = [
+            "Either party may end this contract after a breach.",
+            "If a statute limits what you may do, describe the limitation.",
+        ];
+        assert_eq!(level(q, &[1.0], false, &apart), EvidenceLevel::Weak);
+    }
+
+    #[test]
+    fn query_words_far_apart_in_one_passage_are_not_strong_evidence() {
+        // j34: the statute names designs and registration in separate provisions.
+        let q = "意匠権の登録手続";
+        let near = "意匠の登録の手続は、政令で定める。";
+        assert_eq!(level(q, &[1.0], false, &[near]), EvidenceLevel::Strong);
+        let filler = "この法律の規定は、公布の日から施行する。".repeat(4);
+        let apart = format!("意匠に関する審査。{filler}著作権の登録。{filler}裁判の手続。");
+        assert_eq!(level(q, &[1.0], false, &[&apart]), EvidenceLevel::Weak);
+    }
+
+    #[test]
+    fn words_of_the_file_name_and_the_section_count_as_found() {
+        let mut s = source(1, "Each contributor grants you a patent license.");
+        let lvl = |s: &Source| {
+            let hits = [hit(1.0)];
+            EvidenceLevel::of(
+                "Apache redistribution contributor patent license",
+                &hits,
+                false,
+                std::slice::from_ref(s),
+            )
         };
-        assert_eq!(e.level(), EvidenceLevel::Strong);
+        assert_eq!(lvl(&s), EvidenceLevel::Weak, "3 of 5");
+        s.file_name = "apache-2.0.txt".into();
+        assert_eq!(lvl(&s), EvidenceLevel::Strong, "4 of 5");
+        s.file_name = "doc1.pdf".into();
+        s.section = Some("4. Redistribution".into());
+        assert_eq!(lvl(&s), EvidenceLevel::Strong, "4 of 5");
     }
 
     #[test]
     fn the_term_ratio_reads_only_the_top_texts() {
         let hits = [hit(1.0)];
-        let texts = ["a", "b", "c", "arbitration"];
-        let e = Evidence::of("arbitration", &hits, false, &texts).unwrap();
-        assert_eq!(e.term_ratio, 0.0);
-        assert_eq!(e.rerank, None);
+        let ratio = |texts: &[&str]| {
+            let e = Evidence::of("arbitration", &hits, false, &evidence_sources(texts)).unwrap();
+            assert_eq!(e.rerank, None);
+            e.term_ratio
+        };
+        assert_eq!(ratio(&["a", "b", "c", "arbitration"]), 0.0);
+        assert_eq!(
+            ratio(&["a", "b", "arbitration"]),
+            1.0,
+            "one term needs no neighbor"
+        );
     }
 
     fn checked(query: &str, sources: &[Source], reply: &str) -> Answer {

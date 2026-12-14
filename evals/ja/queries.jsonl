@@ -40,3 +40,43 @@
 {"id": "j40", "query": "会社の取締役の任期", "kind": "no_answer", "relevant": []}
 {"id": "j41", "query": "消費税の税率の変更", "kind": "no_answer", "relevant": []}
 {"id": "j42", "query": "医師の免許の取消し", "kind": "no_answer", "relevant": []}
+{"id":"j43","query":"商標登録の取消しの審判","kind":"no_answer","relevant":[]}
+{"id":"j44","query":"実用新案権の登録の要件","kind":"no_answer","relevant":[]}
+{"id":"j45","query":"育児休業の期間の延長","kind":"no_answer","relevant":[]}
+{"id":"j46","query":"雇用保険の給付の期間","kind":"no_answer","relevant":[]}
+{"id":"j47","query":"敷金の返還の時期","kind":"no_answer","relevant":[]}
+{"id":"j48","query":"最低賃金はいくらか","kind":"no_answer","relevant":[]}
+{"id":"j49","query":"退職金の計算方法","kind":"no_answer","relevant":[]}
+{"id":"j50","query":"クーリングオフの期間","kind":"no_answer","relevant":[]}
+{"id":"j51","query":"訪問販売の契約の解除","kind":"no_answer","relevant":[]}
+{"id":"j52","query":"不動産の登記の申請","kind":"no_answer","relevant":[]}
+{"id":"j53","query":"養子縁組の届出","kind":"no_answer","relevant":[]}
+{"id":"j54","query":"遺言書の保管の申請","kind":"no_answer","relevant":[]}
+{"id":"j55","query":"要介護認定の申請の手続","kind":"no_answer","relevant":[]}
+{"id":"j56","query":"旅館業の営業の許可","kind":"no_answer","relevant":[]}
+{"id":"j57","query":"特許出願の審査の請求","kind":"no_answer","relevant":[]}
+{"id":"j58","query":"破産手続の開始の申立て","kind":"no_answer","relevant":[]}
+{"id":"j59","query":"派遣労働者の派遣期間の制限","kind":"no_answer","relevant":[]}
+{"id":"j60","query":"成年後見人の選任の請求","kind":"no_answer","relevant":[]}
+{"id":"j61","query":"貸金の利息の制限","kind":"no_answer","relevant":[]}
+{"id":"j62","query":"製造物の欠陥による損害賠償の責任","kind":"no_answer","relevant":[]}
+{"id":"j63","query":"特許の無効の審判の請求","kind":"no_answer","relevant":[]}
+{"id":"j64","query":"建物の区分所有者の議決権","kind":"no_answer","relevant":[]}
+{"id":"j65","query":"自己破産の申立ての費用","kind":"no_answer","relevant":[]}
+{"id":"j66","query":"外国人の在留資格の変更の申請","kind":"no_answer","relevant":[]}
+{"id":"j67","query":"労働組合の設立の届出","kind":"no_answer","relevant":[]}
+{"id":"j68","query":"株主総会の招集の通知の期限","kind":"no_answer","relevant":[]}
+{"id":"j69","query":"土地の収用の補償金の請求","kind":"no_answer","relevant":[]}
+{"id":"j70","query":"営業秘密の侵害に対する損害賠償","kind":"no_answer","relevant":[]}
+{"id":"j71","query":"生命保険の保険金の請求の期限","kind":"no_answer","relevant":[]}
+{"id":"j72","query":"飲食店の営業の許可の申請","kind":"no_answer","relevant":[]}
+{"id":"j73","query":"自動車の登録の抹消","kind":"no_answer","relevant":[]}
+{"id":"j74","query":"贈与税の免除の限度額","kind":"no_answer","relevant":[]}
+{"id":"j75","query":"交通事故の示談金の算定","kind":"no_answer","relevant":[]}
+{"id":"j76","query":"公務員の懲戒の手続","kind":"no_answer","relevant":[]}
+{"id":"j77","query":"相続の放棄の期限","kind":"no_answer","relevant":[]}
+{"id":"j78","query":"住宅の賃料の増額の請求","kind":"no_answer","relevant":[]}
+{"id":"j79","query":"健康保険の被扶養者の認定の要件","kind":"no_answer","relevant":[]}
+{"id":"j80","query":"銀行の営業の免許の条件","kind":"no_answer","relevant":[]}
+{"id":"j81","query":"意匠権の存続期間","kind":"no_answer","relevant":[]}
+{"id":"j82","query":"古物の営業の許可の取消し","kind":"no_answer","relevant":[]}

@@ -58,3 +58,43 @@
 {"id": "q58", "query": "refund period for online purchases", "kind": "no_answer", "relevant": []}
 {"id": "q59", "query": "How many days of paid vacation do contractors receive?", "kind": "no_answer", "relevant": []}
 {"id": "q60", "query": "penalty for late tax filing", "kind": "no_answer", "relevant": []}
+{"id":"q61","query":"What is the termination fee for early cancellation of a lease?","kind":"no_answer","relevant":[]}
+{"id":"q62","query":"notice period for resigning from a job","kind":"no_answer","relevant":[]}
+{"id":"q63","query":"How do I register a copyright with the Copyright Office?","kind":"no_answer","relevant":[]}
+{"id":"q64","query":"royalty rate for patent licensing","kind":"no_answer","relevant":[]}
+{"id":"q65","query":"limitation period for copyright infringement lawsuits","kind":"no_answer","relevant":[]}
+{"id":"q66","query":"source code escrow release conditions","kind":"no_answer","relevant":[]}
+{"id":"q67","query":"disaster recovery time objective for the service","kind":"no_answer","relevant":[]}
+{"id":"q68","query":"security deposit return deadline after termination","kind":"no_answer","relevant":[]}
+{"id":"q69","query":"Which license does the Linux kernel use?","kind":"no_answer","relevant":[]}
+{"id":"q70","query":"export license application fee","kind":"no_answer","relevant":[]}
+{"id":"q71","query":"maximum file size for customer uploads","kind":"no_answer","relevant":[]}
+{"id":"q72","query":"How long does a non-compete last after the agreement ends?","kind":"no_answer","relevant":[]}
+{"id":"q73","query":"severance payment after termination without cause","kind":"no_answer","relevant":[]}
+{"id":"q74","query":"fine for violating data protection law","kind":"no_answer","relevant":[]}
+{"id":"q75","query":"renewal notice period for a commercial lease","kind":"no_answer","relevant":[]}
+{"id":"q76","query":"Which open source license is best for fonts?","kind":"no_answer","relevant":[]}
+{"id":"q77","query":"How is a patent application filed?","kind":"no_answer","relevant":[]}
+{"id":"q78","query":"interest rate on a personal loan agreement","kind":"no_answer","relevant":[]}
+{"id":"q79","query":"How long is the warranty on replacement parts?","kind":"no_answer","relevant":[]}
+{"id":"q80","query":"How many weeks of notice does a landlord have to give?","kind":"no_answer","relevant":[]}
+{"id":"q81","query":"How long does trademark protection last?","kind":"no_answer","relevant":[]}
+{"id":"q82","query":"delivery deadline for physical goods","kind":"no_answer","relevant":[]}
+{"id":"q83","query":"notice required before a rent increase","kind":"no_answer","relevant":[]}
+{"id":"q84","query":"How do I apply for a building permit?","kind":"no_answer","relevant":[]}
+{"id":"q85","query":"late fee for overdue library books","kind":"no_answer","relevant":[]}
+{"id":"q86","query":"Which court has jurisdiction over a divorce?","kind":"no_answer","relevant":[]}
+{"id":"q87","query":"employee stock option vesting period","kind":"no_answer","relevant":[]}
+{"id":"q88","query":"price of a commercial license for the software","kind":"no_answer","relevant":[]}
+{"id":"q89","query":"How long must tax records be kept?","kind":"no_answer","relevant":[]}
+{"id":"q90","query":"liability of a landlord for water damage","kind":"no_answer","relevant":[]}
+{"id":"q91","query":"encryption key rotation schedule","kind":"no_answer","relevant":[]}
+{"id":"q92","query":"working hours limit for minors","kind":"no_answer","relevant":[]}
+{"id":"q93","query":"patent term extension application","kind":"no_answer","relevant":[]}
+{"id":"q94","query":"Which agency approves new medicines?","kind":"no_answer","relevant":[]}
+{"id":"q95","query":"insurance claim filing deadline","kind":"no_answer","relevant":[]}
+{"id":"q96","query":"conditions for terminating an employment contract during probation","kind":"no_answer","relevant":[]}
+{"id":"q97","query":"license requirements for operating a drone","kind":"no_answer","relevant":[]}
+{"id":"q98","query":"number of API requests allowed per minute","kind":"no_answer","relevant":[]}
+{"id":"q99","query":"How are arbitrators appointed in a dispute?","kind":"no_answer","relevant":[]}
+{"id":"q100","query":"copyright term for anonymous works","kind":"no_answer","relevant":[]}

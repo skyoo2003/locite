@@ -127,10 +127,10 @@ pub fn compare(
             HITS_PER_DOC,
         )?;
         let sources = synthesizer::sources(db, &r.hits)?;
-        let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
         // Only the top hit: the guard's gap is calibrated between candidates from the whole
         // library, and a second strong chunk of the same document is agreement, not doubt.
-        let evidence = EvidenceLevel::of(query, &r.hits[..r.hits.len().min(1)], r.reranked, &texts);
+        let evidence =
+            EvidenceLevel::of(query, &r.hits[..r.hits.len().min(1)], r.reranked, &sources);
         let doc_info = match r.hits.first() {
             Some(h) => CompareDoc {
                 doc_id: doc,

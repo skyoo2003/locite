@@ -2589,3 +2589,59 @@ Not the cited share alone. Of the 56 zh replies lost over five seeds with the cu
 ### Revisit when
 
 - A larger or different answer model replaces Phi-4-mini.
+
+## ADR-068. Count only query words that sit together in the matched-term ratio
+
+- Date: 2026-12-14
+- Status: Accepted
+- Amends: ADR-048 and ADR-066 (the no-reranker rule)
+
+### Context
+
+Without a reranker, the evidence gate rated a question Strong when enough of its words were in the top three passages, taken together. For "What is the statute of limitations for breach of contract?" it found "statute" in the MPL and "breach" and "contract" in a cloud agreement, and the ratio was 1.0. No threshold rejects that (#216).
+
+### Decisions
+
+1. **A word counts only where it belongs to the rest of the question.** `near_share` reads one source at a time. It counts a term that is within 60 characters of a different term of the query, or that is in the source's title (`chunker::title`, the file name and the headings). A query of one term needs only that term. `Evidence` takes the best of the top three sources.
+2. **Strong needs 0.8 in every language.** The separate 0.85 for Japanese and Chinese is gone, and so is the script in `Evidence`.
+3. **The rule with a reranker is unchanged.** The new ratio does not separate its false Strong levels. #220 tracks them.
+
+### Calibration
+
+The rule and the pass condition were written down before each run on new queries. Each set of new queries has 20 no-answer queries per language, many built from words the corpora use.
+
+- **Round 1 failed.** The threshold was 0.75. The first 80 new queries went from 18 Strong to 13, but Japanese rose from 3 to 5 and Chinese from 1 to 3. The condition was that no language gets more.
+- **Round 2 passed.** Those 80 joined the calibration data, the threshold became 0.8, and 80 more queries were written. The condition was at most half as many Strong, and no language more than one above the old rule. The second part is looser than in round 1, because one query either way is chance at these counts.
+
+No-answer queries rated Strong without a reranker, old rule and new rule:
+
+| Set | Earlier queries | Round 1 queries, now calibration | Round 2 queries, held out |
+| --- | --- | --- | --- |
+| en | 2 to 0 of 19 | 10 to 1 of 20 | 9 to 0 of 20 |
+| ko | 3 to 0 of 16 | 4 to 0 of 20 | 4 to 1 of 20 |
+| ja | 1 to 0 of 22 | 3 to 1 of 20 | 2 to 1 of 20 |
+| zh | 0 to 1 of 22 | 1 to 1 of 20 | 0 to 0 of 20 |
+| All | 6 to 1 of 79 | 18 to 3 of 80 | 15 to 2 of 80 |
+
+Answerable queries rated Strong without a reranker. All of them were calibration data, so expect somewhat less on new questions:
+
+| Set | Old rule | New rule |
+| --- | --- | --- |
+| en | 32/41 | 25/41 |
+| ko | 34/51 | 33/51 |
+| ja | 10/20 | 14/20 |
+| zh | 16/20 | 17/20 |
+| All | 92/132 | 89/132 |
+
+The distance is not sensitive. On the calibration data, 40, 60, and 100 characters give 87, 89, and 90 answerable and 4, 4, and 5 no-answer queries Strong.
+
+### Rejected
+
+- **Weighting terms by how rare they are in the library.** It separates the two groups no better, and it needs a database read per question.
+- **The ratio without the title.** It rates 75 answerable queries Strong instead of 89, because a passage seldom repeats "GPL" or its own article heading.
+
+### Consequences
+
+- Seven English questions, net, now need "Summarize Anyway". They use words the passage does not, or words from several passages.
+- A question still passes when a passage has all its words but the topic: "专利侵权的赔偿数额如何确定" (patent damages) matches the copyright article at 0.8.
+- Compare uses the same rule for each column.

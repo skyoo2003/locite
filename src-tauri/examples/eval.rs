@@ -572,8 +572,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             };
             if mode == SearchMode::Hybrid {
                 let sources = synthesizer::sources(&db, &r.hits)?;
-                let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
-                let e = Evidence::of(&q.query, &r.hits, r.reranked, &texts);
+                let e = Evidence::of(&q.query, &r.hits, r.reranked, &sources);
                 let level = e.map_or(EvidenceLevel::None, |e| e.level());
                 let none = q.kind == Kind::NoAnswer;
                 *levels.entry((none, format!("{level:?}"))).or_default() += 1;
@@ -1029,8 +1028,7 @@ fn answer_eval(
         if args.neighbors {
             widen(db, &mut sources)?;
         }
-        let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
-        let evidence = EvidenceLevel::of(&q.query, &r.hits, r.reranked, &texts);
+        let evidence = EvidenceLevel::of(&q.query, &r.hits, r.reranked, &sources);
         let rec = Recorded {
             llm: &llm,
             replay: replayed
