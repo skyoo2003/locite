@@ -114,5 +114,5 @@ pub enum WatchError {
     #[error(transparent)]
     Pipeline(#[from] PipelineError),
     #[error("file watcher failed")]
-    Notify(#[source] notify_debouncer_full::notify::Error),
+    Notify(#[source] notify::Error),
 }

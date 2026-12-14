@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns watched folders into index jobs. One actor thread owns the debouncer and the folder map;
-//! the debouncer's handler and the IPC side only send it messages. ADR-015.
+//! Turns watched folders into index jobs. One actor thread owns the file watcher and the folder map;
+//! its event handler and the IPC side only send it messages. ADR-015.
 //!
 //! Every event path is handled by what is on disk now, not by the event kind: a file is
 //! reindexed (the pipeline skips unchanged hashes), a directory is rescanned, a missing
@@ -9,15 +9,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{
-    new_debouncer, DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache,
-};
+use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 
 use super::error::WatchError;
@@ -27,7 +24,11 @@ use super::scanner::{self, Listing};
 use crate::storage::db::Db;
 use crate::storage::documents::{FolderInfo, FolderStatus};
 
+/// Events are handled together once none has come for this long, so both paths of a rename are
+/// in one batch.
 pub const DEBOUNCE: Duration = Duration::from_millis(1500);
+/// A batch waits no longer than this, so a folder that never goes quiet is still indexed.
+const MAX_WAIT: Duration = Duration::from_secs(6);
 /// Mount points. A recursive watch on a volume's folder gets nothing when the volume
 /// unmounts; a watch on this directory does.
 const VOLUMES: &str = "/Volumes";
@@ -54,7 +55,7 @@ pub struct AddedFolder {
 pub const ESTIMATE_CAP: u32 = 100_000;
 
 enum Msg {
-    Events(DebounceEventResult),
+    Event(notify::Result<Event>),
     Add {
         id: i64,
         root: Arc<Path>,
@@ -75,13 +76,13 @@ impl FolderWatcher {
     pub fn start(db: Arc<Db>, queue: Arc<IndexQueue>) -> Result<Self, WatchError> {
         let (tx, rx) = channel();
         let events = tx.clone();
-        let mut debouncer = new_debouncer(DEBOUNCE, None, move |r| {
-            let _ = events.send(Msg::Events(r));
+        let mut watcher = notify::recommended_watcher(move |r| {
+            let _ = events.send(Msg::Event(r));
         })
         .map_err(WatchError::Notify)?;
         if Path::new(VOLUMES).is_dir() {
-            debouncer
-                .watch(VOLUMES, RecursiveMode::NonRecursive)
+            watcher
+                .watch(Path::new(VOLUMES), RecursiveMode::NonRecursive)
                 .map_err(WatchError::Notify)?;
         }
         let folders = db
@@ -99,7 +100,7 @@ impl FolderWatcher {
         let actor = Actor {
             db,
             queue,
-            debouncer,
+            watcher,
             folders,
         };
         let thread = std::thread::Builder::new()
@@ -147,7 +148,7 @@ struct Folder {
 struct Actor {
     db: Arc<Db>,
     queue: Arc<IndexQueue>,
-    debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    watcher: RecommendedWatcher,
     folders: HashMap<i64, Folder>,
 }
 
@@ -157,13 +158,36 @@ impl Actor {
         for id in ids {
             self.reconcile(id, true);
         }
-        while let Ok(msg) = rx.recv() {
+        let mut batch = Vec::new();
+        // When the first and the last event of `batch` came.
+        let (mut first, mut last) = (Instant::now(), Instant::now());
+        loop {
+            let wait = if batch.is_empty() {
+                Duration::MAX
+            } else {
+                (last + DEBOUNCE)
+                    .min(first + MAX_WAIT)
+                    .saturating_duration_since(Instant::now())
+            };
+            if wait.is_zero() {
+                self.on_events(&std::mem::take(&mut batch));
+                continue;
+            }
+            let msg = match rx.recv_timeout(wait) {
+                Ok(msg) => msg,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
             match msg {
-                Msg::Events(Ok(events)) => self.on_events(&events),
-                // notify errors can carry paths; log the count only.
-                Msg::Events(Err(errors)) => {
-                    tracing::warn!(errors = errors.len(), "file watcher reported errors")
+                Msg::Event(Ok(event)) => {
+                    last = Instant::now();
+                    if batch.is_empty() {
+                        first = last;
+                    }
+                    batch.push(event);
                 }
+                // A notify error can carry paths, so nothing of it is logged.
+                Msg::Event(Err(_)) => tracing::warn!("file watcher reported an error"),
                 Msg::Add { id, root } => {
                     let status = FolderStatus::Active;
                     self.folders.insert(id, Folder { root, status });
@@ -171,7 +195,7 @@ impl Actor {
                 }
                 Msg::Remove(id, done) => {
                     if let Some(f) = self.folders.remove(&id) {
-                        let _ = self.debouncer.unwatch(&f.root);
+                        let _ = self.watcher.unwatch(&f.root);
                     }
                     let _ = done.send(());
                 }
@@ -203,12 +227,8 @@ impl Actor {
         tracing::info!(folder_id = id, ?status, "folder status");
         if present {
             // A remounted volume needs a new watch; the old one may be dead.
-            let _ = self.debouncer.unwatch(&root);
-            if self
-                .debouncer
-                .watch(&root, RecursiveMode::Recursive)
-                .is_err()
-            {
+            let _ = self.watcher.unwatch(&root);
+            if self.watcher.watch(&root, RecursiveMode::Recursive).is_err() {
                 tracing::warn!(folder_id = id, "folder watch failed");
             }
             self.rescan(id);
@@ -226,7 +246,7 @@ impl Actor {
         }
     }
 
-    fn on_events(&mut self, events: &[DebouncedEvent]) {
+    fn on_events(&mut self, events: &[Event]) {
         let mut reconcile = BTreeSet::new();
         let mut rescan = BTreeSet::new();
         let mut touched: BTreeMap<i64, BTreeSet<&Path>> = BTreeMap::new();
@@ -363,7 +383,7 @@ impl Actor {
                 }
             }
         }
-        // FSEvents keeps a recent file's "created" flag, so the debouncer can report its rename
+        // FSEvents keeps a recent file's "created" flag, so a rename can be reported
         // as a create at the new path only. Drop vanished documents next to every touched path.
         for doc in &known {
             let path = root.join(doc);
@@ -503,7 +523,6 @@ mod tests {
     use crate::rag::vector_store::SearchFilter;
     use crate::storage::db::tests::temp_db;
     use crate::storage::db::DocId;
-    use std::time::Instant;
     use tokio_util::sync::CancellationToken;
 
     const TIMEOUT: Duration = Duration::from_secs(10);
@@ -772,6 +791,24 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_never_goes_quiet_is_still_indexed() {
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Notes");
+        std::fs::create_dir_all(&root).unwrap();
+        e.add(&root);
+        assert!(e.queue.wait_idle(TIMEOUT));
+
+        std::fs::write(root.join("a.txt"), "the apricot harvest").unwrap();
+        let mut n = 0;
+        wait_until("indexed while another file keeps changing", || {
+            n += 1;
+            std::fs::write(root.join("busy.tmp"), n.to_string()).unwrap();
+            e.found("apricot") == ["a.txt"]
+        });
+    }
+
+    #[test]
     fn a_new_file_the_scan_would_skip_gets_its_row_at_once() {
         use crate::ingest::parser::MAX_FILE_BYTES;
         use crate::storage::documents::SkipReason::{TooLarge, Unsupported};
@@ -832,7 +869,6 @@ mod tests {
     /// A real move brings the root's own event first, so this drives the actor by hand.
     #[test]
     fn an_event_inside_an_unavailable_folder_brings_it_back() {
-        use notify_debouncer_full::notify::{Event, EventKind};
         let e = env();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Notes");
@@ -847,7 +883,7 @@ mod tests {
         let mut actor = Actor {
             db: e.db.clone(),
             queue: e.queue.clone(),
-            debouncer: new_debouncer(DEBOUNCE, None, |_| {}).unwrap(),
+            watcher: notify::recommended_watcher(|_| {}).unwrap(),
             folders: HashMap::from([(
                 id,
                 Folder {
@@ -857,8 +893,7 @@ mod tests {
             )]),
         };
 
-        let event = Event::new(EventKind::Any).add_path(root.join("a.txt"));
-        actor.on_events(&[DebouncedEvent::new(event, Instant::now())]);
+        actor.on_events(&[Event::new(notify::EventKind::Any).add_path(root.join("a.txt"))]);
 
         assert_eq!(e.status(id), FolderStatus::Active);
         wait_until("rescanned", || e.found("apricot") == ["a.txt"]);
