@@ -3505,7 +3505,6 @@ dependencies = [
  "pulldown-cmark",
  "qrcode",
  "quick-xml",
- "rand_core 0.9.5",
  "regex",
  "reqwest",
  "ring",

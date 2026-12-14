@@ -204,6 +204,10 @@ The original ID `com.hush.app` ended with `.app`, which Tauri warns conflicts wi
 | `reqwest` 0.13 (`default-features = false`, `rustls`) | The single HTTP client. Pulls `aws-lc-rs` and `rustls-platform-verifier`. No system proxy, no redirects. | MIT OR Apache-2.0 | Only through `net::Client`, behind `AirGapGuard`. |
 | `tempfile` (dev) | Test directories | MIT OR Apache-2.0 | None |
 
+### Amendment (2026-12-14, `rand_core` removed)
+
+`DbKey::generate` fills the key with `SecRandom` from `security-framework`, which is already a direct dependency for the keychain. It calls `SecRandomCopyBytes`. `rand_core` is no longer a direct dependency. It stays in the build graph through other crates.
+
 ## ADR-004. Page cache budget, reader choice, Air-Gap command, global shortcut
 
 - Date: 2026-11-22
@@ -270,6 +274,10 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 | `quick-xml` 0.42 (no features) | Streaming XML for DOCX `document.xml`, `styles.xml`, and `core.xml` | MIT | None |
 | `zip` 9 (`default-features = false`, `deflate-flate2`) | Reads DOCX containers. No aes, bzip2, zstd, lzma, time, or chrono. Pulls `typed-path`, `constant_time_eq`, and `nix` (fs, macOS). | MIT | None |
 | `flate2` 1 (`default-features = false`, `rust_backend`) | Pins zip's deflate to the pure-Rust `miniz_oxide` backend. Already in the tree through `png`. | MIT OR Apache-2.0 | None |
+
+### Amendment (2026-12-14, `flate2` is a dev-dependency)
+
+Only `examples/shared/traps.rs` calls `flate2`. The app no longer lists it to pin zip's deflate backend, because `png` (through `tauri`) and `tauri-plugin-updater` already enable `rust_backend`. Without a backend, `flate2` stops the build with a `compile_error!`.
 
 ## ADR-007. PDF text layer with pdfium, OCR fallback
 

@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use rand_core::{OsRng, TryRngCore};
+use security_framework::random::SecRandom;
 use zeroize::Zeroizing;
 
 use super::error::StorageError;
@@ -15,8 +15,8 @@ pub struct DbKey(Zeroizing<[u8; 32]>);
 impl DbKey {
     pub fn generate() -> Result<Self, StorageError> {
         let mut key = Zeroizing::new([0u8; 32]);
-        OsRng
-            .try_fill_bytes(key.as_mut())
+        SecRandom::default()
+            .copy_bytes(key.as_mut())
             .map_err(|_| StorageError::Rng)?;
         Ok(Self(key))
     }
