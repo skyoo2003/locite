@@ -4,6 +4,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-15
+
 ### Changed
 
 - English searches put the right passage first more often, most of all without a ranking model. Locite now weighs exact words and meaning to suit the language of your query. Korean, Japanese, and Chinese searches, and searches with a quoted phrase, keep their order.
@@ -12,12 +14,17 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - Search results get more accurate about a second after you stop typing. With a ranking model installed, Locite shows results as fast as before, then compares your query with 30 passages instead of 5 and updates the order. The result you have selected stays selected, and a row you moved to stays where it is.
 - macOS now remembers where the main and Settings windows were. After this update each opens once at its default size. A window that was full screen when you quit opens at its normal size.
 - Export… saves the cited excerpts as a Markdown file. Personal data is still masked and file names still left out by default.
-
+- Compare, Changes, the source viewer, and onboarding now have the rounded look that 0.1.9 brought to the rest of the app.
+- In quick search, Tab switches to the question chat right away, even when the field is empty or no search model is installed.
 - For contributors: the answer eval now checks what an answer says. It reports how many key facts the answers state, how many sentences cite a passage that holds the fact, and how often Locite refuses a question that the documents don't answer. The app itself does not change.
 
 ### Removed
 
-- Encrypted `.locitepack` files. Locite no longer makes or opens them. To open one you already have, use the `age` command-line tool: `age -d evidence.locitepack | tar -xO items.json` ([format](docs/locitepack-format.md)).
+- Encrypted `.locitepack` files. Locite no longer makes or opens them. To open one you already have, use the `age` command-line tool: `age -d evidence.locitepack | tar -xO items.json` ([format](https://github.com/skyoo2003/locite/blob/main/docs/locitepack-format.md)).
+
+### Fixed
+
+- Sidebar text stays readable when the theme in Settings differs from the macOS appearance. Window backgrounds now follow the theme you chose.
 
 ## [0.1.9] - 2026-12-12
 
@@ -169,7 +176,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/skyoo2003/locite/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/skyoo2003/locite/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/skyoo2003/locite/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/skyoo2003/locite/compare/v0.1.6...v0.1.7
