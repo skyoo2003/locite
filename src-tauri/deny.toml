@@ -26,12 +26,14 @@ allow = [
 confidence-threshold = 0.9
 
 # Vulnerabilities fail CI. Each ignore names an unmaintained transitive crate with no maintained
-# replacement upstream; drop the entry once the parent crate moves off it.
+# replacement upstream; drop the entry once the parent crate moves off it. An ignore that matches no
+# crate fails too, so the update that removes the crate also removes its entry (ADR-056).
 [advisories]
+# cargo-deny 0.22 checks only direct dependencies by default.
+unmaintained = "all"
+unused-ignored-advisory = "deny"
 ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono, via pdfium-render only" },
   { id = "RUSTSEC-2024-0436", reason = "paste, a proc macro via candle, gemm, and tokenizers" },
-  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, via the Linux-only gtk stack of tauri" },
 ]
 
 [bans]
