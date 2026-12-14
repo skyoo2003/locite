@@ -2758,3 +2758,63 @@ ADR-050 gave cited excerpts two ways out: an encrypted `.locitepack` with a view
 
 - Someone who needs the excerpts encrypted uses another tool on the Markdown file, such as an encrypted disk image.
 - Absolute rule 9 in `CLAUDE.md` still lists a file extension among the brand strings. No extension exists now. The rule's text changes only through an approved issue.
+
+## ADR-072. Wrong source numbers: counted in the answer eval, the example number stays
+
+- Date: 2026-12-15
+- Status: Rejected (changing the example number); the eval count is accepted
+- Concerns: ADR-067 (the wrong source number in zh)
+
+### Context
+
+ADR-067 found zh answers that the guard drops only because the model cites the wrong source number. #219 asks how large this is in every language, and why the model picks `[2]`. `SYSTEM_PROMPT` gives `[2]` as its example citation, and the user message gives `[1]`.
+
+### The count
+
+The answer eval now takes each reply, replaces every citation with one source number at a time, and runs the guard again. A dropped sentence that passes with another number counts as miscited. On the zh default seed this finds the five queries that ADR-067 traced by hand: z05, z06, z09, z10, and z12.
+
+The guard compares only terms and numbers, so the count is an upper bound on sentences that another source really supports.
+
+### Measurements
+
+Settings as in ADR-067 on `main` (1d4136e). The sets have 41 answerable and 59 no-answer queries in en, 51 and 56 in ko, 20 and 62 in ja, 20 and 62 in zh. Seeds are the default and `--seed` 1–4 in zh, and 1–2 in the others. Prompts are named by the example number in the system prompt and in the user message. Values are means, with the range over seeds.
+
+- **Lost:** answerable queries with no answer, where a miscited sentence would have given one.
+- **No-answer answered:** Strong evidence and "Summarize anyway" together.
+
+| Set | Prompt | Answered | Own words / copied / listing | Lost | No-answer answered |
+| --- | --- | --- | --- | --- | --- |
+| en | `[2]`, `[1]` (current) | 18.3 [17–20] | 13.3 / 5.0 / 0 | 5.7 [5–6] | 0 [0–0] |
+| en | `[1]`, `[1]` | 24.0 [23–26] | 10.7 / 13.0 / 0.3 | 1.3 [0–3] | 1.3 [1–2] |
+| ko | `[2]`, `[1]` (current) | 30.7 [30–31] | 20.0 / 6.7 / 4.0 | 3.0 [2–4] | 8.3 [8–9] |
+| ko | `[1]`, `[1]` | 35.7 [34–37] | 18.7 / 10.0 / 7.0 | 3.7 [3–4] | 8.0 [7–10] |
+| ja | `[2]`, `[1]` (current) | 15.7 [15–16] | 11.0 / 4.7 / 0 | 0.3 [0–1] | 9.0 [9–9] |
+| ja | `[1]`, `[1]` | 15.7 [15–16] | 11.0 / 3.0 / 1.7 | 0.7 [0–1] | 10.7 [10–11] |
+| zh | `[2]`, `[1]` (current) | 8.8 [8–10] | 4.6 / 4.2 / 0 | 3.8 [2–5] | 4.4 [2–6] |
+| zh | `[1]`, `[1]` | 13.2 [11–14] | 4.0 / 9.2 / 0 | 0.4 [0–1] | 5.6 [4–7] |
+| zh | `[3]`, `[1]` | 10.2 [10–11] | 3.8 / 6.4 / 0 | 2.4 [2–3] | 4.8 [3–7] |
+| zh | `[n]`, `[n]` | 2.0 [1–4] | 1.0 / 1.0 / 0 | 1.6 [1–2] | 2.6 [2–4] |
+
+### What the numbers say
+
+- **The problem is not limited to zh.** It costs up to 5.7 of 41 answers in en, 3.8 of 20 in zh, and 3.0 of 51 in ko. ja loses almost none.
+- **The model copies the example.** With `[n]`, 49 of the 100 replies to answerable zh queries hold a literal `[n]`, which the guard does not read as a citation.
+- **Copying is not the whole cause.** With `[3]` in the system prompt, the zh replies whose first citation is `[2]` fall from 65 of 160 to 12 of 156, but only 5 cite `[3]` first and 116 cite `[1]`. With `[1]` in both, 140 of 160 cite `[1]` first. The model may then name source 1 by habit, and be right because the best hit comes first.
+
+### Why the example stays
+
+The rule was set before any run of a changed prompt finished: lost queries fall and answered rises in zh, and in no set do own-words answers or answered fall, or no-answer queries answered rise, beyond the spread between seeds. The seeds outside zh were cut from 5 to 3 before any changed prompt ran there.
+
+- **`[1]` in both fails on no-answer queries.** In en they go from 0 on every seed to 1, 1, and 2, and in ja from 9 on every seed to 10, 11, and 11. Three of the four in en are q54, where the reply says that the sources do not specify it and cites all five. The fourth, q30, asks about erasure under the GDPR and gets a clause about objecting to a subprocessor. The rule was not changed after the fact.
+- **Its gain is pasted text.** Own-words answers do not rise in any set. In zh, some of it is the gain #219 hoped for: the reply is the same text with the right number on all five seeds in z06 and z09, on three in z10, and on two in z12. z02 is a pasted clause that misses the question, as in ADR-067.
+- **`[n]` fails outright**, so it ran in zh only. `[3]` was a test of the cause, not a candidate.
+
+### Decision
+
+- The prompt stays, and the eval keeps the count.
+- The guard does not replace a number. The user would see a citation the model did not give, and the check could attach a wrong source. That needs a decision on absolute rule 7 first.
+
+### Revisit when
+
+- A larger or different answer model replaces Phi-4-mini.
+- The eval can tell a right answer from a pasted one. `[1]` in both is the first prompt to try again.
