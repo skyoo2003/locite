@@ -389,8 +389,7 @@ pub async fn ask<R: Runtime>(
             let (results, text) =
                 run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
             let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
-            let texts: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
-            let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &texts);
+            let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &sources);
             // Only quick search asks, so its snippets go to no other window.
             let _ = app.emit_to(
                 desktop::QUICK_SEARCH,

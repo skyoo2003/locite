@@ -65,3 +65,43 @@
 {"id": "k65", "query": "국민연금 최소 가입기간", "kind": "no_answer", "relevant": []}
 {"id": "k66", "query": "식품 표시 의무 위반 과태료", "kind": "no_answer", "relevant": []}
 {"id": "k67", "query": "주식회사 최저 자본금", "kind": "no_answer", "relevant": []}
+{"id":"k68","query":"상가 임대차 권리금 회수 기간","kind":"no_answer","relevant":[]}
+{"id":"k69","query":"디자인권 등록 절차","kind":"no_answer","relevant":[]}
+{"id":"k70","query":"실용신안 등록 요건","kind":"no_answer","relevant":[]}
+{"id":"k71","query":"이혼 시 재산분할 청구 기간","kind":"no_answer","relevant":[]}
+{"id":"k72","query":"육아휴직 급여 지급 기간","kind":"no_answer","relevant":[]}
+{"id":"k73","query":"건축 허가 신청 절차","kind":"no_answer","relevant":[]}
+{"id":"k74","query":"실업급여 신청 자격","kind":"no_answer","relevant":[]}
+{"id":"k75","query":"최저임금은 얼마인가","kind":"no_answer","relevant":[]}
+{"id":"k76","query":"건물 재산세 납부 기한","kind":"no_answer","relevant":[]}
+{"id":"k77","query":"부동산 중개 수수료 한도","kind":"no_answer","relevant":[]}
+{"id":"k78","query":"토지 매매 계약 취소 사유","kind":"no_answer","relevant":[]}
+{"id":"k79","query":"법인 설립 등기 절차","kind":"no_answer","relevant":[]}
+{"id":"k80","query":"온라인 쇼핑 환불 기간","kind":"no_answer","relevant":[]}
+{"id":"k81","query":"주민등록증 재발급 신청 방법","kind":"no_answer","relevant":[]}
+{"id":"k82","query":"개인회생 신청 요건","kind":"no_answer","relevant":[]}
+{"id":"k83","query":"의료사고가 나면 손해배상을 어떻게 청구하나","kind":"no_answer","relevant":[]}
+{"id":"k84","query":"대여금 채권 소멸시효 기간","kind":"no_answer","relevant":[]}
+{"id":"k85","query":"주차 위반 과태료 금액","kind":"no_answer","relevant":[]}
+{"id":"k86","query":"상표 등록 취소 심판 청구","kind":"no_answer","relevant":[]}
+{"id":"k87","query":"공무원 징계 절차","kind":"no_answer","relevant":[]}
+{"id":"k88","query":"전세 사기 피해 신고 방법","kind":"no_answer","relevant":[]}
+{"id":"k89","query":"특허권 존속기간 연장 신청","kind":"no_answer","relevant":[]}
+{"id":"k90","query":"교통사고 합의금 산정 기준","kind":"no_answer","relevant":[]}
+{"id":"k91","query":"건강보험 피부양자 자격 요건","kind":"no_answer","relevant":[]}
+{"id":"k92","query":"상속 포기 신청 기한","kind":"no_answer","relevant":[]}
+{"id":"k93","query":"회사 분할 절차와 공고","kind":"no_answer","relevant":[]}
+{"id":"k94","query":"유치원 설립 인가 기준","kind":"no_answer","relevant":[]}
+{"id":"k95","query":"군 복무 기간 단축","kind":"no_answer","relevant":[]}
+{"id":"k96","query":"증여세 면제 한도","kind":"no_answer","relevant":[]}
+{"id":"k97","query":"아파트 관리비 공개 의무","kind":"no_answer","relevant":[]}
+{"id":"k98","query":"영업비밀 침해 손해배상","kind":"no_answer","relevant":[]}
+{"id":"k99","query":"식당 영업 신고 절차","kind":"no_answer","relevant":[]}
+{"id":"k100","query":"외국인 취업 허가 조건","kind":"no_answer","relevant":[]}
+{"id":"k101","query":"자동차 등록 말소 신청","kind":"no_answer","relevant":[]}
+{"id":"k102","query":"공동주택 층간소음 기준","kind":"no_answer","relevant":[]}
+{"id":"k103","query":"산업안전 교육 의무 시간","kind":"no_answer","relevant":[]}
+{"id":"k104","query":"노동조합 설립 신고","kind":"no_answer","relevant":[]}
+{"id":"k105","query":"이사회 소집 통지 기간","kind":"no_answer","relevant":[]}
+{"id":"k106","query":"토지 수용 보상금 청구","kind":"no_answer","relevant":[]}
+{"id":"k107","query":"해외 송금 한도 신고","kind":"no_answer","relevant":[]}
