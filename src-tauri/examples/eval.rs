@@ -30,6 +30,8 @@
 //! `--neighbors` widens each answer source with the chunks before and after it in its document,
 //! to test how the model cites longer sources (ADR-060).
 //! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
+//! `--answer` scores the shown answers against the key facts in `facts.jsonl`, the file beside
+//! the queries (ADR-071). `--save-answers <out.jsonl>` writes each question's score.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -38,12 +40,15 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
+#[path = "shared/answer_score.rs"]
+mod answer_score;
 #[path = "shared/bert_reranker.rs"]
 mod bert_reranker;
 #[path = "shared/during_generation.rs"]
 mod during_generation;
 #[path = "shared/rerank_trial.rs"]
 mod rerank_trial;
+use answer_score::{Fact, Need, Outcome};
 use rerank_trial::{Trial, TrialReranker};
 
 use locite_lib::ingest::chunker::ChunkerConfig;
@@ -75,6 +80,9 @@ enum Kind {
     Clause,
     Numeric,
     Concept,
+    /// Needs two or more documents. Only `--answer` asks these, so the nDCG baselines stay
+    /// comparable.
+    MultiDoc,
     NoAnswer,
 }
 
@@ -127,6 +135,7 @@ struct Args {
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
     answer: bool,
+    save_answers: Option<PathBuf>,
     seed: Option<u32>,
     neighbors: bool,
     source_tokens: usize,
@@ -162,7 +171,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--seed <n>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -172,6 +181,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         save: None,
         baseline: None,
         answer: false,
+        save_answers: None,
         seed: None,
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
@@ -218,6 +228,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
             "--answer" => a.answer = true,
+            "--save-answers" => a.save_answers = Some(value()?.into()),
             "--seed" => a.seed = Some(value()?.parse()?),
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
@@ -229,6 +240,9 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
     }
     if a.during_generation && a.trial.is_none() {
         return Err("--during-generation requires --trial".into());
+    }
+    if a.save_answers.is_some() && !a.answer {
+        return Err("--save-answers requires --answer".into());
     }
     if a.trial.is_some() && a.typed {
         return Err("--trial cannot be combined with --typed".into());
@@ -264,6 +278,9 @@ fn load_queries(path: &Path, corpora: &[PathBuf]) -> Result<Vec<Query>, Box<dyn 
             serde_json::from_str(line).map_err(|e| format!("queries line {}: {e}", i + 1))?;
         if (q.kind == Kind::NoAnswer) != q.relevant.is_empty() {
             return Err(format!("{}: relevant must be empty iff kind is no_answer", q.id).into());
+        }
+        if q.kind == Kind::MultiDoc && q.relevant.iter().all(|r| r.file == q.relevant[0].file) {
+            return Err(format!("{}: multi_doc needs two or more files", q.id).into());
         }
         if let Some(r) = q
             .relevant
@@ -332,22 +349,28 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
     })
 }
 
+/// The chunks, by ID, of the relevant file that contain its anchor.
+fn anchored(db: &Db, rel: &Relevant) -> Result<Vec<(i64, String)>, Box<dyn Error>> {
+    let mut chunks: Vec<(i64, String)> = db.read(|c| {
+        c.prepare(
+            "SELECT c.id, c.text FROM chunks c JOIN documents d ON d.id = c.doc_id
+             WHERE d.rel_path = ?1",
+        )?
+        .query_map([&rel.file], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
+    })?;
+    let anchor = norm(&rel.anchor);
+    chunks.retain(|(_, text)| norm(text).contains(&anchor));
+    Ok(chunks)
+}
+
 /// An anchor that no chunk of its file contains (split by a chunk boundary, or changed by the
 /// parser) would score as a miss in every mode, so it is an error.
-fn check_anchors(db: &Db, queries: &[Query]) -> Result<(), Box<dyn Error>> {
+fn check_anchors(db: &Db, queries: &[&Query]) -> Result<(), Box<dyn Error>> {
     let mut bad = Vec::new();
     for q in queries {
         for rel in &q.relevant {
-            let texts: Vec<String> = db.read(|c| {
-                c.prepare(
-                    "SELECT c.text FROM chunks c JOIN documents d ON d.id = c.doc_id
-                     WHERE d.rel_path = ?1",
-                )?
-                .query_map([&rel.file], |r| r.get(0))?
-                .collect()
-            })?;
-            let anchor = norm(&rel.anchor);
-            if !texts.iter().any(|t| norm(t).contains(&anchor)) {
+            if anchored(db, rel)?.is_empty() {
                 bad.push(format!(
                     "{}: no chunk of {} contains its anchor",
                     q.id, rel.file
@@ -357,6 +380,54 @@ fn check_anchors(db: &Db, queries: &[Query]) -> Result<(), Box<dyn Error>> {
     }
     if bad.is_empty() {
         Ok(())
+    } else {
+        Err(bad.join("\n").into())
+    }
+}
+
+/// The key facts beside the queries. Every answerable question has some, each fact is in an
+/// expected chunk, and each document that a question needs holds one, so a right answer can
+/// always score in full.
+fn load_facts(
+    db: &Db,
+    path: &Path,
+    queries: &[&Query],
+) -> Result<BTreeMap<String, Vec<Fact>>, Box<dyn Error>> {
+    let facts = answer_score::parse_facts(&std::fs::read_to_string(path)?)?;
+    let mut bad = Vec::new();
+    for id in facts.keys() {
+        if !queries.iter().any(|q| q.id == *id) {
+            bad.push(format!("{id}: facts without a question"));
+        }
+    }
+    for q in queries {
+        let facts = facts.get(&q.id).map_or(&[][..], Vec::as_slice);
+        if facts.is_empty() != (q.kind == Kind::NoAnswer) {
+            bad.push(format!(
+                "{}: facts must be empty iff kind is no_answer",
+                q.id
+            ));
+        }
+        let mut found = vec![false; facts.len()];
+        for rel in &q.relevant {
+            let chunks = anchored(db, rel)?;
+            let mut here = false;
+            for (i, fact) in facts.iter().enumerate() {
+                if chunks.iter().any(|(_, text)| fact.in_text(text)) {
+                    found[i] = true;
+                    here = true;
+                }
+            }
+            if q.kind == Kind::MultiDoc && !here {
+                bad.push(format!("{}: no fact from {}", q.id, rel.file));
+            }
+        }
+        for (i, _) in found.iter().enumerate().filter(|(_, f)| !**f) {
+            bad.push(format!("{}: fact {} is in no expected chunk", q.id, i + 1));
+        }
+    }
+    if bad.is_empty() {
+        Ok(facts)
     } else {
         Err(bad.join("\n").into())
     }
@@ -388,7 +459,11 @@ fn percentile(v: &mut [f64], p: f64) -> f64 {
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args = parse_args(std::env::args().skip(1))?;
-    let queries = load_queries(&args.queries, &args.corpora)?;
+    let (multi_doc, queries): (Vec<Query>, Vec<Query>) =
+        load_queries(&args.queries, &args.corpora)?
+            .into_iter()
+            .partition(|q| q.kind == Kind::MultiDoc);
+    let asked: Vec<&Query> = queries.iter().chain(&multi_doc).collect();
     let baseline: Option<Saved> = match &args.baseline {
         Some(p) => Some(serde_json::from_str(&std::fs::read_to_string(p)?)?),
         None => None,
@@ -418,8 +493,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             &*embedder,
         )?;
         println!(
-            "indexed {} in {:.1} s: {report:?}",
-            dir.display(),
+            "indexed a corpus in {:.1} s: {report:?}",
             t.elapsed().as_secs_f64()
         );
         if report.failed > 0 {
@@ -453,7 +527,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     }
     let chunks: i64 = db.read(|c| c.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)))?;
     println!("chunks: {chunks}");
-    check_anchors(&db, &queries)?;
+    check_anchors(&db, &asked)?;
+    let facts = if args.answer {
+        load_facts(&db, &args.queries.with_file_name("facts.jsonl"), &asked)?
+    } else {
+        BTreeMap::new()
+    };
     let mut runs: Vec<Run> = MODES
         .iter()
         .map(|m| Run {
@@ -706,7 +785,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         saved.modes.insert(name, per_query);
     }
     if args.answer {
-        answer_eval(&db, &embedder, args.rerank.first(), &queries, &args)?;
+        answer_eval(&db, &embedder, args.rerank.first(), &asked, &facts, &args)?;
     }
     if let Some(p) = &args.save {
         std::fs::write(p, serde_json::to_string_pretty(&saved)? + "\n")?;
@@ -989,13 +1068,13 @@ fn miscited(
 }
 
 /// Asks the answer model every query over the app's search and prints how it did. "Cites a
-/// relevant file" is a proxy for a correct answer: the eval knows which files answer a query,
-/// not what the answer says.
+/// relevant file" says only where an answer points; [`answer_score`] reads what it says.
 fn answer_eval(
     db: &Db,
     embedder: &Arc<CandleEmbedder>,
     rerank: Option<&Rerank>,
-    queries: &[Query],
+    queries: &[&Query],
+    facts: &BTreeMap<String, Vec<Fact>>,
     args: &Args,
 ) -> Result<(), Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
@@ -1025,6 +1104,7 @@ fn answer_eval(
     let (mut raw_cited, mut raw_sentences) = (0, 0);
     let (mut wrong_number, mut wrong_number_lost, mut wrong_number_none) =
         (Vec::new(), Vec::new(), Vec::new());
+    let mut outcomes = Vec::new();
     let mut forms: BTreeMap<Form, Vec<&str>> = BTreeMap::new();
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
@@ -1110,6 +1190,25 @@ fn answer_eval(
         if !text.is_empty() {
             tok_s.push(llm.count_tokens(&text)? as f64 / total.as_secs_f64());
         }
+        let mut expected = BTreeMap::new();
+        for rel in &q.relevant {
+            expected.extend(anchored(db, rel)?);
+        }
+        let shown: Vec<(&str, Vec<&str>)> = a
+            .sentences
+            .iter()
+            .map(|s| {
+                let cited = s.citations.iter().filter_map(|id| expected.get(id));
+                (s.text.as_str(), cited.map(String::as_str).collect())
+            })
+            .collect();
+        let need = match q.kind {
+            Kind::NoAnswer => Need::NoAnswer,
+            _ if q.relevant.iter().any(|r| r.file != q.relevant[0].file) => Need::SeveralDocuments,
+            _ => Need::OneDocument,
+        };
+        let key_facts = facts.get(&q.id).map_or(&[][..], Vec::as_slice);
+        outcomes.push(Outcome::of(&q.id, need, key_facts, &shown));
         dropped += a.dropped;
         sentences += a.sentences.len();
         if q.kind == Kind::NoAnswer {
@@ -1195,6 +1294,14 @@ fn answer_eval(
          answered when asked anyway {answered_weak_none:?}"
     );
     println!("Weak evidence, asked anyway: {weak:?}");
+    println!("-- key facts --\n{}", answer_score::report(&outcomes));
+    if let Some(p) = &args.save_answers {
+        let mut rows = String::new();
+        for o in &outcomes {
+            rows += &(serde_json::to_string(o)? + "\n");
+        }
+        std::fs::write(p, rows)?;
+    }
     println!(
         "whole answer ms: p50 {:.0}  p95 {:.0}  (n={})",
         percentile(&mut total_ms, 0.5),

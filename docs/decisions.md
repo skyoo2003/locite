@@ -2759,6 +2759,67 @@ ADR-050 gave cited excerpts two ways out: an encrypted `.locitepack` with a view
 - Someone who needs the excerpts encrypted uses another tool on the Markdown file, such as an encrypted disk image.
 - Absolute rule 9 in `CLAUDE.md` still lists a file extension among the brand strings. No extension exists now. The rule's text changes only through an approved issue.
 
+## ADR-071. The answer eval checks key facts by text matching
+
+- Date: 2026-12-15
+- Status: Accepted
+- Concerns: ADR-043 and ADR-048 (false answers with a real citation), ADR-062 and ADR-067 (the answer eval)
+
+### Context
+
+`--answer` passed an answer that cites any chunk of the expected file. ADR-043 and ADR-048 describe answers with a real citation and a false claim (j21, q30, k56), and a count of citations cannot see them in an answerable question. A prompt change needs a number that moves when answers become more or less true.
+
+### Decisions
+
+1. **Key facts are short strings written by hand.** `facts.jsonl` sits beside each `queries.jsonl` and gives every answerable question one or more facts, each with the spellings that count. The eval stops before it asks the model when a fact is in no expected chunk.
+2. **A script matches them. No model judges.** The check repeats exactly, runs offline, and needs no new model or license. Numbers match whole and words match from their start.
+3. **A sentence is supported when an expected chunk that it cites holds every key fact it states.** Expected chunks contain the question's anchor. A sentence with no key fact is counted apart, because the script cannot judge it.
+4. **Refusals are scored as the user sees them.** A reply whose every sentence the guard drops is a refusal. Any answer to a no-answer question is a failure, whatever it cites.
+5. **`multi_doc` is a new query kind that only `--answer` asks.** The nDCG baselines therefore stay comparable. Six per set are new, and k49 already needed two files.
+6. **Eight near-miss no-answer questions per set.** Each changes one term of a question that the corpus answers.
+7. **The report holds IDs and counts only.** `--save-answers` writes the same per question. The line that printed the corpus path now prints none.
+8. **`scripts/fetch-models.sh --answer`** also fetches the default reranker and the answer model, so a clean checkout can run the eval.
+
+### Measurements
+
+M4, default reranker, Phi-4-mini-instruct Q4_K_M, default seed, 2026-12-15. The app code is that of `main` at 5f9af7f.
+
+**Before**, with the old questions and the old check. These replay the replies of the run below through `main`'s eval, which asks the same prompts:
+
+| Set | Answered | Cites a relevant file | No-answer refused |
+| --- | --- | --- | --- |
+| en | 18 of 41 | 18 of 18 | 79 of 79 |
+| ko | 31 of 51 | 31 of 31 | 63 of 76 |
+| ja | 17 of 20 | 17 of 17 | 73 of 82 |
+| zh | 9 of 20 | 9 of 9 | 73 of 82 |
+
+**After**, with the new questions and the new check:
+
+| Set | Key facts stated | of answered questions | Sentences whose citation holds the stated fact | of those that state one | Refusal precision | Refusal recall |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 28 of 87 (32%) | 28 of 36 (78%) | 15 of 27 (56%) | 15 of 20 (75%) | 86 of 113 (76%) | 86 of 87 (99%) |
+| ko | 37 of 110 (34%) | 37 of 70 (53%) | 23 of 81 (28%) | 23 of 28 (82%) | 70 of 92 (76%) | 70 of 84 (83%) |
+| ja | 15 of 44 (34%) | 15 of 37 (41%) | 11 of 26 (42%) | 11 of 13 (85%) | 77 of 82 (94%) | 77 of 90 (86%) |
+| zh | 11 of 52 (21%) | 11 of 17 (65%) | 6 of 10 (60%) | 6 of 7 (86%) | 79 of 95 (83%) | 79 of 90 (88%) |
+
+- The old check passed every answer in every set. The new one finds 26 answers that state no key fact and 13 sentences whose fact is not in an expected chunk they cite.
+- Those 13 were checked by printing the cited chunks. In 7 the chunk does not hold the fact at all. In 6 another passage holds the same words, such as a two-year term from a different clause.
+- The near-miss questions are harder in ja (4 of 8 answered) than in zh (2), ko (1), and en (1).
+
+**j21, q30, and k56.** The app refuses all three in this run, so they pass. The failure they stand for is still live: z44 answers the term of a patent with the copyright term, j21's mistake in Chinese. To test the metric, a false cited answer to each was written by hand and replayed through the guard. All three count as failures when shown. The guard now drops the sentence that ADR-043 quotes for j21, because the cited article does not contain the word for patent right, so its replay leaves that word out.
+
+### Rejected
+
+- **A model as the judge.** A local one is as unreliable as the answers it would judge, a remote one breaks the offline rule, and either makes a run hard to repeat.
+- **Failing a sentence that states no key fact.** Many such sentences are true. They lower the share instead.
+
+### Consequences
+
+- The script does not understand a sentence. q125 gives the period of one document as the answer about another and counts as supported. Only its missing key fact shows the mistake.
+- A spelling that `facts.jsonl` lacks counts as a miss. Read the replies of the failed questions before you act on them.
+- This is one seed. ADR-060 saw large swings between prompts, so a prompt change is compared over several.
+- A new answerable question needs its facts in the same change.
+
 ## ADR-072. Wrong source numbers: counted in the answer eval, the example number stays
 
 - Date: 2026-12-15

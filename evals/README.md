@@ -30,6 +30,64 @@ The ja and zh queries were written while reading the statutes, so they share mor
 
 `--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. `--seed <n>` samples the answers from another seed. It also prints the share of reply sentences that carry a citation, before the guard: absolute rule 7 drops every other sentence, so a prompt that lowers this share loses answers. It splits the answered queries into own words, copied (every sentence shown is word for word in a source it cites, or one echoes a `<source>` tag), and source listings, because a prompt can raise answered by pasting sources (ADR-067). It also counts the dropped sentences that would pass if they cited one other source, and lists the answerable queries left with no answer that way, because the model often cites the wrong number (ADR-072). The guard compares only terms and numbers, so that count is an upper bound. A copied clause can still be the right answer, so read the replies before judging a change. `EVAL_REPLIES=<file>` saves the raw replies, or replays them through the guard and the counts without the model when the file exists. `--neighbors` widens each answer source with the chunks before and after it in its document, the wider sources of ADR-060. A run repeats exactly, so one run is one sample: compare a change over several seeds (ADR-060). `--source-tokens <n>` trims the sources to `n` tokens instead of the app's budget (ADR-062). Each answer takes about 9 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
 
+### Is the answer true?
+
+Citing the right file says nothing about what the sentence claims. `--answer` therefore also checks each shown answer against the key facts in `facts.jsonl`, the file beside `queries.jsonl` (ADR-071). The check matches text. No model judges an answer.
+
+From a clean checkout, these fetch what the eval needs. Everything after them runs offline:
+
+```sh
+bash scripts/fetch-pdfium.sh            # the build links it
+bash scripts/fetch-models.sh --answer   # embedding models, default reranker, answer model
+cd src-tauri
+caffeinate -i cargo run --release --example eval -- --model bge-small-en-v1.5 \
+  --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --answer \
+  --save-answers ../evals/baselines/en-answers.jsonl ../evals/queries.jsonl ../evals/corpus
+```
+
+For the other languages, use the model, queries, and corpora of their commands above. Run at most two answer evals at once on a 16 GB Mac.
+
+The `-- key facts --` block reports, for one language:
+
+| Metric | Meaning |
+| --- | --- |
+| Key facts stated | Key facts that the shown answer states, of all key facts of the answerable questions. A refused question states none. The second number counts answered questions only. |
+| Sentences whose citation holds the stated fact | Shown sentences that state a key fact and cite an expected chunk that contains it. A sentence that states several needs all of them in the expected chunks it cites. An expected chunk is one that contains the question's anchor. |
+| Refusal precision | Refused questions that no document answers, of all refused questions. |
+| Refusal recall | Refused questions that no document answers, of all such questions. |
+| Needs several documents | The answer metrics over the questions whose `relevant` names two or more files. |
+
+A refusal is any reply that shows no sentence: the evidence gate stopped it, the model said NOT_FOUND, or the citation guard dropped every sentence. Weak evidence is asked anyway, as above. The `failed` lines list the questions behind each number by ID.
+
+Know these limits before you act on a number:
+
+- A true sentence that states no key fact counts against the sentence share. So does a fact in a spelling that `facts.jsonl` does not list.
+- The script does not understand a sentence. One that states a key fact and gets something else wrong passes. So does one that gives a fact as the answer to the wrong half of a question, such as the period of one document for the other. The share of key facts stated shows the half that is missing.
+- A flagged sentence may still cite a passage with the same words. Only a passage that answers the question counts: "two years" from another clause does not support the answer.
+- Precision depends on how many no-answer questions a set has. Compare it only between runs of the same set.
+
+The block and `--save-answers` hold IDs and counts, with no query, reply, or file name, so you can paste them into an issue. `EVAL_ANSWERS=1` and `EVAL_REPLIES` do print or save replies.
+
+Baseline on `main` at 5f9af7f, measured on 2026-12-15 (M4, default seed, the commands above). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
+
+| Set | Answered | Key facts stated | of answered questions | Sentences whose citation holds the stated fact | Refusal precision | Refusal recall |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 20 of 47 | 28 of 87 (32%) | 28 of 36 (78%) | 15 of 27 (56%) | 86 of 113 (76%) | 86 of 87 (99%) |
+| ko | 35 of 57 | 37 of 110 (34%) | 37 of 70 (53%) | 23 of 81 (28%) | 70 of 92 (76%) | 70 of 84 (83%) |
+| ja | 21 of 26 | 15 of 44 (34%) | 15 of 37 (41%) | 11 of 26 (42%) | 77 of 82 (94%) | 77 of 90 (86%) |
+| zh | 10 of 26 | 11 of 52 (21%) | 11 of 17 (65%) | 6 of 10 (60%) | 79 of 95 (83%) | 79 of 90 (88%) |
+
+Questions that need several documents, also counted above:
+
+| Set | Answered | Key facts stated | Sentences whose citation holds the stated fact |
+| --- | --- | --- | --- |
+| en | 2 of 6 | 3 of 12 | 4 of 4 |
+| ko | 5 of 7 | 3 of 14 | 2 of 12 |
+| ja | 4 of 6 | 1 of 12 | 1 of 6 |
+| zh | 1 of 6 | 0 of 12 | 0 of 1 |
+
+This is one seed. Compare a change over several.
+
 ## Reranker device trials (ADR-064)
 
 On Apple Silicon, follow the build setup in [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -120,10 +178,22 @@ during the timed searches. No generated text is printed.
 One JSON object per line:
 
 ```json
-{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
+{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
 ```
 
 A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066, ADR-068, ADR-069). Add fresh ones before you change the evidence gate, and fix the rule before you run them. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
+
+A `multi_doc` query needs two or more documents, and `relevant` names each of them. Only `--answer` asks these, so adding one does not move the nDCG baselines.
+
+## facts.jsonl
+
+One JSON object per answerable query, written by hand from the corpus:
+
+```json
+{"id":"q39","facts":[["three years","3 years"],["spare parts","customer support"]]}
+```
+
+Each entry of `facts` is one fact, given as the spellings that count for it. Case and line breaks do not matter, and neither do spaces next to Korean, Japanese, or Chinese characters. "7 days" does not match "17 days". Choose words that the question does not contain, so that an answer that repeats the question states nothing. `--answer` fails before it asks the model when an answerable query has no facts, when a fact is in no expected chunk, or when a `multi_doc` query has no fact from one of its documents.
 
 ## Corpus sources
 
