@@ -2,7 +2,7 @@
 // Every screen × state the harness can show. A state is the backend fixture plus the user steps
 // that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
 import { DOCUMENTS } from "./fixtures/documents";
-import { llm, models, PACK_PASSPHRASE } from "./fixtures/state";
+import { llm, models } from "./fixtures/state";
 import { CONTRACT_VIEWS, contractFile, NOTES_VIEW } from "./fixtures/viewer";
 import type { SourceView } from "../ipc/SourceView";
 
@@ -872,40 +872,6 @@ export const SCENARIOS: Scenario[] = [
 		"Compare: one of the three marked documents says nothing on the question",
 		[101, 102, 104],
 	),
-	menu(
-		"pack-empty",
-		"Pack viewer before a pack is opened",
-		{ kind: "navigate", section: "pack" },
-		".pack-page .empty-state",
-	),
-	menu(
-		"pack-locked",
-		"File › Open picked a pack: its passphrase",
-		{ kind: "open_pack" },
-		".pack-unlock input",
-	),
-	{
-		...menu("pack-wrong", "A wrong passphrase, ready for another try", {
-			kind: "open_pack",
-		}),
-		steps: [
-			{ wait: ".pack-unlock input" },
-			{ fill: ".pack-unlock input", text: "not the passphrase" },
-			{ click: ".pack-unlock button[type=submit]" },
-			{ wait: ".pack-unlock [role=alert]" },
-		],
-	},
-	{
-		...menu("pack-open", "An unlocked pack: title, note, read-only banner, three excerpts", {
-			kind: "open_pack",
-		}),
-		steps: [
-			{ wait: ".pack-unlock input" },
-			{ fill: ".pack-unlock input", text: PACK_PASSPHRASE },
-			{ click: ".pack-unlock button[type=submit]" },
-			{ wait: ".pack-items" },
-		],
-	},
 	menu(
 		"changes",
 		"Changes: the past week, with a deleted and a renamed file",

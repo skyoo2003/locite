@@ -2,7 +2,7 @@
 //! IPC entry points. Order inside each command: service call, then AppError mapping.
 //! Which window may call which command is decided by `capabilities/*.json` (Tauri ACL).
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,8 +28,8 @@ use crate::net;
 use crate::rag::compare::{self, CompareResult};
 use crate::rag::error::{ModelError, PackError, RagError};
 use crate::rag::hybrid::{self, CopyText, SearchHit, SearchMode, SearchResults, SearchService};
-use crate::rag::locitepack::{self, Pack, PackItem, Passphrase};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
+use crate::rag::pack::{self, Pack, PackItem};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::related::{self, RelatedDoc};
@@ -629,8 +629,6 @@ pub enum CopySource {
         #[cfg_attr(test, ts(type = "number[]"))]
         chunk_ids: Vec<i64>,
     },
-    /// Items of an opened pack, from the read-only viewer (Rust keeps no unlocked pack).
-    Pack { items: Vec<PackItem> },
 }
 
 /// One PII finding, as UTF-16 `[start, end)` in the preview's text.
@@ -706,7 +704,6 @@ fn copy_text(db: &Db, source: &CopySource) -> Result<CopyText, AppError> {
                 .ok_or_else(source_not_found)?;
             Ok(hybrid::numbered_citations(&shown))
         }
-        CopySource::Pack { items } => Ok(hybrid::pack_citations(items)),
     }
 }
 
@@ -1774,98 +1771,6 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), AppErro
     app.restart()
 }
 
-/// The pack file picked by `open_locitepack`, still encrypted, until it is unlocked.
-#[derive(Default)]
-pub struct OpenedPack(Mutex<Option<Vec<u8>>>);
-
-fn pack_unreadable() -> AppError {
-    AppError {
-        code: ErrorCode::PackCorrupt,
-        message: "pack could not be read".into(),
-    }
-}
-
-/// Reads a picked pack through `ScopedPath` with its folder as the root, as model import does,
-/// so a picked symlink cannot read a file elsewhere. Refuses more than `MAX_PACK_BYTES`.
-fn read_pack_file(picked: &Path) -> Result<Vec<u8>, AppError> {
-    let (Some(parent), Some(name)) = (picked.parent(), picked.file_name()) else {
-        return Err(pack_unreadable());
-    };
-    let path = ScopedPath::new(parent, Path::new(name)).map_err(|_| pack_unreadable())?;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path.as_path())
-        .and_then(|f| {
-            f.take(locitepack::MAX_PACK_BYTES + 1)
-                .read_to_end(&mut bytes)
-        })
-        .map_err(|_| pack_unreadable())?;
-    if bytes.len() as u64 > locitepack::MAX_PACK_BYTES {
-        return Err(pack_error(PackError::TooLarge));
-    }
-    Ok(bytes)
-}
-
-/// Opens the file panel in Rust and holds the picked pack's bytes, still encrypted. Nothing is
-/// decrypted, indexed, or stored. False when cancelled.
-#[tauri::command]
-pub async fn open_locitepack<R: Runtime>(app: AppHandle<R>) -> Result<bool, AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(picked) = app
-            .dialog()
-            .file()
-            .add_filter(brand::APP_NAME, &[brand::PACK_EXT])
-            .blocking_pick_file()
-        else {
-            return Ok(false);
-        };
-        let path = picked.into_path().map_err(|_| pack_unreadable())?;
-        let bytes = read_pack_file(&path)?;
-        let opened = app
-            .try_state::<OpenedPack>()
-            .ok_or_else(|| AppError::internal("app is not ready"))?;
-        *opened.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
-        Ok(true)
-    })
-    .await
-    .map_err(|_| AppError::internal("pack open task failed"))?
-}
-
-/// Decrypts the held pack in memory. A wrong passphrase keeps it for another try; anything else
-/// drops it.
-fn unlock(opened: &OpenedPack, passphrase: &Passphrase) -> Result<Pack, AppError> {
-    let mut held = opened.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let bytes = held
-        .as_deref()
-        .ok_or_else(|| AppError::internal("no pack is open"))?;
-    match locitepack::open(bytes, passphrase) {
-        Err(PackError::WrongPassphrase) => Err(pack_error(PackError::WrongPassphrase)),
-        r => {
-            *held = None;
-            let pack = r.map_err(pack_error)?;
-            // Counts only (rule 5).
-            tracing::info!(items = pack.items.len(), "pack opened");
-            Ok(pack)
-        }
-    }
-}
-
-/// The pack `open_locitepack` holds, decrypted for the read-only viewer. Nothing is written.
-#[tauri::command]
-pub async fn unlock_locitepack<R: Runtime>(
-    app: AppHandle<R>,
-    passphrase: String,
-) -> Result<Pack, AppError> {
-    let passphrase = Passphrase::new(passphrase).map_err(pack_error)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let opened = app
-            .try_state::<OpenedPack>()
-            .ok_or_else(|| AppError::internal("app is not ready"))?;
-        unlock(&opened, &passphrase)
-    })
-    .await
-    .map_err(|_| AppError::internal("pack unlock task failed"))?
-}
-
 /// Shows the settings window at `pane`.
 #[tauri::command]
 pub fn open_settings<R: Runtime>(app: AppHandle<R>, pane: desktop::SettingsPane) {
@@ -1896,11 +1801,7 @@ const MAX_PACK_NOTE_CHARS: usize = 2000;
 
 fn pack_error(e: PackError) -> AppError {
     let code = match e {
-        PackError::PassphraseTooShort => ErrorCode::PackPassphraseTooShort,
-        PackError::WrongPassphrase => ErrorCode::PackPassphraseWrong,
-        PackError::Corrupt => ErrorCode::PackCorrupt,
-        PackError::UnsupportedVersion(_) => ErrorCode::PackVersionUnsupported,
-        PackError::TooLarge | PackError::TooManyItems => ErrorCode::PackTooLarge,
+        PackError::TooManyItems => ErrorCode::PackRequestInvalid,
         PackError::Pii => ErrorCode::Internal,
     };
     AppError {
@@ -1911,7 +1812,7 @@ fn pack_error(e: PackError) -> AppError {
 
 /// 1 to `MAX_ITEMS` chunks; checked before anything is read.
 fn check_pack_ids(chunk_ids: &[i64]) -> Result<(), AppError> {
-    if (1..=locitepack::MAX_ITEMS).contains(&chunk_ids.len()) {
+    if (1..=pack::MAX_ITEMS).contains(&chunk_ids.len()) {
         Ok(())
     } else {
         Err(AppError {
@@ -1952,7 +1853,7 @@ fn pack_items(
         .map(|id| details.get(id))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(source_not_found)?;
-    locitepack::items(&shown, mask_pii, include_file_names).map_err(pack_error)
+    pack::items(&shown, mask_pii, include_file_names).map_err(pack_error)
 }
 
 /// The items a pack of `chunk_ids` would hold, for the export sheet's preview.
@@ -1973,75 +1874,44 @@ pub async fn pack_preview<R: Runtime>(
     .map_err(|_| AppError::internal("pack preview task failed"))?
 }
 
-/// Builds the pack, asks where to save it (the panel opens in Rust, so the webview never sees
-/// the path), and writes `render`'s bytes straight to the picked file. False when cancelled.
-fn save_pack<R: Runtime>(
-    app: &AppHandle<R>,
-    request: &PackRequest,
-    ext: &str,
-    render: impl FnOnce(&Pack) -> Result<Vec<u8>, AppError>,
-) -> Result<bool, AppError> {
-    check_pack_request(request)?;
-    let db = app
-        .try_state::<Arc<Db>>()
-        .ok_or_else(|| AppError::internal("storage is not open"))?;
-    let items = pack_items(
-        &db,
-        &request.chunk_ids,
-        request.mask_pii,
-        request.include_file_names,
-    )?;
-    let pack = Pack::new(
-        request.title.clone(),
-        request.note.clone(),
-        items,
-        unix_now(),
-    );
-    let Some(picked) = app
-        .dialog()
-        .file()
-        .set_file_name(format!("{}.{ext}", brand::APP_SLUG))
-        .add_filter(brand::APP_NAME, &[ext])
-        .blocking_save_file()
-    else {
-        return Ok(false);
-    };
-    let failed = || AppError::internal("pack could not be saved");
-    let dest = picked.into_path().map_err(|_| failed())?;
-    std::fs::write(dest, render(&pack)?).map_err(|_| failed())?;
-    // Counts only (rule 5).
-    tracing::info!(items = pack.items.len(), "pack exported");
-    Ok(true)
-}
-
-/// Saves the cited chunks as an encrypted pack (ADR-050). False when the save panel was
-/// cancelled.
-#[tauri::command]
-pub async fn export_locitepack<R: Runtime>(
-    app: AppHandle<R>,
-    request: PackRequest,
-    passphrase: String,
-) -> Result<bool, AppError> {
-    let passphrase = Passphrase::new(passphrase).map_err(pack_error)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        save_pack(&app, &request, brand::PACK_EXT, |pack| {
-            locitepack::seal(pack, &passphrase).map_err(pack_error)
-        })
-    })
-    .await
-    .map_err(|_| AppError::internal("pack export task failed"))?
-}
-
-/// Saves the same items as unencrypted Markdown. False when the save panel was cancelled.
+/// Saves the cited chunks as unencrypted Markdown (ADR-070). The save panel opens in Rust, so the
+/// webview never sees the path, and the bytes go straight to the picked file. False when cancelled.
 #[tauri::command]
 pub async fn export_pack_markdown<R: Runtime>(
     app: AppHandle<R>,
     request: PackRequest,
 ) -> Result<bool, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        save_pack(&app, &request, "md", |pack| {
-            Ok(locitepack::to_markdown(pack).into_bytes())
-        })
+        check_pack_request(&request)?;
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        let pack = Pack {
+            items: pack_items(
+                &db,
+                &request.chunk_ids,
+                request.mask_pii,
+                request.include_file_names,
+            )?,
+            title: request.title,
+            note: request.note,
+            created_at: unix_now(),
+        };
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_file_name(format!("{}.md", brand::APP_SLUG))
+            .add_filter(brand::APP_NAME, &["md"])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let failed = || AppError::internal("pack could not be saved");
+        let dest = picked.into_path().map_err(|_| failed())?;
+        std::fs::write(dest, pack::to_markdown(&pack)).map_err(|_| failed())?;
+        // Counts only (rule 5).
+        tracing::info!(items = pack.items.len(), "pack exported");
+        Ok(true)
     })
     .await
     .map_err(|_| AppError::internal("pack export task failed"))?
@@ -2265,92 +2135,6 @@ mod tests {
         assert_eq!(err.code, ErrorCode::SourceNotFound);
         let err = pack_items(&db, &[], true, false).unwrap_err();
         assert_eq!(err.code, ErrorCode::PackRequestInvalid);
-    }
-
-    #[test]
-    fn a_picked_pack_is_read_in_scope_and_under_the_cap() {
-        let dir = tempfile::tempdir().unwrap();
-        let pack = dir.path().join("evidence.bin");
-        std::fs::write(&pack, b"zq sealed bytes").unwrap();
-        assert_eq!(read_pack_file(&pack).unwrap(), b"zq sealed bytes");
-
-        // A picked symlink to a file in another folder is refused (rule 3).
-        let elsewhere = tempfile::tempdir().unwrap();
-        let target = elsewhere.path().join("other.bin");
-        std::fs::write(&target, b"zq").unwrap();
-        let link = dir.path().join("link.bin");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_eq!(
-            read_pack_file(&link).unwrap_err().code,
-            ErrorCode::PackCorrupt
-        );
-
-        let big = dir.path().join("big.bin");
-        std::fs::File::create(&big)
-            .unwrap()
-            .set_len(locitepack::MAX_PACK_BYTES + 1)
-            .unwrap();
-        assert_eq!(
-            read_pack_file(&big).unwrap_err().code,
-            ErrorCode::PackTooLarge
-        );
-    }
-
-    #[test]
-    fn a_wrong_passphrase_keeps_the_pack_for_a_retry_and_success_drops_it() {
-        let right = || Passphrase::new("zq-correct-horse-7731".into()).unwrap();
-        let wrong = Passphrase::new("zq-wrong-horse-7731".into()).unwrap();
-        let item = PackItem {
-            cite_no: 1,
-            file_label: "Document A".into(),
-            page: Some(1),
-            section: None,
-            snippet: "Synthetic.".into(),
-            masked: false,
-            sha256_of_source_chunk: Some("0".repeat(64)),
-        };
-        let pack = Pack::new(String::new(), String::new(), vec![item], 0);
-        let sealed = locitepack::seal_with(&pack, &right(), 2).unwrap();
-        let opened = OpenedPack(Mutex::new(Some(sealed)));
-        let held = || opened.0.lock().unwrap().is_some();
-
-        let err = unlock(&opened, &wrong).unwrap_err();
-        assert_eq!(err.code, ErrorCode::PackPassphraseWrong);
-        assert!(held());
-        assert_eq!(unlock(&opened, &right()).unwrap(), pack);
-        assert!(!held());
-        assert_eq!(
-            unlock(&opened, &right()).unwrap_err().code,
-            ErrorCode::Internal
-        );
-
-        // A damaged file is dropped too; retrying cannot help.
-        let opened = OpenedPack(Mutex::new(Some(b"zq not a pack".to_vec())));
-        assert_eq!(
-            unlock(&opened, &right()).unwrap_err().code,
-            ErrorCode::PackCorrupt
-        );
-        assert!(opened.0.lock().unwrap().is_none());
-    }
-
-    #[test]
-    fn pack_errors_map_to_their_codes() {
-        for (e, code) in [
-            (
-                PackError::PassphraseTooShort,
-                ErrorCode::PackPassphraseTooShort,
-            ),
-            (PackError::WrongPassphrase, ErrorCode::PackPassphraseWrong),
-            (PackError::Corrupt, ErrorCode::PackCorrupt),
-            (
-                PackError::UnsupportedVersion(2),
-                ErrorCode::PackVersionUnsupported,
-            ),
-            (PackError::TooLarge, ErrorCode::PackTooLarge),
-            (PackError::TooManyItems, ErrorCode::PackTooLarge),
-        ] {
-            assert_eq!(pack_error(e).code, code);
-        }
     }
 
     #[test]

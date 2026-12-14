@@ -53,9 +53,6 @@ qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 tauri-plugin-updater = { version = "2.14.1", default-features = false }
 rust-stemmers = "1.2.0"
 llama-cpp-2 = { version = "0.1.161", default-features = false }
-# .locitepack (ADR-050): passphrase encryption and its plaintext container; no plugins, no xattr.
-age = { version = "0.13", default-features = false }
-tar = { version = "0.4.46", default-features = false }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
@@ -101,21 +98,3 @@ test = true
 [lints.clippy]
 # One module layout: `foo.rs` beside `foo/`, never `foo/mod.rs`.
 mod_module_files = "deny"
-
-# Packs are sealed at scrypt work factor 18 (ADR-050). Unoptimized, sealing and opening one pack took
-# 57 s in a test build; optimized, 2.6 s.
-[profile.dev.package.scrypt]
-opt-level = 3
-
-[profile.dev.package.salsa20]
-opt-level = 3
-
-[workspace]
-# Default members too, so cargo fmt, clippy, and test cover the patched crate.
-members = ["crates/i18n-config"]
-default-members = [".", "crates/i18n-config"]
-
-# age's i18n proc macros read their i18n.toml through i18n-config, whose releases parse it with the
-# unmaintained basic-toml (RUSTSEC-2026-0374). This in-repo stand-in parses it with toml (ADR-056).
-[patch.crates-io]
-i18n-config = { path = "crates/i18n-config" }

@@ -13,7 +13,7 @@ cd site/dist && python3 -m http.server 8765
 
 | Source | Gives |
 | --- | --- |
-| `src-tauri/src/brand.rs` | Name, slug, pack extension, site, repository, and sponsor URLs. The site never hardcodes them, and `scripts/check-brand.sh` scans `site/src/` to enforce that. |
+| `src-tauri/src/brand.rs` | Name, slug, site, repository, and sponsor URLs. The site never hardcodes them, and `scripts/check-brand.sh` scans `site/src/` to enforce that. |
 | `src/ui/tokens.css` | Copied as is, so the site uses the app's colors, type, spacing, and radii. `site.css` raises `--text-scale` instead of setting its own sizes. |
 
 ## Languages

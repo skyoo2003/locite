@@ -12,7 +12,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { PACK_EXT } from "../brand";
 import { PiiPreview } from "../components/PiiPreview";
 import {
 	fileDate,
@@ -385,7 +384,7 @@ export function ComparePage({
 								disabled={!pack}
 								onClick={() => pack && onExportPack(pack)}
 							>
-								{t("compare.exportPack", { ext: PACK_EXT })}
+								{t("compare.exportPack")}
 								<KeyboardShortcut
 									keys={accelKeys(SHORTCUTS.exportPack.accel)}
 								/>

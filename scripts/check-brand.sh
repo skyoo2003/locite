@@ -36,10 +36,6 @@ for v in $vals; do
   host=${v#*://}
   scan -F -e "${host%%/*}"
 done
-vals=$(values PACK_EXT) || exit 2
-for v in $vals; do
-  scan -F -e ".$v" -e "\"$v\""
-done
 
 hits=$(printf '%s' "$hits" | grep -v '^$' | sort -u) || true
 if [ -n "$hits" ]; then

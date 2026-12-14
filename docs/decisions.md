@@ -1774,7 +1774,7 @@ On `evals/conflicts.jsonl` (20 pairs, written before the detector, unseen by its
 ## ADR-050. .locitepack v1: age with a passphrase over a two-file tar
 
 - Date: 2026-12-06
-- Status: Accepted
+- Status: Superseded by ADR-070
 - Amends: ADR-029 (the .locitepack contract)
 - Spec: docs/locitepack-format.md
 
@@ -2719,3 +2719,34 @@ Three checks followed. The rule and each pass condition were written down before
 - Six answerable calibration queries now need "Summarize Anyway". Most of them paraphrase the text, such as "집주인이 집을 팔면 세입자는 어떻게 되나".
 - A question still passes when a passage treats a neighboring topic in the same form. "직장 내 성희롱 신고 절차" (reporting sexual harassment) gets a logit of 4.34 from the article on workplace bullying.
 - Compare uses the same rule for each column.
+
+## ADR-070. Evidence leaves Locite as Markdown only; .locitepack is retired
+
+- Date: 2026-12-14
+- Status: Accepted
+- Supersedes: ADR-050 and the pack part of ADR-052
+- Amends: ADR-056 (the in-repo `i18n-config` stand-in is gone)
+
+### Context
+
+ADR-050 gave cited excerpts two ways out: an encrypted `.locitepack` with a viewer to open it, and Markdown. The encrypted format shipped in 0.1.5 on 2026-12-06. Only Locite, or someone at ease with the `age` and `tar` commands, can open it, so most recipients cannot read what they are sent. `age` was also the largest optional part of the build: 72 of its 573 crates, plus an in-repo replacement for one of them (`i18n-config`, ADR-056).
+
+### Decisions
+
+1. **Markdown is the only export.** The sheet, its PII masking (on by default), the `Document A` labels, the title and note, and the SHA-256 of each unmasked excerpt stay as they were. The sheet always says that the file is not encrypted.
+2. **The encrypted format leaves the app.** `export_locitepack`, `open_locitepack`, `unlock_locitepack`, the pack viewer, File › Open, `CopySource::Pack`, and five error codes are removed. `rag::locitepack` is now `rag::pack`.
+3. **Old packs stay readable without Locite.** docs/locitepack-format.md stays, marked retired, with the `age` and `tar` command that opens a pack.
+
+### Rejected
+
+- **Writing the age format in this repository.** It still needs scrypt, HKDF, and ChaCha20-Poly1305 crates, saves 4 to 9 of the 72, and makes Locite the author of its own file encryption.
+- **Opening old packs but not making new ones.** It keeps every crate for a format that shipped for eight days.
+
+### Crates
+
+`age` and `tar` are no longer direct dependencies. `Cargo.lock` loses 77 packages and gains none. `src-tauri/crates/i18n-config` and its `[patch.crates-io]` entry are deleted.
+
+### Consequences
+
+- Someone who needs the excerpts encrypted uses another tool on the Markdown file, such as an encrypted disk image.
+- Absolute rule 9 in `CLAUDE.md` still lists a file extension among the brand strings. No extension exists now. The rule's text changes only through an approved issue.

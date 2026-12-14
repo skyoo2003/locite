@@ -32,7 +32,7 @@ The app holds no sponsorship state. Code that stores, reads, or branches on whet
 
 ## Data that leaves the app
 
-Clipboard (`copyGuard.ts`, `PiiPreview`, copy commands in `commands.rs`), `.locitepack` export (`rag/locitepack.rs`, `docs/locitepack-format.md`), and diagnostics export (`diagnostics/`). Each must carry only what the user saw and chose. Look for extra fields, absolute paths, raw chunks beyond the cited excerpt, and skipped PII preview.
+Clipboard (`copyGuard.ts`, `PiiPreview`, copy commands in `commands.rs`), excerpt export (`rag/pack.rs`), and diagnostics export (`diagnostics/`). Each must carry only what the user saw and chose. Look for extra fields, absolute paths, raw chunks beyond the cited excerpt, and skipped PII preview.
 
 ## Open source and licensing
 

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Export cited excerpts as an encrypted pack, or as plain Markdown (UC-08, ADR-050). The save
-// panel opens in Rust, so this page never sees where the file goes.
+// Export cited excerpts as Markdown (UC-08, ADR-070). The save panel opens in Rust, so this page
+// never sees where the file goes.
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { PACK_EXT } from "../brand";
 import { t } from "../lib/i18n";
 import type { AppError } from "../ipc/AppError";
 import type { PackItem } from "../ipc/PackItem";
@@ -12,13 +11,11 @@ import { searchErrorKey } from "../lib/searchCommands";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
-import { ProgressBar } from "../ui/ProgressBar";
 import { Sheet } from "../ui/Sheet";
 import { Skeleton } from "../ui/Skeleton";
 import { TextField } from "../ui/TextField";
 import { Toast } from "../ui/Toast";
 import { PackItems } from "./PackItems";
-import { MIN_PASSPHRASE_CHARS, passphraseStrength } from "./passphrase";
 
 /** What to export: chunk ids in citation order, and a title to start from. */
 export type PackDraft = { chunkIds: number[]; title: string };
@@ -26,12 +23,9 @@ export type PackDraft = { chunkIds: number[]; title: string };
 // As commands.rs MAX_PACK_TITLE_CHARS and MAX_PACK_NOTE_CHARS.
 const MAX_TITLE = 120;
 const MAX_NOTE = 2000;
-const STEPS = ["too_short", "fair", "good", "strong"] as const;
 
 function errorText(e: unknown): string {
 	switch ((e as Partial<AppError>)?.code) {
-		case "pack_passphrase_too_short":
-			return t("pack.passphraseTooShort", { count: MIN_PASSPHRASE_CHARS });
 		case "pack_request_invalid":
 			return t("pack.requestInvalid");
 		case "source_not_found":
@@ -53,21 +47,19 @@ export function PackSheet({
 	const [note, setNote] = useState("");
 	const [maskPii, setMaskPii] = useState(true);
 	const [fileNames, setFileNames] = useState(false);
-	const [passphrase, setPassphrase] = useState("");
 	const [items, setItems] = useState<PackItem[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [status, setStatus] = useState<string | null>(null);
 	const gen = useRef(0);
 
-	// Each opening starts over: the defaults, and no passphrase left from the last one.
+	// Each opening starts over with the defaults.
 	useEffect(() => {
 		if (!draft) return;
 		setTitle(draft.title);
 		setNote("");
 		setMaskPii(true);
 		setFileNames(false);
-		setPassphrase("");
 		setError(null);
 	}, [draft]);
 
@@ -86,16 +78,8 @@ export function PackSheet({
 		);
 	}, [draft, maskPii, fileNames]);
 
-	const close = () => {
-		setPassphrase("");
-		onClose();
-	};
-
-	const strength = passphraseStrength(passphrase);
-	const ready = strength !== "too_short";
-
-	const save = async (markdown: boolean) => {
-		if (!draft || busy) return;
+	const save = async () => {
+		if (!draft || busy || !items) return;
 		const request: PackRequest = {
 			chunkIds: draft.chunkIds,
 			title: title.trim(),
@@ -106,13 +90,11 @@ export function PackSheet({
 		setBusy(true);
 		setError(null);
 		try {
-			const saved = markdown
-				? await invoke<boolean>("export_pack_markdown", { request })
-				: await invoke<boolean>("export_locitepack", { request, passphrase });
+			const saved = await invoke<boolean>("export_pack_markdown", { request });
 			// False: the save panel was cancelled, so the sheet stays as it was.
 			if (!saved) return;
-			setStatus(t(markdown ? "pack.exportedMarkdown" : "pack.exported"));
-			close();
+			setStatus(t("pack.exported"));
+			onClose();
 		} catch (e) {
 			setError(errorText(e));
 		} finally {
@@ -124,16 +106,16 @@ export function PackSheet({
 		<>
 			<Sheet
 				open={draft !== null}
-				onOpenChange={(o) => !o && close()}
-				title={t("pack.title", { ext: PACK_EXT })}
+				onOpenChange={(o) => !o && onClose()}
+				title={t("pack.title")}
 				description={t("pack.description")}
 				footer={
 					<>
-						<Button onClick={close}>{t("action.cancel")}</Button>
+						<Button onClick={onClose}>{t("action.cancel")}</Button>
 						<Button
 							variant="primary"
-							disabled={busy || !ready || !items}
-							onClick={() => void save(false)}
+							disabled={busy || !items}
+							onClick={() => void save()}
 						>
 							{t("pack.export")}
 						</Button>
@@ -144,7 +126,7 @@ export function PackSheet({
 					className="pack-form"
 					onSubmit={(e) => {
 						e.preventDefault();
-						if (ready) void save(false);
+						void save();
 					}}
 				>
 					{error && <Banner tone="error">{error}</Banner>}
@@ -195,39 +177,7 @@ export function PackSheet({
 							!error && <Skeleton lines={3} />
 						)}
 					</section>
-					<TextField
-						type="password"
-						label={t("pack.passphrase")}
-						description={t("pack.passphraseNote", {
-							count: MIN_PASSPHRASE_CHARS,
-						})}
-						autoComplete="new-password"
-						value={passphrase}
-						onChange={(e) => setPassphrase(e.currentTarget.value)}
-					/>
-					<div className="pack-strength">
-						<ProgressBar
-							label={t("pack.strength")}
-							value={STEPS.indexOf(strength) / (STEPS.length - 1)}
-						/>
-						<span className="pack-strength-text" aria-live="polite">
-							{t(`pack.strength.${strength}`)}
-						</span>
-					</div>
-					<Banner
-						tone="warning"
-						action={
-							<Button
-								size="small"
-								disabled={busy || !items}
-								onClick={() => void save(true)}
-							>
-								{t("pack.exportMarkdown")}
-							</Button>
-						}
-					>
-						{t("pack.markdownWarning")}
-					</Banner>
+					<Banner tone="warning">{t("pack.markdownWarning")}</Banner>
 				</form>
 			</Sheet>
 			<Toast

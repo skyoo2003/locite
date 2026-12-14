@@ -1,5 +1,8 @@
 # The .locitepack format, version 1
 
+> **Retired.** Locite 0.1.5 to 0.1.9 made and opened these files. Later versions do neither
+> (ADR-070). This page stays so that anyone who has a pack can open it with the `age` tool.
+
 A `.locitepack` file carries cited evidence out of Locite: a title, a note, and a numbered list of
 excerpts, each with a document label, its page or section, and the SHA-256 of the chunk it came
 from. It is encrypted with a passphrase. It never carries paths, folder names, original files,

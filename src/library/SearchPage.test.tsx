@@ -344,7 +344,7 @@ it("a preview that arrives after the selection or the query changed stays away",
 	expect(calls("commit_copy")).toEqual([]);
 });
 
-it("marks results with ⌘X or ⌘-click and exports them as a pack in list order", async () => {
+it("marks results with ⌘X or ⌘-click and exports them in list order", async () => {
 	const user = userEvent.setup();
 	render(<MainWindow />);
 	field().focus();
@@ -366,12 +366,11 @@ it("marks results with ⌘X or ⌘-click and exports them as a pack in list orde
 	);
 
 	await user.click(screen.getByRole("button", { name: "Export 2… ⇧⌘E" }));
-	const sheet = await screen.findByRole("dialog", { name: /^Export as \./ });
+	const sheet = await screen.findByRole("dialog", { name: "Export excerpts" });
 	await within(sheet).findByRole("list", { name: "2 excerpts" });
-	await user.type(within(sheet).getByLabelText("Passphrase"), "twelve chars!");
 	await user.click(within(sheet).getByRole("button", { name: "Export…" }));
-	await waitFor(() => expect(calls("export_locitepack")).toHaveLength(1));
-	const { request } = calls("export_locitepack")[0] as { request: { chunkIds: number[]; title: string } };
+	await waitFor(() => expect(calls("export_pack_markdown")).toHaveLength(1));
+	const { request } = calls("export_pack_markdown")[0] as { request: { chunkIds: number[]; title: string } };
 	// The top hit first, as listed.
 	expect(request.chunkIds).toHaveLength(2);
 	expect(request.chunkIds[0]).toBe(10);

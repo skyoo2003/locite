@@ -24,7 +24,6 @@ const [githubSponsors, buyMeACoffee] = brand("SPONSOR_URLS");
 const keys = {
   APP_NAME: brand("APP_NAME")[0],
   APP_SLUG: brand("APP_SLUG")[0],
-  PACK_EXT: brand("PACK_EXT")[0],
   SITE_URL: brand("SITE_URL")[0],
   REPO_URL: repoUrl,
   OWNER: new URL(repoUrl).pathname.split("/")[1],

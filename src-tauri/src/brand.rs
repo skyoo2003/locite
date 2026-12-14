@@ -22,7 +22,6 @@ pub const RUN_KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
 } else {
     KEYCHAIN_SERVICE
 };
-pub const PACK_EXT: &str = "locitepack";
 /// The public source repository; the About screen links the exact commit under it.
 pub const REPO_URL: &str = "https://github.com/skyoo2003/locite";
 pub const SITE_URL: &str = "https://skyoo2003.github.io/locite";
