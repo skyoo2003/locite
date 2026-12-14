@@ -123,7 +123,7 @@ One JSON object per line:
 {"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
 ```
 
-A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066, ADR-068). Add fresh ones before you change the evidence gate, and fix the rule before you run them. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
+A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066, ADR-068, ADR-069). Add fresh ones before you change the evidence gate, and fix the rule before you run them. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
 
 ## Corpus sources
 
