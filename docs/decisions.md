@@ -2004,6 +2004,14 @@ RUSTSEC-2026-0374 marks `basic-toml` unmaintained. It has been in the tree since
 
 `basic-toml` left `Cargo.lock`, and the `deny.toml` entry is gone (#172). Upstream moved `i18n-config` to `toml` (kellpossible/cargo-i18n#176), but no release has it, and a git pin would put unreleased code into official builds. Instead `src-tauri/crates/i18n-config` replaces the crate through `[patch.crates-io]`. It is a workspace member, licensed GPL-3.0-or-later, and makes no network requests. It has only what `i18n-embed-impl` and `i18n-embed-fl` call: `locate_crate_paths`, `CratePaths`, and `I18nConfig::from_file`, which reads `fallback_language`, `[fluent]`, and whether `[gettext]` is present. It parses with `toml` 1, which is already in the build graph, so no crate was added. Delete the crate and the patch once a release of `i18n-config` depends on `toml`.
 
+### Amendment (2026-12-14, unused ignores fail)
+
+Two `deny.toml` ignores matched no crate in the build graph: RUSTSEC-2024-0370 (`proc-macro-error`) since #144 and RUSTSEC-2026-0543 (`chrono`) since #222. cargo-deny only warned, so CI stayed green. Both entries are gone, and `unused-ignored-advisory = "deny"` now fails the check on such an entry. A pull request that removes an ignored crate from the graph also removes its ignore. `chrono` stays in `Cargo.lock` as an optional dependency of `serde_with`, so `cargo audit` still prints a warning for it and passes.
+
+`unmaintained = "all"` is now explicit. cargo-deny 0.22.0 changed the default to `workspace`, which checks only direct dependencies, so the 0.22.2 that CI pins did not report an unmaintained transitive crate.
+
+RUSTSEC-2024-0436 (`paste`) stays ignored. It is a proc macro, so it never runs in the app. Remove the entry once `gemm`, `pulp`, and `tokenizers` releases without it reach `candle-core`.
+
 ## ADR-057. Files a scan does not read: cloud-only files, a skip table, and the dataset rule
 
 - Date: 2026-12-08
