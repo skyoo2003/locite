@@ -18,7 +18,6 @@ pub mod update;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
-use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
 
 /// Shared by `run()` and the tests so both see the same handlers and setup.
@@ -389,23 +388,15 @@ fn open_storage(dir: &std::path::Path) -> Result<storage::db::Db, storage::error
     )
 }
 
-/// Daily log files in `dir`, seven kept. Public for the privacy audit test.
+/// Logs to daily files in `dir`. Public for the privacy audit test.
 pub fn init_tracing(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    // Create it first. The appender prunes old files when built and prints an error if the
-    // dir is missing.
-    std::fs::create_dir_all(dir)?;
-    let appender = RollingFileAppender::builder()
-        .rotation(Rotation::DAILY)
-        .filename_prefix(brand::APP_SLUG)
-        .filename_suffix("log")
-        .max_log_files(7)
-        .build(dir)?;
+    let log = diagnostics::DailyLog::open(dir)?;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     // try_init, because a subscriber may already be set (tests build the app more than once).
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)
-        .with_writer(appender)
+        .with_writer(std::sync::Mutex::new(log))
         .try_init();
     Ok(())
 }

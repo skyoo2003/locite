@@ -172,6 +172,10 @@ The original ID `com.hush.app` ended with `.app`, which Tauri warns conflicts wi
 | `vitest` (dev) | Frontend tests | MIT | None |
 | `@types/react`, `@types/react-dom` (dev) | Types | MIT | None |
 
+### Amendment (2026-12-14, `tracing-appender` removed)
+
+`diagnostics::DailyLog` writes the same files: `<slug>.<UTC date>.log`, appended, seven kept. It replaces `tracing-appender`, which also brought `symlink`. Old files are now picked by the date in the name, not by creation time.
+
 ## ADR-003. Storage, keychain, Air-Gap guard, and scoped paths
 
 - Date: 2026-11-22
