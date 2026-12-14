@@ -51,7 +51,6 @@ tauri-plugin-dialog = "2"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # Only restore_update and install are called; its own HTTP client never is (ADR-022).
 tauri-plugin-updater = { version = "2.14.1", default-features = false }
-tauri-plugin-window-state = "2"
 rust-stemmers = "1.2.0"
 llama-cpp-2 = { version = "0.1.161", default-features = false }
 # .locitepack (ADR-050): passphrase encryption and its plaintext container; no plugins, no xattr.
@@ -76,7 +75,7 @@ security-framework = "3"
 llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSAccessibility", "NSAlert", "NSApplication", "NSColor", "NSColorSpace", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSAccessibility", "NSAlert", "NSApplication", "NSColor", "NSColorSpace", "NSResponder", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSCalendar", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSLocale", "NSNotification", "NSOperation", "block2", "NSProcessInfo", "NSString", "NSValue"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGColorSpace", "CGDataProvider", "CGEventSource", "CGEventTypes"] }

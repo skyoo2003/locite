@@ -5,7 +5,7 @@ Starting Locite opens or creates the encrypted database and writes a daily log t
 ## Sub-features
 
 - `launch-onboarding` shows the 600x520 `onboarding` window, heading "Search your documents on this Mac", until onboarding is done. Closing it counts as done and shows main.
-- `launch-window` shows `main` (1080x720 by default; the window-state plugin restores the user's last size) only when no folder is registered or the shortcut did not register. Otherwise nothing is onscreen, and `lsappinfo` reports type `UIElement`.
+- `launch-window` shows `main` (1080x720 by default; AppKit restores the user's last size) only when no folder is registered or the shortcut did not register. Otherwise nothing is onscreen, and `lsappinfo` reports type `UIElement`.
 - `launch-storage` opens or creates the SQLCipher DB `locite.db` in the data dir, encrypted on disk.
 - `launch-log` writes `app started labels=[...]` (all four window labels), then `app ready` once setup returns, with no ERROR line.
 - `launch-shortcut` registers the saved shortcut (default `Cmd+Shift+Space`), or logs WARN `quick-search shortcut not registered` and still starts.

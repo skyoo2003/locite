@@ -9265,7 +9265,6 @@ Used by:
   tauri-plugin-fs 2.8.0
   tauri-plugin-global-shortcut 2.4.1
   tauri-plugin-updater 2.14.1
-  tauri-plugin-window-state 2.5.1
   tauri-runtime-wry 2.13.0
   tauri-runtime 2.13.0
   tauri-utils 2.11.0
