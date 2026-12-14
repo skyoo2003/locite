@@ -549,6 +549,10 @@ Measured with `cargo run --release --manifest-path spikes/embed_bench/Cargo.toml
 - A job already running when a folder is removed may fail against the deleted folder (foreign keys reject it) and counts as failed. Nothing is written for the removed folder.
 - `pipeline::commit` deletes a document whose file vanished between parse and commit only while the folder root still exists. A missing root returns `Commit::Unavailable` and writes nothing, so the document in flight on an unplugged drive is kept.
 
+### Amendment (2026-12-14, `notify-debouncer-full` removed)
+
+The watcher uses `notify` 9 directly (CC0-1.0, no network use, already in the build through the debouncer). The actor thread collects raw events and handles them together once none has come for 1.5 s, or 6 s after the first one. The debouncer paired the two paths of a rename through a file id it kept in memory for every watched file. The actor does not need the pairing, because it handles each path by what is on disk and ADR-059 finds a moved file by its stored file id. It needs both paths in one batch, and the quiet period gives it that. A folder in which some file changes all the time is now indexed every 6 s instead of every 1.5 s.
+
 ## ADR-016. Quick-search window, tray, and Dock policy
 
 - Date: 2026-11-24
