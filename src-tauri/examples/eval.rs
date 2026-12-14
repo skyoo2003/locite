@@ -31,7 +31,7 @@
 //! to test how the model cites longer sources (ADR-060).
 //! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -968,6 +968,26 @@ fn form(raw: &str, kept: &[synthesizer::AnswerSentence], sources: &[synthesizer:
     }
 }
 
+/// The sentences the guard dropped over the source number alone: they carry a citation, are not
+/// in `kept`, and pass when it names one other source. The guard compares only terms and numbers,
+/// so this is an upper bound on sentences that another source really supports.
+fn miscited(
+    query: &str,
+    raw: &str,
+    kept: &[synthesizer::AnswerSentence],
+    sources: &[synthesizer::Source],
+) -> Result<BTreeSet<String>, Box<dyn Error>> {
+    let mark = regex::Regex::new(r"\[[\d, ]*\d[\d, ]*\]")?;
+    let mut out = BTreeSet::new();
+    for n in 1..=sources.len() {
+        let mut v = synthesizer::Validator::new(query, sources);
+        v.push(&mark.replace_all(raw, format!("[{n}]")));
+        out.extend(v.finish().sentences.into_iter().map(|s| s.text));
+    }
+    out.retain(|t| kept.iter().all(|k| k.text != *t));
+    Ok(out)
+}
+
 /// Asks the answer model every query over the app's search and prints how it did. "Cites a
 /// relevant file" is a proxy for a correct answer: the eval knows which files answer a query,
 /// not what the answer says.
@@ -1003,6 +1023,8 @@ fn answer_eval(
     let mut weak = Vec::new();
     let (mut citations, mut relevant_citations, mut dropped, mut sentences) = (0, 0, 0, 0);
     let (mut raw_cited, mut raw_sentences) = (0, 0);
+    let (mut wrong_number, mut wrong_number_lost, mut wrong_number_none) =
+        (Vec::new(), Vec::new(), Vec::new());
     let mut forms: BTreeMap<Form, Vec<&str>> = BTreeMap::new();
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
@@ -1060,6 +1082,11 @@ fn answer_eval(
         if let Some(n) = rec.prompt_tokens.into_inner().unwrap() {
             prompt_tokens.push(n as f64);
         }
+        // The guard saw the trimmed sources, so the numbers are theirs.
+        let read = synthesizer::trim(&q.query, &sources, args.source_tokens, |t| {
+            llm.count_tokens(t)
+        })?;
+        let other = miscited(&q.query, &raw, &a.sentences, &read)?.len();
         replies.insert(q.id.clone(), raw.clone());
         if let Some(ft) = rec.first_token.into_inner().unwrap() {
             token_ms.push(ft);
@@ -1086,6 +1113,9 @@ fn answer_eval(
         dropped += a.dropped;
         sentences += a.sentences.len();
         if q.kind == Kind::NoAnswer {
+            if other > 0 {
+                wrong_number_none.push(q.id.as_str());
+            }
             if a.status != AnswerStatus::Ok {
                 refused_none += 1;
             } else if evidence == EvidenceLevel::Weak {
@@ -1094,6 +1124,12 @@ fn answer_eval(
                 answered_none.push(q.id.as_str());
             }
             continue;
+        }
+        if other > 0 {
+            wrong_number.push(other);
+            if a.status == AnswerStatus::NotFound {
+                wrong_number_lost.push(q.id.as_str());
+            }
         }
         match a.status {
             AnswerStatus::Ok => {
@@ -1146,6 +1182,12 @@ fn answer_eval(
     println!(
         "citations: {relevant_citations} of {citations} point to a relevant file; \
          sentences kept {sentences}, dropped {dropped}"
+    );
+    println!(
+        "dropped, but another source supports it: {} sentences in {} answerable queries, \
+         which left {wrong_number_lost:?} with no answer; in no_answer {wrong_number_none:?}",
+        wrong_number.iter().sum::<usize>(),
+        wrong_number.len()
     );
     // Only a Strong one is a gate leak: the app asks a Weak one only after "Summarize anyway".
     println!(
@@ -1245,6 +1287,39 @@ mod trial_tests {
             of("It is 30 days.\n[1]\n[2]\n[1][2]", &[own]),
             Form::OwnWords
         );
+    }
+
+    #[test]
+    fn miscited_finds_dropped_sentences_that_another_source_supports() {
+        let source = |id, text: &str| synthesizer::Source {
+            chunk_id: ChunkId(id),
+            file_name: "a.txt".into(),
+            page: None,
+            section: None,
+            text: text.into(),
+        };
+        let sources = [
+            source(7, "The notice period is 30 days."),
+            source(8, "Fees are due in advance."),
+        ];
+        let q = "How long is the notice period?";
+        let of = |raw: &str| {
+            let mut v = synthesizer::Validator::new(q, &sources);
+            v.push(raw);
+            let found = miscited(q, raw, &v.finish().sentences, &sources).unwrap();
+            found.into_iter().collect::<Vec<_>>()
+        };
+        let right = "The notice period is 30 days.";
+        assert_eq!(of("The notice period is 30 days [2]."), [right]);
+        // A number past the last source, and marks that come before their sentence.
+        assert_eq!(of("The notice period is 30 days. [5]"), [right]);
+        assert_eq!(of("[2] The notice period is 30 days."), [right]);
+        let none: [&str; 0] = [];
+        assert_eq!(of("The notice period is 30 days [1]."), none);
+        assert_eq!(of("The notice period is 30 days."), none);
+        // No source supports it, and a refusal withdraws the reply.
+        assert_eq!(of("The notice period is 90 days [2]."), none);
+        assert_eq!(of("The notice period is 30 days [2]. NOT_FOUND"), none);
     }
 
     #[test]
