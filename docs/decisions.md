@@ -875,6 +875,10 @@ The main window was one scrolling page of settings panels with no search, no sid
 | tauri feature `image-png` | 2 | Apache-2.0 OR MIT | None | Decode the tray template PNGs |
 | objc2-foundation feature `NSLocale` | 0.3 | MIT | None | Preferred languages for menu labels |
 
+### Amendment (2026-12-14, `tauri-plugin-window-state` removed)
+
+`desktop::remember_frames` gives `main` and `settings` an AppKit frame autosave name (`NSWindow.setFrameAutosaveName`). AppKit saves their size and position in the app's user defaults, which hold no document data, and moves a window back on screen when it opens if its display is gone. The plugin is gone, and so is its full-screen restore: a window that was full screen at quit opens at its normal size. Sizes saved by the plugin are not carried over, and an old `.window-state.json` is ignored.
+
 ## ADR-027. Quick-search panel: preview context, Air-Gap state, and its own size (D4)
 
 - Date: 2026-11-29

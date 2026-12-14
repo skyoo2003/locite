@@ -90,17 +90,6 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::open_settings,
         commands::set_menu_context,
     ])
-    // Size and position of main and settings; quick search places itself at the cursor.
-    // Visibility is not restored: `desktop::setup` decides what opens at launch.
-    .plugin(
-        tauri_plugin_window_state::Builder::new()
-            .with_denylist(&["quick-search"])
-            .with_state_flags(
-                tauri_plugin_window_state::StateFlags::all()
-                    - tauri_plugin_window_state::StateFlags::VISIBLE,
-            )
-            .build(),
-    )
     // No window is granted a dialog permission. Only `add_watched_folder` opens the picker.
     .plugin(tauri_plugin_dialog::init())
     // No window is granted an updater permission either. `update.rs` fetches through `net::Client`.
@@ -602,8 +591,6 @@ mod tests {
         // The dialog plugin is registered, but no window may call it directly.
         assert_acl_denied(invoke(&main, "plugin:dialog|open"));
         assert_acl_denied(invoke(&settings, "plugin:dialog|open"));
-        // Nor the window-state plugin: only Rust saves and restores geometry.
-        assert_acl_denied(invoke(&main, "plugin:window-state|save_window_state"));
         assert_acl_denied(invoke(&quick, "plugin:dialog|open"));
         // Nor the updater plugin, whose own HTTP client would bypass `net::Client`.
         for cmd in ["check", "download", "install", "download_and_install"] {

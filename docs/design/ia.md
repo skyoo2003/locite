@@ -13,7 +13,7 @@ Goal: make Locite look and behave like a native macOS app. The main window becom
 | `quick-search` | Unchanged | 680x460 | Unchanged | Unchanged |
 | `onboarding` | First run, four steps (ADR-030). Opens at launch until done, and from Help › Getting Started… | 600x520, fixed | Overlay title bar, hidden title, traffic lights at (14, 14), step strip under it, opaque | `onboarding-window.json` |
 
-- Both `main` and `settings` remember size and position (tauri-plugin-window-state, geometry only). The sidebar width (180–300, default 220) is stored per window in `localStorage` (`sidebar-width:main`), because it is UI geometry, not document data (absolute rule 4 covers paths, snippets, vectors, history).
+- Both `main` and `settings` remember size and position (AppKit frame autosave, geometry only). The sidebar width (180–300, default 220) is stored per window in `localStorage` (`sidebar-width:main`), because it is UI geometry, not document data (absolute rule 4 covers paths, snippets, vectors, history).
 - Vibrancy uses Tauri's built-in `windowEffects` (`sidebar`, follows window active state) with `transparent: true`. That needs `app.macOSPrivateApi: true`. Locite does not ship on the Mac App Store, so the private-API restriction costs nothing. No new crate is needed, because Tauri already wraps window-vibrancy.
 - Closing `main` or `settings` hides it, as `main` does today. The Dock icon shows while either window is visible and goes back to Accessory when both are hidden.
 - Only one `settings` window exists. ⌘, shows it and brings it to the front. Opening it at a pane (from the Air-Gap indicator, the tray, or a menu item) switches the pane.

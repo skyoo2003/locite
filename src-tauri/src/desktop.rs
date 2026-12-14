@@ -153,7 +153,10 @@ fn alert(title: &str, body: &str) {
 /// Runs once in the app's setup hook, after storage and `net::Client` are managed.
 pub fn setup<R: Runtime>(app: &AppHandle<R>, db: &Db, air_gap: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
-    app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
+    {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
+        remember_frames(app);
+    }
     app.plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(|app, _, event| {
@@ -182,6 +185,29 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>, db: &Db, air_gap: bool) -> tauri::R
         show_main(app);
     }
     Ok(())
+}
+
+/// AppKit saves the size and position of main and settings in the app's user defaults, and
+/// restores them here. Quick search places itself at the cursor.
+#[cfg(target_os = "macos")]
+fn remember_frames<R: Runtime>(app: &AppHandle<R>) {
+    use objc2_app_kit::NSWindow;
+    use objc2_foundation::NSString;
+
+    for label in [MAIN, SETTINGS] {
+        let Some(window) = app.get_webview_window(label) else {
+            continue;
+        };
+        let Ok(ns_window) = window.ns_window() else {
+            continue;
+        };
+        // SAFETY: `ns_window` is the window's live NSWindow, `window` outlives the reference, and
+        // setup runs on the main thread.
+        let ns_window = unsafe { &*ns_window.cast::<NSWindow>() };
+        let name = NSString::from_str(label);
+        ns_window.setFrameUsingName(&name);
+        ns_window.setFrameAutosaveName(&name);
+    }
 }
 
 pub fn saved_shortcut(db: &Db) -> String {
