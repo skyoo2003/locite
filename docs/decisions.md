@@ -2645,3 +2645,57 @@ The distance is not sensitive. On the calibration data, 40, 60, and 100 characte
 - Seven English questions, net, now need "Summarize Anyway". They use words the passage does not, or words from several passages.
 - A question still passes when a passage has all its words but the topic: "专利侵权的赔偿数额如何确定" (patent damages) matches the copyright article at 0.8.
 - Compare uses the same rule for each column.
+
+## ADR-069. With a reranker, Strong needs a logit of 0, or the query's words together
+
+- Date: 2026-12-14
+- Status: Accepted
+- Amends: ADR-048 (the reranker rule) and ADR-068 (decision 3)
+
+### Context
+
+With a reranker, the evidence gate rated a question Strong when the top logit was at least −2.0 and led the second hit by at least 0.5. ADR-048 chose −2.0 on 19 no-answer queries. The sets held 239 after ADR-068, and 29 of them were Strong, against 6 without a reranker (#220).
+
+Most of the 29 ask about a topic near the corpora, such as trademark cancellation against a copyright act. The reranker gives them a logit between −2 and 0. In that range, with the 0.5 lead, there are 23 no-answer and 12 answerable queries, so the logit alone cannot decide there.
+
+### Decisions
+
+1. **A top logit of 0 or more is Strong**, with the lead of 0.5 as before. 0 is where the cross-encoder gives a passage even odds.
+2. **From −2.0 to 0, the query's words must also sit together.** The term ratio must reach `STRONG_RATIO` (0.8), the rule that already applies without a reranker.
+3. **None is unchanged**, so no question loses the option to ask anyway.
+
+### Calibration
+
+Queries rated Strong with mMiniLM, old rule to new rule:
+
+| Set | Answerable | No-answer |
+| --- | --- | --- |
+| en | 34 to 32 of 41 | 4 to 1 of 59 |
+| ko | 42 to 39 of 51 | 11 to 1 of 56 |
+| ja | 18 to 18 of 20 | 10 to 1 of 62 |
+| zh | 18 to 17 of 20 | 4 to 3 of 62 |
+| All | 112 to 106 of 132 | 29 to 6 of 239 |
+
+Three checks followed. The rule and each pass condition were written down before the run:
+
+| Check | Condition | Result |
+| --- | --- | --- |
+| 80 new no-answer queries | at most half the old Strong count | 7 to 3, passed |
+| 40 new answerable queries | keeps at least 85% of the old Strong count | 37 to 35, passed |
+| `bge-reranker-v2-m3` on the calibration queries | loses at most 10% of its answerable Strong | 108 to 100 of 132, passed; no-answer 30 to 11 of 239 |
+
+- The new rule can only turn Strong into Weak, so no language could get more false Strong levels.
+- The first check passed with nothing to spare, and the counts are small. It supports the direction, not an exact rate.
+- The 80 no-answer queries are now in the eval sets. The 40 answerable ones are not, because the sets' nDCG baselines rest on the answerable queries.
+
+### Rejected
+
+- **The logit threshold alone.** `top ≥ 0` has the same 6 no-answer queries, but rates 100 answerable queries Strong instead of 106. The six include one-word Korean queries such as "해고" and "파기".
+- **The term ratio alone, on top of the old rule.** A ratio of at least 0.5 leaves 23 of the 29 and loses 10 answerable queries.
+- **A higher threshold.** 1.0 removes two more no-answer queries and loses five more answerable ones.
+
+### Consequences
+
+- Six answerable calibration queries now need "Summarize Anyway". Most of them paraphrase the text, such as "집주인이 집을 팔면 세입자는 어떻게 되나".
+- A question still passes when a passage treats a neighboring topic in the same form. "직장 내 성희롱 신고 절차" (reporting sexual harassment) gets a logit of 4.34 from the article on workplace bullying.
+- Compare uses the same rule for each column.

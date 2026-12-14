@@ -134,12 +134,13 @@ impl EvidenceLevel {
 
 /// Sources, best first, that the matched-term ratio reads.
 pub const EVIDENCE_TEXTS: usize = 3;
-// Calibrated on the en, ko, ja, and zh search evals with the default reranker: 132 answerable
-// and 19 no-answer queries (ADR-048). No answerable query falls below NONE_TOP (lowest −4.43),
-// and no no-answer query reached Strong; j21 (logit 1.12, gap 0.32) is why the gap counts. Of the
-// 239 no-answer queries the sets hold now, 29 do (#220).
+// Calibrated on the en, ko, ja, and zh search evals with the default reranker (ADR-048, ADR-069).
+// No answerable query falls below NONE_TOP (lowest −4.43). From STRONG_TOP up the logit is enough;
+// from PLAUSIBLE_TOP to there, no-answer queries outnumber answerable ones, so the query's words
+// must also sit together. j21 (logit 1.12, gap 0.32) is why the gap counts.
 const NONE_TOP: f32 = -4.5;
-const STRONG_TOP: f32 = -2.0;
+const PLAUSIBLE_TOP: f32 = -2.0;
+const STRONG_TOP: f32 = 0.0;
 const STRONG_GAP: f32 = 0.5;
 /// Without a reranker the term ratio is the only signal (ADR-068).
 const STRONG_RATIO: f32 = 0.8;
@@ -155,8 +156,7 @@ pub struct Evidence {
     pub rerank: Option<(f32, f32)>,
     /// The best [`near_share`] of the top `EVIDENCE_TEXTS` sources, in the reading
     /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).
-    /// With a reranker it adds nothing to the logit on the evals, so only the no-reranker level
-    /// reads it.
+    /// With a reranker it only settles a logit between `PLAUSIBLE_TOP` and `STRONG_TOP`.
     pub term_ratio: f32,
 }
 
@@ -178,10 +178,16 @@ impl Evidence {
     }
 
     pub fn level(&self) -> EvidenceLevel {
+        let together = self.term_ratio >= STRONG_RATIO;
         match self.rerank {
             Some((top, _)) if top < NONE_TOP => EvidenceLevel::None,
-            Some((top, gap)) if top >= STRONG_TOP && gap >= STRONG_GAP => EvidenceLevel::Strong,
-            None if self.term_ratio >= STRONG_RATIO => EvidenceLevel::Strong,
+            Some((top, gap))
+                if gap >= STRONG_GAP
+                    && (top >= STRONG_TOP || (top >= PLAUSIBLE_TOP && together)) =>
+            {
+                EvidenceLevel::Strong
+            }
+            None if together => EvidenceLevel::Strong,
             _ => EvidenceLevel::Weak,
         }
     }
@@ -1990,6 +1996,17 @@ mod tests {
         );
         // j21: a high logit with a close second is the false-answer case.
         assert_eq!(level(q, &[1.12, 0.8], true, &text), EvidenceLevel::Weak);
+        // q54: the reranker half believes a text that has none of the question's words together.
+        let q54 = "What is the statute of limitations for breach of contract?";
+        assert_eq!(
+            level(q54, &[-1.43, -3.09], true, &text),
+            EvidenceLevel::Weak
+        );
+        // The same doubt about a text that has them together is enough.
+        assert_eq!(
+            level(q, &[-1.43, -3.09], true, &["Notice of termination."]),
+            EvidenceLevel::Strong
+        );
         // A paraphrase the reranker recognizes needs no shared word (k46, "연차").
         assert_eq!(
             level("연차", &[2.0, 0.5], true, &text),
