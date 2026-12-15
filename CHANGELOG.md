@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
-- Before an answer or a Compare summary appears, Locite asks the answer model whether each sentence's cited passage says what the sentence says. Sentences the passage contradicts or does not state are left out, and if none are left you see "Not found in the provided local documents". More of the sentences you see now match their source, and a few questions that got a partial answer before now get none. An answer takes a few seconds longer to appear. Nothing leaves your Mac.
+- Answers and Compare summaries now leave out each sentence that its cited passage does not state, which makes them match their sources more often and take a few seconds longer ([#239](https://github.com/skyoo2003/locite/pull/239)).
 
 ## [0.1.10] - 2026-12-15
 
