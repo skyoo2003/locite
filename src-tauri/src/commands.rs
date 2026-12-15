@@ -2286,7 +2286,7 @@ mod tests {
         assert!(asks.end("main", 1));
     }
 
-    /// Replies `rewrite` to the rewrite pass and `answer` to the answer pass, counting calls.
+    /// Answers the answer and support-check passes, and counts the rewrite passes it answers.
     struct Fake {
         calls: Mutex<u32>,
     }
@@ -2302,10 +2302,12 @@ mod tests {
             _: &CancellationToken,
             on_text: &mut dyn FnMut(&str) -> std::ops::ControlFlow<()>,
         ) -> Result<(), RagError> {
-            *self.calls.lock().unwrap() += 1;
             let reply = if system == synthesizer::SYSTEM_PROMPT {
                 "Annual plans refund within 30 days [1]."
+            } else if system == synthesizer::SUPPORT_PROMPT {
+                synthesizer::ALL_SUPPORTED
             } else {
+                *self.calls.lock().unwrap() += 1;
                 "annual plan refund window\n"
             };
             let _ = on_text(reply);
@@ -2323,7 +2325,7 @@ mod tests {
         }
     }
 
-    /// Runs `ask_turn` and returns the answer, what search was given, and the model calls.
+    /// Runs `ask_turn` and returns the answer, what search was given, and the rewrite passes.
     fn turn_with(history: &[Turn], question: &str) -> (Answer, Vec<(String, bool)>, u32) {
         let llm = Fake {
             calls: Mutex::new(0),
@@ -2358,7 +2360,7 @@ mod tests {
             searched,
             [("refund window for monthly plans".into(), false)]
         );
-        assert_eq!(calls, 1, "no rewrite pass");
+        assert_eq!(calls, 0, "no rewrite pass");
         assert_eq!(answer.status, AnswerStatus::Ok);
 
         let history = [Turn {
@@ -2367,7 +2369,7 @@ mod tests {
         }];
         let (answer, searched, calls) = turn_with(&history, "and annual?");
         assert_eq!(searched, [("annual plan refund window".into(), true)]);
-        assert_eq!(calls, 2);
+        assert_eq!(calls, 1, "one rewrite pass");
         assert_eq!(answer.sentences.len(), 1);
     }
 }
