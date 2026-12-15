@@ -3129,12 +3129,18 @@ The library window's Ask tab answers like quick search and takes follow-up quest
 
 ### Latency
 
-Typed search p95 before and after this change. The lead fills it in.
+Typed search is not changed. `examples/eval.rs --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --typed` on the en set (128 typed searches), Apple M4 on AC power. `main` and this change alternated (A-B-B-A-A-B-B-A, 45 s apart, 4 runs each), started only when no other benchmark or build ran. Median p95 [range]:
 
 | Measure | Before | After |
 | --- | --- | --- |
-| Typed search p95 | TBD-LATENCY | TBD-LATENCY |
-| Follow-up rewrite pass | — | TBD-LATENCY |
+| Typed search p95 | 288.6 ms [287.5–368.9] | 289.5 ms [287.0–290.8] |
+| Typed search p95 after a pause | 270.2 ms [265.4–271.2] | 270.2 ms [269.4–271.4] |
+| Follow-up: Return to "Searched for" (rewrite and search) | — | about 3 s, one run in the app, polled each second |
+
+### Known limits
+
+- In the one Korean follow-up tried in the app, Phi-4-mini wrote the standalone query in English despite the prompt. Keyword search then misses Korean passages, and that follow-up came back with weak evidence. One sample cannot tune a prompt (the answer eval swings by single queries), so this waits for a follow-up eval set.
+- Filter operators in a follow-up (`ext:`, `folder:`) go through the rewrite like any other words, and the model may drop them.
 
 ### Revisit when
 
