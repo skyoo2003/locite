@@ -50,7 +50,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 - Before implementing, present the input/output structs, error types, and public signatures.
 - Feature code and its unit tests go in the same change.
 - A user-visible change adds one entry under `## [Unreleased]` in CHANGELOG.md. Write one sentence of what the user sees, and end it with the pull request number, plus the issue it closes if any, as links in parentheses: `([#232](https://github.com/skyoo2003/locite/pull/232))`. Add the number once the pull request is open.
-- A change updates the `docs/` pages it makes wrong, and adds a page when a change needs explaining and none fits. The table in CONTRIBUTING.md ("Keeping docs current") maps each kind of change to its page.
+- A change updates the `docs/` pages and the README (with its translations) that it makes wrong, and adds a page when a change needs explaining and none fits. The table in CONTRIBUTING.md ("Keeping docs current") maps each kind of change to its page.
 - Before finishing, run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && pnpm lint && pnpm typecheck && pnpm test
 - When done, fill in every section of `.github/PULL_REQUEST_TEMPLATE.md`: what was done, how it was verified, open TODOs, and constraints. Open an issue for any TODO that should outlive the PR.
 - Work follows `docs/roadmap.md`: one prompt per fresh session, commit when its DoD passes, a security review at the end of each week, and a PR review for every external PR.

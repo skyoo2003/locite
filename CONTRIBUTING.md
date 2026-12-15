@@ -87,10 +87,11 @@ Guidelines:
 
 ## Keeping docs current
 
-A pull request updates the pages in `docs/` that its change makes wrong, in the same pull request. Find them in this table. If a change needs explaining and no page fits, add a page under `docs/` and link it from the documentation table in [README.md](README.md).
+A pull request updates the pages in `docs/` and the README that its change makes wrong, in the same pull request. Find them in this table. If a change needs explaining and no page fits, add a page under `docs/` and link it from the documentation table in [README.md](README.md).
 
 | When the change touches | Update |
 | --- | --- |
+| A feature users see, install steps, supported Macs, a privacy promise, or how to start contributing | [README.md](README.md) and its translations ([한국어](README.ko.md), [日本語](README.ja.md), [简体中文](README.zh-CN.md)). Keep each feature to one line, and keep the four in the same structure. |
 | Modules, data flow, IPC boundaries, or the network boundary | [docs/architecture.md](docs/architecture.md) |
 | An architecture decision, a new dependency, a model, or a license | [docs/decisions.md](docs/decisions.md): add a new ADR. To change an old decision, add an ADR and mark the old one "(Superseded by ADR-N)" or "(Amended by ADR-N)" instead of rewriting it. |
 | What shipped or what is planned | [docs/roadmap.md](docs/roadmap.md) |
