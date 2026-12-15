@@ -19,6 +19,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, 
 use crate::brand;
 use crate::ingest::queue::IndexProgress;
 use crate::ingest::scheduler::{Current, Mode, Reason, SchedState};
+use crate::rag::conversation::Sessions;
 use crate::security::airgap::AirGapGuard;
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::Db;
@@ -43,6 +44,8 @@ pub const AIR_GAP_EVENT: &str = "settings://air-gap";
 pub const SETTINGS_PANE_EVENT: &str = "settings://pane";
 /// Payload [`SponsorLink`] (always `Qr`): a Help link asked for while Air-Gap is on.
 pub const LINK_QR_EVENT: &str = "settings://link-qr";
+/// No payload, to the main window: its Ask conversations were dropped (ADR-073).
+pub const ASK_ENDED_EVENT: &str = "ask://ended";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -269,6 +272,9 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
         }
         (MAIN | SETTINGS, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
+            if window.label() == MAIN {
+                end_main_asks(app);
+            }
             let _ = window.hide();
             #[cfg(target_os = "macos")]
             if !any_visible(app) {
@@ -299,6 +305,7 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
 /// running until the tray's Quit.
 pub fn close_windows<R: Runtime>(app: &AppHandle<R>) {
     hide_quick_search(app);
+    end_main_asks(app);
     for label in [MAIN, SETTINGS, ONBOARDING] {
         if let Some(w) = app.get_webview_window(label) {
             let _ = w.hide();
@@ -307,6 +314,43 @@ pub fn close_windows<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
+
+/// Closing the library window ends its Ask conversations, and the page starts a new one.
+fn end_main_asks<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(s) = app.try_state::<Sessions>() {
+        s.end_window(MAIN);
+    }
+    let _ = app.emit_to(MAIN, ASK_ENDED_EVENT, ());
+}
+
+/// Locking the screen drops every Ask conversation (ADR-073).
+#[cfg(target_os = "macos")]
+pub fn watch_lock<R: Runtime>(app: AppHandle<R>) {
+    use block2::RcBlock;
+    use objc2_foundation::{ns_string, NSDistributedNotificationCenter, NSNotification};
+    use std::ptr::NonNull;
+
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+        if let Some(s) = app.try_state::<Sessions>() {
+            s.clear();
+        }
+        let _ = app.emit_to(MAIN, ASK_ENDED_EVENT, ());
+    });
+    // SAFETY: as `appearance::watch_system`: a constant name, no sender filter, and with no queue
+    // the block runs on the posting thread; AppHandle is Send + Sync. The center holds the block
+    // for the app's lifetime; the returned token is not needed.
+    let _ = unsafe {
+        NSDistributedNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(ns_string!("com.apple.screenIsLocked")),
+            None,
+            None,
+            &block,
+        )
+    };
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn watch_lock<R: Runtime>(_app: AppHandle<R>) {}
 
 /// Main, Settings, or onboarding: the windows that keep the Dock icon.
 fn any_visible<R: Runtime>(app: &AppHandle<R>) -> bool {

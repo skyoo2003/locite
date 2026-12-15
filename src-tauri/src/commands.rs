@@ -26,6 +26,7 @@ use crate::ingest::source::{self, SourceView, ViewKind};
 use crate::ingest::watcher::{self, AddedFolder, FolderWatcher};
 use crate::net;
 use crate::rag::compare::{self, CompareResult};
+use crate::rag::conversation::{self, Sessions, Turn};
 use crate::rag::error::{ModelError, PackError, RagError};
 use crate::rag::hybrid::{self, CopyText, SearchHit, SearchMode, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
@@ -33,7 +34,7 @@ use crate::rag::pack::{self, Pack, PackItem};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::related::{self, RelatedDoc};
-use crate::rag::synthesizer::{self, Answer, AnswerSentence, EvidenceLevel};
+use crate::rag::synthesizer::{self, Answer, AnswerSentence, AnswerStatus, EvidenceLevel};
 use crate::rag::vector_store::{ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
@@ -300,11 +301,12 @@ pub async fn compare<R: Runtime>(
 }
 
 /// The answer model, created on the first question after it is installed, and the running
-/// question. One question runs at a time; a new one cancels the last.
+/// question with the label of the window that asked it. One question runs at a time; a new one
+/// cancels the last.
 #[derive(Default)]
 pub struct Asks {
     llm: Mutex<Option<Arc<synthesizer::Llama>>>,
-    running: Mutex<Option<(u32, CancellationToken)>>,
+    running: Mutex<Option<(String, u32, CancellationToken)>>,
 }
 
 impl Asks {
@@ -320,15 +322,16 @@ impl Asks {
         Ok(l)
     }
 
-    /// Registers question `id` and cancels the one running. Two questions' threads can start in
-    /// either order, so a question older than the running one is cancelled instead.
-    fn start(&self, id: u32) -> CancellationToken {
+    /// Registers window `label`'s question `id` and cancels the one running. Two questions'
+    /// threads can start in either order, so a question older than the same window's running one
+    /// is cancelled instead. Each window numbers its own questions.
+    fn start(&self, label: &str, id: u32) -> CancellationToken {
         let token = CancellationToken::new();
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         match running.as_ref() {
-            Some((r, _)) if *r > id => token.cancel(),
+            Some((l, r, _)) if l == label && *r > id => token.cancel(),
             _ => {
-                if let Some((_, old)) = running.replace((id, token.clone())) {
+                if let Some((_, _, old)) = running.replace((label.to_owned(), id, token.clone())) {
                     old.cancel();
                 }
             }
@@ -337,85 +340,194 @@ impl Asks {
     }
 
     /// True when no newer question took over, so nothing is running now.
-    fn end(&self, id: u32) -> bool {
+    fn end(&self, label: &str, id: u32) -> bool {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        let last = running.as_ref().is_some_and(|(r, _)| *r == id);
+        let last = running
+            .as_ref()
+            .is_some_and(|(l, r, _)| l == label && *r == id);
         if last {
             *running = None;
         }
         last
     }
+
+    /// True if window `label`'s question `id` was running.
+    fn cancel(&self, label: &str, id: u32) -> bool {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        match running.as_ref() {
+            Some((l, r, token)) if l == label && *r == id => {
+                token.cancel();
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
-/// The search results question `ask_id` is answered from, on `synthesizer::RESULTS_EVENT`, sent
-/// before the model runs. Quick search shows them, so every cited chunk has a card.
+/// The search results question `ask_id` is answered from, on `synthesizer::RESULTS_EVENT` to the
+/// window that asked, sent before the model runs. Every cited chunk has a hit here.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct AnswerResultsEvent {
     pub ask_id: u32,
     pub results: SearchResults,
+    /// The standalone query a follow-up was rewritten to and searched; None when not rewritten.
+    pub searched: Option<String>,
+}
+
+/// Which turn of an Ask tab conversation a question is. Turn 0 starts session `session_id`;
+/// turn n follows the n answered before it.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct AskTurn {
+    pub session_id: String,
+    pub turn: u32,
+}
+
+/// What `ask_turn` searched: the parsed question text, its sources, and their evidence.
+struct Searched {
+    text: String,
+    sources: Vec<synthesizer::Source>,
+    evidence: EvidenceLevel,
+}
+
+/// Answers `question`. With `history`, the question is first rewritten into a standalone query,
+/// and `search` gets that text and `true`; otherwise the question and `false`.
+fn ask_turn(
+    llm: &dyn synthesizer::Llm,
+    history: &[Turn],
+    question: &str,
+    summarize_anyway: bool,
+    cancel: &CancellationToken,
+    search: impl FnOnce(&str, bool) -> Result<Searched, AppError>,
+) -> Result<Answer, AppError> {
+    let rewritten = if history.is_empty() {
+        None
+    } else {
+        Some(synthesizer::standalone_query(llm, history, question, cancel).map_err(answer_error)?)
+    };
+    let s = match &rewritten {
+        Some(q) => search(q, q != question)?,
+        None => search(question, false)?,
+    };
+    synthesizer::answer(
+        llm,
+        &s.text,
+        &s.sources,
+        s.evidence,
+        summarize_anyway,
+        synthesizer::ANSWER_TOKENS,
+        cancel,
+    )
+    .map_err(answer_error)
 }
 
 /// Answers `query` from its top search hits with the local answer model. The results go out on
-/// `answer://results` first; the checked answer is returned once the model stops, so nothing it
-/// later withdraws is ever shown. The question is never stored or logged.
+/// `answer://results` to the asking window first; the checked answer is returned once the model
+/// stops, so nothing it later withdraws is ever shown. With `turn`, the question is part of an Ask
+/// tab conversation, kept in memory only. Questions, rewrites, and answers are never stored or
+/// logged.
 #[tauri::command]
 pub async fn ask<R: Runtime>(
     app: AppHandle<R>,
+    webview: tauri::Webview<R>,
     ask_id: u32,
     query: String,
     utc_offset_minutes: Option<i32>,
     summarize_anyway: bool,
+    turn: Option<AskTurn>,
 ) -> Result<Answer, AppError> {
+    let label = webview.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        let (Some(models), Some(asks), Some(db)) = (
+        let (Some(models), Some(asks), Some(db), Some(sessions)) = (
             app.try_state::<ModelManager>(),
             app.try_state::<Asks>(),
             app.try_state::<Arc<Db>>(),
+            app.try_state::<Sessions>(),
         ) else {
             return Err(AppError::internal("app is not ready"));
         };
         if !models.is_installed(synthesizer::LLM_ID) {
             return Err(AppError::llm_missing());
         }
+        let history = match &turn {
+            Some(t) => sessions
+                .history(&label, &t.session_id, t.turn, Instant::now())
+                .map_err(session_error)?,
+            None => Vec::new(),
+        };
         let llm = asks.llm(&models)?;
-        let cancel = asks.start(ask_id);
+        let cancel = asks.start(&label, ask_id);
         let scheduler = app.try_state::<Arc<Scheduler>>();
         if let Some(s) = &scheduler {
             s.set_answering(true);
         }
-        let r = (|| {
-            let (results, text) =
-                run_search(&app, &query, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
-            let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
-            let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &sources);
-            // Only quick search asks, so its snippets go to no other window.
-            let _ = app.emit_to(
-                desktop::QUICK_SEARCH,
-                synthesizer::RESULTS_EVENT,
-                AnswerResultsEvent { ask_id, results },
-            );
-            synthesizer::answer(
-                llm.as_ref(),
-                &text,
-                &sources,
-                evidence,
-                summarize_anyway,
-                synthesizer::ANSWER_TOKENS,
-                &cancel,
-            )
-            .map_err(answer_error)
-        })();
-        if asks.end(ask_id) {
+        let r = ask_turn(
+            llm.as_ref(),
+            &history,
+            &query,
+            summarize_anyway,
+            &cancel,
+            |searched, rewritten| {
+                let (results, text) =
+                    run_search(&app, searched, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
+                let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
+                let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &sources);
+                let searched = rewritten.then(|| searched.to_owned());
+                let _ = app.emit_to(
+                    label.as_str(),
+                    synthesizer::RESULTS_EVENT,
+                    AnswerResultsEvent {
+                        ask_id,
+                        results,
+                        searched,
+                    },
+                );
+                Ok(Searched {
+                    text,
+                    sources,
+                    evidence,
+                })
+            },
+        );
+        if asks.end(&label, ask_id) {
             if let Some(s) = &scheduler {
                 s.set_answering(false);
+            }
+        }
+        if let (Ok(answer), Some(t)) = (&r, turn) {
+            if answer.status != AnswerStatus::WeakEvidence {
+                let text: Vec<&str> = answer.sentences.iter().map(|s| s.text.as_str()).collect();
+                let recorded = Turn {
+                    question: query,
+                    answer: text.join(" "),
+                };
+                sessions.record(&label, &t.session_id, t.turn, recorded, Instant::now());
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(conversation::IDLE + Duration::from_secs(1)).await;
+                    if let Some(s) = app.try_state::<Sessions>() {
+                        s.purge_expired(Instant::now());
+                    }
+                });
             }
         }
         r
     })
     .await
     .map_err(|_| AppError::internal("answer task failed"))?
+}
+
+fn session_error(e: RagError) -> AppError {
+    match e {
+        RagError::SessionEnded => AppError {
+            code: ErrorCode::AskSessionEnded,
+            message: e.to_string(),
+        },
+        e => answer_error(e),
+    }
 }
 
 fn answer_error(e: RagError) -> AppError {
@@ -433,17 +545,24 @@ fn answer_error(e: RagError) -> AppError {
     }
 }
 
-/// True if question `ask_id` was running.
+/// True if this window's question `ask_id` was running.
 #[tauri::command]
-pub fn cancel_ask(ask_id: u32, asks: State<'_, Asks>) -> bool {
-    let running = asks.running.lock().unwrap_or_else(PoisonError::into_inner);
-    match running.as_ref() {
-        Some((id, token)) if *id == ask_id => {
-            token.cancel();
-            true
-        }
-        _ => false,
-    }
+pub fn cancel_ask<R: Runtime>(
+    webview: tauri::Webview<R>,
+    ask_id: u32,
+    asks: State<'_, Asks>,
+) -> bool {
+    asks.cancel(webview.label(), ask_id)
+}
+
+/// Forgets this window's Ask conversation `session_id` (New Chat).
+#[tauri::command]
+pub fn end_ask_session<R: Runtime>(
+    webview: tauri::Webview<R>,
+    session_id: String,
+    sessions: State<'_, Sessions>,
+) {
+    sessions.end(webview.label(), &session_id);
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -2140,15 +2259,115 @@ mod tests {
     #[test]
     fn a_new_question_cancels_the_last_and_an_older_one_never_cancels_a_newer() {
         let asks = Asks::default();
-        let first = asks.start(1);
-        let second = asks.start(2);
+        let first = asks.start("quick-search", 1);
+        let second = asks.start("quick-search", 2);
         assert!(first.is_cancelled() && !second.is_cancelled());
         // Question 1's thread registering after question 2's.
-        let late = asks.start(1);
+        let late = asks.start("quick-search", 1);
         assert!(late.is_cancelled() && !second.is_cancelled());
-        assert!(!asks.end(1));
-        assert!(asks.end(2));
+        assert!(!asks.end("quick-search", 1));
+        assert!(asks.end("quick-search", 2));
         // Nothing running: an id below the last one (the panel's counter restarted) still runs.
-        assert!(!asks.start(0).is_cancelled());
+        assert!(!asks.start("quick-search", 0).is_cancelled());
+    }
+
+    #[test]
+    fn questions_are_told_apart_by_window() {
+        let asks = Asks::default();
+        let quick = asks.start("quick-search", 5);
+        // The library's question 1 is not older than quick search's 5: it runs, and replaces it.
+        let main = asks.start("main", 1);
+        assert!(quick.is_cancelled() && !main.is_cancelled());
+        assert!(!asks.cancel("quick-search", 1), "another window's question");
+        assert!(!asks.end("quick-search", 1));
+        assert!(!main.is_cancelled());
+        assert!(asks.cancel("main", 1));
+        assert!(main.is_cancelled());
+        assert!(asks.end("main", 1));
+    }
+
+    /// Replies `rewrite` to the rewrite pass and `answer` to the answer pass, counting calls.
+    struct Fake {
+        calls: Mutex<u32>,
+    }
+
+    impl synthesizer::Llm for Fake {
+        fn count_tokens(&self, text: &str) -> Result<usize, RagError> {
+            Ok(text.len() / 4)
+        }
+        fn generate(
+            &self,
+            system: &str,
+            _: &str,
+            _: &CancellationToken,
+            on_text: &mut dyn FnMut(&str) -> std::ops::ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            *self.calls.lock().unwrap() += 1;
+            let reply = if system == synthesizer::SYSTEM_PROMPT {
+                "Annual plans refund within 30 days [1]."
+            } else {
+                "annual plan refund window\n"
+            };
+            let _ = on_text(reply);
+            Ok(())
+        }
+    }
+
+    fn fake_source(text: &str) -> synthesizer::Source {
+        synthesizer::Source {
+            chunk_id: ChunkId(4),
+            file_name: "terms.md".into(),
+            page: None,
+            section: None,
+            text: text.into(),
+        }
+    }
+
+    /// Runs `ask_turn` and returns the answer, what search was given, and the model calls.
+    fn turn_with(history: &[Turn], question: &str) -> (Answer, Vec<(String, bool)>, u32) {
+        let llm = Fake {
+            calls: Mutex::new(0),
+        };
+        let mut searched = Vec::new();
+        let answer = ask_turn(
+            &llm,
+            history,
+            question,
+            false,
+            &CancellationToken::new(),
+            |text, rewritten| {
+                searched.push((text.to_owned(), rewritten));
+                Ok(Searched {
+                    text: text.into(),
+                    sources: vec![fake_source(
+                        "Annual plans refund within 30 days of the annual plan refund window.",
+                    )],
+                    evidence: EvidenceLevel::Strong,
+                })
+            },
+        )
+        .unwrap();
+        let calls = *llm.calls.lock().unwrap();
+        (answer, searched, calls)
+    }
+
+    #[test]
+    fn a_first_question_is_searched_as_asked_and_a_follow_up_as_rewritten() {
+        let (answer, searched, calls) = turn_with(&[], "refund window for monthly plans");
+        assert_eq!(
+            searched,
+            [("refund window for monthly plans".into(), false)]
+        );
+        assert_eq!(calls, 1, "no rewrite pass");
+        assert_eq!(answer.status, AnswerStatus::Ok);
+
+        let history = [Turn {
+            question: "refund window for monthly plans".into(),
+            answer: "Monthly plans refund within 14 days.".into(),
+        }];
+        let (answer, searched, calls) = turn_with(&history, "and annual?");
+        assert_eq!(searched, [("annual plan refund window".into(), true)]);
+        assert_eq!(calls, 2);
+        assert_eq!(answer.sentences.len(), 1);
     }
 }
