@@ -341,7 +341,7 @@ const REWRITE_ANSWER_CHARS: usize = 400;
 const REWRITE_QUERY_CHARS: usize = 200;
 
 /// `question` as one standalone search query, rewritten from the `history` it follows
-/// (ADR-073). An empty rewrite leaves the question as it is.
+/// (ADR-074). An empty rewrite leaves the question as it is.
 pub fn standalone_query(
     llm: &dyn Llm,
     history: &[Turn],
