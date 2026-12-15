@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- Answers and Compare also use the passage a result points to, such as an article, an annex, a table, or another file, and mark it "Referenced in" its source, and related documents now include the files a document names (PR_LINK).
+- Answers and Compare also use the passage a result points to, such as an article, an annex, a table, or another file, and mark it "Referenced in" its source, and related documents now include the files a document names ([#248](https://github.com/skyoo2003/locite/pull/248)).
 
 ### Changed
 
