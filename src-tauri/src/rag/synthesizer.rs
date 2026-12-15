@@ -14,6 +14,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use super::conversation::Turn;
 use super::embedder::{IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::hybrid::SearchHit;
@@ -329,6 +330,67 @@ pub fn answer(
     }
     let sources = trim(query, sources, budget, |t| llm.count_tokens(t))?;
     checked(llm, query, query, &sources, cancel)
+}
+
+const REWRITE_PROMPT: &str = "Rewrite the follow-up question as one standalone search query in \
+the same language, using the conversation only to fill in what the follow-up refers to. Output \
+only the query.";
+/// Characters of each earlier answer the rewrite reads.
+const REWRITE_ANSWER_CHARS: usize = 400;
+/// Characters of the rewritten query kept; generation stops there or at the first newline.
+const REWRITE_QUERY_CHARS: usize = 200;
+
+/// `question` as one standalone search query, rewritten from the `history` it follows
+/// (ADR-073). An empty rewrite leaves the question as it is.
+pub fn standalone_query(
+    llm: &dyn Llm,
+    history: &[Turn],
+    question: &str,
+    cancel: &CancellationToken,
+) -> Result<String, RagError> {
+    let mut user = String::from("Conversation:\n");
+    for t in history {
+        let answer: String = t.answer.chars().take(REWRITE_ANSWER_CHARS).collect();
+        let answer = if answer.is_empty() {
+            "(not found)"
+        } else {
+            &answer
+        };
+        user.push_str(&format!("Q: {}\nA: {answer}\n", t.question));
+    }
+    user.push_str(&format!("\nFollow-up: {question}\nStandalone query:"));
+    let mut out = String::new();
+    llm.generate(REWRITE_PROMPT, &user, cancel, &mut |text| {
+        out.push_str(text);
+        let first = out.trim_start();
+        if first.contains('\n') || first.chars().count() >= REWRITE_QUERY_CHARS {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
+    let line = out.trim_start().lines().next().unwrap_or("").trim();
+    let line = ["standalone query:", "search query:", "query:"]
+        .iter()
+        .find_map(|label| {
+            line.get(..label.len())
+                .filter(|head| head.eq_ignore_ascii_case(label))
+                .map(|_| &line[label.len()..])
+        })
+        .unwrap_or(line);
+    let quotes: &[char] = &['"', '\'', '“', '”', '‘', '’', '「', '」', '`'];
+    let query: String = line
+        .trim()
+        .trim_matches(quotes)
+        .trim()
+        .chars()
+        .take(REWRITE_QUERY_CHARS)
+        .collect();
+    Ok(if query.is_empty() {
+        question.to_owned()
+    } else {
+        query
+    })
 }
 
 /// `sources` cut to whole sentences, so the model reads a shorter prompt (ADR-062). Sentences go
@@ -2676,6 +2738,81 @@ mod tests {
         assert_eq!(a.sentences, vec![s("Fees are due in May.", &[7])]);
         let a = judged("Fees are due in May [1].", "Fees are due.");
         assert_eq!(a.status, AnswerStatus::NotFound, "no verdict line at all");
+    }
+
+    /// Replies with `reply` and keeps the prompt it was given.
+    struct Rewriter {
+        reply: &'static str,
+        prompt: Mutex<String>,
+    }
+
+    impl Llm for Rewriter {
+        fn count_tokens(&self, text: &str) -> Result<usize, RagError> {
+            Ok(text.len() / 4)
+        }
+        fn generate(
+            &self,
+            system: &str,
+            user: &str,
+            cancel: &CancellationToken,
+            on_text: &mut dyn FnMut(&str) -> ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            *self.prompt.lock().unwrap() = format!("{system}\n{user}");
+            Script(self.reply).generate(system, user, cancel, on_text)
+        }
+    }
+
+    fn rewrite(reply: &'static str, history: &[Turn]) -> (String, String) {
+        let llm = Rewriter {
+            reply,
+            prompt: Mutex::default(),
+        };
+        let q = standalone_query(&llm, history, "and annual?", &CancellationToken::new()).unwrap();
+        (q, llm.prompt.into_inner().unwrap())
+    }
+
+    #[test]
+    fn a_follow_up_is_rewritten_to_its_first_line_without_label_or_quotes() {
+        let history = [Turn {
+            question: "refund window for monthly plans".into(),
+            answer: "x".repeat(1000),
+        }];
+        let (q, prompt) = rewrite(
+            "Query: \"refund window for annual plans\"\nBecause ...",
+            &history,
+        );
+        assert_eq!(q, "refund window for annual plans");
+        assert!(
+            prompt.contains("Q: refund window for monthly plans"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains(&format!("A: {}\n", "x".repeat(400))),
+            "answers are cut"
+        );
+        assert!(!prompt.contains(&"x".repeat(401)));
+        assert!(prompt.contains("Follow-up: and annual?"));
+
+        assert_eq!(
+            rewrite("", &history).0,
+            "and annual?",
+            "empty keeps the question"
+        );
+        assert_eq!(rewrite(" \"\" \n", &history).0, "and annual?");
+        let long = rewrite(Box::leak("word ".repeat(100).into_boxed_str()), &history).0;
+        assert!(long.chars().count() <= 200, "{}", long.len());
+        assert_eq!(
+            rewrite("「연간 요금제 환불」", &history).0,
+            "연간 요금제 환불"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_rewrite_is_cancelled() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let r = standalone_query(&Script("q"), &[], "q", &cancel);
+        assert!(matches!(r, Err(RagError::Cancelled)));
     }
 
     // Needs the GGUF in `models/Phi-4-mini-instruct/` (git-ignored); the app installs it from

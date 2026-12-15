@@ -35,6 +35,9 @@ pub enum RagError {
     RerankStopped,
     #[error("document is gone or its folder is off")]
     DocumentGone,
+    /// The Ask conversation is over: ended, idle too long, or at its turn cap.
+    #[error("ask session ended")]
+    SessionEnded,
 }
 
 /// Messages never carry paths, URLs, or hosts.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pub mod compare;
+pub mod conversation;
 pub mod embedder;
 pub mod error;
 pub mod hybrid;
