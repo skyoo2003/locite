@@ -15,8 +15,10 @@ import {
 import { PiiPreview } from "../../components/PiiPreview";
 import {
 	fileDate,
+	hitLocation,
 	hitPlace,
 	Marked,
+	referenceReason,
 	splitExtension,
 } from "../../components/SearchResultCard";
 import { useCopyGuard } from "../../lib/copyGuard";
@@ -197,7 +199,11 @@ export function ComparePage({
 			key={c.hit.chunkId}
 			index={c.citation}
 			label={(inColumn && hitPlace(c.hit)) || c.hit.fileName}
-			location={inColumn ? undefined : hitPlace(c.hit)}
+			location={
+				inColumn
+					? referenceReason(c.hit.referencedBy, c.hit.docId)
+					: hitLocation(c.hit)
+			}
 			tabIndex={inColumn ? -1 : undefined}
 			onOpen={() => void open(c.hit)}
 		/>

@@ -31,6 +31,7 @@ const hit = (
 	reranked: false,
 	modified,
 	versionGroup,
+	referencedBy: null,
 });
 
 describe("foldVersions", () => {

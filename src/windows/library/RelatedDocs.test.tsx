@@ -21,6 +21,7 @@ const doc = (
 	score: 0.5,
 	sameFolder,
 	sharedTerms,
+	referencedBy: null,
 });
 
 let invoke: MockInstance;
@@ -54,6 +55,19 @@ it("says why each document is related", () => {
 		"Shared keywords: notice",
 	);
 	expect(relatedReason(doc(4, false, []))).toBe("Similar content");
+	const referenced: RelatedDoc = {
+		...doc(5, true, []),
+		referencedBy: {
+			kind: "file",
+			chunkId: 11,
+			docId: 1,
+			fileName: "Lease.pdf",
+			page: 3,
+			sectionPath: null,
+		},
+	};
+	// The reference comes first, and names the citing file, not a page of another document.
+	expect(relatedReason(referenced)).toBe("Referenced in Lease.pdf · Same folder");
 });
 
 it("lists related documents and opens one with its shared keywords", async () => {
