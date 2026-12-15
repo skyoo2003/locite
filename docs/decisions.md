@@ -3108,7 +3108,7 @@ The gain is j107 on every seed (0 → 2 facts), minus j106 on seed 0 (1 → 0). 
 - An eval set has questions that need a referenced passage. It would test this change directly.
 - The rerank gets faster, which would leave room for typed search to follow references.
 
-## ADR-075. The Ask tab keeps its conversation in memory, and a follow-up is rewritten before it searches
+## ADR-076. The Ask tab keeps its conversation in memory, and a follow-up is rewritten before it searches
 
 - Date: 2026-12-15
 - Status: Accepted

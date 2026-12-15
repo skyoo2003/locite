@@ -69,7 +69,7 @@ The first-indexing states show only for a library with no indexed documents when
 
 ### Ask
 
-A chat of questions and cited answers (ADR-075). The input bar stays at the bottom, and **New Chat** sits in the header.
+A chat of questions and cited answers (ADR-076). The input bar stays at the bottom, and **New Chat** sits in the header.
 
 | State | What the user sees | Copy | Harness |
 |---|---|---|---|

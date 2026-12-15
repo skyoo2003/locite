@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Ask tab's conversations, in memory only (ADR-075). A session is the turns one window asked
+//! The Ask tab's conversations, in memory only (ADR-076). A session is the turns one window asked
 //! under one id; follow-ups read the last few to rewrite themselves into a standalone search.
 //! Nothing here is written to disk or the DB, or logged.
 
