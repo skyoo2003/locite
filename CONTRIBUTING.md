@@ -82,6 +82,7 @@ Guidelines:
 - Write commit messages in [Conventional Commits](https://www.conventionalcommits.org/) form with a scope, for example `feat(storage): ...` or `fix(rag): ...`.
 - Write code, comments, docs, and commit messages in English.
 - Add an ADR to [docs/decisions.md](docs/decisions.md) for any architecture decision.
+- For a change users can see, add one entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md). Write one sentence of what the user sees, and end it with the pull request number, plus the issue it closes if any, as links in parentheses: `([#232](https://github.com/skyoo2003/locite/pull/232))`. Add the number once the pull request is open.
 - Never paste real document contents, queries, file paths, or keys into issues, pull requests, logs, or test fixtures.
 
 ## New dependencies

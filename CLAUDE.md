@@ -49,6 +49,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 
 - Before implementing, present the input/output structs, error types, and public signatures.
 - Feature code and its unit tests go in the same change.
+- A user-visible change adds one entry under `## [Unreleased]` in CHANGELOG.md. Write one sentence of what the user sees, and end it with the pull request number, plus the issue it closes if any, as links in parentheses: `([#232](https://github.com/skyoo2003/locite/pull/232))`. Add the number once the pull request is open.
 - Before finishing, run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && pnpm lint && pnpm typecheck && pnpm test
 - When done, put what was done, open TODOs, and constraints in the PR description. Open an issue for any TODO that should outlive the PR.
 - Work follows `docs/roadmap.md`: one prompt per fresh session, commit when its DoD passes, a security review at the end of each week, and a PR review for every external PR.

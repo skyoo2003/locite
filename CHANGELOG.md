@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Locite are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to Locite are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Each entry is one sentence that ends with links to its pull requests or issues.
 
 ## [Unreleased]
 
@@ -8,173 +8,171 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
-- English searches put the right passage first more often, most of all without a ranking model. Locite now weighs exact words and meaning to suit the language of your query. Korean, Japanese, and Chinese searches, and searches with a quoted phrase, keep their order.
-- Without a ranking model, Locite now checks that the words of your question sit close together in one passage, or in its file name or heading, before it answers right away. Far fewer questions your documents don't answer get through. Most Chinese questions no longer ask you to choose Summarize Anyway, and some English and Japanese questions now do.
-- With a ranking model, Locite now answers right away only when the model is more sure than not that a passage fits, or when the words of your question also sit close together. Fewer questions your documents don't answer get through. A few that they do answer now ask you to choose Summarize Anyway.
-- Search results get more accurate about a second after you stop typing. With a ranking model installed, Locite shows results as fast as before, then compares your query with 30 passages instead of 5 and updates the order. The result you have selected stays selected, and a row you moved to stays where it is.
-- macOS now remembers where the main and Settings windows were. After this update each opens once at its default size. A window that was full screen when you quit opens at its normal size.
-- Export… saves the cited excerpts as a Markdown file. Personal data is still masked and file names still left out by default.
-- Compare, Changes, the source viewer, and onboarding now have the rounded look that 0.1.9 brought to the rest of the app.
-- In quick search, Tab switches to the question chat right away, even when the field is empty or no search model is installed.
-- For contributors: the answer eval now checks what an answer says. It reports how many key facts the answers state, how many sentences cite a passage that holds the fact, and how often Locite refuses a question that the documents don't answer. The app itself does not change.
+- English searches put the right passage first more often, because Locite now weighs exact words and meaning to suit the language of the query ([#217](https://github.com/skyoo2003/locite/pull/217)).
+- Without a ranking model, Locite answers right away only when the words of your question sit close together in one passage, so far fewer unanswerable questions get through ([#225](https://github.com/skyoo2003/locite/pull/225)).
+- With a ranking model, Locite answers right away only when the model is more sure than not that a passage fits, or the question's words sit close together ([#226](https://github.com/skyoo2003/locite/pull/226)).
+- About a second after you stop typing, a ranking model reorders the top 30 results instead of 5, without moving your selection ([#214](https://github.com/skyoo2003/locite/pull/214)).
+- macOS remembers where the main and Settings windows were, and each opens once at its default size after this update ([#230](https://github.com/skyoo2003/locite/pull/230)).
+- Export… saves the cited excerpts as a Markdown file, with personal data masked and file names left out by default ([#232](https://github.com/skyoo2003/locite/pull/232)).
+- Compare, Changes, the source viewer, and onboarding now share the rounded look from 0.1.9, and Tab in quick search switches to the question chat at once ([#211](https://github.com/skyoo2003/locite/pull/211)).
+- For contributors, the answer eval now checks answers against hand-written key facts, and the app does not change ([#235](https://github.com/skyoo2003/locite/pull/235)).
 
 ### Removed
 
-- Encrypted `.locitepack` files. Locite no longer makes or opens them. To open one you already have, use the `age` command-line tool: `age -d evidence.locitepack | tar -xO items.json` ([format](https://github.com/skyoo2003/locite/blob/main/docs/locitepack-format.md)).
+- Locite no longer makes or opens encrypted `.locitepack` files, so open an existing one with `age -d evidence.locitepack | tar -xO items.json` ([format](https://github.com/skyoo2003/locite/blob/main/docs/locitepack-format.md)) ([#232](https://github.com/skyoo2003/locite/pull/232)).
 
 ### Fixed
 
-- Sidebar text stays readable when the theme in Settings differs from the macOS appearance. Window backgrounds now follow the theme you chose.
+- Sidebar text stays readable when the Settings theme differs from the macOS appearance, because window backgrounds now follow the chosen theme ([#212](https://github.com/skyoo2003/locite/pull/212)).
 
 ## [0.1.9] - 2026-12-12
 
 ### Changed
 
-- A new look: rounded cards, soft shadows, and tinted selection instead of square corners and flat surfaces. Questions in quick search read as a chat, with your question, the cited answer, and a send button that does the same as Return. The quick-search preview starts with the file name and has Open, Show in Finder, and Copy Citation buttons.
-- Answers start sooner. Locite now sends the answer model only the sentences of each passage that matter to your question, plus the sentences around them, instead of whole passages. Citations still open and highlight the same place in the file.
-- A file you move or rename inside your folders keeps its place in the index. Locite no longer reads, OCRs, and embeds it again, and Changes lists it as renamed instead of deleted and added. A renamed file's passages are embedded again under its new name once indexing is idle.
-- Settings > Folders no longer saves an exclude pattern that is not valid, such as one with an unclosed `{`. It says so and keeps the saved patterns. Before, such a line was saved and silently ignored.
+- A new look brings rounded cards, soft shadows, and a chat-style question view to quick search ([#209](https://github.com/skyoo2003/locite/pull/209)).
+- Answers start sooner, because the answer model gets only the sentences of each passage that matter to your question ([#207](https://github.com/skyoo2003/locite/pull/207)).
+- A file you move or rename inside your folders keeps its place in the index instead of being read and embedded again ([#182](https://github.com/skyoo2003/locite/pull/182)).
+- Settings > Folders refuses to save an exclude pattern that is not valid and says why ([#190](https://github.com/skyoo2003/locite/pull/190)).
 
 ### Fixed
 
-- Japanese answers no longer lose a cited sentence only because it uses different particles or verb endings than the source.
+- Japanese answers no longer lose a cited sentence only because its particles or verb endings differ from the source ([#203](https://github.com/skyoo2003/locite/pull/203)).
 
 ## [0.1.8] - 2026-12-09
 
 ### Added
 
-- Settings > Folders shows "N not read" for each folder. It opens a list of the skipped files grouped by reason: cloud-only, too large, unsupported, excluded, or part of a large machine-named set. A folder can opt out of the machine-named rule.
+- Settings > Folders shows "N not read" for each folder and lists the skipped files by reason ([#166](https://github.com/skyoo2003/locite/pull/166)).
 
 ### Changed
 
-- Locite never reads a cloud-only file (an iCloud file not on this Mac, or a Windows online-only file), so indexing no longer makes the system download it. A file that was indexed before it went cloud-only stays searchable.
-- Folders with 300 or more machine-named files, such as datasets or build output, are skipped unless they look like photos or scans.
+- Locite never reads a cloud-only file, so indexing no longer makes the system download it ([#166](https://github.com/skyoo2003/locite/pull/166)).
+- Folders with 300 or more machine-named files, such as datasets or build output, are skipped unless they look like photos or scans ([#166](https://github.com/skyoo2003/locite/pull/166)).
 
 ### Fixed
 
-- When the library can't be opened, for example after going back from a newer version, Locite shows an alert that says why and that nothing was changed, instead of quitting with no message. The same applies when the Air-Gap setting can't be read.
-- A PDF page with mirrored text no longer stops that file from being indexed.
-- Files the folder watcher skips now count toward "N not read" right away, instead of after the next full scan.
+- When the library or the Air-Gap setting can't be read, Locite shows an alert that says why instead of quitting silently ([#167](https://github.com/skyoo2003/locite/pull/167), [#171](https://github.com/skyoo2003/locite/pull/171)).
+- A PDF page with mirrored text no longer stops that file from being indexed ([#177](https://github.com/skyoo2003/locite/pull/177)).
+- Files the folder watcher skips count toward "N not read" right away instead of after the next full scan ([#178](https://github.com/skyoo2003/locite/pull/178)).
+
 ## [0.1.7] - 2026-12-08
 
 ### Changed
 
-- A new look: square corners, flat surfaces with thin borders instead of shadows, and bolder titles. The quick-search panel keeps the rounded corners of its window.
-- Every switch in Settings now sits at the right edge of its row, at the same size, with slightly rounded corners so it reads as a switch. On Privacy & Air-Gap the switches used to sit next to their labels, and the reranker switch on Models was smaller than the rest.
+- A new look brings square corners, flat surfaces with thin borders, and bolder titles ([#160](https://github.com/skyoo2003/locite/pull/160)).
+- Every switch in Settings sits at the right edge of its row at the same size ([#164](https://github.com/skyoo2003/locite/pull/164)).
 
 ## [0.1.6] - 2026-12-08
 
 ### Added
 
-- In-app source viewer: opening a search result shows the source in the library window at the cited page, with the passage highlighted. It handles PDFs, images, DOCX, Markdown, and text. If the file changed since it was indexed, the viewer says so and opens the page without a highlight.
-- Related documents: the library's detail pane lists up to 8 documents like the selected result, each with why ("Same folder · Shared keywords: indemnity, schedule"). Click one to open it. Documents indexed before this version are added in the background.
+- An in-app source viewer opens a search result at the cited page with the passage highlighted, for PDFs, images, DOCX, Markdown, and text ([#140](https://github.com/skyoo2003/locite/pull/140)).
+- The library's detail pane lists up to 8 related documents, each with the reason it is related ([#146](https://github.com/skyoo2003/locite/pull/146)).
 
 ### Changed
 
-- Return on a search result now opens the in-app viewer, and ⌥Return opens the file in its default app. Settings > General > **Open results in** picks which one Return uses. ⌘Return still shows the file in Finder.
-- Scanned PDFs and images become searchable page by page as OCR reads them, instead of only after the last page. Files modified in the last 7 days and files with tables go first.
-- OCR and ruled text PDFs now read two-column pages column by column, and each table row keeps its column headers (`header: value; header: value`).
-- After the upgrade, every PDF and image is indexed once more in the background, so existing documents get the new layout and viewer highlights.
+- Return on a search result opens the in-app viewer, ⌥Return opens the file in its default app, and Settings > General picks which one Return uses ([#140](https://github.com/skyoo2003/locite/pull/140)).
+- Scanned PDFs and images become searchable page by page as OCR reads them, with recent files and files with tables first ([#139](https://github.com/skyoo2003/locite/pull/139)).
+- OCR and ruled text PDFs read two-column pages column by column, and each table row keeps its column headers ([#139](https://github.com/skyoo2003/locite/pull/139)).
+- After the upgrade, every PDF and image is indexed once more in the background to get the new layout and highlights ([#139](https://github.com/skyoo2003/locite/pull/139)).
 
 ## [0.1.5] - 2026-12-06
 
 ### Added
 
-- Export cited excerpts as an encrypted `.locitepack`: from Compare's **Export** button, from library search results you mark with ⌘X or ⌘-click (then ⇧⌘E), or with File > Export as .locitepack. A pack is sealed with a passphrase of 12 or more characters. Personal data is masked and file names are left out by default. Markdown export is offered too, with a warning that it is not encrypted.
-- File > Open .locitepack… shows a pack read-only once you enter its passphrase. The pack stays in memory and never joins the library. Copying from it goes through the same personal-data check as citations.
-- Evidence levels: questions and Compare rate their evidence Strong, Weak, or None. On Weak evidence the answer model runs only if you click **Summarize Anyway**, and each Compare column shows its level.
-- Compare flags a possible conflict when documents give different numbers or units for the same thing. The badge opens both sources side by side. Automatic detection can miss a conflict or flag a false one.
+- Cited excerpts can be exported as a passphrase-sealed `.locitepack` from Compare, marked library results, or the File menu ([#126](https://github.com/skyoo2003/locite/pull/126), [#127](https://github.com/skyoo2003/locite/pull/127), [#129](https://github.com/skyoo2003/locite/pull/129), [#130](https://github.com/skyoo2003/locite/pull/130)).
+- File > Open .locitepack… shows a pack read-only in memory without adding it to the library ([#128](https://github.com/skyoo2003/locite/pull/128), [#131](https://github.com/skyoo2003/locite/pull/131)).
+- Questions and Compare rate their evidence Strong, Weak, or None, and Weak evidence runs the answer model only after **Summarize Anyway** ([#120](https://github.com/skyoo2003/locite/pull/120), [#121](https://github.com/skyoo2003/locite/pull/121)).
+- Compare flags a possible conflict when documents give different numbers or units for the same thing ([#122](https://github.com/skyoo2003/locite/pull/122), [#124](https://github.com/skyoo2003/locite/pull/124)).
 
 ### Changed
 
-- Typed searches no longer wait on reranking. After 300 ms, or as soon as you type more, results show in their hybrid order. Questions and Compare still rerank in full.
+- Typed searches show results in hybrid order after 300 ms or on new input instead of waiting on reranking ([#136](https://github.com/skyoo2003/locite/pull/136)).
 
 ### Security
 
-- The copy check now catches local phone numbers with no area code, such as `555-0100` and `1234-5678`.
+- The copy check now catches local phone numbers with no area code, such as `555-0100` ([#135](https://github.com/skyoo2003/locite/pull/135)).
 
 ## [0.1.4] - 2026-12-06
 
 ### Added
 
-- Changes in the library: see which documents are new, changed, renamed, or deleted in the past 7 or 30 days, in every folder or one. **Mark This Point…** saves a named snapshot to compare against later. A deleted document keeps no path or content, only that it was deleted. Search with `changed:7d` or `changed:<snapshot>` to keep only those documents.
-- Compare in the library: see what 2 to 5 documents say about one question, one column a document, each with its modified date and its top passages as citations. In quick search, mark results with ⌘X or ⌘-click and press Shift+Return, or type `/compare <question>` to compare the top documents. With the answer model installed, each column gets a summary and the view notes how the documents differ. Every sentence cites a passage, like answers. **Copy All Citations** goes through the same check before copying.
-- Revisions of one document (`report.docx`, `report (1).docx`, `report_final_v2.docx`) fold into one library result when their content is nearly the same.
+- The library's Changes view lists documents that are new, changed, renamed, or deleted since a period or a named snapshot ([#113](https://github.com/skyoo2003/locite/pull/113)).
+- Compare in the library shows what 2 to 5 documents say about one question, one cited column per document ([#114](https://github.com/skyoo2003/locite/pull/114), [#115](https://github.com/skyoo2003/locite/pull/115)).
+- Revisions of one document, such as `report.docx` and `report_final_v2.docx`, fold into one library result when their content is nearly the same ([#113](https://github.com/skyoo2003/locite/pull/113)).
 
 ### Security
 
-- Copying a citation now checks and masks the section heading too, not only the excerpt. The file name and page stay as they are, so a masked copy still leads to its source.
-- Answer results, which hold excerpts and relative paths, go only to the quick-search window instead of every window.
-- A database error no longer quotes SQL or search terms in its message, which could reach the log.
+- Copying a citation checks and masks the section heading too, answer results go only to the quick-search window, and database errors no longer quote SQL or search terms ([#117](https://github.com/skyoo2003/locite/pull/117)).
 
 ## [0.1.3] - 2026-12-05
 
 ### Added
 
-- Questions in quick search: press Tab, type a question, and press Return. A local model (Phi-4-mini-instruct, installed from Settings > Models) answers from the top results, and every sentence cites them. Uncited sentences are never shown, and a weak match answers "Not found in the provided local documents" without running the model.
-- Filter chips in quick search: a typed operator such as `ext:pdf` becomes a chip once you type a space. Click a chip to change its value, or press Backspace at the start of the field to remove the last one. Typing `folder:`, `ext:`, `after:`, or `before:` suggests your folders, your file extensions with their counts, and date ranges such as "Past week".
-- Commands in quick search: type `/` to add a folder, pause or resume indexing, turn Air-Gap on or open its settings, switch to Q&A, or open Compare. Press ⌘/ to see every quick-search key.
-- More context in the preview: press → (or Space in the preview) to show up to three more passages on each side, with a line where the page changes. ⌘C on the preview asks whether to copy the passage alone or with the text around it.
-- A check before every copy: if a citation or answer holds an email, phone number, card number, IBAN, account number, API key, token, private key, IP address, or national ID number, ⌘C shows them highlighted and masks them by default, with a switch for each kind. ⇧⌘C copies masked right away. Turn the warning off in Settings › Privacy.
+- Quick search answers questions with a local model, and every shown sentence cites a result ([#106](https://github.com/skyoo2003/locite/pull/106)).
+- Typed operators such as `ext:pdf` become editable filter chips, with suggestions for folders, extensions, and dates ([#107](https://github.com/skyoo2003/locite/pull/107)).
+- Typing `/` in quick search runs commands such as adding a folder or turning Air-Gap on, and ⌘/ lists every key ([#107](https://github.com/skyoo2003/locite/pull/107)).
+- The preview shows up to three more passages on each side, and ⌘C asks whether to copy them too ([#107](https://github.com/skyoo2003/locite/pull/107)).
+- Every copy checks for personal data such as emails, card numbers, and keys, and masks it by default ([#109](https://github.com/skyoo2003/locite/pull/109)).
 
 ### Changed
 
-- Locite now declares macOS 11 as its minimum, the first version that runs on Apple Silicon. Releases were already Apple Silicon only.
+- Locite declares macOS 11 as its minimum, the first version that runs on Apple Silicon ([#106](https://github.com/skyoo2003/locite/pull/106)).
 
 ## [0.1.2] - 2026-12-03
 
 ### Added
 
-- Reranking: a local cross-encoder reorders the top 5 hybrid hits. Install mmarco-mMiniLMv2-L12-H384-v1 or bge-reranker-v2-m3 in Settings > Models, and turn it off with **Rank results**.
-- Keyword search analyzes Korean, Japanese, and Chinese words with embedded dictionaries, and stems English words. File names weigh more than body text.
-- Qwen3-Embedding-0.6B as an optional embedding model, cut to 384 dimensions. bge-small-en-v1.5 stays the default.
+- A local cross-encoder reranks the top 5 hybrid hits, and **Rank results** turns it off ([#95](https://github.com/skyoo2003/locite/pull/95)).
+- Keyword search analyzes Korean, Japanese, and Chinese words, stems English words, and weighs file names above body text ([#91](https://github.com/skyoo2003/locite/pull/91), [#93](https://github.com/skyoo2003/locite/pull/93), [#94](https://github.com/skyoo2003/locite/pull/94)).
+- Qwen3-Embedding-0.6B is an optional embedding model cut to 384 dimensions, and bge-small-en-v1.5 stays the default ([#98](https://github.com/skyoo2003/locite/pull/98)).
 
 ### Changed
 
-- A new app icon: one page with a highlighted excerpt and a [1] badge, like the source chip on every result.
-- Chunks are embedded with their file name and section path.
-- Switching the embedding model deletes every stored vector, so old and new vectors never mix.
-- The existing index is rebuilt once after updating, so keyword results may miss a document until it is reindexed.
+- A new app icon shows one page with a highlighted excerpt and a [1] badge ([#99](https://github.com/skyoo2003/locite/pull/99)).
+- Chunks are embedded with their file name and section path ([#92](https://github.com/skyoo2003/locite/pull/92)).
+- Switching the embedding model deletes every stored vector so old and new vectors never mix ([#98](https://github.com/skyoo2003/locite/pull/98)).
+- The existing index is rebuilt once after updating, so keyword results may miss a document until it is reindexed ([#91](https://github.com/skyoo2003/locite/pull/91)).
 
 ## [0.1.1] - 2026-11-30
 
 ### Added
 
-- Settings > Models marks the embedding model in use and can switch to another installed one. The app saves the choice and relaunches to reindex.
+- Settings > Models marks the embedding model in use and can switch to another installed one ([#83](https://github.com/skyoo2003/locite/pull/83)).
 
 ### Changed
 
-- Model downloads, update checks, and update installs now work with Air-Gap ON. Each one lifts Air-Gap in memory only while it runs, and nothing is saved. Overlapping lifts end together.
-- Cmd+Q closes every window and keeps the tray, indexing, and the shortcut running. The tray's Quit ends the app.
-- Release pipeline: one approval signs both the app and the updater archive. A second approval, given after checking the draft DMG, publishes the release and opens the Homebrew cask pull request.
+- Model downloads and updates work with Air-Gap ON by lifting it in memory only while each one runs ([#83](https://github.com/skyoo2003/locite/pull/83)).
+- Cmd+Q closes every window and keeps the tray, indexing, and the shortcut running ([#83](https://github.com/skyoo2003/locite/pull/83)).
+- One approval signs both the app and the updater archive, and a second one publishes the release and the Homebrew cask PR ([#77](https://github.com/skyoo2003/locite/pull/77)).
 
 ### Removed
 
-- The self-reported "I sponsored" switch and its badge. It was never verified, and "Don't show again" already dismisses the milestone banner.
+- The self-reported "I sponsored" switch and its badge are gone, because they were never verified ([#85](https://github.com/skyoo2003/locite/pull/85)).
 
 ## [0.1.0] - 2026-11-30
 
 ### Added
 
-- Encrypted storage: one SQLCipher database with FTS5 and sqlite-vec, keyed from the macOS Keychain.
-- Air-Gap guard: all HTTP goes through one client, limited to model download and update check, each starting at one host (`huggingface.co`, `github.com`) and redirected only to that service's download host.
-- Signed manual updates (Security panel): "Check for updates" reads the latest GitHub release's `latest.json`, and an update installs only if its minisign signature matches the app's key and the version it was signed for. Nothing checks on its own.
-- Scoped file access: reads only inside registered folders, with `..` and symlink escapes rejected.
-- Document ingestion: PDF and image parsing, OCR through macOS Vision, chunking, and SHA-256 change detection.
-- Local embeddings (bge-small-en-v1.5 by default) and hybrid search (vector + keyword, fused by RRF).
-- Folder scanner, index queue, and folder watcher with incremental reindexing.
-- Index scheduler: indexing yields to search, slows on low battery, Low Power Mode, or heat, speeds up when you are away, and follows Pause, Run now, and allowed hours (Folders panel and tray).
-- Model manager: a built-in catalog with pinned SHA-256s, resumable downloads that Air-Gap refuses or stops, and manual import for offline machines (Security panel).
-- Release pipeline: tagged releases are built without secrets, then signed with the project's release certificate after maintainer approval (not notarized yet), and published as drafts with the source archive, an SBOM, third-party notices, SHA256SUMS, and build provenance attestations. Install with `brew install --cask skyoo2003/tap/locite`.
-- Repository governance: GPL-3.0-or-later license, contribution guide with DCO, security policy, trademark policy, and CI checks for licenses, advisories, SPDX headers, DCO sign-off, and secrets.
-- Offline install: each release carries `models-kit-X.Y.Z.zip` with the redistributable embedding models, their licenses, a manifest, and `SHA256SUMS`. **Import a model file or kit…** installs the whole kit after checking every file against the catalog's SHA-256 ([docs/offline-install.md](docs/offline-install.md)).
-- About panel: copyright, no-warranty notice, the license (GPL-3.0-or-later) with its full text, the third-party notices, and the source link for the exact commit the app was built from. `THIRD_PARTY_NOTICES` is now in the repository and also covers the embedding models.
-- Crash reports are saved locally in the log folder, without the panic message (only the code location and symbol names). **Export diagnostics…** saves a zip of the summary counts, logs, and crash reports. Nothing is sent.
-- **Delete all indexes…** deletes the index database and its keychain key after listing exactly what goes and what stays, then restarts with an empty index.
+- One SQLCipher database with FTS5 and sqlite-vec, keyed from the macOS Keychain, stores everything ([#2](https://github.com/skyoo2003/locite/pull/2)).
+- The Air-Gap guard sends all HTTP through one client, limited to model download and update check ([#2](https://github.com/skyoo2003/locite/pull/2), [#12](https://github.com/skyoo2003/locite/pull/12)).
+- Updates are checked only when you ask and install only with a matching minisign signature ([#49](https://github.com/skyoo2003/locite/pull/49)).
+- File reads stay inside registered folders, with `..` and symlink escapes rejected ([#2](https://github.com/skyoo2003/locite/pull/2)).
+- Ingestion parses PDFs and images, runs OCR through macOS Vision, chunks text, and detects changes by SHA-256 ([#9](https://github.com/skyoo2003/locite/pull/9), [#10](https://github.com/skyoo2003/locite/pull/10), [#11](https://github.com/skyoo2003/locite/pull/11)).
+- Local embeddings (bge-small-en-v1.5 by default) feed hybrid vector and keyword search fused by RRF ([#16](https://github.com/skyoo2003/locite/pull/16), [#17](https://github.com/skyoo2003/locite/pull/17), [#18](https://github.com/skyoo2003/locite/pull/18)).
+- A folder scanner, index queue, and folder watcher reindex changed files incrementally ([#19](https://github.com/skyoo2003/locite/pull/19), [#20](https://github.com/skyoo2003/locite/pull/20), [#21](https://github.com/skyoo2003/locite/pull/21)).
+- The index scheduler yields to search, slows on low battery or heat, and follows Pause, Run now, and allowed hours ([#44](https://github.com/skyoo2003/locite/pull/44)).
+- The model manager downloads pinned, SHA-256-checked models that Air-Gap can refuse or stop, and imports them offline ([#43](https://github.com/skyoo2003/locite/pull/43)).
+- Tagged releases are built without secrets, signed after maintainer approval, and installed with `brew install --cask skyoo2003/tap/locite` ([#48](https://github.com/skyoo2003/locite/pull/48), [#52](https://github.com/skyoo2003/locite/pull/52)).
+- The repository is GPL-3.0-or-later with a DCO contribution guide, security and trademark policies, and CI license and secret checks ([#4](https://github.com/skyoo2003/locite/pull/4), [#15](https://github.com/skyoo2003/locite/pull/15)).
+- Each release carries `models-kit-X.Y.Z.zip`, which **Import a model file or kit…** installs after checking every file ([docs/offline-install.md](docs/offline-install.md)) ([#55](https://github.com/skyoo2003/locite/pull/55)).
+- The About panel shows the license, third-party notices, and a source link for the exact commit of the build ([#56](https://github.com/skyoo2003/locite/pull/56)).
+- Crash reports stay in the local log folder, and **Export diagnostics…** saves them with logs and counts to a zip ([#56](https://github.com/skyoo2003/locite/pull/56)).
+- **Delete all indexes…** deletes the index database and its key after listing what goes and what stays ([#56](https://github.com/skyoo2003/locite/pull/56)).
 
 ### Fixed
 
-- PDFs and images (PNG, JPEG) were never indexed, because the app registered only the text, Markdown, and DOCX parsers, and the folder watcher ignored the other file types.
+- PDFs and images are now indexed, because the app registers their parsers and the folder watcher no longer ignores them ([#56](https://github.com/skyoo2003/locite/pull/56)).
 
 [Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.10...HEAD
 [0.1.10]: https://github.com/skyoo2003/locite/compare/v0.1.9...v0.1.10
