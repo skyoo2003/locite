@@ -2087,6 +2087,7 @@ mod tests {
             reranked: false,
             modified: None,
             version_group: 1,
+            referenced_by: None,
         }
     }
 

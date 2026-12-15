@@ -168,6 +168,7 @@ mod tests {
             reranked: false,
             modified: None,
             version_group: 0,
+            referenced_by: None,
         }
     }
 

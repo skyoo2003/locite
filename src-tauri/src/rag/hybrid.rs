@@ -24,11 +24,14 @@ use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
 use crate::storage::analyzer::{analyze, query_terms};
 use crate::storage::db::{ChunkId, Db};
+use crate::storage::references::RefKind;
 
 /// Candidates fetched from each retriever.
 const POOL: usize = 50;
 const PER_DOC: usize = 3;
 const SNIPPET_CHARS: usize = 300;
+/// Passages a search adds because a top candidate names them.
+const MAX_REFERENCED: usize = 5;
 /// A typed search shows the fused order rather than wait longer than this for the reranker.
 pub const RERANK_DEADLINE: Duration = Duration::from_millis(300);
 /// Carries the deeper order of a typed search (`SearchService::refine`) to the window that typed it.
@@ -51,6 +54,21 @@ pub enum MatchKind {
     Vector,
     Keyword,
     Both,
+}
+
+/// The passage whose reference brought a hit into the results, which the hit shows as its reason.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ReferencedBy {
+    pub kind: RefKind,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub chunk_id: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub doc_id: i64,
+    pub file_name: String,
+    pub page: Option<u32>,
+    pub section_path: Option<String>,
 }
 
 /// One cited result. Paths are relative to the folder; no absolute path is ever included.
@@ -84,6 +102,8 @@ pub struct SearchHit {
     /// it is no other document's version (`revisions::group`).
     #[cfg_attr(test, ts(type = "number"))]
     pub version_group: i64,
+    /// Set when a reference from a higher hit added this one.
+    pub referenced_by: Option<ReferencedBy>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -133,6 +153,8 @@ pub struct Candidate {
     pub detail: ChunkDetail,
     /// Set by a reranker that gave `score` a relevance logit, comparable across queries.
     pub reranked: bool,
+    /// Set when a reference from a higher candidate added this one.
+    pub referenced_by: Option<ReferencedBy>,
 }
 
 pub trait Reranker: Send + Sync {
@@ -225,7 +247,8 @@ impl SearchService {
         limit: usize,
     ) -> Result<SearchResults, RagError> {
         self.next_turn();
-        let (results, _) = self.search_until(db, query, mode, filter, limit, &|| false)?;
+        let follow = mode == SearchMode::Hybrid;
+        let (results, _) = self.search_until(db, query, mode, filter, limit, follow, &|| false)?;
         Ok(results)
     }
 
@@ -256,7 +279,7 @@ impl SearchService {
             self.turn.load(Ordering::Relaxed) != mine || t.elapsed() > RERANK_DEADLINE
         };
         let (results, mut refinement) =
-            self.search_until(db, query, SearchMode::Hybrid, filter, limit, &stop)?;
+            self.search_until(db, query, SearchMode::Hybrid, filter, limit, false, &stop)?;
         refinement.turn = mine;
         Ok((results, refinement))
     }
@@ -280,6 +303,8 @@ impl SearchService {
         }
     }
 
+    /// `follow`: add the passages the top candidates name, before the rerank.
+    #[allow(clippy::too_many_arguments)]
     fn search_until(
         &self,
         db: &Db,
@@ -287,6 +312,7 @@ impl SearchService {
         mode: SearchMode,
         filter: &SearchFilter,
         limit: usize,
+        follow: bool,
         stop: &dyn Fn() -> bool,
     ) -> Result<(SearchResults, Refinement), RagError> {
         let mut refinement = Refinement {
@@ -304,7 +330,8 @@ impl SearchService {
             return Ok((SearchResults::default(), refinement));
         }
         let terms = query_terms(query);
-        let knn = db.knn(&self.embedder.embed_query(query)?, POOL, filter)?;
+        let qv = self.embedder.embed_query(query)?;
+        let knn = db.knn(&qv, POOL, filter)?;
         let mut scores: Vec<f32> = knn.iter().map(|&(_, d)| cosine(d)).collect();
         scores.sort_by(|a, b| b.total_cmp(a));
         let ranked = match mode {
@@ -341,13 +368,21 @@ impl SearchService {
                     match_kind,
                     detail: details.remove(&chunk_id)?,
                     reranked: false,
+                    referenced_by: None,
                 })
             })
             .collect();
-        match refinement
-            .reranker
-            .rerank(query, &mut refinement.candidates, self.top_n, stop)
-        {
+        let added = if follow {
+            add_references(db, &qv, filter, &mut refinement.candidates, self.top_n)?
+        } else {
+            0
+        };
+        match refinement.reranker.rerank(
+            query,
+            &mut refinement.candidates,
+            self.top_n + added,
+            stop,
+        ) {
             Ok(()) => {}
             Err(RagError::RerankStopped) => {
                 tracing::debug!("rerank stopped; keeping the fused order")
@@ -365,6 +400,92 @@ impl SearchService {
         };
         Ok((results, refinement))
     }
+}
+
+/// Puts up to `MAX_REFERENCED` passages that the first `top_n` candidates name right after the
+/// candidate that names them, with its score and match kind, so the rerank weighs them too. A
+/// file reference adds that file's passage nearest the query. A target already in the first
+/// `top_n` is left where it is; one further down moves up. Returns how many were placed.
+fn add_references(
+    db: &Db,
+    query: &[f32],
+    filter: &SearchFilter,
+    candidates: &mut Vec<Candidate>,
+    top_n: usize,
+) -> Result<usize, RagError> {
+    let window: Vec<ChunkId> = candidates.iter().take(top_n).map(|c| c.chunk_id).collect();
+    let mut picked: Vec<(ChunkId, ChunkId, RefKind)> = Vec::new();
+    for r in db.references(&window, filter)? {
+        if picked.len() == MAX_REFERENCED {
+            break;
+        }
+        let target = match r.target {
+            Some(t) => t,
+            None => {
+                let only = SearchFilter {
+                    docs: Some(vec![r.target_doc.0]),
+                    ..filter.clone()
+                };
+                match db.knn(query, 1, &only)?.first() {
+                    Some(&(t, _)) => t,
+                    None => continue,
+                }
+            }
+        };
+        if !window.contains(&target) && !picked.iter().any(|p| p.1 == target) {
+            picked.push((r.from, target, r.kind));
+        }
+    }
+    let fetch: Vec<ChunkId> = picked
+        .iter()
+        .map(|p| p.1)
+        .filter(|t| !candidates.iter().any(|c| c.chunk_id == *t))
+        .collect();
+    let mut details = db.chunk_details(&fetch)?;
+    let mut added = 0;
+    for (from, target, kind) in picked {
+        let moved = candidates.iter().position(|c| c.chunk_id == target);
+        let mut c = match moved {
+            Some(i) => candidates.remove(i),
+            None => match details.remove(&target) {
+                Some(detail) => Candidate {
+                    chunk_id: target,
+                    score: 0.0,
+                    match_kind: MatchKind::Vector,
+                    detail,
+                    reranked: false,
+                    referenced_by: None,
+                },
+                None => continue,
+            },
+        };
+        let Some(at) = candidates.iter().position(|c| c.chunk_id == from) else {
+            continue;
+        };
+        let source = &candidates[at];
+        c.score = source.score;
+        c.match_kind = source.match_kind;
+        c.referenced_by = Some(ReferencedBy {
+            kind,
+            chunk_id: from.0,
+            doc_id: source.detail.doc_id.0,
+            file_name: file_name(&source.detail.rel_path).to_owned(),
+            page: source.detail.page,
+            section_path: source.detail.section_path.clone(),
+        });
+        // After the source and any passage it already brought in, in the order they were named.
+        let mut to = at + 1;
+        while candidates
+            .get(to)
+            .and_then(|c| c.referenced_by.as_ref())
+            .is_some_and(|r| r.chunk_id == from.0)
+        {
+            to += 1;
+        }
+        candidates.insert(to, c);
+        added += 1;
+    }
+    Ok(added)
 }
 
 /// The first `limit` candidates as hits, at most `PER_DOC` per document.
@@ -485,6 +606,7 @@ fn hit(c: &Candidate, terms: &[String]) -> SearchHit {
         reranked: c.reranked,
         modified: d.mtime.map(|ns| ns / 1_000_000),
         version_group: d.doc_id.0,
+        referenced_by: c.referenced_by.clone(),
     }
 }
 
@@ -1318,6 +1440,106 @@ pub(crate) mod tests {
                 .len(),
             2
         );
+    }
+
+    /// a.txt's first chunk names its article 5 and b.txt; both sit far from the query, behind
+    /// 60 filler chunks on its axis.
+    fn referencing_library() -> (tempfile::TempDir, Db, DocId, DocId) {
+        let (dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        let a = add_doc(
+            &db,
+            f,
+            "a.txt",
+            &[
+                "apple banana 제5조와 b.txt 참조",
+                "제5조(기간) rareword one",
+            ],
+            &Stub,
+        );
+        let fill: Vec<String> = (0..60).map(|i| format!("filler n{i}")).collect();
+        let fill: Vec<&str> = fill.iter().map(String::as_str).collect();
+        add_doc(&db, f, "fill.txt", &fill, &Stub);
+        let b = add_doc(&db, f, "b.txt", &["rareword two"], &Stub);
+        // add_doc leaves the documents pending, which the stale refresh skips.
+        assert!(db.refresh_refs(a).unwrap() && db.refresh_refs(b).unwrap());
+        (dir, db, a, b)
+    }
+
+    #[test]
+    fn search_adds_what_a_top_hit_names_and_the_rerank_weighs_it() {
+        let (_dir, db, a, b) = referencing_library();
+        let s = service(Stub).with_top_n(1);
+        let r = search(&s, &db, "apple banana", SearchMode::Hybrid, 3);
+        let got: Vec<(&str, Option<RefKind>)> = r
+            .hits
+            .iter()
+            .map(|h| (h.snippet.as_str(), h.referenced_by.as_ref().map(|r| r.kind)))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("apple banana 제5조와 b.txt 참조", None),
+                ("제5조(기간) rareword one", Some(RefKind::Section)),
+                ("rareword two", Some(RefKind::File)),
+            ]
+        );
+        let by = r.hits[2].referenced_by.as_ref().unwrap();
+        assert_eq!((by.chunk_id, by.doc_id), (r.hits[0].chunk_id, a.0));
+        assert_eq!(by.file_name, "a.txt");
+        assert_eq!(r.hits[2].doc_id, b.0);
+        assert_eq!(r.hits[1].score, r.hits[0].score);
+        // The evidence signal is the KNN's alone.
+        assert_eq!(r.scores.len(), POOL);
+        assert!((r.top_score - 1.0).abs() < 1e-6);
+
+        // Both added passages are inside the reranked window.
+        s.set_reranker(Box::new(Reverse(false)));
+        let r = search(&s, &db, "apple banana", SearchMode::Hybrid, 3);
+        assert!(r.hits.iter().all(|h| h.reranked));
+        assert_eq!(r.hits[0].snippet, "rareword two");
+    }
+
+    #[test]
+    fn references_respect_the_filter_and_typed_search_never_follows_them() {
+        let (_dir, db, a, b) = referencing_library();
+        let s = service(Stub).with_top_n(1);
+        // A compare column: only a.txt, so b.txt is never added.
+        let only_a = SearchFilter {
+            docs: Some(vec![a.0]),
+            ..Default::default()
+        };
+        let r = s
+            .search(&db, "apple banana", SearchMode::Hybrid, &only_a, 10)
+            .unwrap();
+        assert!(r.hits.iter().all(|h| h.doc_id == a.0));
+        assert_eq!(
+            r.hits[1].referenced_by.as_ref().map(|r| r.kind),
+            Some(RefKind::Section)
+        );
+
+        let filter = SearchFilter::default();
+        let (typed, _) = s.search_typed(&db, "apple banana", &filter, 10).unwrap();
+        s.next_turn();
+        let (plain, _) = s
+            .search_until(
+                &db,
+                "apple banana",
+                SearchMode::Hybrid,
+                &filter,
+                10,
+                false,
+                &|| false,
+            )
+            .unwrap();
+        let ids = |r: &SearchResults| r.hits.iter().map(|h| h.chunk_id).collect::<Vec<_>>();
+        assert_eq!(ids(&typed), ids(&plain));
+        assert!(typed
+            .hits
+            .iter()
+            .all(|h| h.referenced_by.is_none() && h.doc_id != b.0));
+        let vector = search(&s, &db, "apple banana", SearchMode::VectorOnly, 10);
+        assert!(vector.hits.iter().all(|h| h.referenced_by.is_none()));
     }
 
     #[test]
