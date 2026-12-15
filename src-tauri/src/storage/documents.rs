@@ -728,6 +728,7 @@ impl Db {
             if !chunks.is_empty() {
                 place_page_chunks(&tx, page, chunks, embeddings)?;
                 tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [doc])?;
+                tx.execute("DELETE FROM doc_refs WHERE doc_id = ?1", [doc])?;
             }
             tx.execute(
                 "DELETE FROM ocr_pages WHERE doc_id = ?1 AND page = ?2",
@@ -826,6 +827,7 @@ impl Db {
             let tx = c.transaction()?;
             tx.execute("DELETE FROM chunks WHERE doc_id = ?1", [doc.0])?;
             tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [doc.0])?;
+            tx.execute("DELETE FROM doc_refs WHERE doc_id = ?1", [doc.0])?;
             insert_chunks(&tx, doc, chunks, embeddings)?;
             tx.execute(
                 "UPDATE documents SET sha256 = ?2, size = ?3, mtime = ?4, status = 'indexed',
@@ -936,6 +938,11 @@ impl Db {
                 return Ok(false);
             }
             tx.execute(FORGET_DOC_SKIP, [doc.0])?;
+            let file_name = rel_path.rsplit('/').next().unwrap_or_default();
+            tx.execute(
+                "UPDATE doc_refs SET name_key = ?2 WHERE doc_id = ?1",
+                params![doc.0, super::references::name_key(file_name)],
+            )?;
             let chunks: Vec<(i64, Option<String>, String)> = tx
                 .prepare("SELECT id, section_path, text FROM chunks WHERE doc_id = ?1")?
                 .query_map([doc.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?

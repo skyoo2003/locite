@@ -353,11 +353,14 @@ pub fn finish_page(
     Ok(stored)
 }
 
-/// Rewrites the document's related-documents profile. A failure leaves the row missing, which
-/// the background backfill retries, so indexing goes on.
+/// Rewrites the document's related-documents profile and its reference edges. A failure leaves
+/// the row missing, which the background backfill retries, so indexing goes on.
 fn refresh_terms(db: &Db, doc: DocId) {
     if let Err(e) = db.refresh_doc_terms(doc) {
         tracing::warn!(doc_id = doc.0, error = %e, "document profile not refreshed");
+    }
+    if let Err(e) = db.refresh_refs(doc) {
+        tracing::warn!(doc_id = doc.0, error = %e, "references not refreshed");
     }
 }
 
@@ -608,8 +611,9 @@ mod tests {
             ),
             1
         );
-        // The related-documents profile is written with the chunks.
+        // The related-documents profile and the reference edges are written with the chunks.
         assert_eq!(count(&db, "SELECT count(*) FROM doc_terms"), 1);
+        assert_eq!(count(&db, "SELECT count(*) FROM doc_refs"), 1);
 
         // Only the mtime changes. The file is skipped, and the new stat is stored so the next
         // run skips hashing.

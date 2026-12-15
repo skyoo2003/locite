@@ -291,7 +291,8 @@ fn start_indexing<R: Runtime>(
     };
     let queue = Arc::new(queue);
     let (bg_db, bg_queue) = (db.clone(), queue.clone());
-    // Writes the related-documents profiles that indexing did not (ADR-055), a few at a time.
+    // Writes the related-documents profiles (ADR-055) and reference edges that indexing did
+    // not, a few at a time.
     let backfill = std::thread::Builder::new()
         .name("doc-terms".into())
         .spawn(move || loop {
@@ -300,13 +301,16 @@ fn start_indexing<R: Runtime>(
                 std::thread::sleep(idle);
                 continue;
             }
-            match bg_db.refresh_stale_doc_terms(16) {
-                Ok(0) => std::thread::sleep(idle),
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!(error = %e, "document profile backfill failed");
-                    std::thread::sleep(idle);
-                }
+            let terms = bg_db.refresh_stale_doc_terms(16).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "document profile backfill failed");
+                0
+            });
+            let refs = bg_db.refresh_stale_refs(16).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "reference backfill failed");
+                0
+            });
+            if terms + refs == 0 {
+                std::thread::sleep(idle);
             }
         });
     if let Err(e) = backfill {

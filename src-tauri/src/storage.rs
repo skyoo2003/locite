@@ -6,3 +6,4 @@ pub mod documents;
 pub mod error;
 pub mod history;
 pub mod keychain;
+pub mod references;
