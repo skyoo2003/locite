@@ -69,7 +69,22 @@ The first-indexing states show only for a library with no indexed documents when
 
 ### Ask
 
-Ask shows one neutral "Not in this version yet" page (`planned.*`; `main/ask`) until the library window gets its own question view (ADR-028, ADR-029). Questions work in quick search today.
+A chat of questions and cited answers (ADR-073). The input bar stays at the bottom, and **New Chat** sits in the header.
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Empty, no folders | "Add a folder to ask about its documents", the promise that nothing leaves the Mac, and **Add Folder…**. | `ask.noFolders`, `search.firstRunNote` | `main/ask-no-folders` |
+| Empty, before a question | What answers come from and how follow-ups work. | `ask.emptyTitle`, `ask.emptyBody` | `main/ask` |
+| Loading | The question, then the AI label, **Stop**, and the typing dots. No partial text. Stop puts the question back in the field. | `ask.answering`, `ask.stop` | `main/ask-running` |
+| Answered | Each sentence with a source chip per citation, as quick search shows it. A chip opens the source in the viewer. | `answer.aiLabel` | `main/ask-answer` |
+| Follow-up answered | "Searched for: …" with the rewritten query, then the answer. | `ask.searched` | `main/ask-follow-up` |
+| Partial (weak evidence) | Warning banner and **Summarize Anyway**, which asks the same question again. | `ask.weak`, `ask.summarizeAnyway` | `main/ask-weak` |
+| No results | The fixed not-found message in the answer bubble, never styled as an error. | `answer.notFound`, `ask.insufficient` | `main/ask-not-found` |
+| Error | Error banner. The next question asks again. | `ask.error` | `main/ask-error` |
+| Blocked by Air-Gap | No answer model and Air-Gap on: import the model file, with **Open Settings › Models**. | `ask.llmMissingAirGap`, `quick.openModels` | `main/ask-airgap-blocked` |
+| Model missing (answer) | Banner with **Open Settings › Models**. | `ask.llmMissing`, `quick.openModels` | `main/ask-llm-missing` |
+| Model missing (search) | Banner with **Open Settings › Models**. With Air-Gap on, it says to import the file. | `search.modelMissing`, `quick.modelMissingAirGap` | `main/ask-model-missing` |
+| Session ended | Info banner under the last turn: idle for 30 minutes, or 10 questions. The next question starts a new chat. Closing the window, Cmd+Q, and a screen lock start over with the empty state. | `ask.ended`, `ask.endedCap` | `main/ask-ended` |
 
 ### Compare, Changes
 

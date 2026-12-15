@@ -3107,3 +3107,36 @@ The gain is j107 on every seed (0 → 2 facts), minus j106 on seed 0 (1 → 0). 
 
 - An eval set has questions that need a referenced passage. It would test this change directly.
 - The rerank gets faster, which would leave room for typed search to follow references.
+
+## ADR-075. The Ask tab keeps its conversation in memory, and a follow-up is rewritten before it searches
+
+- Date: 2026-12-15
+- Status: Accepted
+- Concerns: ADR-043 (cited answers), absolute rules 4 and 5, ADR-028 and ADR-029 (the Ask page)
+
+### Context
+
+The library window's Ask tab answers like quick search and takes follow-up questions. A follow-up such as "and for annual plans?" finds nothing on its own words, so it needs the turns before it. Rules 4 and 5 forbid writing those turns to disk, the DB, or a log.
+
+### Decisions
+
+1. **Sessions live in memory only.** `rag::conversation::Sessions` maps (window label, session id) to its turns. A turn is the question and the answer's sentences joined, without citations. `Turn` has no Debug or Display, and nothing logs a question, an answer, or a rewritten query.
+2. **Caps.** A session takes 10 questions (`MAX_TURNS`) and ends after 30 minutes with no question (`IDLE`). The rewrite reads the last 3 turns, and each answer cut to 400 characters. The frontend mints a session id with `crypto.randomUUID()` and sends `turn: { sessionId, turn }` with each question. Turn 0 starts the session afresh. Turn n needs a live session that holds exactly n turns, or `ask` fails with `ask_session_ended`, and the next question starts a new chat. Only answered turns are kept: Ok, NotFound, and InsufficientEvidence. Weak evidence, an error, or a cancel keep nothing, so Summarize Anyway sends the same turn number again.
+3. **Drop points.** New Chat calls `end_ask_session`. Closing the library window and Cmd+Q drop its sessions. Locking the screen (`com.apple.screenIsLocked`) and app exit drop every session. Each drop sends `ask://ended` to the main window, and the page starts over. After each recorded turn a timer purges expired sessions, so an idle conversation does not stay in memory.
+4. **The rewrite pass.** A follow-up first asks the answer model to rewrite it as one standalone search query in the same language. Generation stops at the first newline or 200 characters, labels and quotes are trimmed, and an empty reply keeps the question. The search and the answer use the rewritten query, which the page shows as "Searched for". The first question of a session skips the pass.
+5. **Asks are keyed by window.** `Asks.running` holds the window label with the question number, because quick search and the library window number their questions from 0. A question older than the same window's running one is cancelled. A question from the other window replaces it. `cancel_ask` only cancels the caller's own question, and `answer://results` goes to the asking window only. Both pages listen on their own webview.
+6. **No new crate, no network.** The lock observer uses `NSDistributedNotificationCenter` from the `objc2-foundation` crate the app already uses, with its `NSDistributedNotificationCenter` feature turned on. The purge timer uses tokio's `time` feature, which Tauri already builds. Neither opens a connection.
+
+### Latency
+
+Typed search p95 before and after this change. The lead fills it in.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Typed search p95 | TBD-LATENCY | TBD-LATENCY |
+| Follow-up rewrite pass | — | TBD-LATENCY |
+
+### Revisit when
+
+- Answers stream (ADR-043 checks the whole answer first).
+- A larger answer model can keep a longer history in its prompt.
