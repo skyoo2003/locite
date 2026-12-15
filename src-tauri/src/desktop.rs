@@ -44,7 +44,7 @@ pub const AIR_GAP_EVENT: &str = "settings://air-gap";
 pub const SETTINGS_PANE_EVENT: &str = "settings://pane";
 /// Payload [`SponsorLink`] (always `Qr`): a Help link asked for while Air-Gap is on.
 pub const LINK_QR_EVENT: &str = "settings://link-qr";
-/// No payload, to the main window: its Ask conversations were dropped (ADR-074).
+/// No payload, to the main window: its Ask conversations were dropped (ADR-075).
 pub const ASK_ENDED_EVENT: &str = "ask://ended";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,7 +323,7 @@ fn end_main_asks<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit_to(MAIN, ASK_ENDED_EVENT, ());
 }
 
-/// Locking the screen drops every Ask conversation (ADR-074).
+/// Locking the screen drops every Ask conversation (ADR-075).
 #[cfg(target_os = "macos")]
 pub fn watch_lock<R: Runtime>(app: AppHandle<R>) {
     use block2::RcBlock;

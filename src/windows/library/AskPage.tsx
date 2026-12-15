@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Ask (ADR-074): questions answered from the local documents as a chat, every sentence cited, as
+// Ask (ADR-075): questions answered from the local documents as a chat, every sentence cited, as
 // quick search answers. A follow-up is rewritten with the turns before it into one standalone
 // search, shown as "Searched for". The conversation lives in this page's state and in Rust's
 // memory only; New Chat, closing the window, and locking the screen drop it.
