@@ -14,8 +14,7 @@ import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { ChatBubble, ChatTyping } from "../../ui/ChatBubble";
 import { NotFoundState } from "../../ui/NotFoundState";
-import { SourceChip } from "../../ui/SourceChip";
-import { hitLocation } from "../../components/SearchResultCard";
+import { AnswerText } from "../../components/AnswerText";
 
 type Props = {
 	ask: AskState;
@@ -161,29 +160,12 @@ function Reply({
 			{running ? (
 				<ChatTyping label={t("ask.answering")} />
 			) : (
-				<p className="quick-answer-text text-reading">
-					{sentences.map((s, i) => (
-						// The sentences of one answer never change, so the index is stable.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above
-						<span key={i}>
-							{s.text}{" "}
-							{s.citations.map((chunkId) => {
-								const card = hits.findIndex((h) => h.chunkId === chunkId);
-								const hit = hits[card];
-								return hit ? (
-									<SourceChip
-										key={chunkId}
-										tabIndex={-1}
-										index={card + 1}
-										label={hit.fileName}
-										location={hitLocation(hit)}
-										onOpen={() => onCite(card)}
-									/>
-								) : null;
-							})}{" "}
-						</span>
-					))}
-				</p>
+				<AnswerText
+					sentences={sentences}
+					hits={hits}
+					onCite={onCite}
+					chipTabIndex={-1}
+				/>
 			)}
 		</ChatBubble>
 	);

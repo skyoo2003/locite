@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.answer-text {
+	margin: 0;
+}
+.answer-text .source-chip {
+	vertical-align: baseline;
+}

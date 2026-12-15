@@ -336,12 +336,6 @@
 	gap: var(--space-8);
 	margin-bottom: var(--space-4);
 }
-.quick-answer-text {
-	margin: 0;
-}
-.quick-answer-text .source-chip {
-	vertical-align: baseline;
-}
 /* Not found answers in the bubble, left-aligned like any answer; still neutral, never an error. */
 .chat-bubble .quick-not-found {
 	align-items: flex-start;

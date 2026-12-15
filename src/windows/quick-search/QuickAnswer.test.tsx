@@ -36,7 +36,7 @@ describe("QuickAnswer", () => {
 			"Writing the answer…",
 		);
 		expect(screen.getByRole("button", { name: "Stop" })).toBeDefined();
-		expect(container.querySelector(".quick-answer-text")).toBeNull();
+		expect(container.querySelector(".answer-text")).toBeNull();
 	});
 
 	it("puts a source chip after each cited sentence and keeps the AI label", () => {
@@ -50,7 +50,7 @@ describe("QuickAnswer", () => {
 				sentences: [{ text: "Cited.", citations: [hit.chunkId] }],
 			},
 		});
-		const text = container.querySelector(".quick-answer-text");
+		const text = container.querySelector(".answer-text");
 		expect(text?.textContent).toContain("Cited.");
 		expect(text?.querySelector(".source-chip")?.textContent).toContain("[1]");
 		expect(container.querySelector(".ai-label")).not.toBeNull();
