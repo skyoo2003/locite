@@ -18,7 +18,7 @@ const mockIpc: Plugin = {
 };
 
 // pdf.js's CMaps, standard fonts, and the JS fallbacks of its JPX and JBIG2 decoders, served from
-// this origin at /pdfjs/ (src/library/viewer/pdf.ts) in dev and copied into dist/ for builds. The .wasm
+// this origin at /pdfjs/ (src/windows/library/viewer/pdf.ts) in dev and copied into dist/ for builds. The .wasm
 // files are left out: CSP has no 'wasm-unsafe-eval', so pdf.js runs with useWasm: false. So are the
 // Liberation fonts (GPL-2.0 with a font exception, not GPL-3.0-compatible): with system fonts on, as in
 // any browser, pdf.js only fetches the Foxit Symbol and Dingbats fonts.

@@ -11,7 +11,7 @@
 			"plugins": ["./scripts/lint/no-hardcoded-ui-strings.grit"]
 		},
 		{
-			"includes": ["src/library/**"],
+			"includes": ["src/windows/library/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -38,7 +38,7 @@
 			}
 		},
 		{
-			"includes": ["src/onboarding/**"],
+			"includes": ["src/windows/onboarding/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -65,7 +65,7 @@
 			}
 		},
 		{
-			"includes": ["src/settings/**"],
+			"includes": ["src/windows/settings/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -92,7 +92,7 @@
 			}
 		},
 		{
-			"includes": ["src/quick-search/**"],
+			"includes": ["src/windows/quick-search/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -128,12 +128,7 @@
 							"options": {
 								"patterns": [
 									{
-										"group": [
-											"../library/**",
-											"../onboarding/**",
-											"../settings/**",
-											"../quick-search/**"
-										],
+										"group": ["../windows/**"],
 										"message": "Shared code (src/ui/, src/components/, src/lib/) must not import a window folder. Move what it needs into a shared folder (docs/architecture.md)."
 									}
 								]

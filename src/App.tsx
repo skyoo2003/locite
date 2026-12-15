@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { QuickSearchModal } from "./quick-search/QuickSearchModal";
-import { MainWindow } from "./library/MainWindow";
-import { OnboardingWindow } from "./onboarding/OnboardingWindow";
-import { SettingsWindow } from "./settings/SettingsWindow";
+import { QuickSearchModal } from "./windows/quick-search/QuickSearchModal";
+import { MainWindow } from "./windows/library/MainWindow";
+import { OnboardingWindow } from "./windows/onboarding/OnboardingWindow";
+import { SettingsWindow } from "./windows/settings/SettingsWindow";
 
 // Every window loads index.html, and the window label picks the UI.
 const label = getCurrentWindow().label;

@@ -2892,9 +2892,10 @@ The rule was set before any run of a changed prompt finished: lost queries fall 
 
 ### Decision
 
-- `firstIndex.ts` moves to `lib/`, `ShortcutTable.tsx` to `components/`, `viewer/` to `library/viewer/`, and `ui/test-setup.ts` to `src/test-setup.ts`. No code changes, only import paths.
+- `firstIndex.ts` moves to `lib/`, `ShortcutTable.tsx` to `components/`, `viewer/` into the main window's folder, and `ui/test-setup.ts` to `src/test-setup.ts`. No code changes, only import paths.
+- The four window folders move under `src/windows/`. At the top level, `library/` sat next to `lib/` and read as the same thing. Renaming it `main/` put it next to the entry file `main.tsx` instead. One more level ends both mix-ups and keeps the name `library/`. We did not use `pages/`, because a page here is a screen inside a window (`SearchPage`, `ComparePage`, `ViewerPage`). A codemod moved the folders and rewrote the relative imports, then checked that every import still resolves.
 - `biome.json` gives each window folder a `noRestrictedImports` override that rejects a relative import of any other window folder, so `pnpm lint` fails on the next cross-window import.
-- A second override rejects any import of a window folder from `components/`, `ui/`, or `lib/`, so shared code stays below the windows. No file breaks either rule today.
+- A second override rejects any import of `windows/` from `components/`, `ui/`, or `lib/`, so shared code stays below the windows. No file breaks either rule today.
 
 ### Rejected
 

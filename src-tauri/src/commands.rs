@@ -469,7 +469,7 @@ pub struct ViewerRequest {
     pub terms: Vec<String>,
 }
 
-/// Must match `VIEWER_EVENT` in src/library/MainWindow.tsx.
+/// Must match `VIEWER_EVENT` in src/windows/library/MainWindow.tsx.
 const VIEWER_EVENT: &str = "viewer://open";
 
 /// Opens the file behind a search hit. The webview passes only the chunk id; the path comes
@@ -917,7 +917,7 @@ pub struct CompareRequest {
     pub doc_ids: Option<Vec<i64>>,
 }
 
-/// Must match `COMPARE_EVENT` in src/library/MainWindow.tsx.
+/// Must match `COMPARE_EVENT` in src/windows/library/MainWindow.tsx.
 const COMPARE_EVENT: &str = "compare://request";
 
 #[tauri::command]
