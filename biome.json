@@ -2,8 +2,146 @@
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 	"overrides": [
 		{
-			"includes": ["src/**/*.tsx", "scripts/lint/fixtures/**", "!src/dev/**", "!**/*.test.tsx"],
+			"includes": [
+				"src/**/*.tsx",
+				"scripts/lint/fixtures/**",
+				"!src/dev/**",
+				"!**/*.test.tsx"
+			],
 			"plugins": ["./scripts/lint/no-hardcoded-ui-strings.grit"]
+		},
+		{
+			"includes": ["src/library/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"../onboarding/**",
+											"../../onboarding/**",
+											"../settings/**",
+											"../../settings/**",
+											"../quick-search/**",
+											"../../quick-search/**"
+										],
+										"message": "A window folder must not import another window's code. Move code two windows share to src/components/, src/ui/, or src/lib/ (docs/architecture.md)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/onboarding/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"../library/**",
+											"../../library/**",
+											"../settings/**",
+											"../../settings/**",
+											"../quick-search/**",
+											"../../quick-search/**"
+										],
+										"message": "A window folder must not import another window's code. Move code two windows share to src/components/, src/ui/, or src/lib/ (docs/architecture.md)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/settings/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"../library/**",
+											"../../library/**",
+											"../onboarding/**",
+											"../../onboarding/**",
+											"../quick-search/**",
+											"../../quick-search/**"
+										],
+										"message": "A window folder must not import another window's code. Move code two windows share to src/components/, src/ui/, or src/lib/ (docs/architecture.md)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/quick-search/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"../library/**",
+											"../../library/**",
+											"../onboarding/**",
+											"../../onboarding/**",
+											"../settings/**",
+											"../../settings/**"
+										],
+										"message": "A window folder must not import another window's code. Move code two windows share to src/components/, src/ui/, or src/lib/ (docs/architecture.md)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/ui/**", "src/components/**", "src/lib/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"../library/**",
+											"../onboarding/**",
+											"../settings/**",
+											"../quick-search/**"
+										],
+										"message": "Shared code (src/ui/, src/components/, src/lib/) must not import a window folder. Move what it needs into a shared folder (docs/architecture.md)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
 		}
 	]
 }

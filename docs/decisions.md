@@ -2879,3 +2879,41 @@ The rule was set before any run of a changed prompt finished: lost queries fall 
 
 - A larger or different answer model replaces Phi-4-mini.
 - The eval can tell a right answer from a pasted one. `[1]` in both is the first prompt to try again.
+
+## ADR-073. Window folders never import each other, and Biome checks it
+
+- Date: 2026-12-15
+- Status: Accepted
+- Concerns: the file layout in docs/architecture.md
+
+### Context
+
+`docs/architecture.md` gives each window one folder in `src/` and puts code that two or more windows share in `components/`, `ui/`, or `lib/`. Nothing checked the rule, and it had drifted. `onboarding/` imported `library/firstIndex.ts`, `settings/` imported `library/ShortcutTable.tsx`, the main window's source viewer sat in a top-level `viewer/` that is not a window, and the Vitest setup file sat in `ui/` with the design-system primitives.
+
+### Decision
+
+- `firstIndex.ts` moves to `lib/`, `ShortcutTable.tsx` to `components/`, `viewer/` to `library/viewer/`, and `ui/test-setup.ts` to `src/test-setup.ts`. No code changes, only import paths.
+- `biome.json` gives each window folder a `noRestrictedImports` override that rejects a relative import of any other window folder, so `pnpm lint` fails on the next cross-window import.
+- A second override rejects any import of a window folder from `components/`, `ui/`, or `lib/`, so shared code stays below the windows. No file breaks either rule today.
+
+### Rejected
+
+- **Move to a `features/` + `components/ui/` layout.** It would move about 250 files and touch `build.rs`, `TS_RS_EXPORT_DIR`, CI scripts, skills, and docs, break `git blame`, and give no rule that the current layout lacks.
+- **Feature-Sliced Design, or domain feature folders (`features/search`, `features/indexing`, ...).** We measured how many `src/` folders each of the last 64 commits touched (squash-merged PRs; generated `ipc/`, the `dev/` harness, and i18n catalogs left out). The current layout averages 2.59 folders a commit. Domain features with windows as thin shells average 3.55 (17 folders). Merged down to the same 9 folders, they still average 2.91, and touch more folders than today in 26 commits and fewer in 11. Locite's changes land in a window and its pages together, and windows already are its feature slices. FSD's `entities` layer would also restate types that ts-rs generates from Rust in `ipc/`, and CLAUDE.md forbids defining a type twice. The two import rules above are the part of FSD that pays off here.
+- **Barrel `index.ts` files as each slice's public API.** Their only job here would be to hide files, and the import rules already do that.
+- **A custom script or GritQL plugin.** Biome's built-in rule does the job with configuration alone.
+
+### Numbers
+
+Measured with `pnpm test` and `pnpm build` on main (3efde21) and after the move.
+
+| | Test files | Tests | Main JS | CSS | pdf.js chunk |
+| --- | --- | --- | --- | --- | --- |
+| Before | 45 | 225 | 593.96 kB | 66.81 kB | 1,870.16 kB |
+| After | 45 | 225 | 593.96 kB | 66.81 kB | 1,870.16 kB |
+
+The CSS file hash is unchanged. Only the JS hashes change, with the module paths. No Rust code changed, so search latency cannot move and was not measured.
+
+### Revisit when
+
+- A window gains a second entry point, or code in a window folder needs a path alias. The patterns match relative specifiers only.
