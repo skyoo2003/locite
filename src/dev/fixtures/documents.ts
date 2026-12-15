@@ -323,6 +323,7 @@ export const DOCUMENTS: Doc[] = ROWS.map(
 		modified: day(d),
 		// Rust groups same-named files with close vectors; here the older copies match by name.
 		versionGroup: ROWS.findIndex((r) => r[0] === fileName) + 1,
+		referencedBy: null,
 	}),
 );
 
@@ -446,6 +447,7 @@ export function relatedFixture(docId: number): RelatedDoc[] {
 			score: 0.8 - i / 10,
 			sameFolder: dirOf(d) === dirOf(doc),
 			sharedTerms: [...words(d.snippet)].filter((w) => mine.has(w)).slice(0, 3),
+			referencedBy: null,
 		}));
 }
 
@@ -531,6 +533,7 @@ export function compareFixture(
 			matchKind: "both",
 			reranked: false,
 			versionGroup: docId,
+			referencedBy: null,
 		};
 		return {
 			doc,

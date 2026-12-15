@@ -15,6 +15,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Ask, before a question | Tab switches to the chat at once, with or without text in the field: the header, a line on how to ask, and the input bar. | `ask.hint` | `quick-search/ask-empty`, `quick-search/ask` |
 | No results | Neutral line. With filters, a hint to drop one. | `search.noResults`, `quick.removeFilter` | `quick-search/no-results`, `quick-search/filters-no-results` |
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `quick-search/results`) |
+| Referenced | After a question, a passage that a higher hit names (an article, annex, table, defined term, or another file) follows that hit among the cards. Its location line reads "p.3 · Referenced in p.12" in place of the folder, with the citing file's name when the citing passage is in another file. Answer chips show the same text. Results as you type never follow references. | `reference.from` | — (no fixture hit carries a reference yet) |
 | Partial | Results, and "Indexing N files" in the footer. | `quick.indexing` | `quick-search/partial-indexing` |
 | Error | Error banner. Typing again retries. | `search.failed` | `quick-search/error` |
 | Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
@@ -37,6 +38,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Empty | Search hint with the filter syntax. | `search.placeholder`, `search.hint` | `main/search-empty` |
 | No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `main/search-results`) |
+| Referenced | N/A. The list is search as you type, which never follows references. Quick search's Ask and Compare do. | — | — |
 | Partial | Results under an info banner: "Still indexing N files." | `search.indexing` | `main/search-partial-indexing` |
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
@@ -72,6 +74,16 @@ Ask shows one neutral "Not in this version yet" page (`planned.*`; `main/ask`) u
 ### Compare, Changes
 
 Compare and Changes shipped in 0.1.4. Their harness states are `main/compare-empty`, `main/compare`, `main/compare-conflicts`, `main/compare-export`, `main/compare-not-found`, and `main/changes`.
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Referenced | A passage a column's hit names in the same document is cited like any other. Its chip adds "Referenced in p.12" after the place. A column never gets a passage from another document. | `reference.from` | — (no fixture hit carries a reference yet) |
+
+### Related documents
+
+| State | What the user sees | Copy | Harness |
+|---|---|---|---|
+| Referenced | A document the selected one names by file is listed, even before its own profile exists. Its reason starts with "Referenced in {file}", the selected document's name. | `reference.from`, `related.*` | — (no fixture hit carries a reference yet) |
 
 ### Sidebar footer and whole window
 

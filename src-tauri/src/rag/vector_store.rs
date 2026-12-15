@@ -13,6 +13,7 @@ use crate::storage::analyzer::query_terms;
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::insert_chunks;
 use crate::storage::error::StorageError;
+use crate::storage::references::RefKind;
 
 /// Embedding width; tied to `vec_chunks ... float[384]` in migration 0001.
 pub const DIM: usize = 384;
@@ -83,6 +84,27 @@ const KNN_SQL: &str = concat!(
     filter_sql!(),
     " ORDER BY knn.distance LIMIT :k"
 );
+
+/// A reference target passes the search filter; a document target runs it with no `:phrases`.
+const CHUNK_FILTER_SQL: &str = concat!(
+    "SELECT 1 FROM chunks c JOIN documents d ON d.id = c.doc_id WHERE c.id = :id AND ",
+    filter_sql!()
+);
+const DOC_FILTER_SQL: &str = concat!(
+    "SELECT 1 FROM documents d JOIN chunks c ON c.doc_id = d.id WHERE d.id = :id AND ",
+    filter_sql!()
+);
+
+/// A passage or document that a chunk names (migration 0014, `storage::references`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reference {
+    /// The chunk that names the target.
+    pub from: ChunkId,
+    pub kind: RefKind,
+    pub target_doc: DocId,
+    /// None: the whole document, a file reference.
+    pub target: Option<ChunkId>,
+}
 
 /// bm25 weight of a file-name or section-path match against one in the chunk text.
 const TITLE_WEIGHT: f64 = 5.0;
@@ -229,6 +251,7 @@ impl Db {
             // The chunks_ad trigger clears the matching fts and vec rows.
             tx.execute("DELETE FROM chunks WHERE doc_id = ?1", [doc.0])?;
             tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [doc.0])?;
+            tx.execute("DELETE FROM doc_refs WHERE doc_id = ?1", [doc.0])?;
             insert_chunks(&tx, doc, chunks, embeddings)?;
             tx.commit()
         })?;
@@ -363,6 +386,101 @@ impl Db {
             .collect::<rusqlite::Result<HashMap<_, _>>>()
         })?;
         Ok(rows)
+    }
+
+    /// What the chunks `from` name, in the order of `from` then where in the chunk. A key
+    /// resolves only when it is unambiguous: a section, table, or term to the one anchor with
+    /// that key in the scope document (the source's own, or the one document whose name the
+    /// scope is); a file to the one document of that name other than the source's. Targets
+    /// that are their own source chunk, repeat an earlier target, or fail `filter` are left out.
+    pub fn references(
+        &self,
+        from: &[ChunkId],
+        filter: &SearchFilter,
+    ) -> Result<Vec<Reference>, RagError> {
+        if from.is_empty() {
+            return Ok(Vec::new());
+        }
+        let raw: Vec<i64> = from.iter().map(|c| c.0).collect();
+        Ok(self.read(|c| {
+            let mut mentions: Vec<(i64, i64, String, String, Option<String>)> = c
+                .prepare_cached(
+                    "SELECT chunk_id, doc_id, kind, key, scope FROM chunk_refs
+                     WHERE chunk_id IN (SELECT value FROM json_each(?1)) ORDER BY start_offset",
+                )?
+                .query_map([json_list(&raw)?], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            mentions.sort_by_key(|m| raw.iter().position(|&id| id == m.0));
+            let fp = FilterParams::new(filter)?;
+            let doc_fp = FilterParams {
+                phrases: None,
+                ..FilterParams::new(filter)?
+            };
+            let mut named =
+                c.prepare_cached("SELECT doc_id FROM doc_refs WHERE name_key = ?1 LIMIT 2")?;
+            let mut anchor = c.prepare_cached(
+                "SELECT chunk_id FROM ref_anchors WHERE doc_id = ?1 AND key = ?2 LIMIT 2",
+            )?;
+            let mut chunk_ok = c.prepare_cached(CHUNK_FILTER_SQL)?;
+            let mut doc_ok = c.prepare_cached(DOC_FILTER_SQL)?;
+            /// The one row, None for none or several.
+            fn one(rows: rusqlite::Result<Vec<i64>>) -> rusqlite::Result<Option<i64>> {
+                rows.map(|r| if let [x] = r[..] { Some(x) } else { None })
+            }
+            let mut seen = std::collections::HashSet::new();
+            let mut out = Vec::new();
+            for (chunk, doc, kind, key, scope) in mentions {
+                let Some(kind) = RefKind::parse(&kind) else {
+                    continue;
+                };
+                let mut doc_named = |k: &str| one(named.query_map([k], |r| r.get(0))?.collect());
+                let (target_doc, target) = if kind == RefKind::File {
+                    match doc_named(&key)? {
+                        Some(d) if d != doc => (d, None),
+                        _ => continue,
+                    }
+                } else {
+                    let scoped = match &scope {
+                        None => doc,
+                        Some(s) => match doc_named(s)? {
+                            Some(d) => d,
+                            None => continue,
+                        },
+                    };
+                    let rows = anchor.query_map(rusqlite::params![scoped, key], |r| r.get(0))?;
+                    match one(rows.collect())? {
+                        Some(t) if t != chunk => (scoped, Some(t)),
+                        _ => continue,
+                    }
+                };
+                if !seen.insert((target_doc, target)) {
+                    continue;
+                }
+                let passes = match target {
+                    Some(t) => {
+                        let mut p = fp.named();
+                        p.push((":id", &t));
+                        chunk_ok.exists(p.as_slice())?
+                    }
+                    None => {
+                        let mut p = doc_fp.named();
+                        p.push((":id", &target_doc));
+                        doc_ok.exists(p.as_slice())?
+                    }
+                };
+                if passes {
+                    out.push(Reference {
+                        from: ChunkId(chunk),
+                        kind,
+                        target_doc: DocId(target_doc),
+                        target: target.map(ChunkId),
+                    });
+                }
+            }
+            Ok(out)
+        })?)
     }
 
     /// Mean of the doc's chunk vectors, scaled to unit length so cosine scores match chunk

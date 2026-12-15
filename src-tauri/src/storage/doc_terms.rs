@@ -101,7 +101,8 @@ pub(crate) struct Snapshot {
     corpus: i64,
 }
 
-const CHUNKS_KEY: &str = "(SELECT coalesce(group_concat(id || '.' || hex(sha256), ','), '')
+pub(crate) const CHUNKS_KEY: &str =
+    "(SELECT coalesce(group_concat(id || '.' || hex(sha256), ','), '')
      FROM (SELECT id, sha256 FROM chunks WHERE doc_id = ?1 ORDER BY id))";
 
 const PROFILES_SQL: &str = "SELECT d.id,

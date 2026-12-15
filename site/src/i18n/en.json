@@ -46,7 +46,7 @@
 	"f_compare_title": "Compare",
 	"f_compare": "Put 2 to 5 documents side by side, each with a cited summary. When they give different numbers for the same thing, Compare flags a possible conflict.",
 	"f_related_title": "Related documents",
-	"f_related": "Next to a result, the app lists up to 8 similar documents and says why, such as the same folder or shared keywords.",
+	"f_related": "Next to a result, the app lists up to 8 similar documents and says why, such as the same folder, shared keywords, or a file the open one names.",
 	"f_pii_title": "Personal data check",
 	"f_pii": "Before you copy a citation or an answer, the app checks it for personal data such as email addresses, phone numbers, and card numbers, and offers a masked copy.",
 	"f_pack_title": "Excerpt export",

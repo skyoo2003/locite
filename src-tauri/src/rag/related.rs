@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Documents related to one document (ADR-055): a weighted sum of mean-vector similarity, same
 //! directory, modified-date proximity, and shared TF-IDF keywords, over the `doc_terms`
-//! profiles. Scoring is pure; `related_docs` reads the profiles and scores them.
+//! profiles, plus a fixed weight for a document the selected one names by file. Scoring is pure;
+//! `related_docs` reads the profiles and references and scores them.
 
 use serde::Serialize;
 
-use crate::storage::db::{Db, DocId};
+use super::error::RagError;
+use super::hybrid::ReferencedBy;
+use super::vector_store::SearchFilter;
+use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::doc_terms::{DocProfile, KeyTerm};
-use crate::storage::error::StorageError;
+use crate::storage::references::RefKind;
 
 pub const DEFAULT_K: usize = 8;
 pub const MAX_K: usize = 50;
@@ -16,6 +20,8 @@ const VECTOR_WEIGHT: f32 = 0.6;
 const FOLDER_WEIGHT: f32 = 0.15;
 const DATE_WEIGHT: f32 = 0.1;
 const KEYWORD_WEIGHT: f32 = 0.15;
+/// Added for a document the selected one names by file.
+const REFERENCE_WEIGHT: f32 = 0.5;
 const DATE_WINDOW_NS: i64 = 30 * 86_400 * 1_000_000_000;
 /// Shared keywords a result's reason shows.
 const SHOWN_TERMS: usize = 3;
@@ -39,6 +45,8 @@ pub struct RelatedDoc {
     /// Up to 3 keywords both documents rank in their top 20, as this document writes them, in
     /// the selected document's order.
     pub shared_terms: Vec<String>,
+    /// The selected document's passage that names this document by file.
+    pub referenced_by: Option<ReferencedBy>,
 }
 
 /// Cosine similarity clamped to [0, 1]; 0 when either vector is empty, zero, or of another length.
@@ -85,10 +93,17 @@ pub fn keyword_score(a: &[KeyTerm], b: &[KeyTerm]) -> f32 {
 }
 
 /// The `k` best-scoring documents of `all` other than `subject`, best first, ties by doc id.
-/// A document that scores 0 is not related.
+/// A document in `named`, which the subject names, scores `REFERENCE_WEIGHT` more and carries
+/// the naming passage. A document that scores 0 is not related.
 // shortcut: brute force over every profile, ~10 ms of scoring for 2,000 documents in a debug
 // build; past ~50,000 prefilter candidates with a vec0 KNN on the mean vector.
-pub fn related(subject: &DocProfile, all: &[DocProfile], k: usize) -> Vec<RelatedDoc> {
+pub fn related(
+    subject: &DocProfile,
+    all: &[DocProfile],
+    named: &[(DocId, ReferencedBy)],
+    k: usize,
+) -> Vec<RelatedDoc> {
+    let reference = |p: &DocProfile| named.iter().find(|n| n.0 == p.doc_id).map(|n| &n.1);
     let vector = |p: &DocProfile| match (&subject.embedding, &p.embedding) {
         (Some(a), Some(b)) => vector_score(a, b),
         _ => 0.0,
@@ -100,7 +115,8 @@ pub fn related(subject: &DocProfile, all: &[DocProfile], k: usize) -> Vec<Relate
             let score = VECTOR_WEIGHT * vector(p)
                 + FOLDER_WEIGHT * folder_score(subject, p)
                 + DATE_WEIGHT * date_score(subject.mtime_ns, p.mtime_ns)
-                + KEYWORD_WEIGHT * keyword_score(&subject.terms, &p.terms);
+                + KEYWORD_WEIGHT * keyword_score(&subject.terms, &p.terms)
+                + reference(p).map_or(0.0, |_| REFERENCE_WEIGHT);
             (score, p)
         })
         .filter(|(score, _)| *score > 0.0)
@@ -123,25 +139,69 @@ pub fn related(subject: &DocProfile, all: &[DocProfile], k: usize) -> Vec<Relate
                 .take(SHOWN_TERMS)
                 .map(|t| t.shown.clone())
                 .collect(),
+            referenced_by: reference(p).cloned(),
         })
         .collect()
 }
 
-/// Up to `k` documents related to `doc`. A document indexed before its profile was written gets
-/// it now. `None` when `doc` is gone, chunkless, or in a disabled folder.
-pub fn related_docs(
-    db: &Db,
-    doc: DocId,
-    k: usize,
-) -> Result<Option<Vec<RelatedDoc>>, StorageError> {
+/// Each document `doc`'s chunks name by file, once, with the first passage that names it.
+fn named_documents(db: &Db, doc: DocId) -> Result<Vec<(DocId, ReferencedBy)>, RagError> {
+    let chunks: Vec<ChunkId> = db.read(|c| {
+        c.prepare_cached("SELECT id FROM chunks WHERE doc_id = ?1 ORDER BY chunk_index")?
+            .query_map([doc.0], |r| Ok(ChunkId(r.get(0)?)))?
+            .collect()
+    })?;
+    let refs: Vec<_> = db
+        .references(&chunks, &SearchFilter::default())?
+        .into_iter()
+        .filter(|r| r.kind == RefKind::File)
+        .collect();
+    let from: Vec<ChunkId> = refs.iter().map(|r| r.from).collect();
+    let details = db.chunk_details(&from)?;
+    Ok(refs
+        .into_iter()
+        .filter_map(|r| {
+            let d = details.get(&r.from)?;
+            Some((
+                r.target_doc,
+                ReferencedBy {
+                    kind: r.kind,
+                    chunk_id: r.from.0,
+                    doc_id: doc.0,
+                    file_name: d.rel_path.rsplit('/').next().unwrap_or_default().to_owned(),
+                    page: d.page,
+                    section_path: d.section_path.clone(),
+                },
+            ))
+        })
+        .collect())
+}
+
+/// Up to `k` documents related to `doc`. A document indexed before its profile was written,
+/// the subject or one it names, gets it now. `None` when `doc` is gone, chunkless, or in a
+/// disabled folder.
+pub fn related_docs(db: &Db, doc: DocId, k: usize) -> Result<Option<Vec<RelatedDoc>>, RagError> {
     let mut all = db.doc_profiles()?;
     if !all.iter().any(|p| p.doc_id == doc) && db.refresh_doc_terms(doc)? {
+        all = db.doc_profiles()?;
+    }
+    if !all.iter().any(|p| p.doc_id == doc) {
+        return Ok(None);
+    }
+    let named = named_documents(db, doc)?;
+    let mut profiled = false;
+    for (d, _) in &named {
+        if !all.iter().any(|p| p.doc_id == *d) {
+            profiled |= db.refresh_doc_terms(*d)?;
+        }
+    }
+    if profiled {
         all = db.doc_profiles()?;
     }
     Ok(all
         .iter()
         .find(|p| p.doc_id == doc)
-        .map(|subject| related(subject, &all, k)))
+        .map(|subject| related(subject, &all, &named, k)))
 }
 
 #[cfg(test)]
@@ -195,7 +255,7 @@ mod tests {
         // A missing vector scores 0 inside `related`.
         let a = profile(1, "", None, &[], Some(vec![1.0, 0.0]));
         let b = profile(2, "x", None, &[], None);
-        assert!(related(&a, &[a.clone(), b], 8).is_empty());
+        assert!(related(&a, &[a.clone(), b], &[], 8).is_empty());
     }
 
     #[test]
@@ -265,7 +325,7 @@ mod tests {
             // Nothing in common.
             profile(5, "Other", None, &[], v(0.0, 1.0)),
         ];
-        let got = related(&subject, &all, 8);
+        let got = related(&subject, &all, &[], 8);
         let ids: Vec<i64> = got.iter().map(|r| r.doc_id).collect();
         assert_eq!(ids, [2, 4, 3]);
         let r = &got[2];
@@ -276,7 +336,50 @@ mod tests {
         let expected = FOLDER_WEIGHT + DATE_WEIGHT * (29.0 / 30.0) + KEYWORD_WEIGHT * 0.8;
         assert!((r.score - expected).abs() < 1e-5, "{}", r.score);
         assert!(!got[0].same_folder && got[0].shared_terms.is_empty());
-        assert_eq!(related(&subject, &all, 1).len(), 1);
+        assert_eq!(related(&subject, &all, &[], 1).len(), 1);
+    }
+
+    #[test]
+    fn a_document_the_subject_names_is_related_with_the_naming_passage_as_reason() {
+        use crate::storage::doc_terms::tests::folder;
+        use crate::storage::references::tests::index;
+        let (_dir, db) = crate::storage::db::tests::temp_db();
+        let f = folder(&db, "/f");
+        let a = index(
+            &db,
+            f,
+            "a.txt",
+            &[(None, "budget plan"), (None, "see b.txt")],
+            1,
+        );
+        let b = index(&db, f, "Other/b.txt", &[(None, "unrelated words")], 2);
+        assert!(db.refresh_refs(a).unwrap());
+        assert!(db.refresh_refs(b).unwrap());
+        // b.txt has no profile yet; naming it is enough to list it.
+        assert!(db.refresh_doc_terms(a).unwrap());
+        let got = related_docs(&db, a, DEFAULT_K).unwrap().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].doc_id, b.0);
+        let by = got[0].referenced_by.as_ref().unwrap();
+        assert_eq!(
+            (by.kind, by.doc_id, by.file_name.as_str()),
+            (RefKind::File, a.0, "a.txt")
+        );
+        let second: i64 = db
+            .read(|c| {
+                c.query_row(
+                    "SELECT id FROM chunks WHERE doc_id = ?1 AND chunk_index = 1",
+                    [a.0],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(by.chunk_id, second);
+        // Zero vectors, other directory, same date: the date and the reference.
+        assert!((got[0].score - (DATE_WEIGHT + REFERENCE_WEIGHT)).abs() < 1e-5);
+        // The other way round, nothing names a.txt.
+        let back = related_docs(&db, b, DEFAULT_K).unwrap().unwrap();
+        assert!(back.iter().all(|r| r.referenced_by.is_none()));
     }
 
     /// 2,000 documents with profiles, as direct SQL: one chunk each, a pseudo-random unit
@@ -346,7 +449,7 @@ mod tests {
         let all = db.doc_profiles().unwrap();
         let read = t.elapsed();
         let t = Instant::now();
-        related(&all[0], &all, DEFAULT_K);
+        related(&all[0], &all, &[], DEFAULT_K);
         let scoring = t.elapsed();
         println!(
             "related_docs over 2,000 docs: runs {runs:?}; once: read {read:?}, scoring {scoring:?}"

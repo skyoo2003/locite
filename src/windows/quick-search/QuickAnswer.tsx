@@ -15,7 +15,7 @@ import { Button } from "../../ui/Button";
 import { ChatBubble, ChatTyping } from "../../ui/ChatBubble";
 import { NotFoundState } from "../../ui/NotFoundState";
 import { SourceChip } from "../../ui/SourceChip";
-import { hitPlace } from "../../components/SearchResultCard";
+import { hitLocation } from "../../components/SearchResultCard";
 
 type Props = {
 	ask: AskState;
@@ -176,7 +176,7 @@ function Reply({
 										tabIndex={-1}
 										index={card + 1}
 										label={hit.fileName}
-										location={hitPlace(hit)}
+										location={hitLocation(hit)}
 										onOpen={() => onCite(card)}
 									/>
 								) : null;

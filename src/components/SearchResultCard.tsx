@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
 import { locale, t } from "../lib/i18n";
+import type { ReferencedBy } from "../ipc/ReferencedBy";
 import type { SearchHit } from "../ipc/SearchHit";
 import { matchedTerms, termSpans } from "../lib/quickSearch";
 import { type Segment, splitHighlights } from "../lib/search";
@@ -28,13 +29,38 @@ export const hitPlace = (hit: SearchHit) =>
 		? t("card.page", { page: hit.page })
 		: (hit.sectionPath ?? undefined);
 
-/** "p.12 · Contracts": the folder name gives way to an ellipsis, the page never does. */
+/** "Referenced in p.3" for a result a reference brought in: the naming passage's page or last
+ * section in the result's own document (`docId`), else its file name. */
+export function referenceReason(
+	by: ReferencedBy | null,
+	docId: number,
+): string | undefined {
+	if (!by) return undefined;
+	const place =
+		(by.docId === docId &&
+			(by.page !== null
+				? t("card.page", { page: by.page })
+				: by.sectionPath?.split(" > ").pop())) ||
+		by.fileName;
+	return t("reference.from", { place });
+}
+
+/** "p.12", then why a reference brought the hit in: "p.12 · Referenced in p.3". */
+export const hitLocation = (hit: SearchHit) =>
+	[hitPlace(hit), referenceReason(hit.referencedBy, hit.docId)]
+		.filter(Boolean)
+		.join(" · ") || undefined;
+
+/** "p.12 · Contracts": the folder name, or the reference reason in its place, gives way to an
+ * ellipsis; the page never does. */
 function HitLocation({ hit }: { hit: SearchHit }) {
 	const where = hitPlace(hit);
 	return (
 		<span className="hit-where">
 			{where && <span className="hit-place">{`${where} · `}</span>}
-			<span className="hit-folder">{hit.folderLabel}</span>
+			<span className="hit-folder">
+				{referenceReason(hit.referencedBy, hit.docId) ?? hit.folderLabel}
+			</span>
 		</span>
 	);
 }

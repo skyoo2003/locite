@@ -3011,3 +3011,99 @@ Settings as in ADR-071 on `main` (3efde21). "Before" is `main`. "After" replays 
 
 - A larger or different answer model replaces Phi-4-mini.
 - The check's prompt can reuse the answer call's KV cache for the sources, which would cut most of its time (inferred).
+
+## ADR-075. Search follows references to articles, annexes, tables, terms, and files
+
+- Date: 2026-12-16
+- Status: Accepted
+- Concerns: ADR-055 (related documents), ADR-059 (moves and renames keep the document), ADR-060 (no neighbor chunks in the sources), ADR-063 (typed search and refine), ADR-071 (the answer eval)
+
+### Context
+
+A hit often points somewhere else: 「제3조에 따른」, "as set out in Schedule 2", 別表第一, or another file by name. Search, Ask, and Compare saw only the hit, so the passage it points to was reached only when the query matched it too. The goal is that they reach that passage and say why it is there.
+
+### Data shape
+
+Migration 0014 adds three tables, all derived from chunks and stored only in the SQLCipher DB:
+
+- `chunk_refs(chunk_id, doc_id, kind, key, scope, start_offset, end_offset)`: one row per mention. `kind` is `file`, `section` (articles, sections, chapters, annexes), `term` (a defined term), or `table_figure`. `key` is a normalized target such as `art:3`, `art:3-2`, `annex:1`, `table:2.1`, or a file's name key. `scope` names another document when the mention is qualified by a title (「消費者契約法」第十三条) and is NULL for the same document. The offsets are the matched text's place in the chunk, in chars.
+- `ref_anchors(chunk_id, doc_id, key)`: the passages a key lands on, from the parser's section path (`heading_path`), heading lines in the text, and the passage that defines a term.
+- `doc_refs(doc_id, version, name_key)`: one row per extracted document, with `REFS_VERSION` and the file's name key.
+
+Edges keep the target as a key and resolve at query time (`Db::references`). A file indexed later, or a name that becomes ambiguous, needs no rewrite of other documents' rows. A key resolves only when it lands on exactly one passage, or names exactly one indexed file. Otherwise it resolves to nothing.
+
+`replace_chunks`, `finish_ocr_page`, and `upsert_document_chunks` delete a document's `doc_refs` row with its chunks, and the other rows cascade from the chunks. The pipeline extracts again after the chunks commit, and the `doc-terms` background thread also refreshes up to 16 stale documents at a time (no row, or an older `REFS_VERSION`), which backfills existing libraries. A refresh reads a snapshot, extracts with no connection held, and writes only if the chunks did not change (the ADR-055 pattern). A move or rename keeps the document (ADR-059), so its edges stay. `relink_document` rewrites `name_key`, so a file reference follows the rename.
+
+### Extraction
+
+Regular expressions over the chunk text, plus the parser's section paths. No model, and no new crate (`regex` is already a dependency).
+
+- Korean: 제N조, 제N조의M, 제N장, 제N절, with 항 and 호 suffixes folded into the article; 별표 N, 표 N, 그림 N, not right after a Hangul syllable (대표 1 is no table).
+- Japanese and Chinese: 第N条/條/章/節/节 with Arabic or CJK numerals (第一百零五条 → `art:105`), の M; 別表, 附件, 附表, 表, 図, 图.
+- English: Article, Section, Clause, Chapter, Annex, Schedule, Appendix, Exhibit, Table, Figure, and §, with lists (Sections 5.5 and 5.6(a) gives two keys).
+- Defined terms: "X" means, "X"이란, 「X」とは, "X"是指. A term is followed only with two or more Latin words or four or more CJK characters.
+- File names: a token with an indexed extension, matched by its name key (stem, lowercased, with `_`, `-`, and spaces folded).
+
+### Query time
+
+`search()` (Ask and Compare) takes the first 5 candidates after fusion, looks up their resolved references, and adds up to 5 targets to the pool that the cross-encoder reranks. A section, term, or table target is its anchor passage. A file target is that document's nearest passage to the query (one KNN restricted to it, no model call besides the query embedding the search already has). Each added candidate carries `referenced_by` (the hit that named it, its file, page, and section). Targets must win their place in the rerank, so they are not pasted onto the sources: ADR-060 showed that extra passages beside the sources lower the citation rate. The window grows by the number added, so the rerank scores up to 10 pairs instead of 5.
+
+`search_typed` (search as you type) does not follow references. Following them adds up to 5 cross-encoder pairs to a rerank whose p95 is already 239–293 ms (below), close to the 300 ms budget.
+
+Related documents (ADR-055) list a document the open one names by file, weighted 0.5, with the reason "Referenced in {file}".
+
+The UI shows "Referenced in {place}" (`reference.from`, ko "{place}에서 참조") on the hit's location line and on answer and Compare chips, where the place is the citing hit's page or section, and its file when that is another file.
+
+### Measurements
+
+M4, 16 GB, AC power, nothing else running. Base is `main` at 5c5d1b9, then this branch, run back to back. An earlier pair of runs took 2,944 s and 1,404 s for the same indexing while other work loaded the Mac, and was discarded.
+
+Stress set (2,000 files, `stress_bench <corpus> <work> full`):
+
+| Run | Indexing | Chunks | DB size | Peak RSS | Search p50 / p95 / p99 |
+| --- | --- | --- | --- | --- | --- |
+| Base | 1,247.2 s | 12,472 | 76.8 MB | 7.87 GB | 17 / 20 / 20 ms |
+| This change | 1,027.0 s | 12,472 | 77.8 MB | 7.63 GB | 17 / 20 / 20 ms |
+
+The run with the change was faster, which is drift between runs, not the change, so extraction was also timed alone: clearing `doc_refs` on the indexed stress DB and refreshing all 1,974 documents took 2.13 s (1.08 ms per document), 0.17% of the base indexing time. It wrote 13,387 mentions and 2,794 anchors. The DB grows 1.0 MB (1.3%).
+
+Search eval (`eval --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --typed`), nDCG@10 and latency p95:
+
+| Set | Typed: nDCG, p95 base → change | Hybrid + rerank (Ask, Compare): nDCG base → change | Hybrid + rerank p95 base → change |
+| --- | --- | --- | --- |
+| en | 0.928, 288.6 → 293.4 ms | 0.928 → 0.928 | 289.1 → 488.2 ms |
+| ko | 0.915, 238.8 → 239.6 ms | 0.852 → 0.843 | 236.9 → 421.2 ms |
+| ja | 0.908, 236.5 → 239.4 ms | 0.863 → 0.926 | 226.9 → 422.6 ms |
+| zh | 0.907, 244.1 → 244.1 ms | 0.932 → 0.932 | 237.2 → 434.8 ms |
+
+Typed search ranks the same and stays under 300 ms. The Hybrid path, which Ask and Compare use, pays about 190 ms at p95 for the larger rerank. A whole answer took 13.4 s at p50 and 17.1 s at p95 in the base answer eval below, so this is about 1% of it.
+
+Answer eval, the multi-document subset (ADR-071: 6 `multi_doc` questions per set, 2 key facts each), seeds 0, 1, and 2, key facts stated:
+
+| Set | Base | This change |
+| --- | --- | --- |
+| en | 9 of 36 | 9 of 36 |
+| ko | 8 of 36 | 8 of 36 |
+| ja | 3 of 36 | 6 of 36 |
+| zh | 1 of 36 | 1 of 36 |
+| All | 21 of 144 (14.6%) | 24 of 144 (16.7%) |
+
+The gain is j107 on every seed (0 → 2 facts), minus j106 on seed 0 (1 → 0). The fact j107 gained, 差止請求, is in the definition passage itself, so the gain comes from a changed rerank pool, not from a passage reached through a reference (inferred). None of the 24 questions needs a reference to answer: each pairs two facts from two unrelated files. The subset does not test this change directly.
+
+### Decision
+
+- Extract references by pattern at index time, store them as keys, and resolve them at query time only when unique.
+- Ask and Compare follow one hop from the top 5 hits into the rerank. Search as you type does not.
+- Accept the indexing cost: 1.08 ms per document, 0.17% of stress indexing, and 1.0 MB of DB.
+
+### Rejected
+
+- **Resolve to chunk ids at index time.** A later file, a rename, or a second matching heading would leave stale or wrong edges, and every insert would have to revisit other documents.
+- **Append targets to the sources after the rerank.** ADR-060 measured that extra passages beside the sources lower the citation rate.
+- **Follow references in typed search.** It doubles the rerank pairs in the one path with a 300 ms budget, for no gain the eval can show yet.
+- **Bare file names without an extension, and names with spaces.** Too many false matches on ordinary words.
+
+### Revisit when
+
+- An eval set has questions that need a referenced passage. It would test this change directly.
+- The rerank gets faster, which would leave room for typed search to follow references.
