@@ -88,7 +88,7 @@
 }
 
 /* Search and the viewer fill the content area and draw their own insets. */
-.library-content:is([data-route="search"], [data-route="viewer"]) {
+.library-content:is([data-route="search"], [data-route="viewer"], [data-route="ask"]) {
 	display: flex;
 	flex-direction: column;
 	padding: 0;
@@ -99,7 +99,7 @@
 	margin: var(--space-12) var(--space-16) 0;
 }
 
-.library-content:is([data-route="search"], [data-route="viewer"]) > .banner {
+.library-content:is([data-route="search"], [data-route="viewer"], [data-route="ask"]) > .banner {
 	margin: var(--space-12) var(--space-16) 0;
 }
 
@@ -659,4 +659,61 @@
 	margin: var(--space-4) 0 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+/* Ask: the conversation scrolls above the input bar, which stays at the bottom. */
+.ask-route:not([hidden]),
+.ask-page {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.ask-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-12);
+	padding: var(--space-16) var(--space-20) var(--space-8);
+}
+
+.ask-thread {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--space-12);
+	min-height: 0;
+	padding: var(--space-8) var(--space-20) var(--space-16);
+	overflow-y: auto;
+}
+
+.ask-thread > .empty-state {
+	margin-block: auto;
+}
+
+/* "Searched for": a line between the question and its answer. */
+.ask-thread > p {
+	margin: 0;
+}
+
+.ask-answer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-8);
+	margin-bottom: var(--space-4);
+}
+
+/* Not found answers in the bubble, left-aligned like any answer; still neutral, never an error. */
+.chat-bubble .ask-not-found {
+	align-items: flex-start;
+	gap: var(--space-4);
+	padding: var(--space-4) 0;
+	text-align: start;
+}
+
+.chat-bubble .ask-not-found .not-found-icon {
+	width: 20px;
+	height: 20px;
 }

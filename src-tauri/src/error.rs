@@ -59,6 +59,8 @@ pub enum ErrorCode {
     /// The question was cancelled, or replaced by a newer one.
     AnswerCancelled,
     AnswerFailed,
+    /// The Ask conversation ended (New Chat, window closed, screen locked, idle, or 10 turns).
+    AskSessionEnded,
     /// A snapshot name is empty, longer than 80 characters, or has quotes.
     SnapshotNameInvalid,
     /// Compare was given fewer than 2 or more than 5 documents, or one twice.

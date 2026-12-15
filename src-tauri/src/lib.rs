@@ -27,6 +27,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::cancel_rerank,
         commands::ask,
         commands::cancel_ask,
+        commands::end_ask_session,
         commands::open_source,
         commands::source_view,
         commands::read_source_bytes,
@@ -119,6 +120,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
             app.path().app_data_dir()?.join("models"),
         ));
         app.manage(commands::Asks::default());
+        app.manage(rag::conversation::Sessions::default());
+        desktop::watch_lock(app.handle().clone());
         load_model(app.handle());
         tracing::info!("app ready");
         Ok(())
@@ -405,6 +408,11 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = _event {
             desktop::show_main(_app);
         }
+        if let tauri::RunEvent::Exit = _event {
+            if let Some(s) = _app.try_state::<rag::conversation::Sessions>() {
+                s.clear();
+            }
+        }
     });
 }
 
@@ -675,6 +683,21 @@ mod tests {
             for w in [&settings, &quick, &onboarding] {
                 assert_acl_denied(invoke(w, cmd));
             }
+        }
+        // Questions come from quick search and the library's Ask page; only Ask has sessions.
+        for cmd in ["ask", "cancel_ask", "end_ask_session"] {
+            for w in [&settings, &onboarding] {
+                assert_acl_denied(invoke(w, cmd));
+            }
+        }
+        assert_acl_denied(invoke(&quick, "end_ask_session"));
+        let session = || tauri::ipc::InvokeBody::Json(serde_json::json!({ "sessionId": "s" }));
+        if let Err(e) = invoke_with(&main, "end_ask_session", session()) {
+            assert!(!e.to_string().contains("not allowed"), "got {e}");
+        }
+        let cancel = tauri::ipc::InvokeBody::Json(serde_json::json!({ "askId": 1 }));
+        if let Err(e) = invoke_with(&main, "cancel_ask", cancel) {
+            assert!(!e.to_string().contains("not allowed"), "got {e}");
         }
 
         let (_dir, db) = storage::db::tests::temp_db();

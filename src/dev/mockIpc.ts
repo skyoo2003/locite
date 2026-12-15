@@ -10,6 +10,7 @@ import type { AddedFolder } from "../ipc/AddedFolder";
 import type { Answer } from "../ipc/Answer";
 import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
 import type { AppError } from "../ipc/AppError";
+import type { AskTurn } from "../ipc/AskTurn";
 import type { CopyPreview } from "../ipc/CopyPreview";
 import type { CopySource } from "../ipc/CopySource";
 import type { DocChange } from "../ipc/DocChange";
@@ -79,8 +80,10 @@ export type Commands = {
 		query: string;
 		utcOffsetMinutes: number;
 		summarizeAnyway: boolean;
+		turn?: AskTurn;
 	}) => Answer;
 	cancel_ask: (a: { askId: number }) => boolean;
+	end_ask_session: (a: { sessionId: string }) => null;
 	open_source: (a: { chunkId: number; mode: OpenMode; terms?: string[] }) => null;
 	source_view: (a: { chunkId: number }) => SourceView;
 	read_source_bytes: (a: { chunkId: number }) => Promise<ArrayBuffer>;
@@ -160,6 +163,7 @@ export type Command = keyof Commands;
 export type Events = {
 	"index://progress": IndexProgress;
 	"answer://results": AnswerResultsEvent;
+	"ask://ended": null;
 	"search://reranked": RerankedEvent;
 	"index://schedule": Current;
 	"models://progress": DownloadProgress;
@@ -196,6 +200,10 @@ export type Fixture = {
 	legal: string;
 	search: (query: string) => SearchResults;
 	compare: (query: string, docIds: number[] | null) => CompareResult;
+	/** "weak": `ask` answers weak_evidence unless asked to summarize anyway. */
+	evidence: "strong" | "weak";
+	/** Questions an Ask session takes before `ask` says it ended; Rust's cap is 10. */
+	askTurns: number;
 	/** The change history `changes_since` filters, newest first. */
 	changes: DocChange[];
 	snapshots: Snapshot[];
@@ -311,6 +319,8 @@ function packItems(
 }
 
 function handlers(f: Fixture): Commands {
+	// Ask sessions: the questions answered in each, as `conversation::Sessions` keeps them.
+	const sessions = new Map<string, string[]>();
 	// Hits the UI was shown, by chunk id, so a copy can cite them.
 	const shown = new Map<number, SearchHit>();
 	const remember = (r: SearchResults) => {
@@ -370,17 +380,35 @@ function handlers(f: Fixture): Commands {
 			return r;
 		},
 		// As commands.rs `ask`: no answer model is an error; otherwise one sentence citing the top hit.
-		ask: ({ askId, query }) => {
+		// A follow-up searches the questions before it joined, standing in for the rewrite.
+		ask: ({ askId, query, summarizeAnyway, turn }) => {
 			if (!f.models.some((m) => m.kind === "llm" && m.installed))
 				throw { code: "llm_missing", message: "mock" } satisfies AppError;
-			const results = remember(f.search(query));
-			void emit("answer://results", { askId, results });
+			if (turn?.turn === 0) sessions.set(turn.sessionId, []);
+			const asked = turn ? sessions.get(turn.sessionId) : [];
+			if (turn && (turn.turn >= f.askTurns || asked?.length !== turn.turn))
+				throw { code: "ask_session_ended", message: "mock" } satisfies AppError;
+			const searched = asked?.length ? [...asked.slice(-3), query].join(" ") : null;
+			const results = remember(f.search(searched ?? query));
+			void emit("answer://results", { askId, results, searched });
 			const top = results.hits[0];
-			if (!top) return { sentences: [], dropped: 0, status: "insufficient_evidence" };
-			const sentence = { text: top.snippet, citations: [top.chunkId] };
-			return { sentences: [sentence], dropped: 0, status: "ok" };
+			const answer: Answer = !top
+				? { sentences: [], dropped: 0, status: "insufficient_evidence" }
+				: f.evidence === "weak" && !summarizeAnyway
+					? { sentences: [], dropped: 0, status: "weak_evidence" }
+					: {
+							sentences: [{ text: top.snippet, citations: [top.chunkId] }],
+							dropped: 0,
+							status: "ok",
+						};
+			if (answer.status !== "weak_evidence") asked?.push(query);
+			return answer;
 		},
 		cancel_ask: () => false,
+		end_ask_session: ({ sessionId }) => {
+			sessions.delete(sessionId);
+			return null;
+		},
 		open_source: () => null,
 		source_view: ({ chunkId }) => {
 			const s = f.sources[chunkId];

@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Keyboard, ListFilter, Search, SquareSlash } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
@@ -190,7 +191,8 @@ export function QuickSearchModal() {
 
 	// The cards become the results the answer is built from, so each citation has its card.
 	useEffect(() => {
-		const un = listen<AnswerResultsEvent>(RESULTS_EVENT, ({ payload }) => {
+		// This webview only: the library's Ask page numbers its questions from 0 too.
+		const un = getCurrentWebview().listen<AnswerResultsEvent>(RESULTS_EVENT, ({ payload }) => {
 			if (payload.askId !== askId.current) return;
 			// A deeper order of the search before would move the cards under the citations.
 			searcher.cancel();

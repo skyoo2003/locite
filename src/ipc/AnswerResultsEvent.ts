@@ -2,7 +2,11 @@
 import type { SearchResults } from "./SearchResults";
 
 /**
- * The search results question `ask_id` is answered from, on `synthesizer::RESULTS_EVENT`, sent
- * before the model runs. Quick search shows them, so every cited chunk has a card.
+ * The search results question `ask_id` is answered from, on `synthesizer::RESULTS_EVENT` to the
+ * window that asked, sent before the model runs. Every cited chunk has a hit here.
  */
-export type AnswerResultsEvent = { askId: number, results: SearchResults, };
+export type AnswerResultsEvent = { askId: number, results: SearchResults, 
+/**
+ * The standalone query a follow-up was rewritten to and searched; None when not rewritten.
+ */
+searched: string | null, };

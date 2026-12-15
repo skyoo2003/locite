@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "cancel_rerank",
     "ask",
     "cancel_ask",
+    "end_ask_session",
     "open_source",
     "source_view",
     "read_source_bytes",
