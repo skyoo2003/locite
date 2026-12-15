@@ -19,7 +19,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Removed
 
-- Locite no longer makes or opens encrypted `.locitepack` files, so open an existing one with `age -d evidence.locitepack | tar -xO items.json` ([format](https://github.com/skyoo2003/locite/blob/main/docs/locitepack-format.md)) ([#232](https://github.com/skyoo2003/locite/pull/232)).
+- Locite no longer makes or opens encrypted `.locitepack` files, so open an existing one with `age -d evidence.locitepack | tar -xO items.json` ([format](https://github.com/skyoo2003/locite/blob/v0.1.9/docs/locitepack-format.md)) ([#232](https://github.com/skyoo2003/locite/pull/232)).
 
 ### Fixed
 

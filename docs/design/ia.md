@@ -192,7 +192,7 @@ Air-Gap off wins because it is the one state the user must not miss. The tooltip
 | ⌘C on a selected result, no text selected | Copy Citation | web page (`copy` event), as in quick search |
 | ⇧⌘C | Copy Masked | menu |
 | ⌘/ | Keyboard Shortcuts sheet | menu |
-| global (default ⌥Space) | Quick Search | global shortcut |
+| global (default ⇧⌘Space) | Quick Search | global shortcut |
 
 ## Harness
 
@@ -204,5 +204,5 @@ Scenarios move from the old long page to routes and panes. Every route and every
    - A (recommended). Build the routes, sidebar items, and menu items now. Ask, Compare, and Changes open a neutral `EmptyState` ("Arrives in a later version of Locite", no date, no call to action). Export and Copy Masked are present and disabled. Adding the real screens later changes one route component each, and no IPC is invented.
    - B. Leave Ask, Compare, Changes, Export, and Copy Masked out until their week. The sidebar and View menu show Search and Folders only, and ⌘2–⌘4 come later. Nothing on screen promises unbuilt work.
    - C. Build mock-backed screens in the harness only, behind no real IPC. This gives more design signal now, but the fixtures would guess at contracts that do not exist (D1 refused that).
-2. **Window state crate.** tauri-plugin-window-state (MIT/Apache-2.0, no network) writes window geometry to a JSON file in the app config folder. The alternative is storing geometry in the SQLCipher settings table by hand (about 60 lines of Rust and two more events). Recommended: the plugin, with an ADR, since geometry is not covered by absolute rule 4.
+2. **Window state crate.** tauri-plugin-window-state (MIT/Apache-2.0, no network) writes window geometry to a JSON file in the app config folder. The alternative is storing geometry in the SQLCipher settings table by hand (about 60 lines of Rust and two more events). Recommended: the plugin, with an ADR, since geometry is not covered by absolute rule 4. (Amended in 0.1.10: an AppKit frame autosave name replaced the plugin, ADR-026 amendment of 2026-12-14.)
 3. **Rust-side strings.** Recommended: a Rust table (`desktop/strings.rs`) for menu and tray, where each key's `match` must cover both languages, so a missing translation does not compile. The alternative, one JSON shared with `i18n.ts`, keeps one file but couples the native layer to the web build.

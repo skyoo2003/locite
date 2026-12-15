@@ -56,7 +56,7 @@ You do not need to unpack it to install it.
 
 If the import reports that the file does not match the expected checksum, the kit is damaged. Copy it again and recheck it. If it reports that the file is not one of the models Locite knows, the kit comes from a release whose model catalog differs from your app's. Use the kit from the same release as the DMG.
 
-Importing a kit twice is harmless. It checks and reinstalls the same files. The kit holds embedding models only. To add a ranking model offline, import its files one by one, as **Files for a manual import** in the Models section lists them.
+Importing a kit twice is harmless. It checks and reinstalls the same files. The kit holds embedding models only. To add a ranking model or the answer model offline, import its files one by one, as **Files for a manual import** in the Models section lists them.
 
 ## Updating with no network
 
@@ -70,7 +70,7 @@ Every release is signed with the same certificate, so the login keychain should 
 
 ## Licenses
 
-Only models marked `redistributable` in `models/catalog.json` go in the kit. Each model folder in it holds `LICENSE.txt`, copied from `models/licenses/` in this repository. It holds the model's source and revision, and the license text. `manifest.json` lists each model's id, kind, license, license file, and the name, size, and SHA-256 of each file.
+Only embedding models marked `redistributable` in `models/catalog.json` go in the kit. Each model folder in it holds `LICENSE.txt`, copied from `models/licenses/` in this repository. It holds the model's source and revision, and the license text. `manifest.json` lists each model's id, kind, license, license file, and the name, size, and SHA-256 of each file.
 
 ## Verifying an offline install
 

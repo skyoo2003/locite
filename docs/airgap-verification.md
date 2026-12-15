@@ -11,7 +11,7 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
 
 ## Procedure
 
-1. Install the embedding model first (Settings > Models: **Download**, or **Import Model File or Kit…**). After that, Locite needs no network for anything below.
+1. Install the embedding model, a ranking model, and the answer model first (Settings > Models: **Download**, or **Import Model File or Kit…**). After that, Locite needs no network for anything below.
 2. Turn Air-Gap ON in Settings > Privacy & Air-Gap if it is off, then quit Locite.
 3. Turn off Wi-Fi and unplug Ethernet.
 4. Start Locite and find its process id: `pgrep -x locite`.
@@ -23,8 +23,10 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
 
 6. Use every feature, in this order:
    - Add your test folder, wait for "Up to date.", then edit, rename, and delete one file and wait for the count to update.
-   - Press Cmd+Shift+Space and search. Try operators: `"exact phrase"`, `ext:txt`, `type:pdf`, `folder:<name>`, `after:2024`.
-   - On a result: Enter (open), Cmd+Enter (show in Finder), Cmd+C (copy citation).
+   - Press Cmd+Shift+Space and search. Try operators: `"exact phrase"`, `ext:txt`, `type:pdf`, `folder:<name>`, `after:2024`, `changed:7d`.
+   - On a result: Return (open in the viewer), Option+Return (open in its app), Cmd+Return (show in Finder), Cmd+C (copy citation, then copy it masked).
+   - In quick search, press Tab, ask a question about a test file, and wait for the cited answer.
+   - In the library: open Related documents on a result, compare 2 documents in Compare, open Changes and click **Mark This Point…**, and export cited excerpts as Markdown.
    - In Settings: disable and re-enable the folder, edit the exclude patterns, Retry a failed file, change the index schedule, Pause and Resume from the tray, and change the shortcut.
    - In Settings > Models: import a model file from disk. Do not click **Download** or **Check for Updates**. Each lifts Air-Gap for that one action by design, so it would connect.
    - Remove the test folder.
