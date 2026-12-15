@@ -71,7 +71,7 @@ Use the issue form, which asks for your macOS version and chip. Reproduce the bu
 
 1. Fork the repository and branch from `main`.
 2. Make the change with its tests, and run the checks above.
-3. Open a pull request and fill in the template. Say whether it touches network code or adds a dependency.
+3. Open a pull request and fill in every section of the template.
 4. A maintainer reviews it against the absolute rules in [CLAUDE.md](CLAUDE.md). One maintainer approval and green CI are enough to merge. Pull requests are squash-merged.
 
 Workflows run on `pull_request` only, never `pull_request_target`, so pull requests from forks get a read-only token and no secrets.
@@ -84,6 +84,26 @@ Guidelines:
 - Add an ADR to [docs/decisions.md](docs/decisions.md) for any architecture decision.
 - For a change users can see, add one entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md). Write one sentence of what the user sees, and end it with the pull request number, plus the issue it closes if any, as links in parentheses: `([#232](https://github.com/skyoo2003/locite/pull/232))`. Add the number once the pull request is open.
 - Never paste real document contents, queries, file paths, or keys into issues, pull requests, logs, or test fixtures.
+
+## Keeping docs current
+
+A pull request updates the pages in `docs/` that its change makes wrong, in the same pull request. Find them in this table. If a change needs explaining and no page fits, add a page under `docs/` and link it from the documentation table in [README.md](README.md).
+
+| When the change touches | Update |
+| --- | --- |
+| Modules, data flow, IPC boundaries, or the network boundary | [docs/architecture.md](docs/architecture.md) |
+| An architecture decision, a new dependency, a model, or a license | [docs/decisions.md](docs/decisions.md): add a new ADR. To change an old decision, add an ADR and mark the old one "(Superseded by ADR-N)" or "(Amended by ADR-N)" instead of rewriting it. |
+| What shipped or what is planned | [docs/roadmap.md](docs/roadmap.md) |
+| A number you measured: speed, memory, or search and answer quality | [docs/benchmarks.md](docs/benchmarks.md), with the machine, the date, and the command |
+| `net::Client`, `AirGapGuard`, or anything that makes a request | [docs/airgap-verification.md](docs/airgap-verification.md) |
+| Toolchain, build steps, signing, or the release workflow | [docs/building.md](docs/building.md) |
+| The model catalog, the models kit, or model import | [docs/offline-install.md](docs/offline-install.md) |
+| A networking crate | [docs/network-deps.md](docs/network-deps.md) is generated. Run `bash scripts/check-net-usage.sh` and commit the result. CI fails if it drifts. |
+| UI rules or shared components | [docs/design/DESIGN.md](docs/design/DESIGN.md) |
+| Windows, the menu bar, Settings panes, or navigation | [docs/design/ia.md](docs/design/ia.md), and run [docs/design/qa-checklist.md](docs/design/qa-checklist.md) |
+| A screen state or its copy | [docs/design/states.md](docs/design/states.md) and [docs/design/voice.md](docs/design/voice.md) |
+
+[docs/design/audit.md](docs/design/audit.md) and [docs/locitepack-format.md](docs/locitepack-format.md) are records of the past. Leave them as they are.
 
 ## New dependencies
 
