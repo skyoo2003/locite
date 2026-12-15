@@ -28,6 +28,7 @@ import type { MenuAction } from "../../ipc/MenuAction";
 import type { MenuContext } from "../../ipc/MenuContext";
 import type { Settings } from "../../ipc/Settings";
 import type { ViewerRequest } from "../../ipc/ViewerRequest";
+import { hitTerms } from "../../lib/searchCommands";
 import { formatShortcut } from "../../lib/shortcut";
 import { AirGapIndicator } from "../../ui/AirGapIndicator";
 import { Banner } from "../../ui/Banner";
@@ -54,10 +55,10 @@ import {
 	START,
 } from "./history";
 import { IndexFooter } from "./IndexFooter";
+import { AskPage } from "./AskPage";
 import { ChangesPage } from "./ChangesPage";
 import { ComparePage } from "./ComparePage";
 import { type PackDraft, PackSheet } from "./PackSheet";
-import { PlannedPage } from "./PlannedPage";
 import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "../../components/ShortcutTable";
 import { useLibrarySearch } from "./useLibrarySearch";
@@ -125,6 +126,8 @@ export function MainWindow() {
 	const start = useRef<Sample | null>(null);
 	const [finished, setFinished] = useState<number | null>(null);
 	const field = useRef<HTMLInputElement>(null);
+	const [askOpened, setAskOpened] = useState(false);
+	if (route.kind === "ask" && !askOpened) setAskOpened(true);
 
 	const loadFolders = useCallback(() => {
 		invoke<FolderInfo[]>("list_folders").then(
@@ -442,7 +445,23 @@ export function MainWindow() {
 						onExportMarks={() => setPackDraft(exportable)}
 					/>
 				)}
-				{route.kind === "ask" && <PlannedPage kind="ask" />}
+				{/* Kept mounted once opened, so the conversation survives a visit to a cited source. */}
+				{(route.kind === "ask" || askOpened) && (
+					<div className="ask-route" hidden={route.kind !== "ask"}>
+						<AskPage
+							folders={folders ? folders.length : null}
+							airGap={settings?.airGap === true}
+							onAddFolder={() => void addFolder()}
+							onCite={(hit) =>
+								navigate({
+									kind: "viewer",
+									chunkId: hit.chunkId,
+									terms: hitTerms(hit),
+								})
+							}
+						/>
+					</div>
+				)}
 				{/* Kept mounted once used, so back and forward return to the same result. */}
 				{(route.kind === "compare" || compareRequest) && (
 					<div className="compare-route" hidden={route.kind !== "compare"}>

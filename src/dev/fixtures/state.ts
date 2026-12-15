@@ -256,6 +256,8 @@ export function baseFixture(): Fixture {
 			"GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\n(License text placeholder for the UI harness.)\n",
 		search: searchFixtures,
 		compare: compareFixture,
+		evidence: "strong",
+		askTurns: 10,
 		changes: changeFixtures(),
 		snapshots: [
 			{ id: 1, name: "Before review", createdAt: Math.floor(Date.now() / 1000) - 2 * 86_400 },

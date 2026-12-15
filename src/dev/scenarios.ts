@@ -207,6 +207,30 @@ const menu = (
 	steps: wait ? [{ wait }] : [],
 });
 
+// The library's Ask page, opened from the menu as Rust does, then `steps`.
+const askState = (
+	state: string,
+	note: string,
+	setup: ((f: Fixture) => void) | undefined,
+	steps: Step[],
+): Scenario => ({
+	screen: "main",
+	state,
+	note,
+	setup: (f) => {
+		setup?.(f);
+		f.events.push({
+			event: "menu://action",
+			payload: { kind: "navigate", section: "ask" },
+		});
+	},
+	steps,
+});
+const askMain = (text: Text): Step[] => [
+	{ fill: ".ask-input input", text },
+	{ key: "Enter" },
+];
+
 // A settings state: the pane is picked as Rust does, with `settings://pane`, before any step.
 const pane = (
 	id: SettingsPane,
@@ -805,10 +829,92 @@ export const SCENARIOS: Scenario[] = [
 			{ wait: ".search-export" },
 		],
 	},
-	menu("ask", "Ask: not in this version yet", {
-		kind: "navigate",
-		section: "ask",
-	}),
+	askState("ask", "Ask before a question: what answers come from, and the input bar", undefined, [
+		{ wait: ".ask-page .empty-state" },
+	]),
+	askState("ask-no-folders", "Ask with no folders yet: Add Folder…", (f) => {
+		f.folders = [];
+	}, [{ wait: ".ask-page .empty-state .btn" }]),
+	askState(
+		"ask-running",
+		"The answer model is writing: the question, the typing indicator, and Stop",
+		(f) => {
+			withAnswerModel(f);
+			f.hang = ["ask"];
+		},
+		[...askMain(BUDGET), { wait: ".ask-page .chat-typing" }],
+	),
+	askState("ask-answer", "A cited answer, as quick search shows it", withAnswerModel, [
+		...askMain(BUDGET),
+		{ wait: ".ask-answer .source-chip" },
+	]),
+	askState(
+		"ask-follow-up",
+		"A follow-up: \"Searched for\" the rewritten query, then its cited answer",
+		withAnswerModel,
+		[
+			...askMain(BUDGET),
+			{ wait: ".ask-answer .source-chip" },
+			...askMain({ en: "and the quarterly report?", ko: "분기 보고서는?" }),
+			{ wait: ".ask-thread > p + .chat-answer-row .source-chip" },
+		],
+	),
+	askState(
+		"ask-weak",
+		"Weak evidence: the warning and Summarize Anyway, no model call",
+		(f) => {
+			withAnswerModel(f);
+			f.evidence = "weak";
+		},
+		[...askMain(BUDGET), { wait: ".ask-thread .banner" }],
+	),
+	askState("ask-not-found", "Nothing to answer from: the not-found message", withAnswerModel, [
+		...askMain({ en: "zebra", ko: "zebra" }),
+		{ wait: ".ask-not-found" },
+	]),
+	askState("ask-llm-missing", "No answer model: install it in Settings › Models", airGapOff, [
+		...askMain(BUDGET),
+		{ wait: ".ask-thread .banner" },
+	]),
+	askState(
+		"ask-airgap-blocked",
+		"No answer model and Air-Gap on: import the file instead",
+		undefined,
+		[...askMain(BUDGET), { wait: ".ask-thread .banner" }],
+	),
+	askState(
+		"ask-model-missing",
+		"No search model: install it in Settings › Models",
+		(f) => {
+			airGapOff(f);
+			withAnswerModel(f);
+			f.fail.ask = "model_missing";
+		},
+		[...askMain(BUDGET), { wait: ".ask-thread .banner" }],
+	),
+	askState(
+		"ask-error",
+		"The answer failed: error banner, ask again",
+		(f) => {
+			withAnswerModel(f);
+			f.fail.ask = "answer_failed";
+		},
+		[...askMain(BUDGET), { wait: ".ask-thread .banner" }],
+	),
+	askState(
+		"ask-ended",
+		"The session ended (idle or 10 questions): the next question starts a new chat",
+		(f) => {
+			withAnswerModel(f);
+			f.askTurns = 1;
+		},
+		[
+			...askMain(BUDGET),
+			{ wait: ".ask-answer .source-chip" },
+			...askMain({ en: "and the quarterly report?", ko: "분기 보고서는?" }),
+			{ wait: ".ask-thread .banner" },
+		],
+	),
 	menu("compare-empty", "Compare with no question yet", {
 		kind: "navigate",
 		section: "compare",

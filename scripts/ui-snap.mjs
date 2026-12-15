@@ -18,6 +18,7 @@ const BASELINES = [
   "quick-search/empty",
   "main/search-results",
   "main/compare",
+  "main/ask-follow-up",
   "settings/general",
   "onboarding/welcome",
 ].flatMap((s) => ["light", "dark"].map((t) => `${s}-${t}-en`));
