@@ -34,7 +34,7 @@ import type { Settings } from "../ipc/Settings";
 import type { SettingsPane } from "../ipc/SettingsPane";
 import type { SponsorLink } from "../ipc/SponsorLink";
 import { formatShortcut } from "../lib/shortcut";
-import { ShortcutTable } from "../library/ShortcutTable";
+import { ShortcutTable } from "../components/ShortcutTable";
 import { Button } from "../ui/Button";
 import { Sheet } from "../ui/Sheet";
 import { SettingsGroup } from "../ui/SettingsGroup";

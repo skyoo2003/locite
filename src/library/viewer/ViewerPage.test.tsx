@@ -3,9 +3,9 @@
 // The viewer on the harness's mocked IPC; pdf.js itself is replaced by pages of a fixed size.
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { baseFixture } from "../dev/fixtures/state";
-import { type Fixture, installMockIpc } from "../dev/mockIpc";
-import type { SourceView } from "../ipc/SourceView";
+import { baseFixture } from "../../dev/fixtures/state";
+import { type Fixture, installMockIpc } from "../../dev/mockIpc";
+import type { SourceView } from "../../ipc/SourceView";
 import { sha256Hex } from "./geometry";
 import { ViewerPage } from "./ViewerPage";
 

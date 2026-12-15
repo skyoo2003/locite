@@ -29,7 +29,7 @@ import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { SearchResults } from "../ipc/SearchResults";
 import type { Settings } from "../ipc/Settings";
 import type { SponsorLink } from "../ipc/SponsorLink";
-import { counts } from "../library/firstIndex";
+import { counts } from "../lib/firstIndex";
 import {
 	formatBytes,
 	importText,

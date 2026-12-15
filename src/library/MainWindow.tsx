@@ -39,7 +39,7 @@ import { Sidebar, type SidebarItem } from "../ui/Sidebar";
 import { SplitView } from "../ui/SplitView";
 import { Toast, ToastProvider } from "../ui/Toast";
 import { Toolbar } from "../ui/Toolbar";
-import { counts, firstIndex, type Sample } from "./firstIndex";
+import { counts, firstIndex, type Sample } from "../lib/firstIndex";
 import { FolderPage } from "./FolderPage";
 import {
 	current,
@@ -59,10 +59,10 @@ import { ComparePage } from "./ComparePage";
 import { type PackDraft, PackSheet } from "./PackSheet";
 import { PlannedPage } from "./PlannedPage";
 import { SearchPage } from "./SearchPage";
-import { ShortcutTable } from "./ShortcutTable";
+import { ShortcutTable } from "../components/ShortcutTable";
 import { useLibrarySearch } from "./useLibrarySearch";
 import { useStoredNumber } from "./useStoredNumber";
-import { ViewerPage } from "../viewer/ViewerPage";
+import { ViewerPage } from "./viewer/ViewerPage";
 import { accelKeys } from "../ui/KeyboardShortcut";
 import { SHORTCUTS } from "../ui/shortcuts";
 import "./library.css";

@@ -22,7 +22,7 @@ import { SegmentedControl } from "../ui/SegmentedControl";
 import { Skeleton } from "../ui/Skeleton";
 import { Tag } from "../ui/Tag";
 import { Text } from "../ui/Text";
-import type { FirstIndex } from "./firstIndex";
+import type { FirstIndex } from "../lib/firstIndex";
 import { removeFilter, type Sort, versionCount } from "./resultList";
 import { SearchDetail } from "./SearchDetail";
 import { LiveRegion } from "../ui/LiveRegion";

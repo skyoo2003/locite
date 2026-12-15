@@ -43,7 +43,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Model missing | Banner after a query. | `search.modelMissing` | `main/search-model-missing` |
 | Copy preview | As quick search's, in a popover on the detail's **Copy Citation** button. | `pii.summary`, `pii.kind.*`, `pii.mask`, `pii.count` | — |
 
-The first-indexing states show only for a library with no indexed documents when the window first read it. A later rescan never brings them back. `src/library/firstIndex.ts` holds the rule. The time left appears after 3 files and 5 seconds, measured from when indexing was first seen.
+The first-indexing states show only for a library with no indexed documents when the window first read it. A later rescan never brings them back. `src/lib/firstIndex.ts` holds the rule. The time left appears after 3 files and 5 seconds, measured from when indexing was first seen.
 
 ### Folder page
 
