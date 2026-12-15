@@ -2922,3 +2922,92 @@ The CSS file hash is unchanged. Only the JS hashes change, with the module paths
 ### Revisit when
 
 - A window gains a second entry point, or code in a window folder needs a path alias. The patterns match relative specifiers only.
+
+## ADR-074. The answer model checks each shown sentence against its cited source
+
+- Date: 2026-12-15
+- Status: Accepted
+- Concerns: ADR-043 (the guard is not a fact check), ADR-047 (redistribution), ADR-071 (the answer eval)
+
+### Context
+
+The guard in `synthesizer.rs` drops a sentence without a citation, with a source number the reply did not get, or with a query term or number its source lacks. It does not read meaning. ADR-043 records j21, where a patent question got the copyright term with a real citation, and k56, where a pet registration question got an unrelated statute sentence. ADR-072 records q30, where a GDPR erasure question got a clause about objecting to a subprocessor. The goal is that an answer never shows a sentence whose cited source contradicts it or does not state it.
+
+### Checkers compared
+
+Each checker judges (sentence, cited text) as supported, contradicted, or unrelated. Size and memory are measured on this Mac (M4) with ONNX Runtime on the CPU for the NLI models, as the reranker runs (ADR-040).
+
+| Checker | License | Redistributable | Size | Memory (RSS) | Added latency per answer |
+| --- | --- | --- | --- | --- | --- |
+| `MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli` | MIT card; trained on XNLI (CC BY-NC 4.0) | No | 428 MB | 1.4 GB | p50 0.2 s, p95 1.0 s |
+| `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` | MIT card; trained on XNLI and ANLI (CC BY-NC 4.0) | No | 558 MB | 2.2–2.5 GB | p50 2.5 s, p95 9.8 s |
+| Phi-4-mini, one pass over all shown sentences | MIT (already installed) | Yes (no change) | 0 | 0 added | p50 3.2–4.4 s, p95 6.5–14.4 s |
+
+Both NLI models fail ADR-047's test: their training data allows non-commercial use only, so neither can go in the offline kit. `MoritzLaurer/bge-m3-zeroshot-v2.0-c` is MIT and trained on data that allows commercial use, so it could ship. It is 1.1 GB and has two classes, entailment and not, so it cannot name a contradiction. It was not run: both NLI models above miss the off-topic sentences and drop answers that restate the source, and a third model of the same kind is unlikely to change that (not measured). None of the three was added to the catalog, and no crate was added.
+
+Eleven hand-written claims came first: j21, q30, k56, and z44 rewritten as false off-topic sentences with the citation they got, three sentences their source contradicts, and four true ones.
+
+- MiniLM missed one contradiction and none of the off-topic sentences.
+- mDeBERTa caught all three contradictions and none of the off-topic sentences.
+- Phi-4-mini with the shipped prompt caught all three contradictions, kept all four true sentences, and judged all four off-topic sentences supported. It took 1.4–2.1 s for one sentence.
+- A longer prompt that first asked, for each source, whether it is about the question's subject caught j21 and k56 (9 of 11). On real answers it judged on-topic sources off-topic, such as j05 and j09, and ja answered fell from 21 to 9. It was dropped.
+
+On the dev set's real answers (seed 0), the NLI models judged only the sentence against its source:
+
+- mDeBERTa: en answered 20 → 9, key facts 28 → 8; zh answered 10 → 4. It rejects answers that restate the source in other words.
+- MiniLM: en answered 20 → 7, key facts 28 → 6; zh answered 10 → 6.
+
+### Decision
+
+- `checked()` ends with one call of the answer model (`synthesizer::support`) when the guard left at least one sentence. It sends the question, the cited sources labelled A, B, …, and the numbered sentences, and asks for one word per sentence. Only `SUPPORTED` sentences stay, in their order. A sentence the reply does not judge is dropped. If none stay, the answer is `NotFound`, which shows 「제공된 로컬 문서에서 확인되지 않음」.
+- The same check runs on answers and on Compare summaries and diff notes, since both go through `checked()`.
+- Answers are not streamed. `ask` returns after the check, so no sentence is shown and then taken back.
+- `Answer.dropped` also counts the sentences the check dropped.
+- The check is one model call per answer, never per chunk and never in typed search. `search_typed` is not touched.
+- Nothing is stored. The prompt and reply live in memory for the call.
+
+### Measurements
+
+Settings as in ADR-071 on `main` (3efde21). "Before" is `main`. "After" replays the same saved replies through this branch, so the check is the only change. The check always runs the model, also in a replay.
+
+**Seed 0 (dev, used while choosing the prompt)**
+
+| Set | Answered | Key facts | Citation holds the fact | Refusal precision | Refusal recall | No-answer answered |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 20 → 19 | 28 → 28 | 15/27 (56%) → 15/21 (71%) | 76% → 75% | 86/87 → 86/87 | 1 → 1 |
+| zh | 10 → 7 | 11 → 10 | 6/10 (60%) → 6/7 (86%) | 83% → 82% | 79/90 → 85/90 | 11 → 5 |
+| ko | 35 → 32 | 37 → 36 | 23/81 (28%) → 22/52 (42%) | 76% → 74% | 70/84 → 73/84 | 14 → 11 |
+| ja | 21 → 18 | 15 → 13 | 11/26 (42%) → 10/19 (53%) | 94% → 91% | 77/90 → 80/90 | 13 → 10 |
+
+**Seed 1 (held out)**
+
+| Set | Answered | Key facts | Citation holds the fact | Refusal precision | Refusal recall | No-answer answered |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 19 → 17 | 25 → 25 | 14/26 (54%) → 13/18 (72%) | 75% → 74% | 86/87 → 86/87 | 1 → 1 |
+| zh | 8 → 5 | 7 → 6 | 4/8 (50%) → 4/5 (80%) | 82% → 81% | 83/90 → 88/90 | 7 → 2 |
+| ko | 35 → 30 | 34 → 33 | 21/80 (26%) → 20/46 (43%) | 76% → 73% | 70/84 → 72/84 | 14 → 12 |
+| ja | 20 → 18 | 13 → 12 | 11/27 (41%) → 10/19 (53%) | 93% → 91% | 76/90 → 80/90 | 14 → 10 |
+
+**Latency.** Measured on seed 1 with nothing else running, over the answers that reached the check (n = 20, 15, 49, 34). The check adds p50 3.2 s (en), 3.5 s (zh), 3.8 s (ko), and 4.4 s (ja), and p95 6.5–14.4 s. A whole answer on `main` takes p50 9.2–11.4 s, so the check adds about 35–45% at the median. Most of the time goes to reading the cited sources again (inferred: one sentence with one source takes 1.4–2.1 s, and the time grows with the sources cited). Typed search and indexing make no model call and are unchanged.
+
+### What the numbers say
+
+- **Faithfulness rises in every set on both seeds.** The share of shown sentences whose citation holds the key fact goes up 11–30 points.
+- **Most of what is lost stated no key fact.** Answered falls by 1–3 per set on seed 0 and 2–5 on seed 1. Key facts fall by at most 2. In en on seed 1, two answers go and no key fact goes with them.
+- **More no-answer questions are refused.** No-answer questions answered fall from 39 to 27 (seed 0) and from 36 to 25 (seed 1), and refusal recall rises in zh, ko, and ja.
+- **Refusal precision falls 1–3 points**, because the newly refused questions include some answerable ones. No threshold was set before the runs. The accepted cost is what is measured here: up to 5 answered and 2 key facts per set, and up to 3 points of refusal precision. A sentence the source does not support is the failure absolute rule 7 exists to prevent, so it is worth a partial answer.
+
+### What it does not fix
+
+- **Off-topic sentences with a real citation still pass.** The check judges j21, q30, k56, and z44 supported when they are written out. Phi-4-mini reads "the source states this sentence" and stops there; asking it about the question's subject cost more right answers than it saved. On both seeds, j21, q30, and k56 are already refused on `main`, so none of them shows a false sentence today, but this check is not why.
+- Ways forward, each its own decision: a deterministic rule that the question's subject term appears in the cited source; a larger answer model; or a redistributable NLI model paired with a subject rule.
+
+### Consequences
+
+- An answer takes about 3–4 s longer at the median.
+- The answer eval's replay (`EVAL_REPLIES`) now loads the answer model, because the check runs for real. `EVAL_CLAIMS` saves shown sentences with their sources, and `examples/check_bench.rs` reruns only the check over them.
+
+### Revisit when
+
+- A larger or different answer model replaces Phi-4-mini.
+- The check's prompt can reuse the answer call's KV cache for the sources, which would cut most of its time (inferred).

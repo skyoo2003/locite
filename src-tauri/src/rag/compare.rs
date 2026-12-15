@@ -368,11 +368,15 @@ mod tests {
         }
         fn generate(
             &self,
-            _: &str,
+            system: &str,
             user: &str,
             _: &CancellationToken,
             on_text: &mut dyn FnMut(&str) -> ControlFlow<()>,
         ) -> Result<(), RagError> {
+            if system == synthesizer::SUPPORT_PROMPT {
+                let _ = on_text(synthesizer::ALL_SUPPORTED);
+                return Ok(());
+            }
             for block in user.split("<source id=\"").skip(1) {
                 let (n, rest) = block.split_once('"').unwrap();
                 let text = rest.split_once('\n').unwrap().1.split('\n').next().unwrap();

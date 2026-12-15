@@ -4,6 +4,7 @@ import type { AnswerStatus } from "./AnswerStatus";
 
 export type Answer = { sentences: Array<AnswerSentence>, 
 /**
- * Sentences removed for a missing or out-of-range citation.
+ * Sentences removed for a missing or out-of-range citation, or that their source does not
+ * support as an answer to the question.
  */
 dropped: number, status: AnswerStatus, };

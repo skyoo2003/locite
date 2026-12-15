@@ -929,6 +929,8 @@ struct Recorded<'a> {
     raw: std::sync::Mutex<String>,
     /// Tokens of the user message the model read.
     prompt_tokens: std::sync::Mutex<Option<usize>>,
+    /// Time the support check took (ADR-074). It always asks the model, also in a replay.
+    check_ms: std::sync::Mutex<Option<f64>>,
 }
 
 impl Llm for Recorded<'_> {
@@ -942,6 +944,12 @@ impl Llm for Recorded<'_> {
         cancel: &tokio_util::sync::CancellationToken,
         on_text: &mut dyn FnMut(&str) -> std::ops::ControlFlow<()>,
     ) -> Result<(), locite_lib::rag::error::RagError> {
+        if system == synthesizer::SUPPORT_PROMPT {
+            let t = Instant::now();
+            let r = self.llm.generate(system, user, cancel, on_text);
+            *self.check_ms.lock().unwrap() = Some(t.elapsed().as_secs_f64() * 1000.0);
+            return r;
+        }
         *self.prompt_tokens.lock().unwrap() = Some(self.llm.count_tokens(user)?);
         let mut record = |t: &str| {
             let at = self.start.elapsed().as_secs_f64() * 1000.0;
@@ -1108,6 +1116,7 @@ fn answer_eval(
     let mut forms: BTreeMap<Form, Vec<&str>> = BTreeMap::new();
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
+    let mut check_ms = Vec::new();
     let verbose = std::env::var_os("EVAL_ANSWERS").is_some();
     // EVAL_REPLIES=<file>: replay the replies saved there, or save this run's replies to it.
     let replies_path = std::env::var_os("EVAL_REPLIES").map(PathBuf::from);
@@ -1116,6 +1125,7 @@ fn answer_eval(
         _ => None,
     };
     let mut replies = BTreeMap::new();
+    let mut claims = Vec::new();
     let answerable = queries.iter().filter(|q| q.kind != Kind::NoAnswer).count();
     for q in queries {
         let t = Instant::now();
@@ -1140,6 +1150,7 @@ fn answer_eval(
             first_token: Default::default(),
             raw: Default::default(),
             prompt_tokens: Default::default(),
+            check_ms: Default::default(),
         };
         // Weak is answered as if the user pressed "Summarize anyway"; `weak` counts how often.
         let a = synthesizer::answer(
@@ -1159,6 +1170,8 @@ fn answer_eval(
         let (c, n) = cited_sentences(&raw);
         raw_cited += c;
         raw_sentences += n;
+        let check = rec.check_ms.into_inner().unwrap();
+        check_ms.extend(check);
         if let Some(n) = rec.prompt_tokens.into_inner().unwrap() {
             prompt_tokens.push(n as f64);
         }
@@ -1168,10 +1181,28 @@ fn answer_eval(
         })?;
         let other = miscited(&q.query, &raw, &a.sentences, &read)?.len();
         replies.insert(q.id.clone(), raw.clone());
+        if !a.sentences.is_empty() {
+            claims.push(serde_json::json!({
+                "id": q.id,
+                "no_answer": q.kind == Kind::NoAnswer,
+                "query": q.query,
+                "sentences": a.sentences,
+                "sources": read
+                    .iter()
+                    .filter(|s| a.sentences.iter().any(|a| a.citations.contains(&s.chunk_id.0)))
+                    .map(|s| serde_json::json!({
+                        "chunk_id": s.chunk_id.0,
+                        "file_name": s.file_name,
+                        "section": s.section,
+                        "text": s.text,
+                    }))
+                    .collect::<Vec<_>>(),
+            }));
+        }
         if let Some(ft) = rec.first_token.into_inner().unwrap() {
             token_ms.push(ft);
             let n = llm.count_tokens(&raw)?;
-            let decode_s = total.as_secs_f64() - ft / 1000.0;
+            let decode_s = total.as_secs_f64() - (ft + check.unwrap_or(0.0)) / 1000.0;
             if n > 1 && decode_s > 0.0 {
                 decode_tok_s.push((n - 1) as f64 / decode_s);
             }
@@ -1261,6 +1292,11 @@ fn answer_eval(
     if let (Some(p), None) = (&replies_path, &replayed) {
         std::fs::write(p, serde_json::to_string_pretty(&replies)?)?;
     }
+    // EVAL_CLAIMS=<file>: the shown sentences and the sources they cite, for `check_bench`.
+    if let Some(p) = std::env::var_os("EVAL_CLAIMS") {
+        let lines: String = claims.iter().map(|c| format!("{c}\n")).collect();
+        std::fs::write(p, lines)?;
+    }
     let none = queries.len() - answerable;
     println!(
         "answerable (n={answerable}): answered {ok}, cites a relevant file {relevant_cited}, \
@@ -1308,6 +1344,14 @@ fn answer_eval(
         percentile(&mut total_ms, 0.95),
         total_ms.len()
     );
+    if !check_ms.is_empty() {
+        println!(
+            "support check ms: p50 {:.0}  p95 {:.0}  (n={})",
+            percentile(&mut check_ms, 0.5),
+            percentile(&mut check_ms, 0.95),
+            check_ms.len()
+        );
+    }
     if !token_ms.is_empty() {
         println!(
             "first token ms (search + prompt): p50 {:.0}  p95 {:.0}; decode tokens/s p50 {:.1}",
