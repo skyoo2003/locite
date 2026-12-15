@@ -87,7 +87,7 @@ Guidelines:
 
 ## Keeping docs current
 
-A pull request updates the pages in `docs/` and the README that its change makes wrong, in the same pull request. Find them in this table. If a change needs explaining and no page fits, add a page under `docs/` and link it from the documentation table in [README.md](README.md).
+A pull request updates the pages in `docs/`, the README, and the site that its change makes wrong, in the same pull request. Find them in this table. If a change needs explaining and no page fits, add a page under `docs/` and link it from the documentation table in [README.md](README.md).
 
 | When the change touches | Update |
 | --- | --- |
@@ -100,11 +100,12 @@ A pull request updates the pages in `docs/` and the README that its change makes
 | Toolchain, build steps, signing, or the release workflow | [docs/building.md](docs/building.md) |
 | The model catalog, the models kit, or model import | [docs/offline-install.md](docs/offline-install.md) |
 | A networking crate | [docs/network-deps.md](docs/network-deps.md) is generated. Run `bash scripts/check-net-usage.sh` and commit the result. CI fails if it drifts. |
+| Anything the landing page states: features, supported Macs, privacy and Air-Gap behavior, model downloads, measured numbers, or planned items | The site copy in `site/src/i18n/` (`en.json`, `ko.json`, `ja.json`, `zh.json`, all four in the same change). Run `node site/build.mjs` to check it. [site/README.md](site/README.md) has the site's rules. |
 | UI rules or shared components | [docs/design/DESIGN.md](docs/design/DESIGN.md) |
 | Windows, the menu bar, Settings panes, or navigation | [docs/design/ia.md](docs/design/ia.md), and run [docs/design/qa-checklist.md](docs/design/qa-checklist.md) |
 | A screen state or its copy | [docs/design/states.md](docs/design/states.md) and [docs/design/voice.md](docs/design/voice.md) |
 
-[docs/design/audit.md](docs/design/audit.md) and [docs/locitepack-format.md](docs/locitepack-format.md) are records of the past. Leave them as they are.
+[docs/design/audit.md](docs/design/audit.md) is a record of the past. Leave it as it is.
 
 ## New dependencies
 

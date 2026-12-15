@@ -31,5 +31,5 @@ Never paste real document contents, queries, file paths, or keys.
 
 - [ ] Follows every absolute rule in `CLAUDE.md`.
 - [ ] Tests for this change are in this pull request.
-- [ ] `CHANGELOG.md`, `README.md`, and the `docs/` pages this change affects are updated ([Keeping docs current](../blob/main/CONTRIBUTING.md#keeping-docs-current)).
+- [ ] `CHANGELOG.md`, `README.md`, `docs/`, and `site/` are updated where this change affects them ([Keeping docs current](../blob/main/CONTRIBUTING.md#keeping-docs-current)).
 - [ ] Every commit is signed off (`git commit -s`).
