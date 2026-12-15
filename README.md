@@ -33,7 +33,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 
 - **Search** your text, Markdown, DOCX, PDF, and image files, scans included (OCR with macOS Vision). Meaning and keywords are combined, and keywords are split the right way for English, Korean, Japanese, and Chinese.
 - **Quick search** from any app with `Cmd+Shift+Space`. Open the file, show it in Finder, or copy a citation without the mouse.
-- **Ask a question.** Press Tab in quick search, and a local model answers from your documents with a citation on every sentence. When your documents don't cover it, the answer says so.
+- **Ask a question.** Press Tab in quick search, and a local model answers from your documents, and from the articles, annexes, and files they point to, with a citation on every sentence. When your documents don't cover it, the answer says so.
 - **Compare and track changes.** See what 2 to 5 documents say about one question side by side, with possible conflicts flagged. See which documents were added, changed, renamed, or deleted since a date or a point you marked.
 - **Read the source.** A result opens at the cited page with the passage highlighted, next to related documents.
 - **Copy and share safely.** Emails, phone numbers, card numbers, keys, and other personal data are masked before a citation is copied or exported as Markdown.

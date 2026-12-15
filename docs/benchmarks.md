@@ -53,6 +53,17 @@ One false alarm is worth knowing about. A first version of this check ran `PRAGM
 - Korean text and the multilingual model.
 - Search while this set is indexing (the scheduler benchmark below covers that for `.txt`).
 
+### Reference edges (2026-12-16, ADR-075)
+
+Same set and command on an M4 with 16 GB, `main` at 5c5d1b9 and then the reference edges change, run back to back.
+
+| Run | Indexing | Indexed | Chunks | DB size | Peak RSS | Search p50 / p95 / p99 |
+|---|---|---|---|---|---|---|
+| Base | 1,247 s | 1,974 | 12,472 | 76.8 MB | 7.87 GB | 17 / 20 / 20 ms |
+| With reference edges | 1,027 s | 1,974 | 12,472 | 77.8 MB | 7.63 GB | 17 / 20 / 20 ms |
+
+The run with the change was faster, which is drift between runs, not the change. Extraction alone, over all 1,974 indexed documents, took 2.13 s (1.08 ms per document).
+
 ## Trap set: files that break indexers (2026-12-08)
 
 Each trap is a folder under `traps/` whose name starts with its ID. A prompt that changes how one is indexed names the row it changes, then updates the row here with a new run.
