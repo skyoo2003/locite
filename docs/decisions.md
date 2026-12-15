@@ -1776,7 +1776,7 @@ On `evals/conflicts.jsonl` (20 pairs, written before the detector, unseen by its
 - Date: 2026-12-06
 - Status: Superseded by ADR-070
 - Amends: ADR-029 (the .locitepack contract)
-- Spec: docs/locitepack-format.md
+- Spec: docs/locitepack-format.md (removed by the ADR-070 amendment of 2026-12-16; [kept at the v0.1.9 tag](https://github.com/skyoo2003/locite/blob/v0.1.9/docs/locitepack-format.md))
 
 ### Context
 
@@ -2743,7 +2743,7 @@ ADR-050 gave cited excerpts two ways out: an encrypted `.locitepack` with a view
 
 1. **Markdown is the only export.** The sheet, its PII masking (on by default), the `Document A` labels, the title and note, and the SHA-256 of each unmasked excerpt stay as they were. The sheet always says that the file is not encrypted.
 2. **The encrypted format leaves the app.** `export_locitepack`, `open_locitepack`, `unlock_locitepack`, the pack viewer, File › Open, `CopySource::Pack`, and five error codes are removed. `rag::locitepack` is now `rag::pack`.
-3. **Old packs stay readable without Locite.** docs/locitepack-format.md stays, marked retired, with the `age` and `tar` command that opens a pack.
+3. **Old packs stay readable without Locite.** docs/locitepack-format.md stays, marked retired, with the `age` and `tar` command that opens a pack. (Amended 2026-12-16: the page is removed from `main`.)
 
 ### Rejected
 
@@ -2758,6 +2758,10 @@ ADR-050 gave cited excerpts two ways out: an encrypted `.locitepack` with a view
 
 - Someone who needs the excerpts encrypted uses another tool on the Markdown file, such as an encrypted disk image.
 - Absolute rule 9 in `CLAUDE.md` still lists a file extension among the brand strings. No extension exists now. The rule's text changes only through an approved issue.
+
+### Amendment (2026-12-16, the format page is removed)
+
+docs/locitepack-format.md is deleted from `main`, so the docs hold only what the current app does. The page stays at [the v0.1.9 tag](https://github.com/skyoo2003/locite/blob/v0.1.9/docs/locitepack-format.md), the last release that made packs, and the 0.1.10 changelog entry links there. The `age -d <file> | tar -xO items.json` command in that entry is enough to open a pack. Decision 3 still holds: an old pack opens without Locite.
 
 ## ADR-071. The answer eval checks key facts by text matching
 
