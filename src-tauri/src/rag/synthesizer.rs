@@ -1237,17 +1237,20 @@ impl Llama {
 /// The prompt Gemma 4's own Jinja template renders for one system and one user turn with
 /// thinking off, without the BOS that `tokenize` adds. llama.cpp 0.1.161 has no built-in template
 /// for Gemma 4's `<|turn>` format, so `apply_chat_template` refuses it (ADR-079). `None` for any
-/// other template.
-fn gemma4_prompt(
+/// other template. An empty `system` renders no system turn.
+pub(super) fn gemma4_prompt(
     template: &llama_cpp_2::model::LlamaChatTemplate,
     system: &str,
     user: &str,
 ) -> Option<String> {
     let gemma4 = template.to_str().is_ok_and(|t| t.contains("<|turn>"));
     gemma4.then(|| {
+        let system = match system.trim() {
+            "" => String::new(),
+            s => format!("<|turn>system\n{s}<turn|>\n"),
+        };
         format!(
-            "<|turn>system\n{}<turn|>\n<|turn>user\n{}<turn|>\n<|turn>model\n",
-            system.trim(),
+            "{system}<|turn>user\n{}<turn|>\n<|turn>model\n",
             user.trim()
         )
     })

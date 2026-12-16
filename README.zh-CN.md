@@ -31,7 +31,7 @@ Locite 运行在 Apple Silicon 的 Mac 上（[SUPPORT.md](SUPPORT.md)）。目�
 
 ## 功能
 
-- **搜索**：文本、Markdown、DOCX、PDF 和图片文件都能搜，扫描件也会用 macOS Vision 或你选的 Qwen3-VL 模型识别文字后再搜。同时考虑语义和关键词，关键词按英文、韩文、日文、中文各自的方式切分。
+- **搜索**：文本、Markdown、DOCX、PDF 和图片文件都能搜，扫描件也会用 macOS Vision 或你选的 Qwen3-VL 或 Gemma 4 模型识别文字后再搜。同时考虑语义和关键词，关键词按英文、韩文、日文、中文各自的方式切分。
 - **快速搜索**：在任何应用里按 `Cmd+Shift+Space` 即可打开。打开文件、在 Finder 中显示、复制引用，全部用键盘完成。
 - **提问**：在快速搜索里按 Tab，本地模型会根据你的文档以及文档中提到的条款、附表和文件回答，每一句都附上引用。文档里没有答案时，会直接说明。主窗口的“Ask”（提问）标签页也能回答，还可以继续追问。
 - **对比与变更追踪**：并排查看 2 到 5 份文档对同一个问题的说法，并标出可能矛盾的地方。还能查看某个日期或你标记的时间点之后新增、修改、重命名或删除的文档。
@@ -39,7 +39,7 @@ Locite 运行在 Apple Silicon 的 Mac 上（[SUPPORT.md](SUPPORT.md)）。目�
 - **安全复制与分享**：复制引用或导出为 Markdown 之前，会先遮盖电子邮件、电话号码、银行卡号、密钥等个人信息。
 - **边输入边筛选**：`ext:pdf`、`type:image`、`folder:<名称>`、`after:2025-01`、`changed:7d`、`"精确短语"`。
 - **后台索引**：搜索时索引会先让路，使用电池或 Mac 发热时会放慢速度。
-- **选择模型**：在“设置 › 模型”中选择搜索、排序和回答模型。搜索模型可以从 bge-small、multilingual-e5、Qwen3-Embedding 和 EmbeddingGemma 2 中选，排序模型可以从 mmarco、bge-reranker-v2-m3 和 Qwen3-Reranker 中选，页面读取可以用 Apple Vision 或 Qwen3-VL。回答模型可以从 Phi-4-mini、Qwen3 和 Gemma 4 中选，都采用 MIT 或 Apache-2.0 许可。
+- **选择模型**：在“设置 › 模型”中选择搜索、排序和回答模型。搜索模型可以从 bge-small、multilingual-e5、Qwen3-Embedding 和 EmbeddingGemma 2 中选，排序模型可以从 mmarco、bge-reranker-v2-m3 和 Qwen3-Reranker 中选，页面读取可以用 Apple Vision、Qwen3-VL 或 Gemma 4。回答模型可以从 Phi-4-mini、Qwen3 和 Gemma 4 中选，都采用 MIT 或 Apache-2.0 许可。
 
 ## 隐私
 

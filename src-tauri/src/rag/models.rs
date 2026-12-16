@@ -72,6 +72,22 @@ pub fn find(id: &str) -> Option<&'static CatalogModel> {
     CATALOG.iter().find(|m| m.id == id)
 }
 
+/// Where `f` lives under the models folder: `{id}/{name}` of the first catalog model that lists
+/// a file of its sha256. So a file two models share, a language model and its vision entry, is
+/// stored, fetched, and verified once.
+fn relative_path(catalog: &[CatalogModel], f: &CatalogFile) -> PathBuf {
+    let home = catalog
+        .iter()
+        .find(|m| m.files.iter().any(|g| g.sha256 == f.sha256))
+        .map_or("", |m| m.id.as_str());
+    Path::new(home).join(&f.name)
+}
+
+/// `relative_path` in the built-in catalog.
+pub fn file_path(f: &CatalogFile) -> PathBuf {
+    relative_path(&CATALOG, f)
+}
+
 /// The catalog's models of `kind`, in catalog order.
 pub fn ids(kind: ModelKind) -> impl Iterator<Item = &'static str> + Clone {
     CATALOG
@@ -174,17 +190,17 @@ impl ModelManager {
             .ok_or(ModelError::UnknownModel)
     }
 
-    fn path(&self, m: &CatalogModel, f: &CatalogFile) -> PathBuf {
-        self.dir.join(&m.id).join(&f.name)
+    fn path(&self, f: &CatalogFile) -> PathBuf {
+        self.dir.join(relative_path(self.catalog, f))
     }
 
-    fn has(&self, m: &CatalogModel, f: &CatalogFile) -> bool {
-        fs::metadata(self.path(m, f)).is_ok_and(|md| md.is_file() && md.len() == f.size)
+    fn has(&self, f: &CatalogFile) -> bool {
+        fs::metadata(self.path(f)).is_ok_and(|md| md.is_file() && md.len() == f.size)
     }
 
     pub fn is_installed(&self, id: &str) -> bool {
         self.find(id)
-            .is_ok_and(|m| m.files.iter().all(|f| self.has(m, f)))
+            .is_ok_and(|m| m.files.iter().all(|f| self.has(f)))
     }
 
     pub fn list(&self) -> Vec<ModelInfo> {
@@ -200,7 +216,7 @@ impl ModelManager {
                         url: f.url.clone(),
                         size: f.size,
                         sha256: f.sha256.clone(),
-                        installed: self.has(m, f),
+                        installed: self.has(f),
                     })
                     .collect();
                 ModelInfo {
@@ -249,7 +265,15 @@ impl ModelManager {
         let cancel = CancellationToken::new();
         {
             let mut d = lock(&self.downloads);
-            if d.contains_key(id) {
+            // Two downloads of one shared file would write the same `.part`.
+            let shares = |other: &str| {
+                self.find(other).is_ok_and(|o| {
+                    o.files
+                        .iter()
+                        .any(|g| m.files.iter().any(|f| f.sha256 == g.sha256))
+                })
+            };
+            if d.keys().any(|other| shares(other)) {
                 return Err(ModelError::Busy);
             }
             d.insert(id.to_owned(), cancel.clone());
@@ -278,11 +302,10 @@ impl ModelManager {
                 });
             }
         };
-        fs::create_dir_all(self.dir.join(&m.id))?;
         let mut before = 0;
         for f in &m.files {
-            if !self.has(m, f) {
-                self.download_file(net, m, f, cancel, &mut |n| report(before + n))
+            if !self.has(f) {
+                self.download_file(net, f, cancel, &mut |n| report(before + n))
                     .await?;
             }
             before += f.size;
@@ -294,12 +317,15 @@ impl ModelManager {
     async fn download_file(
         &self,
         net: &Client,
-        m: &CatalogModel,
         f: &CatalogFile,
         cancel: &CancellationToken,
         on_bytes: &mut dyn FnMut(u64),
     ) -> Result<(), ModelError> {
-        let part = self.dir.join(&m.id).join(format!("{}.part", f.name));
+        let path = self.path(f);
+        let part = path.with_file_name(format!("{}.part", f.name));
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
         let mut out = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -362,7 +388,7 @@ impl ModelManager {
             return Err(ModelError::HashMismatch);
         }
         out.sync_all()?;
-        fs::rename(&part, self.path(m, f))?;
+        fs::rename(&part, self.path(f))?;
         Ok(())
     }
 
@@ -464,8 +490,11 @@ impl ModelManager {
         let n = copy_hashing(r, &mut hasher, |b| out.write_all(b))?;
         let (m, f) = pick(&hex(&hasher.finalize()), n).ok_or(ModelError::HashMismatch)?;
         out.sync_all()?;
-        fs::create_dir_all(self.dir.join(&m.id))?;
-        fs::rename(tmp, self.path(m, f))?;
+        let path = self.path(f);
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::rename(tmp, path)?;
         Ok(ImportedFile {
             id: m.id.clone(),
             name: f.name.clone(),
@@ -674,13 +703,23 @@ mod tests {
             ids(ModelKind::Llm).next(),
             Some(super::super::synthesizer::DEFAULT_LLM)
         );
+        // A file listed twice is one file (`relative_path`): same name, size, and source.
+        let mut by_sha = HashMap::new();
+        for f in CATALOG.iter().flat_map(|m| &m.files) {
+            let first = by_sha.entry(&f.sha256).or_insert(f);
+            assert!(
+                (&first.name, first.size, &first.url) == (&f.name, f.size, &f.url),
+                "{}",
+                f.name
+            );
+        }
         // A vision model is a language model GGUF and its `mmproj` projector (`VisionReader`).
         for m in CATALOG.iter().filter(|m| m.kind == ModelKind::Vision) {
             let names: Vec<_> = m.files.iter().map(|f| f.name.as_str()).collect();
             assert!(
                 names.len() == 2
                     && names.iter().all(|n| n.ends_with(".gguf"))
-                    && names.iter().filter(|n| n.starts_with("mmproj")).count() == 1,
+                    && names.iter().filter(|n| n.contains("mmproj")).count() == 1,
                 "{}",
                 m.id
             );
@@ -887,6 +926,57 @@ mod tests {
         let left: Vec<_> = fs::read_dir(dir.path().join("models")).unwrap().collect();
         assert_eq!(left.len(), 1);
         assert!(picked.exists());
+    }
+
+    #[test]
+    fn a_file_two_models_list_is_stored_once_under_the_first() {
+        let (lm, proj) = (content(), b"projector".to_vec());
+        let file = |name: &str, data: &[u8]| CatalogFile {
+            name: name.into(),
+            url: format!("https://huggingface.co/{name}"),
+            size: data.len() as u64,
+            sha256: sha(data),
+        };
+        let model = |id: &str, kind, files| CatalogModel {
+            id: id.into(),
+            kind,
+            license: "MIT".into(),
+            redistributable: true,
+            files,
+        };
+        let catalog = Box::leak(Box::new([
+            model("lm", ModelKind::Llm, vec![file("lm.gguf", &lm)]),
+            model(
+                "lm-vision",
+                ModelKind::Vision,
+                vec![file("lm.gguf", &lm), file("mmproj.gguf", &proj)],
+            ),
+        ]));
+        let dir = tempfile::tempdir().unwrap();
+        let models = dir.path().join("models");
+        let mgr = ModelManager::with_catalog(models.clone(), catalog);
+        let picked = dir.path().join("picked");
+
+        fs::write(&picked, &lm).unwrap();
+        let got = mgr.import(&picked).unwrap();
+        assert_eq!(got[0].id, "lm");
+        assert!(mgr.is_installed("lm") && !mgr.is_installed("lm-vision"));
+        let vision = mgr
+            .list()
+            .into_iter()
+            .find(|m| m.id == "lm-vision")
+            .unwrap();
+        assert!(vision.files[0].installed && !vision.files[1].installed);
+
+        fs::write(&picked, &proj).unwrap();
+        assert!(mgr.import(&picked).unwrap()[0].model_installed);
+        assert!(mgr.is_installed("lm-vision"));
+        assert!(models.join("lm/lm.gguf").is_file());
+        let own: Vec<_> = fs::read_dir(models.join("lm-vision"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(own, ["mmproj.gguf"]);
     }
 
     /// A zip at `path` holding `entries` (name, bytes), stored or deflated.

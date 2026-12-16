@@ -320,7 +320,13 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 										<>
 											<strong>{m.id}</strong>
 											<div className="form-row-note">
-												{m.license} · {formatBytes(m.size)}
+												{m.license} ·{" "}
+												{formatBytes(
+													// What is left to fetch: a file another model shares may be here already.
+													m.files
+														.filter((f) => !f.installed)
+														.reduce((n, f) => n + f.size, 0) || m.size,
+												)}
 											</div>
 										</>
 									}

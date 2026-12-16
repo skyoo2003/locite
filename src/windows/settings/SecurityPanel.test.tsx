@@ -77,6 +77,17 @@ it("a vision model reads pages only after the user confirms the relaunch, and Ap
 			kind: "vision",
 			license: "Apache-2.0",
 		},
+		{
+			...llm(false),
+			id: "gemma-4-E2B-it-vision",
+			kind: "vision",
+			license: "Apache-2.0",
+			size: 3_349_516_256 + 986_833_664,
+			files: [
+				...llm(true).files.map((f) => ({ ...f, size: 3_349_516_256 })),
+				...llm(false).files.map((f) => ({ ...f, size: 986_833_664 })),
+			],
+		},
 	];
 	installMockIpc("settings", f);
 	const invoke: MockInstance = vi.spyOn(
@@ -91,6 +102,10 @@ it("a vision model reads pages only after the user confirms the relaunch, and Ap
 	});
 	// Installed is not picked: the system OCR stays in use.
 	await within(pages).findByText("Qwen3-VL-2B-Instruct");
+	// Gemma 4 vision shares its language model with the answer model: only the projector is left.
+	expect(
+		within(pages).getByText("Apache-2.0 · 987 MB", { exact: false }),
+	).toBeTruthy();
 	expect(within(pages).getAllByText("In Use")).toHaveLength(1);
 	expect(within(pages).getByText("Apple Vision (built in)")).toBeTruthy();
 	await user.click(
