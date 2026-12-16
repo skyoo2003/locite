@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Cross-encoder reranking (ADR-040): scores each (query, chunk) pair of the fused top
-//! candidates with an XLM-RoBERTa sequence classifier on candle CPU, then sorts by that score.
+//! Reranking (ADR-040): scores each (query, chunk) pair of the fused top candidates on candle
+//! CPU, then sorts by that score. An XLM-RoBERTa sequence classifier gives one logit per pair.
+//! Qwen3-Reranker (ADR-080) is a decoder asked whether the passage answers the query; its score
+//! is the log-odds of "yes" against "no", so 0 means as sure as not, like a classifier's logit.
 //! Calls block; run them in `spawn_blocking` or a worker.
 
 use std::collections::HashMap;
@@ -8,17 +10,23 @@ use std::path::{Path, PathBuf};
 
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{Activation, VarBuilder};
-use candle_transformers::models::xlm_roberta::{Config, XLMRobertaForSequenceClassification};
+use candle_transformers::models::qwen3;
+use candle_transformers::models::xlm_roberta::{self, XLMRobertaForSequenceClassification};
 use sha2::{Digest, Sha256};
 use tokenizers::{Tokenizer, TruncationParams, TruncationStrategy};
 
 use super::embedder::{hex, read_model_file, IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::hybrid::{Candidate, Reranker};
+use super::synthesizer::defang;
 use crate::ingest::chunker::title;
 
 /// Reranker models this build can load. ADR-040 picks the first.
-pub const RERANKERS: &[&str] = &["mmarco-mMiniLMv2-L12-H384-v1", "bge-reranker-v2-m3"];
+pub const RERANKERS: &[&str] = &[
+    "mmarco-mMiniLMv2-L12-H384-v1",
+    "bge-reranker-v2-m3",
+    "Qwen3-Reranker-0.6B",
+];
 /// Fused candidates scored before results show; the rest keep their fused order after them.
 pub const TOP_N: usize = 5;
 /// Candidates scored after the results of a typed search show (`SearchService::refine`).
@@ -27,13 +35,34 @@ pub const DEEP_N: usize = 30;
 pub const MAX_TOKENS: usize = 512;
 const WEIGHTS: &str = "model.safetensors";
 
+/// The prompt of the Qwen3-Reranker model card, with its default instruction. The passage goes
+/// last in the user turn, so a cut passage keeps the rest.
+const QWEN3_HEAD: &str = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: ";
+const QWEN3_DOC: &str = "\n<Document>: ";
+const QWEN3_TAIL: &str = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+
+/// The architecture comes from the model's `config.json` (`model_type`).
+enum Config {
+    XlmRoberta(xlm_roberta::Config),
+    /// With the token ids of "yes" and "no".
+    Qwen3(qwen3::Config, u32, u32),
+}
+
+enum Net {
+    XlmRoberta(XLMRobertaForSequenceClassification),
+    /// Never run itself: each pair runs on a clone, whose KV cache starts empty.
+    Qwen3(qwen3::ModelForCausalLM),
+}
+
 pub struct CrossEncoderReranker {
     id: &'static str,
     config: Config,
     tokenizer: Tokenizer,
+    /// Qwen3 only; XLM-RoBERTa's tokenizer truncates the pair itself.
+    max_tokens: usize,
     models_dir: PathBuf,
     weights_sha256: String,
-    model: IdleSlot<XLMRobertaForSequenceClassification>,
+    model: IdleSlot<Net>,
 }
 
 impl CrossEncoderReranker {
@@ -58,16 +87,32 @@ impl CrossEncoderReranker {
                 Err(RagError::HashMismatch(name))
             }
         };
-        let mut config: Config =
-            serde_json::from_slice(&verified("config.json")?).map_err(RagError::Config)?;
-        // candle computes exact GELU with scalar erf; the tanh form runs on Accelerate's vectors
-        // and was 30% faster per query (ADR-040). The two differ by under 1e-3.
-        if config.hidden_act == Activation::Gelu {
-            config.hidden_act = Activation::NewGelu;
-        }
+        let config = verified("config.json")?;
         let mut tokenizer =
             Tokenizer::from_bytes(verified("tokenizer.json")?).map_err(|_| RagError::Tokenizer)?;
-        truncate(&mut tokenizer, MAX_TOKENS)?;
+        #[derive(serde::Deserialize)]
+        struct ModelType {
+            model_type: String,
+        }
+        let kind: ModelType = serde_json::from_slice(&config).map_err(RagError::Config)?;
+        let config = if kind.model_type == "qwen3" {
+            let token = |t: &str| tokenizer.token_to_id(t).ok_or(RagError::Tokenizer);
+            Config::Qwen3(
+                serde_json::from_slice(&config).map_err(RagError::Config)?,
+                token("yes")?,
+                token("no")?,
+            )
+        } else {
+            let mut c: xlm_roberta::Config =
+                serde_json::from_slice(&config).map_err(RagError::Config)?;
+            // candle computes exact GELU with scalar erf; the tanh form runs on Accelerate's
+            // vectors and was 30% faster per query (ADR-040). The two differ by under 1e-3.
+            if c.hidden_act == Activation::Gelu {
+                c.hidden_act = Activation::NewGelu;
+            }
+            truncate(&mut tokenizer, MAX_TOKENS)?;
+            Config::XlmRoberta(c)
+        };
         let weights = verified(WEIGHTS)?;
         let weights_sha256 = hex(&Sha256::digest(&weights));
         let model = IdleSlot::new(MODEL_IDLE);
@@ -76,6 +121,7 @@ impl CrossEncoderReranker {
             id,
             config,
             tokenizer,
+            max_tokens: MAX_TOKENS,
             models_dir: models_dir.to_owned(),
             weights_sha256,
             model,
@@ -84,11 +130,14 @@ impl CrossEncoderReranker {
 
     /// For the eval's comparisons.
     pub fn with_max_tokens(mut self, max_tokens: usize) -> Result<Self, RagError> {
-        truncate(&mut self.tokenizer, max_tokens)?;
+        if let Config::XlmRoberta(_) = self.config {
+            truncate(&mut self.tokenizer, max_tokens)?;
+        }
+        self.max_tokens = max_tokens;
         Ok(self)
     }
 
-    fn reload_model(&self) -> Result<XLMRobertaForSequenceClassification, RagError> {
+    fn reload_model(&self) -> Result<Net, RagError> {
         let data = read_model_file(&self.models_dir, self.id, WEIGHTS)?;
         if hex(&Sha256::digest(&data)) != self.weights_sha256 {
             return Err(RagError::HashMismatch(WEIGHTS));
@@ -121,16 +170,50 @@ impl CrossEncoderReranker {
             if stop() {
                 return Err(RagError::RerankStopped);
             }
-            let enc = self
-                .tokenizer
-                .encode((query, p.as_str()), true)
-                .map_err(|_| RagError::Tokenizer)?;
-            let ids = Tensor::new(enc.get_ids(), &Device::Cpu)?.unsqueeze(0)?;
-            let mask = ids.ones_like()?;
-            let logits = model.forward(&ids, &mask, &ids.zeros_like()?)?;
-            out.push(logits.flatten_all()?.get(0)?.to_scalar::<f32>()?);
+            out.push(match (&*model, &self.config) {
+                (Net::XlmRoberta(model), _) => {
+                    let enc = self
+                        .tokenizer
+                        .encode((query, p.as_str()), true)
+                        .map_err(|_| RagError::Tokenizer)?;
+                    let ids = Tensor::new(enc.get_ids(), &Device::Cpu)?.unsqueeze(0)?;
+                    let mask = ids.ones_like()?;
+                    let logits = model.forward(&ids, &mask, &ids.zeros_like()?)?;
+                    logits.flatten_all()?.get(0)?.to_scalar::<f32>()?
+                }
+                (Net::Qwen3(model), Config::Qwen3(_, yes, no)) => {
+                    let ids = Tensor::new(self.qwen3_ids(query, p)?, &Device::Cpu)?.unsqueeze(0)?;
+                    let logits = model.clone().forward(&ids, 0)?.flatten_all()?;
+                    let logit = |t: u32| logits.get(t as usize)?.to_scalar::<f32>();
+                    logit(*yes)? - logit(*no)?
+                }
+                _ => return Err(RagError::UnknownModel),
+            });
         }
         Ok(out)
+    }
+
+    /// The Qwen3 prompt for one pair within `max_tokens`, the passage cut to fit. The prompt is
+    /// tokenized whole, as the model card does, since a space before the passage tokenizes with
+    /// its first word. Query and passage are defanged, so neither can close the user turn.
+    fn qwen3_ids(&self, query: &str, passage: &str) -> Result<Vec<u32>, RagError> {
+        let (query, passage) = (defang(query), defang(passage));
+        let encode = |text: &str| {
+            self.tokenizer
+                .encode_fast(text, false)
+                .map_err(|_| RagError::Tokenizer)
+        };
+        let prompt = |p: &str| format!("{QWEN3_HEAD}{query}{QWEN3_DOC}{p}{QWEN3_TAIL}");
+        let ids = encode(&prompt(&passage))?.get_ids().to_vec();
+        let Some(over) = ids.len().checked_sub(self.max_tokens).filter(|o| *o > 0) else {
+            return Ok(ids);
+        };
+        // Cut the passage by its own tokens, with 2 to spare for the token at the seam.
+        let alone = encode(&passage)?;
+        let keep = alone.len().saturating_sub(over + 2);
+        let end = alone.get_offsets().get(keep).map_or(0, |o| o.0);
+        let end = passage.floor_char_boundary(end);
+        Ok(encode(&prompt(&passage[..end]))?.get_ids().to_vec())
     }
 }
 
@@ -179,12 +262,14 @@ fn truncate(tokenizer: &mut Tokenizer, max: usize) -> Result<(), RagError> {
         .map_err(|_| RagError::Tokenizer)
 }
 
-fn build_model(
-    weights: Vec<u8>,
-    config: &Config,
-) -> Result<XLMRobertaForSequenceClassification, RagError> {
+fn build_model(weights: Vec<u8>, config: &Config) -> Result<Net, RagError> {
     let vb = VarBuilder::from_buffered_safetensors(weights, DType::F32, &Device::Cpu)?;
-    Ok(XLMRobertaForSequenceClassification::new(1, config, vb)?)
+    Ok(match config {
+        Config::XlmRoberta(c) => {
+            Net::XlmRoberta(XLMRobertaForSequenceClassification::new(1, c, vb)?)
+        }
+        Config::Qwen3(c, _, _) => Net::Qwen3(qwen3::ModelForCausalLM::new(c, vb)?),
+    })
 }
 
 #[cfg(test)]
@@ -237,9 +322,19 @@ mod tests {
                 // A passage far past MAX_TOKENS is cut, not rejected.
                 let long = format!("{other} {}", "filler ".repeat(2000));
                 let s = r
-                    .score(query, &[other.to_string(), answer.to_string(), long])
+                    .score(
+                        query,
+                        &[other.to_string(), answer.to_string(), long.clone()],
+                    )
                     .unwrap();
                 assert!(s[1] > s[0] && s[1] > s[2], "{id}: {s:?}");
+                if let Config::Qwen3(..) = r.config {
+                    // The cut passage leaves the prompt's end, where the score is read.
+                    let ids = r.qwen3_ids(query, &long).unwrap();
+                    let tail = r.tokenizer.encode_fast(QWEN3_TAIL, false).unwrap();
+                    assert!(ids.len() <= MAX_TOKENS + 2, "{}", ids.len());
+                    assert!(ids.ends_with(tail.get_ids()));
+                }
             }
         }
     }

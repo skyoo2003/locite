@@ -280,7 +280,7 @@ fn source_block(n: impl std::fmt::Display, s: &Source) -> String {
 /// Chat-template control tokens are written `<|name|>`, `<|name>`, or `<name|>` (Gemma 4), and
 /// sources are wrapped in `<source>` tags; text from a document must not be able to open or close
 /// either, in any letter case.
-fn defang(text: &str) -> String {
+pub(super) fn defang(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(i) = rest.find('<') {
