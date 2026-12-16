@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! EmbeddingGemma 2's text tower (ADR-080), after `modeling_embedding_gemma2.py` in transformers
+//! EmbeddingGemma 2's text tower (ADR-081), after `modeling_embedding_gemma2.py` in transformers
 //! 5.27.1. candle has no model for it: Gemma 4 there lacks the per-layer inputs (PLE). An encoder:
 //! every layer attends both ways, and no KV state is kept. The vision and audio towers in the
 //! same file are never loaded.

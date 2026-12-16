@@ -3339,11 +3339,11 @@ The retrieval eval was not run, at the lead maintainer's call. Its nDCG@10 and l
 - Settings › Models lists Qwen3-Reranker-0.6B in the ranking group.
 - `examples/eval.rs --rerank Qwen3-Reranker-0.6B:5:512` can measure it later.
 
-## ADR-080. EmbeddingGemma 2 as a search model
+## ADR-081. EmbeddingGemma 2 as a search model
 
 - Date: 2026-12-17
 - Status: Accepted
-- Amends: ADR-078 (embedding choices)
+- Amends: ADR-079 (embedding choices)
 
 ### Context
 
@@ -3357,7 +3357,7 @@ The lead maintainer asked for EmbeddingGemma 2 among the search models, at its f
 4. **Prompts are the model card's**: `task: search result | query: ` for a query and `title: none | text: ` for a passage.
 5. **The offline kit stays under 2 GiB.** GitHub caps a release file at 2 GiB, and this model would take the kit to 3.3 GB. `make-models-kit.sh` takes redistributable embedding models in catalog order and leaves out any that would pass the limit, which is this one. It downloads in the app.
 
-The model card also says deployments must follow the Gemma Prohibited Use Policy. The license is Apache-2.0, and that line is not part of it, so it adds no term to redistribution, as with Gemma 4 (ADR-078).
+The model card also says deployments must follow the Gemma Prohibited Use Policy. The license is Apache-2.0, and that line is not part of it, so it adds no term to redistribution, as with Gemma 4 (ADR-079).
 
 ### Verification
 

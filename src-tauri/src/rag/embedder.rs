@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Turns text into L2-normalized vectors with a BERT (ADR-013), Qwen3 (ADR-042), or
-//! EmbeddingGemma 2 (ADR-080) model on
+//! EmbeddingGemma 2 (ADR-081) model on
 //! candle CPU (Accelerate on macOS).
 //! Calls block; run them in `spawn_blocking` or a worker.
 
