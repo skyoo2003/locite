@@ -575,6 +575,8 @@ pub struct Validator<'a> {
     /// `numbers` of each source's text.
     source_numbers: Vec<HashSet<&'a str>>,
     query_terms: HashSet<String>,
+    /// `query_readings` of the question, for [`Self::names_question`].
+    readings: Vec<Vec<String>>,
     buf: String,
     sentences: Vec<AnswerSentence>,
     dropped: u32,
@@ -614,6 +616,7 @@ impl<'a> Validator<'a> {
                 })
                 .collect(),
             query_terms: terms(query),
+            readings: query_readings(query),
             buf: String::new(),
             sentences: Vec::new(),
             dropped: 0,
@@ -692,13 +695,14 @@ impl<'a> Validator<'a> {
         let leading = *self
             .leading
             .get_or_insert_with(|| after_citations(raw, 0) > 0);
-        let cited = if leading {
+        let marked = if leading {
             let (body, after) = split_trailing_citations(raw);
             let carried = std::mem::replace(&mut self.carried, after.to_owned());
-            cite(&format!("{carried} {body}"), self.sources.len())
+            format!("{carried} {body}")
         } else {
-            cite(raw, self.sources.len())
+            raw.to_owned()
         };
+        let cited = cite(&marked, self.sources.len());
         if cited.as_ref().is_some_and(|(text, _)| is_not_found(text)) {
             self.refused = true;
             return;
@@ -718,8 +722,58 @@ impl<'a> Validator<'a> {
                         .collect(),
                 });
             }
-            _ => self.dropped += 1,
+            _ => match self.recited(&marked) {
+                Some((text, n)) => self.sentences.push(AnswerSentence {
+                    text,
+                    citations: vec![self.sources[n - 1].chunk_id.0],
+                }),
+                None => self.dropped += 1,
+            },
         }
+    }
+
+    /// A sentence dropped over its source number alone, with the one source it moves to: the
+    /// source that holds the most of its words, if that source passes [`Self::supported`]. The
+    /// model often cites `[2]` for text in source 1 (ADR-072). Only a sentence that carries a
+    /// citation, and a question term or number, moves; the support check then judges it there.
+    fn recited(&self, marked: &str) -> Option<(String, usize)> {
+        let (text, nums) = cite(marked, usize::MAX)?;
+        let words = terms(&text);
+        if nums.is_empty()
+            || (words.is_disjoint(&self.query_terms) && numbers(&text).is_empty())
+            || self.sentences.iter().any(|s| s.text == text)
+        {
+            return None;
+        }
+        let held: Vec<usize> = self
+            .source_terms
+            .iter()
+            .map(|s| words.intersection(s).count())
+            .collect();
+        let most = *held.iter().max()?;
+        // A tie, or a best source that lacks a question term ("the patent term is the
+        // copyright's 70 years"), leaves no source the sentence clearly comes from.
+        let mut best = (1..=held.len()).filter(|&n| held[n - 1] == most);
+        match (best.next(), best.next()) {
+            (Some(n), None) if self.supported(&text, &[n]) && self.names_question(n) => {
+                Some((text, n))
+            }
+            _ => None,
+        }
+    }
+
+    /// Every word of the question, in one of its readings, is in source `n`: among its words or
+    /// as written. A citation the model did not give needs a source about the whole question;
+    /// a pasted copyright clause holds 保护期 but not 专利 for a patent question (ADR-077).
+    fn names_question(&self, n: usize) -> bool {
+        let s = &self.sources[n - 1];
+        let all = format!("{} {}", title(&s.file_name, s.section.as_deref()), s.text);
+        let words: HashSet<String> = analyze(&all).into_iter().map(|t| t.text).collect();
+        let lower = all.to_lowercase();
+        self.readings.iter().any(|r| {
+            r.iter()
+                .all(|w| words.contains(w) || lower.contains(w.as_str()))
+        })
     }
 }
 
@@ -2062,7 +2116,7 @@ mod tests {
     }
 
     #[test]
-    fn a_number_that_is_not_in_the_cited_source_drops_the_sentence() {
+    fn a_number_that_is_not_in_the_cited_source_moves_to_the_source_that_holds_it() {
         let sources = [
             source(1, "Notice is thirty (30) days."),
             source(2, "Notice is 90 days."),
@@ -2074,9 +2128,135 @@ mod tests {
         );
         assert_eq!(
             a.sentences,
-            vec![s("Notice is 30 days.", &[1]), s("It is 90 days.", &[2])]
+            vec![
+                s("Notice is 90 days.", &[2]),
+                s("Notice is 30 days.", &[1]),
+                s("It is 90 days.", &[2]),
+            ]
         );
-        assert_eq!(a.dropped, 1);
+        assert_eq!(a.dropped, 0);
+        let a = checked("notice", &sources, "Notice is 60 days [1].");
+        assert_eq!((a.dropped, a.status), (1, AnswerStatus::NotFound));
+    }
+
+    #[test]
+    fn a_wrong_or_missing_source_number_moves_only_to_the_one_source_holding_most_of_it() {
+        let sources = [
+            source(1, "The notice period is 30 days for tenants."),
+            source(2, "Fees are due in advance."),
+            source(3, "Deposits are returned in full."),
+        ];
+        let q = "notice period for tenants";
+        let want = vec![s("The notice period is 30 days for tenants.", &[1])];
+        for reply in [
+            "The notice period is 30 days for tenants [2].",
+            "The notice period is 30 days for tenants [2][3].",
+            "The notice period is 30 days for tenants [7].",
+            "[2] The notice period is 30 days for tenants.",
+        ] {
+            let a = checked(q, &sources, reply);
+            assert_eq!((&a.sentences, a.dropped), (&want, 0), "{reply:?}");
+        }
+        for reply in [
+            "The notice period is 30 days for tenants.",
+            "The notice period is 30 days for tenants [source 2].",
+            "They are returned in full [7].",
+        ] {
+            let a = checked(q, &sources, reply);
+            assert_eq!(
+                (a.dropped, a.status),
+                (1, AnswerStatus::NotFound),
+                "{reply:?}"
+            );
+        }
+        let twins = [
+            source(1, "The notice period is 30 days."),
+            source(2, "The notice period is 30 days."),
+            source(3, "Fees are due in advance."),
+        ];
+        let a = checked(q, &twins, "The notice period is 30 days [3].");
+        assert_eq!(
+            a.status,
+            AnswerStatus::NotFound,
+            "no one source holds most of it"
+        );
+        let a = checked(
+            "How long is the notice period?",
+            &sources,
+            want[0].text.as_str(),
+        );
+        assert_eq!(a.status, AnswerStatus::NotFound, "uncited");
+        let a = checked(
+            "How long is the notice period?",
+            &sources,
+            "The notice period is 30 days for tenants [2].",
+        );
+        assert_eq!(a.status, AnswerStatus::NotFound, "source 1 lacks \"long\"");
+    }
+
+    #[test]
+    fn a_sentence_moves_only_to_a_source_that_names_every_word_of_the_question() {
+        let sources = [
+            source(
+                10,
+                "第二十二条 著作权中作者的署名权、修改权、保护作品完整权的保护期不受限制。",
+            ),
+            source(20, "第四十二条 发明专利权的期限为二十年。"),
+        ];
+        let pasted = "作者的署名权、修改权、保护作品完整权的保护期不受限制。[2]";
+        let a = checked("专利权的保护期限", &sources, pasted);
+        assert_eq!(
+            a.status,
+            AnswerStatus::NotFound,
+            "source 1 does not name 专利"
+        );
+        let a = checked("著作权的保护期", &sources, pasted);
+        assert_eq!(
+            a.sentences,
+            vec![s(
+                "作者的署名权、修改权、保护作品完整权的保护期不受限制。",
+                &[10]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_moved_sentence_is_judged_against_the_source_it_moved_to() {
+        let sources = [
+            source(7, "Fees are due in May."),
+            source(8, "Late fees apply."),
+        ];
+        let cancel = CancellationToken::new();
+        let reply = "Fees are due in May [2].";
+        let ask = |llm: &dyn Llm| super::checked(llm, "fees due", "fees due", &sources, &cancel);
+        let a = ask(&Judged(reply, "1: SUPPORTED\n")).unwrap();
+        assert_eq!(a.sentences, vec![s("Fees are due in May.", &[7])]);
+        let a = ask(&Judged(reply, "1: UNRELATED\n")).unwrap();
+        assert_eq!((a.dropped, a.status), (1, AnswerStatus::NotFound));
+
+        struct Seen(std::sync::Mutex<String>);
+        impl Llm for Seen {
+            fn count_tokens(&self, text: &str) -> Result<usize, RagError> {
+                Ok(text.len() / 4)
+            }
+            fn generate(
+                &self,
+                system: &str,
+                user: &str,
+                cancel: &CancellationToken,
+                on_text: &mut dyn FnMut(&str) -> ControlFlow<()>,
+            ) -> Result<(), RagError> {
+                if system == SUPPORT_PROMPT {
+                    *self.0.lock().unwrap() = user.to_owned();
+                }
+                Script("Fees are due in May [2].").generate(system, user, cancel, on_text)
+            }
+        }
+        let seen = Seen(Default::default());
+        ask(&seen).unwrap();
+        let check = seen.0.into_inner().unwrap();
+        assert!(check.contains("file=\"doc7.pdf\""), "{check}");
+        assert!(!check.contains("doc8.pdf"), "{check}");
     }
 
     #[test]
@@ -2091,11 +2271,11 @@ mod tests {
         );
         assert_eq!(
             a.sentences,
-            vec![s("제26조에 따라 해고 예고를 하여야 한다.", &[1])]
-        );
-        assert_eq!(
-            a.dropped, 1,
-            "source 2 holds neither 26 nor the question's terms"
+            vec![
+                s("제26조에 따라 해고 예고를 하여야 한다.", &[1]),
+                s("제26조는 해고 예고를 정한다.", &[1]),
+            ],
+            "source 2 holds neither 26 nor the question's terms, so the second moves to 1"
         );
     }
 
@@ -2321,7 +2501,11 @@ mod tests {
         let q = "特許権の存続期間";
         let moved = "特許権の存続期間は、著作者の死後七十年を経過するまでの間、存続する。[1]";
         let a = checked(q, &sources, moved);
-        assert_eq!(a.status, AnswerStatus::NotFound);
+        assert_eq!(
+            a.status,
+            AnswerStatus::NotFound,
+            "source 2 holds the question's terms, but source 1 holds most of the sentence"
+        );
         assert_eq!(a.dropped, 1);
         let a = checked(
             q,
