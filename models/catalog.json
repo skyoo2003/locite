@@ -131,6 +131,32 @@
       ]
     },
     {
+      "id": "Qwen3-Reranker-0.6B",
+      "kind": "reranker",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "config.json",
+          "url": "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B/resolve/e61197ed45024b0ed8a2d74b80b4d909f1255473/config.json",
+          "size": 727,
+          "sha256": "d479c427a9ca5295218063d4f9aca4f297ab4ac27487cca7af42c84643d51ef0"
+        },
+        {
+          "name": "tokenizer.json",
+          "url": "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B/resolve/e61197ed45024b0ed8a2d74b80b4d909f1255473/tokenizer.json",
+          "size": 11422654,
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+        },
+        {
+          "name": "model.safetensors",
+          "url": "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B/resolve/e61197ed45024b0ed8a2d74b80b4d909f1255473/model.safetensors",
+          "size": 1191588280,
+          "sha256": "27cd75a405b9c1b46b59abfd88aaa209e6fed2a1972cde9b70e7659537c5e65b"
+        }
+      ]
+    },
+    {
       "id": "Phi-4-mini-instruct",
       "kind": "llm",
       "license": "MIT",

@@ -39,7 +39,7 @@ Locite 运行在 Apple Silicon 的 Mac 上（[SUPPORT.md](SUPPORT.md)）。目�
 - **安全复制与分享**：复制引用或导出为 Markdown 之前，会先遮盖电子邮件、电话号码、银行卡号、密钥等个人信息。
 - **边输入边筛选**：`ext:pdf`、`type:image`、`folder:<名称>`、`after:2025-01`、`changed:7d`、`"精确短语"`。
 - **后台索引**：搜索时索引会先让路，使用电池或 Mac 发热时会放慢速度。
-- **选择模型**：在“设置 › 模型”中选择搜索、排序和回答模型。回答模型可以从 Phi-4-mini、Qwen3 和 Gemma 4 中选，都采用 MIT 或 Apache-2.0 许可。
+- **选择模型**：在“设置 › 模型”中选择搜索、排序和回答模型。排序模型可以从 mmarco、bge-reranker-v2-m3 和 Qwen3-Reranker 中选。回答模型可以从 Phi-4-mini、Qwen3 和 Gemma 4 中选，都采用 MIT 或 Apache-2.0 许可。
 
 ## 隐私
 

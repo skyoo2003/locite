@@ -3303,3 +3303,38 @@ The full answer eval was not run, at the lead maintainer's call. These models' a
 - `examples/eval.rs` takes `--llm <id>`, so the answer eval can measure any of them later.
 - Image and PDF parsing models (Qwen3-VL, Gemma 4's vision projector) need llama.cpp's `mtmd` feature and a new role, which is a later change.
 
+
+## ADR-079. Qwen3-Reranker-0.6B as a third reranker
+
+- Date: 2026-12-17
+- Status: Accepted
+- Amends: ADR-078 (reranker choices)
+
+### Context
+
+ADR-078 lets the user pick a reranker from the catalog. The choices were two cross-encoders on XLM-RoBERTa (mmarco-mMiniLMv2-L12-H384-v1 and bge-reranker-v2-m3). The lead maintainer asked for Qwen3-Reranker as a choice. It is Apache-2.0. Jina's rerankers stay out: v2 and later are non-commercial, and v1-tiny-en is English-only and weaker than mmarco (ADR-051).
+
+### Decisions
+
+1. **Qwen3-Reranker-0.6B joins the catalog** after bge-reranker-v2-m3, as safetensors from `Qwen/Qwen3-Reranker-0.6B` @ e61197e (1.19 GB), with its license text in `models/licenses/`.
+2. **It runs on candle's `qwen3` causal LM.** `reranker.rs` picks the network by `model_type` in `config.json`. Qwen3-Reranker is a decoder, not a classifier. Its score is `logit("yes") - logit("no")` at the last token, the log-odds of relevance, on the model card's prompt (system line, instruction, `<Query>`, `<Document>`, an empty think block).
+3. **The prompt is tokenized whole.** Tokenizing the pieces apart changed tokens at the joins and moved scores by up to 0.39. On 4 English and Korean pairs the scores match the `transformers` reference to 4 decimals (4.1576, -10.0314, 7.1252, -10.7827).
+4. **A long passage is cut, not the prompt tail.** Over the token limit, the passage is cut at a character boundary from its own token offsets, and the prompt is encoded again, so the instruction and the `yes`/`no` slot always stay.
+5. **Query and passage are defanged** (`synthesizer::defang`), so document text cannot write `<|im_end|>` and close the user turn.
+
+### Verification
+
+`cargo test --release rag::reranker -- --include-ignored` loads the real weights, checks the reference scores' order, and checks that a long passage is cut to the limit with the prompt tail kept.
+
+The retrieval eval was not run, at the lead maintainer's call. Its nDCG@10 and latency against mmarco are not measured. The evidence gate's thresholds (ADR-048) were set on mmarco logits. Both are log-odds of relevance, so 0 means "as likely as not" for both, but Qwen3 spreads wider (about -11 to +7 on the pairs above), so the gate's levels may differ for it. A 0.6B decoder is also several times larger than mmarco, so search with it will be slower on CPU. The default reranker stays mmarco.
+
+### Model files
+
+| Model | License | Network |
+| --- | --- | --- |
+| Qwen3-Reranker-0.6B | Apache-2.0 | `ModelDownload` from huggingface.co, only on the user's click |
+
+### Consequences
+
+- Settings › Models lists Qwen3-Reranker-0.6B in the ranking group.
+- `examples/eval.rs --rerank Qwen3-Reranker-0.6B:5:512` can measure it later.
