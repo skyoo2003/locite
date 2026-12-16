@@ -2,6 +2,7 @@
 pub mod compare;
 pub mod conversation;
 pub mod embedder;
+mod embedding_gemma2;
 pub mod error;
 pub mod hybrid;
 pub mod models;

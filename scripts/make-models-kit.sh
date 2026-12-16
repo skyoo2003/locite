@@ -1,7 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds OUT_DIR/models-kit-VERSION.zip for offline installs (docs/offline-install.md): every
-# embedding model in models/catalog.json marked redistributable, its license from models/licenses/,
+# Builds OUT_DIR/models-kit-VERSION.zip for offline installs (docs/offline-install.md): the
+# embedding models in models/catalog.json marked redistributable, in catalog order, skipping any
+# that would push the kit past GitHub's 2 GiB limit per release file, each with its license from
+# models/licenses/,
 # manifest.json, and SHA256SUMS over the kit's files. The app checks each model file against its
 # own built-in catalog on import, not against this kit's manifest or sums.
 # Usage: scripts/make-models-kit.sh VERSION OUT_DIR
@@ -22,8 +24,17 @@ mkdir "$kit"
 python3 -I - "$repo/models/catalog.json" "$version" "$kit/manifest.json" >"$stage/files" <<'PY'
 import json, sys
 catalog, version, manifest = sys.argv[1:]
-models = [m for m in json.load(open(catalog))["models"]
-          if m["kind"] == "embedding" and m["redistributable"]]
+LIMIT = 2**31 - 2**26  # 2 GiB per release asset, less room for licenses and the zip itself
+models, total = [], 0
+for m in json.load(open(catalog))["models"]:
+    if m["kind"] != "embedding" or not m["redistributable"]:
+        continue
+    size = sum(f["size"] for f in m["files"])
+    if total + size > LIMIT:
+        print(f"make-models-kit: {m['id']} left out, over the 2 GiB limit", file=sys.stderr)
+        continue
+    models.append(m)
+    total += size
 if not models:
     sys.exit("make-models-kit: no redistributable embedding model in the catalog")
 json.dump({

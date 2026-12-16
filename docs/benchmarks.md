@@ -64,6 +64,10 @@ Same set and command on an M4 with 16 GB, `main` at 5c5d1b9 and then the referen
 
 The run with the change was faster, which is drift between runs, not the change. Extraction alone, over all 1,974 indexed documents, took 2.13 s (1.08 ms per document).
 
+## EmbeddingGemma 2 (2026-12-17, ADR-080)
+
+The ko set with EmbeddingGemma 2 at 768 and the default reranker, Apple M4 (16 GB). nDCG@10: VectorOnly 0.774, KeywordOnly 0.723, Hybrid 0.809, reranked 0.905, against 0.848, 0.693, 0.792, and 0.866 for Qwen3-Embedding-0.6B at 1024. Latency was not compared, because other benchmarks shared the machine. ADR-080 has the command and the reading.
+
 ## Qwen3-Embedding-0.6B at its full width (2026-12-16, ADR-077)
 
 The ko set with Qwen3-Embedding-0.6B and the default reranker, Apple M4 (16 GB). nDCG@10: VectorOnly 0.808 at 384 and 0.848 at 1024, Hybrid 0.804 and 0.792, reranked 0.885 and 0.866. Latency was not compared, because another benchmark ran during the 1024 run. ADR-077 has the command and the reading.

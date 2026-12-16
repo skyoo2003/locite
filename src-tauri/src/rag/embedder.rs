@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns text into L2-normalized vectors with a BERT (ADR-013) or Qwen3 (ADR-042) model on
+//! Turns text into L2-normalized vectors with a BERT (ADR-013), Qwen3 (ADR-042), or
+//! EmbeddingGemma 2 (ADR-080) model on
 //! candle CPU (Accelerate on macOS).
 //! Calls block; run them in `spawn_blocking` or a worker.
 
@@ -15,6 +16,7 @@ use candle_transformers::models::{bert, qwen3};
 use sha2::{Digest, Sha256};
 use tokenizers::{PaddingParams, Tokenizer, TruncationParams};
 
+use super::embedding_gemma2;
 use super::error::RagError;
 use crate::ingest::chunker::TokenCounter;
 use crate::security::paths::ScopedPath;
@@ -41,6 +43,8 @@ pub enum Arch {
     /// A decoder, pooled from the hidden state of the EOS the tokenizer appends. One text per
     /// forward pass, since candle's CPU path has no padding mask.
     Qwen3,
+    /// An encoder, mean-pooled and projected. One text per forward pass, for the same reason.
+    EmbeddingGemma2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,19 +82,27 @@ pub const MODELS: &[ModelSpec] = &[
             "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
         passage_prefix: "",
     },
+    ModelSpec {
+        id: "embeddinggemma-2",
+        arch: Arch::EmbeddingGemma2,
+        query_prefix: "task: search result | query: ",
+        passage_prefix: "title: none | text: ",
+    },
 ];
 
 enum Config {
     Bert(bert::Config, Pooling),
     Qwen3(qwen3::Config),
+    EmbeddingGemma2(embedding_gemma2::TextConfig),
 }
 
 impl Config {
-    /// The vector width: the model's whole hidden state, never cut (ADR-077).
-    fn hidden_size(&self) -> usize {
+    /// The vector width: the model's whole output, never cut (ADR-077).
+    fn width(&self) -> usize {
         match self {
             Self::Bert(c, _) => c.hidden_size,
             Self::Qwen3(c) => c.hidden_size,
+            Self::EmbeddingGemma2(c) => c.embedding_dim,
         }
     }
 }
@@ -99,6 +111,7 @@ enum Net {
     Bert(bert::BertModel, Pooling),
     /// Never run itself: each text runs on a clone, whose KV cache starts empty.
     Qwen3(qwen3::Model),
+    EmbeddingGemma2(embedding_gemma2::Model),
 }
 
 /// The tokenizer stays loaded (the chunker counts tokens with it); the model idles out.
@@ -168,13 +181,21 @@ impl CandleEmbedder {
             Arch::Qwen3 => {
                 Config::Qwen3(serde_json::from_slice(&config).map_err(RagError::Config)?)
             }
+            Arch::EmbeddingGemma2 => {
+                let c: embedding_gemma2::Config =
+                    serde_json::from_slice(&config).map_err(RagError::Config)?;
+                // Its forward pass has no mask, so every text must fit the sliding window.
+                if c.text_config.sliding_window < MAX_TOKENS {
+                    return Err(RagError::EmbeddingShape);
+                }
+                Config::EmbeddingGemma2(c.text_config)
+            }
         };
         let mut tokenizer = Tokenizer::from_bytes(tokenizer).map_err(|_| RagError::Tokenizer)?;
         let model = IdleSlot::new(MODEL_IDLE);
         model.get(|| build_model(weights, &config))?;
-        // Qwen3 runs one text per pass; padding would put a pad token where the EOS it pools
-        // should be.
-        if spec.arch != Arch::Qwen3 {
+        // The decoders run one text per pass, unpadded: a pad token would be pooled.
+        if matches!(spec.arch, Arch::Bert(_)) {
             tokenizer.with_padding(Some(PaddingParams::default()));
         }
         tokenizer
@@ -246,6 +267,15 @@ impl CandleEmbedder {
                         .collect::<Result<Vec<_>, _>>()?;
                     Tensor::cat(&rows, 0)?
                 }
+                Net::EmbeddingGemma2(model) => {
+                    let rows = enc
+                        .iter()
+                        .map(|e| {
+                            model.forward(&Tensor::new(e.get_ids(), &Device::Cpu)?.unsqueeze(0)?)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Tensor::cat(&rows, 0)?
+                }
             };
             let norm = pooled.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?;
             out.extend(pooled.broadcast_div(&norm)?.to_vec2::<f32>()?);
@@ -256,7 +286,7 @@ impl CandleEmbedder {
 
 impl Embedder for CandleEmbedder {
     fn dim(&self) -> usize {
-        self.config.hidden_size()
+        self.config.width()
     }
 
     fn model_id(&self) -> &str {
@@ -296,6 +326,9 @@ fn build_model(weights: Vec<u8>, config: &Config) -> Result<Net, RagError> {
             c,
             vb.rename_f(|n| n.strip_prefix("model.").unwrap_or(n).to_string()),
         )?),
+        Config::EmbeddingGemma2(c) => {
+            Net::EmbeddingGemma2(embedding_gemma2::Model::new(c, vb.pp("language_model"))?)
+        }
     })
 }
 
@@ -692,6 +725,38 @@ mod tests {
             assert!((norm(&q) - 1.0).abs() < 1e-4);
             assert!(dot(&q, &p[0]) > dot(&q, &p[1]), "{}", spec.id);
         }
+    }
+
+    /// First 4 values from transformers 5.27.1 (`EmbeddingGemma2Model.language_model`, f32,
+    /// mean-pooled and normalized) for the same prompts.
+    #[test]
+    #[ignore = "needs model weights: scripts/fetch-models.sh"]
+    fn real_embeddinggemma_2_matches_the_transformers_reference() {
+        let e = real("embeddinggemma-2");
+        assert_eq!(e.dim(), 768);
+        let q = e
+            .embed_query("What is the notice period for ending the lease?")
+            .unwrap();
+        let p = e
+            .embed_passages(&[
+                "Either party may end the lease with two months' written notice.",
+                "The cafeteria opens at 8 a.m. on weekdays.",
+            ])
+            .unwrap();
+        let ko = e.embed_query("임대차 계약 해지 통보 기간은?").unwrap();
+        let reference: [(&[f32], [f32; 4]); 4] = [
+            (&q, [-0.00639, -0.01016, 0.02506, -0.00967]),
+            (&p[0], [0.0019, -0.05479, 0.02777, 0.00196]),
+            (&p[1], [0.04433, -0.0339, -0.00786, -0.06877]),
+            (&ko, [-0.02256, -0.00929, -0.0205, -0.03186]),
+        ];
+        for (i, (v, want)) in reference.iter().enumerate() {
+            for (got, want) in v.iter().zip(want) {
+                assert!((got - want).abs() < 1e-4, "text {i}: {got} vs {want}");
+            }
+        }
+        assert!(dot(&q, &p[0]) > dot(&q, &p[1]));
+        assert!(dot(&ko, &p[0]) > dot(&ko, &p[1]));
     }
 
     #[test]
