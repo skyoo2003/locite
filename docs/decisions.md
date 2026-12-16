@@ -1416,7 +1416,7 @@ Fusion itself costs microseconds; p95 latency did not change.
 ## ADR-042. Qwen3-Embedding-0.6B as an optional embedding model, cut to 384 dimensions
 
 - Date: 2026-12-02
-- Status: Accepted
+- Status: Accepted (Amended by ADR-077: no cut, the vector table takes 1024)
 
 ### Context
 
@@ -3146,6 +3146,45 @@ Typed search is not changed. `examples/eval.rs --rerank mmarco-mMiniLMv2-L12-H38
 
 - Answers stream (ADR-043 checks the whole answer first).
 - A larger answer model can keep a longer history in its prompt.
+
+## ADR-077. The vector table takes the embedding model's width
+
+- Date: 2026-12-16
+- Status: Accepted
+- Amends: ADR-001 (`float[384]` fixed in migration 0001), ADR-042 (Qwen3 cut to 384)
+
+### Context
+
+`vec_chunks` was created as `vec0(... float[384])` in migration 0001, so every embedding model had to give 384 values. Qwen3-Embedding-0.6B gives 1024 and was cut to its first 384 (ADR-042). The lead maintainer wants users to pick among more embedding models, such as EmbeddingGemma 2 (768), and asked that no model's output be cut to fit the table.
+
+### Decisions
+
+1. **The width comes from the model.** `CandleEmbedder::dim` is the `hidden_size` of the model's `config.json`. `ModelSpec` loses its `dim` field and the embedder no longer narrows its output, so a spec cannot ask for a cut.
+2. **`Db::sync_embedding_model(model_id, dim)` rebuilds the table.** When the stored model id or width (`settings.embedding_dim`) differs, one transaction drops `vec_chunks`, creates it again at `float[dim]`, sets every `doc_terms.embedding` to NULL, clears every document's sha256, and saves both settings. vec0 fixes its width when the table is created, so the table is recreated rather than altered. Dropping it is also faster than the row-by-row `DELETE` it replaces. The chunk triggers name `vec_chunks` and resolve it when they fire, so they keep working.
+3. **Migration 0015 records `embedding_dim = 384`**, the width 0001 created. An existing library with a 384-wide model does not reindex on upgrade. A library on Qwen3 reindexes once, at 1024.
+4. **The app syncs before search exists.** `lib.rs` calls `sync_embedding_model` right after the embedder loads and before `SearchService` is managed, so no query vector meets a table of another width.
+5. **vec0 is the width check.** The Rust checks against the `DIM` constant are gone: `shape_ok` checks one vector per chunk, and vec0 rejects a vector of another width inside the write's transaction, which rolls back. `mean_vector` takes the width of its first blob and still rejects a blob of another width. A wrong width can only come from a bug, since the table is synced to the loaded model. It now fails as `Storage` instead of `EmbeddingShape`.
+6. **No new crate, no network.** The change is in storage and the embedder.
+
+### Results
+
+`examples/eval.rs --model Qwen3-Embedding-0.6B --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` on the ko set (`ko/corpus` plus `corpus`, 51 answerable queries, 1,005 chunks), Apple M4 (16 GB), 2026-12-16. Width 384 is `main` at 270205f; width 1024 is this change. nDCG@10:
+
+| Width | VectorOnly | KeywordOnly | Hybrid | Reranked |
+| --- | --- | --- | --- | --- |
+| 384 (cut, `main`) | 0.808 | 0.693 | **0.804** | **0.885** |
+| 1024 (whole) | **0.848** | 0.693 | 0.792 | 0.866 |
+
+- The vector path gains 0.040 (Recall@5 0.853 to 0.902). KeywordOnly is equal, as it should be, since the chunks are the same.
+- Hybrid loses 0.012 and the reranked run 0.019. On 51 queries that is about one query's worth, in the fused and reranked order the app shows. The cut no longer has a quality reason to exist, but the full width does not raise what the user sees on this set either.
+- Latency and index time are not compared. Another session's benchmark ran during the 1024 run (VectorOnly p95 1,088 ms against 198 ms), and the forward pass is the same at both widths. Only the stored width differs.
+- Not measured: en, ja, zh; a Loss Rate per query; KNN time at 1024 in a quiet run.
+
+### Consequences
+
+- A wider model costs more space and KNN time per vector. At 1024 floats a vector takes 4 KB, so ADR-004's 1 GiB page cache holds about 220k vectors instead of about 590k. KNN time grows with the width (ADR-001 measured 384).
+- Switching models still reindexes everything (ADR-042 decision 6). Switching back to an earlier model also reindexes, because the table holds one model's vectors.
+- New catalog models can be added at their own width with no migration.
 
 ## ADR-078. A sentence with a wrong source number moves to the one source that holds it
 

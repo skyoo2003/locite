@@ -475,7 +475,7 @@ pub fn index_folder_once(
     counter: &dyn TokenCounter,
     embedder: &dyn Embedder,
 ) -> Result<IndexReport, PipelineError> {
-    db.sync_embedding_model(embedder.model_id())?;
+    db.sync_embedding_model(embedder.model_id(), embedder.dim())?;
     db.sync_layout_version(super::layout::LAYOUT_VERSION)?;
     let (folder_id, root) = register_folder(db, root)?;
     let plan = scanner::scan(db, registry, folder_id, &root)?;
@@ -891,11 +891,24 @@ mod tests {
         assert_eq!(run().skipped, 1);
 
         let chunks = count(&db, "SELECT count(*) FROM chunks");
-        assert!(db.sync_embedding_model("other-model").unwrap());
-        assert!(!db.sync_embedding_model("other-model").unwrap());
+        assert!(db.sync_embedding_model("other-model", 384).unwrap());
+        assert!(!db.sync_embedding_model("other-model", 384).unwrap());
         // Old vectors go at once, so a new query vector never meets them; keywords stay.
         assert_eq!(count(&db, "SELECT count(*) FROM vec_chunks"), 0);
         assert_eq!(count(&db, "SELECT count(*) FROM chunks_fts"), chunks);
+
+        // The same model at another width rebuilds the table at that width.
+        assert!(db.sync_embedding_model("other-model", 1024).unwrap());
+        let insert = |dim: usize| {
+            db.write(|c| {
+                c.execute(
+                    "INSERT OR REPLACE INTO vec_chunks(chunk_id, embedding) VALUES (1, ?1)",
+                    [crate::rag::vector_store::to_blob(&vec![0.5; dim])],
+                )
+            })
+        };
+        assert!(insert(1024).is_ok());
+        assert!(insert(384).is_err());
         let report = run();
         assert_eq!((report.new, report.skipped), (1, 0));
         assert_eq!(

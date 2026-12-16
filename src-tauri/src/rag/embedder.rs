@@ -53,9 +53,6 @@ pub enum Pooling {
 pub struct ModelSpec {
     pub id: &'static str,
     pub arch: Arch,
-    /// Output size. A model with a larger hidden size is cut to its first `dim` values and
-    /// renormalized (Matryoshka), so it fits the `float[384]` vector table.
-    pub dim: usize,
     pub query_prefix: &'static str,
     pub passage_prefix: &'static str,
 }
@@ -65,21 +62,18 @@ pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: "bge-small-en-v1.5",
         arch: Arch::Bert(Pooling::Cls),
-        dim: 384,
         query_prefix: "Represent this sentence for searching relevant passages: ",
         passage_prefix: "",
     },
     ModelSpec {
         id: "multilingual-e5-small",
         arch: Arch::Bert(Pooling::Mean),
-        dim: 384,
         query_prefix: "query: ",
         passage_prefix: "passage: ",
     },
     ModelSpec {
         id: "Qwen3-Embedding-0.6B",
         arch: Arch::Qwen3,
-        dim: 384,
         query_prefix:
             "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
         passage_prefix: "",
@@ -89,6 +83,16 @@ pub const MODELS: &[ModelSpec] = &[
 enum Config {
     Bert(bert::Config, Pooling),
     Qwen3(qwen3::Config),
+}
+
+impl Config {
+    /// The vector width: the model's whole hidden state, never cut (ADR-077).
+    fn hidden_size(&self) -> usize {
+        match self {
+            Self::Bert(c, _) => c.hidden_size,
+            Self::Qwen3(c) => c.hidden_size,
+        }
+    }
 }
 
 enum Net {
@@ -243,7 +247,6 @@ impl CandleEmbedder {
                     Tensor::cat(&rows, 0)?
                 }
             };
-            let pooled = pooled.narrow(1, 0, self.spec.dim)?;
             let norm = pooled.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?;
             out.extend(pooled.broadcast_div(&norm)?.to_vec2::<f32>()?);
         }
@@ -253,7 +256,7 @@ impl CandleEmbedder {
 
 impl Embedder for CandleEmbedder {
     fn dim(&self) -> usize {
-        self.spec.dim
+        self.config.hidden_size()
     }
 
     fn model_id(&self) -> &str {

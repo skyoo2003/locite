@@ -64,6 +64,10 @@ Same set and command on an M4 with 16 GB, `main` at 5c5d1b9 and then the referen
 
 The run with the change was faster, which is drift between runs, not the change. Extraction alone, over all 1,974 indexed documents, took 2.13 s (1.08 ms per document).
 
+## Qwen3-Embedding-0.6B at its full width (2026-12-16, ADR-077)
+
+The ko set with Qwen3-Embedding-0.6B and the default reranker, Apple M4 (16 GB). nDCG@10: VectorOnly 0.808 at 384 and 0.848 at 1024, Hybrid 0.804 and 0.792, reranked 0.885 and 0.866. Latency was not compared, because another benchmark ran during the 1024 run. ADR-077 has the command and the reading.
+
 ## Trap set: files that break indexers (2026-12-08)
 
 Each trap is a folder under `traps/` whose name starts with its ID. A prompt that changes how one is indexed names the row it changes, then updates the row here with a new run.

@@ -157,6 +157,14 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
             std::panic::catch_unwind(|| rag::embedder::CandleEmbedder::load(models.dir(), spec.id));
         match loaded {
             Ok(Ok(e)) => {
+                use rag::embedder::Embedder;
+                // Before search exists, so no query meets a table of another width. A changed
+                // model clears every hash, so the scan in start_indexing reindexes everything.
+                if let Err(err) = db.sync_embedding_model(e.model_id(), e.dim()) {
+                    models.release_embedder_load();
+                    tracing::warn!(error = %err, "embedding model check failed; search is off");
+                    return;
+                }
                 let e = Arc::new(e);
                 app.manage(rag::hybrid::SearchService::new(
                     e.clone(),
@@ -258,12 +266,6 @@ fn start_indexing<R: Runtime>(
     embedder: Arc<rag::embedder::CandleEmbedder>,
 ) {
     use ingest::queue::{IndexQueue, QueueConfig, Services, PROGRESS_EVENT};
-    use rag::embedder::Embedder;
-    // A changed model clears every hash first, so the scan below reindexes everything.
-    if let Err(e) = db.sync_embedding_model(embedder.model_id()) {
-        tracing::warn!(error = %e, "embedding model check failed; indexing is off");
-        return;
-    }
     // A changed layout algorithm clears the hashes of documents with tables the same way.
     if let Err(e) = db.sync_layout_version(ingest::layout::LAYOUT_VERSION) {
         tracing::warn!(error = %e, "layout version check failed; indexing is off");

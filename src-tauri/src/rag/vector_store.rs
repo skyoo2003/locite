@@ -15,7 +15,9 @@ use crate::storage::documents::insert_chunks;
 use crate::storage::error::StorageError;
 use crate::storage::references::RefKind;
 
-/// Embedding width; tied to `vec_chunks ... float[384]` in migration 0001.
+/// The width migration 0001 gives `vec_chunks`, which the test embedders keep. The live width is
+/// the active model's, set by `Db::sync_embedding_model` (ADR-077).
+#[cfg(test)]
 pub const DIM: usize = 384;
 /// sqlite-vec's largest accepted `k` (SQLITE_VEC_VEC0_K_MAX).
 const MAX_K: usize = 4096;
@@ -183,23 +185,23 @@ impl FilterParams {
     }
 }
 
-/// One vector of width `DIM` per chunk.
+/// One vector per chunk. vec0 rejects a vector whose width is not the table's.
 pub(crate) fn shape_ok(chunks: &[Chunk], embeddings: &[Vec<f32>]) -> bool {
-    embeddings.len() == chunks.len() && embeddings.iter().all(|e| e.len() == DIM)
+    embeddings.len() == chunks.len()
 }
 
 pub(crate) fn to_blob(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-/// Plain mean of `DIM`-wide vector blobs; `None` when there are none.
+/// Plain mean of equally wide vector blobs; `None` when there are none.
 pub(crate) fn mean_vector(blobs: &[Vec<u8>]) -> Result<Option<Vec<f32>>, StorageError> {
-    if blobs.is_empty() {
+    let Some(first) = blobs.first() else {
         return Ok(None);
-    }
-    let mut sum = vec![0f32; DIM];
+    };
+    let mut sum = vec![0f32; first.len() / 4];
     for b in blobs {
-        if b.len() != DIM * 4 {
+        if b.len() != sum.len() * 4 {
             return Err(StorageError::EmbeddingShape);
         }
         for (s, x) in sum.iter_mut().zip(b.as_chunks::<4>().0) {
@@ -265,9 +267,6 @@ impl Db {
         k: usize,
         filter: &SearchFilter,
     ) -> Result<Vec<(ChunkId, f32)>, RagError> {
-        if query.len() != DIM {
-            return Err(RagError::EmbeddingShape);
-        }
         if k == 0 {
             return Ok(Vec::new());
         }
@@ -961,7 +960,7 @@ mod tests {
         let wrong_count = db.upsert_document_chunks(d, &chunks(d, &["x"]), &[]);
         assert!(matches!(wrong_count, Err(RagError::EmbeddingShape)));
         let wrong_dim = db.upsert_document_chunks(d, &chunks(d, &["x"]), &[vec![0.0; 3]]);
-        assert!(matches!(wrong_dim, Err(RagError::EmbeddingShape)));
+        assert!(matches!(wrong_dim, Err(RagError::Storage(_))));
 
         assert_eq!(counts(&db), (2, 2, 2));
         assert_eq!(fts_hits(&db, "alpha"), 2);
@@ -1196,7 +1195,7 @@ mod tests {
         assert!(db.knn(&q, 0, &only_far).unwrap().is_empty());
         assert!(matches!(
             db.knn(&[0.0; 3], 1, &only_far),
-            Err(RagError::EmbeddingShape)
+            Err(RagError::Storage(_))
         ));
     }
 

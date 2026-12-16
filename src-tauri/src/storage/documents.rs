@@ -12,7 +12,7 @@ use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
 use crate::ingest::hash::{FileId, FileStat, FileState};
 use crate::ingest::parser::PageInfo;
-use crate::rag::vector_store::{shape_ok, to_blob, DIM};
+use crate::rag::vector_store::{shape_ok, to_blob};
 
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -381,6 +381,8 @@ pub struct ChunkSource {
 
 /// Settings key for the model that produced the stored vectors.
 const EMBEDDING_MODEL_KEY: &str = "embedding_model_id";
+/// Width of `vec_chunks`; migration 0015 records the 384 that 0001 created.
+const EMBEDDING_DIM_KEY: &str = "embedding_dim";
 /// Settings key for the layout algorithm version behind the stored table pages.
 const LAYOUT_VERSION_KEY: &str = "layout_version";
 
@@ -611,24 +613,38 @@ impl Db {
         })
     }
 
-    /// Records `model_id` as the model behind the stored vectors. When it differs from the
-    /// stored one, the same transaction deletes every vector and clears every document's
-    /// sha256, so the next scan reindexes it with the new model. Until then a query vector
-    /// meets only vectors from the same model; keyword search still covers every chunk.
-    /// Returns whether the model changed.
-    pub fn sync_embedding_model(&self, model_id: &str) -> Result<bool, StorageError> {
-        if self.setting(EMBEDDING_MODEL_KEY)?.as_deref() == Some(model_id) {
+    /// Records `model_id`, whose vectors are `dim` wide, as the model behind the stored vectors.
+    /// When either differs from the stored pair, the same transaction rebuilds `vec_chunks` at
+    /// `dim` (ADR-077), drops the documents' mean vectors, and clears every document's sha256,
+    /// so the next scan reindexes it with the new model. Until then a query vector meets only
+    /// vectors from the same model; keyword search still covers every chunk.
+    /// Returns whether anything changed.
+    pub fn sync_embedding_model(&self, model_id: &str, dim: usize) -> Result<bool, StorageError> {
+        let dim_text = dim.to_string();
+        if self.setting(EMBEDDING_MODEL_KEY)?.as_deref() == Some(model_id)
+            && self.setting(EMBEDDING_DIM_KEY)?.as_deref() == Some(dim_text.as_str())
+        {
             return Ok(false);
+        }
+        if dim == 0 {
+            return Err(StorageError::EmbeddingShape);
         }
         self.write(|c| {
             let tx = c.transaction()?;
-            tx.execute("DELETE FROM vec_chunks", [])?;
-            tx.execute("UPDATE documents SET sha256 = NULL", [])?;
-            tx.execute(
+            // vec0 fixes its width at creation. Dropping also beats deleting row by row.
+            tx.execute_batch(&format!(
+                "DROP TABLE vec_chunks;
+                 CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[{dim}]);
+                 UPDATE doc_terms SET embedding = NULL;
+                 UPDATE documents SET sha256 = NULL;"
+            ))?;
+            let mut set = tx.prepare(
                 "INSERT INTO settings(key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [EMBEDDING_MODEL_KEY, model_id],
             )?;
+            set.execute([EMBEDDING_MODEL_KEY, model_id])?;
+            set.execute([EMBEDDING_DIM_KEY, dim_text.as_str()])?;
+            drop(set);
             tx.commit()
         })?;
         Ok(true)
@@ -1016,7 +1032,7 @@ impl Db {
         batch: &StaleVectors,
         embeddings: &[Vec<f32>],
     ) -> Result<bool, StorageError> {
-        if embeddings.len() != batch.chunks.len() || embeddings.iter().any(|e| e.len() != DIM) {
+        if embeddings.len() != batch.chunks.len() {
             return Err(StorageError::EmbeddingShape);
         }
         self.write(|c| {
