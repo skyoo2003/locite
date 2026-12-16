@@ -2877,7 +2877,7 @@ The rule was set before any run of a changed prompt finished: lost queries fall 
 ### Decision
 
 - The prompt stays, and the eval keeps the count.
-- The guard does not replace a number. The user would see a citation the model did not give, and the check could attach a wrong source. That needs a decision on absolute rule 7 first.
+- The guard does not replace a number. The user would see a citation the model did not give, and the check could attach a wrong source. That needs a decision on absolute rule 7 first. (Amended by ADR-078: the guard moves a sentence to the one source that holds it and names every word of the question.)
 
 ### Revisit when
 
@@ -3146,3 +3146,75 @@ Typed search is not changed. `examples/eval.rs --rerank mmarco-mMiniLMv2-L12-H38
 
 - Answers stream (ADR-043 checks the whole answer first).
 - A larger answer model can keep a longer history in its prompt.
+
+## ADR-078. A sentence with a wrong source number moves to the one source that holds it
+
+- Date: 2026-12-16
+- Status: Accepted
+- Concerns: ADR-072 (wrong source numbers), ADR-074 (the support check), ADR-043 (the guard), absolute rule 7
+
+### Context
+
+The model often writes a sentence from source 1 and cites `[2]` (ADR-072). The guard drops it, so a correct answer shows as not found. On `main` this leaves 8 of 47 answerable en questions with no answer on seed 0, 5 of 57 in ko, 3 of 26 in ja, and 5 of 26 in zh. ADR-072 left the fix open until absolute rule 7 was settled.
+
+### Rule 7
+
+Rule 7 forbids showing a sentence that lacks a citation. A moved sentence keeps a citation, and that citation must pass the same guard and the same support check (ADR-074) as one the model chose. A sentence the model left uncited is never moved. So this follows the rule as written and does not change it.
+
+### Decision
+
+`Validator::check` moves a sentence the guard would drop when all of these hold. Otherwise it drops it as before.
+
+1. The sentence carries a readable citation mark. A wrong number and a number past the last source count. `[source 7]` and an uncited sentence do not.
+2. It states a question term or a number.
+3. One source holds strictly more of its words than any other, and that source passes `supported` (the guard's term and number check).
+4. That source names every word of the question, in one of its `query_readings`: among its analyzed words or as written in its title or text.
+
+The moved sentence cites only that source. The support check then judges it there, like every other sentence. Nothing is stored, and no model call is added: the support check was already one call per answer.
+
+### Rules rejected
+
+- **Exactly one source passes the guard** (#219's proposal). It moves j21, the patent question answered with the copyright term, onto the patent source: that source holds every question term the sentence contains, and the guard does not read Han numerals as numbers. The unit test for j21 caught it.
+- **The source with the most words, without rule 4.** Measured on seed 0 by replay. Answered rose (en 18 → 26, ko 35 → 37, ja 17 → 18, zh 9 → 13), but no-answer questions answered rose in zh from 4 to 8 and in ko from 9 to 10. All four new zh answers are copyright clauses shown for a patent question (z32, z44, z96, z113): the model pasted source 1 and cited `[2]`, none of the sentences names 专利, and the support check passed them (#240). This failed the rule set before the run.
+- **`near_share` above 0.8 instead of rule 4.** On seed 0 it keeps 15 of the moves and blocks every no-answer question, but z32 sits at 0.80 and z05, a correct answer, at 0.83. The threshold would be fitted to one seed. Rule 4 has no threshold.
+
+### Measurements
+
+Settings as in ADR-074 on `main` (270205f, whose app code matches 1fd8ecf), M4 on AC power. "Before" is a full run of `main`; "after" replays the same saved replies through this branch, so the guard is the only change. Seed 1 was not looked at while the rule was chosen.
+
+- **Lost:** answerable questions with no answer, where a sentence that another source passes was dropped.
+- **Citation holds:** of the shown sentences that state a key fact, those whose citation holds it.
+
+| Set | Seed | Answered | Key facts | Citation holds | Refusal precision | No-answer answered | Lost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| en | 0 | 18 → 24 | 29 → 35 | 14/20 → 19/25 | 75% → 79% | 1 → 1 | 8 → 2 |
+| en | 1 | 17 → 23 | 25 → 31 | 13/16 → 18/21 | 74% → 78% | 1 → 1 | 11 → 5 |
+| ko | 0 | 35 → 35 | 36 → 37 | 22/26 → 22/28 | 77% → 77% | 9 → 9 | 5 → 5 |
+| ko | 1 | 32 → 32 | 37 → 39 | 23/27 → 27/32 | 75% → 75% | 10 → 10 | 5 → 5 |
+| ja | 0 | 17 → 17 | 13 → 13 | 11/12 → 11/12 | 90% → 90% | 11 → 11 | 3 → 3 |
+| ja | 1 | 17 → 17 | 14 → 14 | 12/13 → 12/13 | 90% → 90% | 7 → 7 | 3 → 3 |
+| zh | 0 | 9 → 11 | 13 → 17 | 8/8 → 10/10 | 83% → 85% | 4 → 4 | 5 → 3 |
+| zh | 1 | 6 → 7 | 8 → 10 | 5/5 → 6/6 | 81% → 82% | 4 → 4 | 6 → 5 |
+
+Refusal recall is the same in every run. The questions answered that no document answers are the same questions, on both seeds, in all four sets.
+
+Typed search (`--typed`, en, bge-small-en-v1.5 with mmarco at 5:512) does not run this code: the change touches only `synthesizer.rs`. Run A-B-B-A with no other bench running, p95 of 128 queries: `main` 371.8 ms, branch 454.1 ms, branch 389.2 ms, `main` 393.1 ms. The 454.1 ms run is noise: in the same run vector-only search, which shares no code with the guard, took 34.0 ms p95 against 12.1 to 18.0 ms in the other three. The adjacent pair reads 389.2 against 393.1 ms. `main` itself measures above the 300 ms budget on this machine tonight (ADR-075 and ADR-076 read about 289 ms), so the budget is not met by either build and this change does not move it.
+
+### What the numbers say
+
+- **en gains the most.** q03, q06, q09, q11, q17, and q25 get an answer on both seeds, and q12 gains a sentence whose citation holds its key fact. Key facts stated rise by 6 on each seed.
+- **zh gains z09 and z10**, two of the five questions #219 traced by hand. z05 stays lost: its question asks 多少 ("how many"), which the source does not contain, so rule 4 blocks the move. z06 stays lost on seed 1 (not traced), and z12 is not lost on these seeds.
+- **ko gains sentences, not answers.** k14, k16, k21, k46, and k51 gain sentences. Two of them (k14, k16) are clauses of the neighboring article, copied word for word, that state a key fact outside the passage the eval expects. They are true to the source they cite.
+- **ja does not change.** j03, j11, and j106 are left by the tie rule or by rule 4.
+- **No new no-answer question is answered** on either seed. Refusal precision rises in en and zh, because answerable questions are no longer refused.
+
+### What it does not fix
+
+- **q03 shows a sentence that joins two clauses:** "Neither party will be liable … caused by a Force Majeure Event, including OFAC export restrictions." Its source holds the force majeure clause and the export clause, but does not say one includes the other. It shows on both seeds. The support check judges it supported, the weakness #240 tracks. The model chose `[2]` for it, so `main` dropped it only over the number.
+- **A question word that the source does not contain** blocks the move: 多少 in z05, "many" in q41, "long" in "how long". A list of question words per language could lift this, as its own decision.
+- **Questions that need two documents** are not helped, because one source rarely names every word of them.
+
+### Revisit when
+
+- #240 adds a subject check to the support check. Rule 4 could then be loosened to the `near_share` rule.
+- A larger or different answer model replaces Phi-4-mini.

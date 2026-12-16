@@ -1056,8 +1056,10 @@ fn form(raw: &str, kept: &[synthesizer::AnswerSentence], sources: &[synthesizer:
 }
 
 /// The sentences the guard dropped over the source number alone: they carry a citation, are not
-/// in `kept`, and pass when it names one other source. The guard compares only terms and numbers,
-/// so this is an upper bound on sentences that another source really supports.
+/// in `kept`, and pass when it names one other source. The guard moves a sentence to the source
+/// that holds most of it (ADR-078), so these are the ones it would not move, or that the support
+/// check dropped after the move. The guard compares only terms and numbers, so this is an upper
+/// bound on sentences that another source really supports.
 fn miscited(
     query: &str,
     raw: &str,
@@ -1451,26 +1453,33 @@ mod trial_tests {
         };
         let sources = [
             source(7, "The notice period is 30 days."),
-            source(8, "Fees are due in advance."),
+            source(8, "The notice period is 30 days."),
+            source(9, "Fees are due in advance."),
         ];
-        let q = "How long is the notice period?";
-        let of = |raw: &str| {
-            let mut v = synthesizer::Validator::new(q, &sources);
+        let q = "notice period";
+        let of = |raw: &str, sources: &[synthesizer::Source]| {
+            let mut v = synthesizer::Validator::new(q, sources);
             v.push(raw);
-            let found = miscited(q, raw, &v.finish().sentences, &sources).unwrap();
+            let found = miscited(q, raw, &v.finish().sentences, sources).unwrap();
             found.into_iter().collect::<Vec<_>>()
         };
         let right = "The notice period is 30 days.";
-        assert_eq!(of("The notice period is 30 days [2]."), [right]);
+        // Two sources hold it, so the guard does not move it (ADR-078).
+        assert_eq!(of("The notice period is 30 days [3].", &sources), [right]);
         // A number past the last source, and marks that come before their sentence.
-        assert_eq!(of("The notice period is 30 days. [5]"), [right]);
-        assert_eq!(of("[2] The notice period is 30 days."), [right]);
+        assert_eq!(of("The notice period is 30 days. [5]", &sources), [right]);
+        assert_eq!(of("[3] The notice period is 30 days.", &sources), [right]);
         let none: [&str; 0] = [];
-        assert_eq!(of("The notice period is 30 days [1]."), none);
-        assert_eq!(of("The notice period is 30 days."), none);
+        assert_eq!(of("The notice period is 30 days [1].", &sources), none);
+        assert_eq!(of("The notice period is 30 days.", &sources), none);
         // No source supports it, and a refusal withdraws the reply.
-        assert_eq!(of("The notice period is 90 days [2]."), none);
-        assert_eq!(of("The notice period is 30 days [2]. NOT_FOUND"), none);
+        assert_eq!(of("The notice period is 90 days [3].", &sources), none);
+        assert_eq!(
+            of("The notice period is 30 days [3]. NOT_FOUND", &sources),
+            none
+        );
+        // One source holds most of it, so the guard moves it and it is not lost.
+        assert_eq!(of("The notice period is 30 days [3].", &sources[1..]), none);
     }
 
     #[test]
