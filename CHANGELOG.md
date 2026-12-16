@@ -12,6 +12,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Changed
 
 - Answers and Compare summaries now leave out each sentence that its cited passage does not state, which makes them match their sources more often and take a few seconds longer ([#239](https://github.com/skyoo2003/locite/pull/239)).
+- Answers keep a correct sentence that the model tagged with the wrong source number, and show it with the one source that states it, so fewer answers turn into "Not found in the provided local documents" (PR_LINK).
 
 ## [0.1.10] - 2026-12-15
 

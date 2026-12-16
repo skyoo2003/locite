@@ -1057,7 +1057,7 @@ fn form(raw: &str, kept: &[synthesizer::AnswerSentence], sources: &[synthesizer:
 
 /// The sentences the guard dropped over the source number alone: they carry a citation, are not
 /// in `kept`, and pass when it names one other source. The guard moves a sentence to the source
-/// that holds most of it (ADR-077), so these are the ones it would not move, or that the support
+/// that holds most of it (ADR-078), so these are the ones it would not move, or that the support
 /// check dropped after the move. The guard compares only terms and numbers, so this is an upper
 /// bound on sentences that another source really supports.
 fn miscited(
@@ -1464,7 +1464,7 @@ mod trial_tests {
             found.into_iter().collect::<Vec<_>>()
         };
         let right = "The notice period is 30 days.";
-        // Two sources hold it, so the guard does not move it (ADR-077).
+        // Two sources hold it, so the guard does not move it (ADR-078).
         assert_eq!(of("The notice period is 30 days [3].", &sources), [right]);
         // A number past the last source, and marks that come before their sentence.
         assert_eq!(of("The notice period is 30 days. [5]", &sources), [right]);

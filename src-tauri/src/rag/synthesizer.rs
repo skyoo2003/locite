@@ -764,7 +764,7 @@ impl<'a> Validator<'a> {
 
     /// Every word of the question, in one of its readings, is in source `n`: among its words or
     /// as written. A citation the model did not give needs a source about the whole question;
-    /// a pasted copyright clause holds 保护期 but not 专利 for a patent question (ADR-077).
+    /// a pasted copyright clause holds 保护期 but not 专利 for a patent question (ADR-078).
     fn names_question(&self, n: usize) -> bool {
         let s = &self.sources[n - 1];
         let all = format!("{} {}", title(&s.file_name, s.section.as_deref()), s.text);
