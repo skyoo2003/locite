@@ -6,6 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Settings › Models groups the models by role, and you can pick the answer model from Phi-4-mini, Qwen3-4B, Gemma 4 E2B, and Gemma 4 E4B, which takes effect from your next question ([#252](https://github.com/skyoo2003/locite/pull/252)).
 - The Ask tab in the library window answers your questions with a source on every sentence, takes follow-up questions, and shows what each follow-up searched for, and the chat is kept in memory only until you start a new one, close the window, lock the screen, or stop for 30 minutes ([#249](https://github.com/skyoo2003/locite/pull/249)).
 - Answers and Compare also use the passage a result points to, such as an article, an annex, a table, or another file, and mark it "Referenced in" its source, and related documents now include the files a document names ([#248](https://github.com/skyoo2003/locite/pull/248)).
 

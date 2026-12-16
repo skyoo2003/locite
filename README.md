@@ -39,6 +39,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 - **Copy and share safely.** Emails, phone numbers, card numbers, keys, and other personal data are masked before a citation is copied or exported as Markdown.
 - **Filter as you type** with `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `changed:7d`, and `"exact phrase"`.
 - **Index in the background.** Indexing waits while you search and slows down on battery or when the Mac runs hot.
+- **Pick your models.** Choose the search, ranking, and answer model in Settings › Models. Answers can come from Phi-4-mini, Qwen3, or Gemma 4, all under MIT or Apache-2.0.
 
 ## Privacy
 

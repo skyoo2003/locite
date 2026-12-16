@@ -143,6 +143,48 @@
           "sha256": "01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2"
         }
       ]
+    },
+    {
+      "id": "Qwen3-4B-Instruct-2507",
+      "kind": "llm",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+          "url": "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/ae44f08e1392f39c0e474af10c3ff8355c8b6688/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+          "size": 2497280736,
+          "sha256": "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e"
+        }
+      ]
+    },
+    {
+      "id": "gemma-4-E2B-it",
+      "kind": "llm",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "gemma-4-E2B_q4_0-it.gguf",
+          "url": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+          "size": 3349516256,
+          "sha256": "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634"
+        }
+      ]
+    },
+    {
+      "id": "gemma-4-E4B-it",
+      "kind": "llm",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "gemma-4-E4B_q4_0-it.gguf",
+          "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
+          "size": 5154941280,
+          "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee"
+        }
+      ]
     }
   ]
 }

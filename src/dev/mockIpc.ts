@@ -38,6 +38,7 @@ import type { LegalText } from "../ipc/LegalText";
 import type { MenuAction } from "../ipc/MenuAction";
 import type { MenuContext } from "../ipc/MenuContext";
 import type { ModelInfo } from "../ipc/ModelInfo";
+import type { ModelKind } from "../ipc/ModelKind";
 import type { OnboardingStep } from "../ipc/OnboardingStep";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { OpenMode } from "../ipc/OpenMode";
@@ -139,8 +140,7 @@ export type Commands = {
 	list_models: () => ModelInfo[];
 	download_model: (a: { id: string }) => null;
 	cancel_model_download: (a: { id: string }) => boolean;
-	set_embedding_model: (a: { id: string }) => null;
-	set_reranker: (a: { id: string | null }) => null;
+	set_model: (a: { kind: ModelKind; id: string | null }) => null;
 	import_model_file: () => ImportedFile[] | null;
 	check_for_update: () => AvailableUpdate | null;
 	install_update: () => null;
@@ -543,16 +543,10 @@ function handlers(f: Fixture): Commands {
 			return null;
 		},
 		cancel_model_download: () => true,
-		// The real app relaunches; the mock just moves the active flag.
-		set_embedding_model: ({ id }) => {
+		// The real app relaunches for an embedding model; the mock just moves the active flag.
+		set_model: ({ kind, id }) => {
 			for (const m of f.models) {
-				if (m.kind === "embedding") m.active = m.id === id;
-			}
-			return null;
-		},
-		set_reranker: ({ id }) => {
-			for (const m of f.models) {
-				if (m.kind === "reranker") m.active = m.id === id;
+				if (m.kind === kind) m.active = m.id === id;
 			}
 			return null;
 		},

@@ -56,7 +56,7 @@ You do not need to unpack it to install it.
 
 If the import reports that the file does not match the expected checksum, the kit is damaged. Copy it again and recheck it. If it reports that the file is not one of the models Locite knows, the kit comes from a release whose model catalog differs from your app's. Use the kit from the same release as the DMG.
 
-Importing a kit twice is harmless. It checks and reinstalls the same files. The kit holds embedding models only. To add a ranking model or the answer model offline, import its files one by one, as **Files for a manual import** in the Models section lists them.
+Importing a kit twice is harmless. It checks and reinstalls the same files. The kit holds embedding models only. To add a ranking model or an answer model offline, import its files one by one, as **Files for a manual import** in the Models section lists them.
 
 ## Updating with no network
 

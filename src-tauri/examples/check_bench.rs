@@ -33,7 +33,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let Some(path) = std::env::args().nth(1) else {
         return Err("usage: check_bench <claims.jsonl>".into());
     };
-    let llm = Llama::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../models"))?;
+    let llm = Llama::new(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../models"),
+        locite_lib::rag::synthesizer::DEFAULT_LLM,
+    )?;
     llm.count_tokens("warm up")?;
     for line in std::fs::read_to_string(path)?.lines() {
         let c: Claims = serde_json::from_str(line)?;

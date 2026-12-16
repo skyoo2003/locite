@@ -319,9 +319,15 @@ const en = {
     "Could not save the Air-Gap setting. It is unchanged.",
   "models.heading": "Models",
   "models.listFailed": "Could not read the model list.",
-  "models.kind.embedding": "Search model",
-  "models.kind.reranker": "Ranking model",
-  "models.kind.llm": "Answer model",
+  "models.group.embedding": "Search Models",
+  "models.group.reranker": "Ranking Models",
+  "models.group.llm": "Answer Models",
+  "models.groupNote.embedding":
+    "Finds passages by meaning. Changing it restarts the app and indexes your library again.",
+  "models.groupNote.reranker":
+    "Reorders the top results. A change takes effect from the next search.",
+  "models.groupNote.llm":
+    "Writes answers and Compare summaries from your documents. A change takes effect from the next question.",
   "models.file.installed": ", installed",
   "models.installedBadge": "Installed",
   "models.activeBadge": "In Use",
@@ -917,9 +923,15 @@ const ko: Record<MessageKey, string> = {
     "에어갭 설정을 저장하지 못했습니다. 설정은 그대로입니다.",
   "models.heading": "모델",
   "models.listFailed": "모델 목록을 읽지 못했습니다.",
-  "models.kind.embedding": "검색 모델",
-  "models.kind.reranker": "순위 모델",
-  "models.kind.llm": "답변 모델",
+  "models.group.embedding": "검색 모델",
+  "models.group.reranker": "순위 모델",
+  "models.group.llm": "답변 모델",
+  "models.groupNote.embedding":
+    "의미로 구절을 찾습니다. 바꾸면 앱이 다시 시작되고 라이브러리를 다시 색인합니다.",
+  "models.groupNote.reranker":
+    "상위 결과의 순서를 다시 매깁니다. 다음 검색부터 적용됩니다.",
+  "models.groupNote.llm":
+    "문서를 근거로 답변과 비교 요약을 씁니다. 다음 질문부터 적용됩니다.",
   "models.file.installed": ", 설치됨",
   "models.installedBadge": "설치됨",
   "models.activeBadge": "사용 중",

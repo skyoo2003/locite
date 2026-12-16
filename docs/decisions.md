@@ -608,7 +608,7 @@ Users need the embedding model on their machine. It is too large for the app bun
 ## ADR-018. Local LLM candidate: Phi-4-mini-instruct Q4_K_M
 
 - Date: 2026-11-24
-- Status: Accepted for the synthesizer work. The task asked for ADR-004, but that number is taken (page cache, Air-Gap command), so it is ADR-018.
+- Status: Accepted for the synthesizer work (Amended by ADR-079: more answer models, picked per role). The task asked for ADR-004, but that number is taken (page cache, Air-Gap command), so it is ADR-018.
 
 ### Context
 
@@ -3257,3 +3257,49 @@ Typed search (`--typed`, en, bge-small-en-v1.5 with mmarco at 5:512) does not ru
 
 - #240 adds a subject check to the support check. Rule 4 could then be loosened to the `near_share` rule.
 - A larger or different answer model replaces Phi-4-mini.
+
+## ADR-079. A model picker per role, and three more answer models
+
+- Date: 2026-12-17
+- Status: Accepted
+- Amends: ADR-018 (Phi-4-mini-instruct as the only answer model), ADR-033 decision 3 (`set_embedding_model`)
+
+### Context
+
+The lead maintainer wants users to combine models per role (search, ranking, answer, and later image and PDF parsing) from several open-weight families, such as Gemma and Qwen. Only the embedding model and the reranker could be picked, each through its own command, and the answer model was fixed to `synthesizer::LLM_ID`. Models with license issues are out of scope: non-commercial weights (Jina's embeddings from v3 and rerankers from v2, Qwen research releases) and NVIDIA's Nemotron licenses.
+
+### Decisions
+
+1. **One command per role choice.** `set_model(kind, id)` replaces `set_embedding_model` and `set_reranker`, and the settings window's capability grants `allow-set-model` in place of both. An embedding model still saves and relaunches (ADR-033). A reranker still loads at once, and `id: null` turns reranking off. An answer model saves only, and loads on the next question.
+2. **The catalog is the list of loadable models.** `models::ids(kind)` lists a role's models in catalog order. `active_of` picks the user's choice while it is installed, otherwise the first installed model of that role, for every role. The saved keys stay `embedding_model_choice` and `reranker_choice`, and the answer model gets `llm_choice`. The catalog test requires the embedding and reranker entries to match what `embedder::MODELS` and `reranker::RERANKERS` load, in the same order. It also requires every `llm` entry to be one GGUF, with `DEFAULT_LLM` (Phi-4-mini-instruct) first.
+3. **`Llama::new(models_dir, id)` loads any catalog answer model.** It keeps the entry's one GGUF and checks it against that file's pin. `Asks` keeps the loaded model and loads another when the active id changes. A question that is already running keeps the model it started with.
+4. **Gemma 4's prompt is written by Locite.** llama.cpp in `llama-cpp-sys-2` 0.1.161 (the newest release) knows the `gemma4` architecture but has no built-in chat template for its `<|turn>` format, so `apply_chat_template` fails. When the GGUF's template contains `<|turn>`, `gemma4_prompt` renders what that Jinja template renders for one system turn and one user turn with thinking off: `<|turn>system\n…<turn|>\n<|turn>user\n…<turn|>\n<|turn>model\n`. `tokenize` adds the BOS. Every other model keeps llama.cpp's template.
+5. **`defang` also breaks `<name|>`.** Gemma 4 closes a turn with `<turn|>`, which does not start with `<|`, so document text could have closed the user turn. A `<` followed by a name and `|>` now gets a space, like `<|`.
+6. **Three answer models join the catalog,** after Phi-4-mini-instruct. All are Apache-2.0 and redistributable, each with its license text in `models/licenses/`.
+
+| Id | File | Size | Source |
+| --- | --- | --- | --- |
+| `Qwen3-4B-Instruct-2507` | Q4_K_M GGUF | 2.50 GB | `bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF` @ ae44f08, from `Qwen/Qwen3-4B-Instruct-2507` @ cdbee75 |
+| `gemma-4-E2B-it` | QAT q4_0 GGUF | 3.35 GB | `google/gemma-4-E2B-it-qat-q4_0-gguf` @ 675cff4 |
+| `gemma-4-E4B-it` | QAT q4_0 GGUF | 5.15 GB | `google/gemma-4-E4B-it-qat-q4_0-gguf` @ 4b4a2c1 |
+
+Qwen3-4B-Instruct-2507 is the non-thinking release, so it never writes a `<think>` block. Gemma 4 12B (7 GB) is left out, since ADR-018 sizes the answer model for an 8 GB Mac.
+
+### Verification
+
+Each new model answered 3 English eval queries through the app's search, gate, guard, and support check (`examples/eval.rs --answer --llm <id>`). Every model loaded, and the Gemma replies held no template tokens. Qwen3 answered 2 of 3, and both Gemma models answered 3 of 3, each citing a relevant file.
+
+The full answer eval was not run, at the lead maintainer's call. These models' answer rate, key facts, and refusals are not measured, and the prompts were tuned on Phi-4-mini (ADR-061, ADR-067). Absolute rule 7 does not depend on the model. The citation guard and the support check (ADR-074) still drop every sentence without a supporting citation, so a weaker model answers less, and shows no uncited sentence. The default stays Phi-4-mini-instruct.
+
+### Model files
+
+| Model | License | Network |
+| --- | --- | --- |
+| The three above | Apache-2.0 | `ModelDownload` from huggingface.co, only on the user's click |
+
+### Consequences
+
+- Settings › Models shows a group per role. The answer group's Use This Model needs no relaunch.
+- `examples/eval.rs` takes `--llm <id>`, so the answer eval can measure any of them later.
+- Image and PDF parsing models (Qwen3-VL, Gemma 4's vision projector) need llama.cpp's `mtmd` feature and a new role, which is a later change.
+
