@@ -79,6 +79,32 @@
       ]
     },
     {
+      "id": "embeddinggemma-2",
+      "kind": "embedding",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "config.json",
+          "url": "https://huggingface.co/google/embeddinggemma-2/resolve/f9972ac22e696a105c482202646979e33e4b5a1e/config.json",
+          "size": 4455,
+          "sha256": "b8f1e9931b57fbc054acdb445c41765d55b0074c58d145fa82839941ad1b5bb3"
+        },
+        {
+          "name": "tokenizer.json",
+          "url": "https://huggingface.co/google/embeddinggemma-2/resolve/f9972ac22e696a105c482202646979e33e4b5a1e/tokenizer.json",
+          "size": 32170510,
+          "sha256": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"
+        },
+        {
+          "name": "model.safetensors",
+          "url": "https://huggingface.co/google/embeddinggemma-2/resolve/f9972ac22e696a105c482202646979e33e4b5a1e/model.safetensors",
+          "size": 1488915288,
+          "sha256": "197a32965d4b1105faf060417baa899e193fb73cd401f42ec9295234d5553d79"
+        }
+      ]
+    },
+    {
       "id": "mmarco-mMiniLMv2-L12-H384-v1",
       "kind": "reranker",
       "license": "Apache-2.0",

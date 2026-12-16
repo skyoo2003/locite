@@ -3338,3 +3338,47 @@ The retrieval eval was not run, at the lead maintainer's call. Its nDCG@10 and l
 
 - Settings › Models lists Qwen3-Reranker-0.6B in the ranking group.
 - `examples/eval.rs --rerank Qwen3-Reranker-0.6B:5:512` can measure it later.
+
+## ADR-081. EmbeddingGemma 2 as a search model
+
+- Date: 2026-12-17
+- Status: Accepted
+- Amends: ADR-079 (embedding choices)
+
+### Context
+
+The lead maintainer asked for EmbeddingGemma 2 among the search models, at its full width (ADR-077). `google/embeddinggemma-2` is Apache-2.0. It embeds text, images, audio, and video into one 768-wide space. Its text tower is a Gemma 4-style encoder: 24 layers at width 512, bidirectional attention, per-layer inputs (PLE) taken from the token embeddings, and a 512 to 768 projection, about 0.26B parameters with the embedding table. candle 0.11.1 has no model for it. Its Gemma 4 has no per-layer inputs.
+
+### Decisions
+
+1. **Locite carries the text tower** in `rag/embedding_gemma2.rs`, after `modeling_embedding_gemma2.py` in transformers 5.27.1: q, k, and v norms, attention scale 1.0, heads of 256 on sliding layers and 512 on full layers, RoPE by layer type, the per-layer gate after the MLP, and the layer scalar. It mean-pools the projected states over every token, BOS and EOS included, as the model's sentence-transformers config does, and the embedder normalizes.
+2. **One text per pass, no mask.** Like Qwen3-Embedding, texts run unpadded. The embedder cuts every text at 512 tokens, and the sliding window covers 512, so every layer sees the whole text. Loading refuses a config whose window is narrower.
+3. **Only the text weights load.** The vision and audio weights stay in the file, which is pinned whole (1.49 GB). They are never read into tensors.
+4. **Prompts are the model card's**: `task: search result | query: ` for a query and `title: none | text: ` for a passage.
+5. **The offline kit stays under 2 GiB.** GitHub caps a release file at 2 GiB, and this model would take the kit to 3.3 GB. `make-models-kit.sh` takes redistributable embedding models in catalog order and leaves out any that would pass the limit, which is this one. It downloads in the app.
+
+The model card also says deployments must follow the Gemma Prohibited Use Policy. The license is Apache-2.0, and that line is not part of it, so it adds no term to redistribution, as with Gemma 4 (ADR-079).
+
+### Verification
+
+`cargo test --release rag::embedder -- --include-ignored` loads the real weights. On an English query, two passages, and a Korean query, the first 4 values of each vector match transformers (f32) within 1e-4. It also ranks the related passage first, and the batch and single paths give the same vectors.
+
+The ko retrieval set, Apple M4 (16 GB), with the default reranker (`cargo run --release --example eval -- --model embeddinggemma-2 --rerank mmarco-mMiniLMv2-L12-H384-v1 evals/ko/queries.jsonl evals/ko/corpus evals/corpus`), against Qwen3-Embedding-0.6B at 1024 from ADR-077. nDCG@10, 51 answerable queries:
+
+| Model | Width | VectorOnly | KeywordOnly | Hybrid | Reranked |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3-Embedding-0.6B | 1024 | 0.848 | 0.693 | 0.792 | 0.866 |
+| embeddinggemma-2 | 768 | 0.774 | 0.723 | 0.809 | 0.905 |
+
+KeywordOnly differs because each model's tokenizer cuts the chunks (1005 and 1054 chunks). Alone, EmbeddingGemma 2 finds less than Qwen3-Embedding, mostly on concept queries (0.665 and 0.864). Fused and reranked, as the app searches, it scores higher. One set and one run each, so the 0.04 gap is within what a few queries move. Latency and indexing time were not compared, since other benchmarks shared the machine. The English set was not run.
+
+### Model files
+
+| Model | License | Network |
+| --- | --- | --- |
+| embeddinggemma-2 | Apache-2.0 | `ModelDownload` from huggingface.co, only on the user's click |
+
+### Consequences
+
+- Settings › Models lists EmbeddingGemma 2 in the search group. Picking it rebuilds the vector table at 768 and re-embeds every document (ADR-077).
+- Image search with its vision tower is a later change, with the parsing models.

@@ -9,7 +9,7 @@ From the same release on <https://github.com/skyoo2003/locite/releases>, on a co
 | File | What it is |
 | --- | --- |
 | `Locite_X.Y.Z_aarch64.dmg` | The app (Apple silicon only). |
-| `models-kit-X.Y.Z.zip` | The embedding models whose licenses allow redistribution, each with its license text, plus `manifest.json` and `SHA256SUMS`. About 1.8 GB, 1.2 GB of it the optional Qwen3-Embedding-0.6B. |
+| `models-kit-X.Y.Z.zip` | The embedding models whose licenses allow redistribution, each with its license text, plus `manifest.json` and `SHA256SUMS`. About 1.8 GB, 1.2 GB of it the optional Qwen3-Embedding-0.6B. EmbeddingGemma 2 is left out, so the file stays under GitHub's 2 GiB limit; download it in the app. |
 | `SHA256SUMS` | Checksums of every file in the release. |
 
 With the GitHub CLI:
@@ -70,7 +70,7 @@ Every release is signed with the same certificate, so the login keychain should 
 
 ## Licenses
 
-Only embedding models marked `redistributable` in `models/catalog.json` go in the kit. Each model folder in it holds `LICENSE.txt`, copied from `models/licenses/` in this repository. It holds the model's source and revision, and the license text. `manifest.json` lists each model's id, kind, license, license file, and the name, size, and SHA-256 of each file.
+Only embedding models marked `redistributable` in `models/catalog.json` go in the kit, in catalog order, skipping any that would take the kit past GitHub's 2 GiB limit per release file. Each model folder in it holds `LICENSE.txt`, copied from `models/licenses/` in this repository. It holds the model's source and revision, and the license text. `manifest.json` lists each model's id, kind, license, license file, and the name, size, and SHA-256 of each file.
 
 ## Verifying an offline install
 
