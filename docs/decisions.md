@@ -3304,15 +3304,15 @@ The full answer eval was not run, at the lead maintainer's call. These models' a
 - Image and PDF parsing models (Qwen3-VL, Gemma 4's vision projector) need llama.cpp's `mtmd` feature and a new role, which is a later change.
 
 
-## ADR-079. Qwen3-Reranker-0.6B as a third reranker
+## ADR-080. Qwen3-Reranker-0.6B as a third reranker
 
 - Date: 2026-12-17
 - Status: Accepted
-- Amends: ADR-078 (reranker choices)
+- Amends: ADR-079 (reranker choices)
 
 ### Context
 
-ADR-078 lets the user pick a reranker from the catalog. The choices were two cross-encoders on XLM-RoBERTa (mmarco-mMiniLMv2-L12-H384-v1 and bge-reranker-v2-m3). The lead maintainer asked for Qwen3-Reranker as a choice. It is Apache-2.0. Jina's rerankers stay out: v2 and later are non-commercial, and v1-tiny-en is English-only and weaker than mmarco (ADR-051).
+ADR-079 lets the user pick a reranker from the catalog. The choices were two cross-encoders on XLM-RoBERTa (mmarco-mMiniLMv2-L12-H384-v1 and bge-reranker-v2-m3). The lead maintainer asked for Qwen3-Reranker as a choice. It is Apache-2.0. Jina's rerankers stay out: v2 and later are non-commercial, and v1-tiny-en is English-only and weaker than mmarco (ADR-051).
 
 ### Decisions
 

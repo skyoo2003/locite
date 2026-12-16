@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Reranking (ADR-040): scores each (query, chunk) pair of the fused top candidates on candle
 //! CPU, then sorts by that score. An XLM-RoBERTa sequence classifier gives one logit per pair.
-//! Qwen3-Reranker (ADR-079) is a decoder asked whether the passage answers the query; its score
+//! Qwen3-Reranker (ADR-080) is a decoder asked whether the passage answers the query; its score
 //! is the log-odds of "yes" against "no", so 0 means as sure as not, like a classifier's logit.
 //! Calls block; run them in `spawn_blocking` or a worker.
 
