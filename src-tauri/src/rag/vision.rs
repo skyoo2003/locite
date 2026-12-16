@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Reads a page image with a vision-language model through llama.cpp's `mtmd` (ADR-081), in
+//! Reads a page image with a vision-language model through llama.cpp's `mtmd` (ADR-082), in
 //! place of Apple Vision OCR when the user picks one. Calls block; the index queue runs them on
 //! its workers.
 

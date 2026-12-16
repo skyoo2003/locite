@@ -3383,11 +3383,11 @@ KeywordOnly differs because each model's tokenizer cuts the chunks (1005 and 105
 - Settings › Models lists EmbeddingGemma 2 in the search group. Picking it rebuilds the vector table at 768 and re-embeds every document (ADR-077).
 - Image search with its vision tower is a later change, with the parsing models.
 
-## ADR-081. A vision model can read pages in place of Apple Vision
+## ADR-082. A vision model can read pages in place of Apple Vision
 
 - Date: 2026-12-17
 - Status: Accepted
-- Amends: ADR-078 (roles), ADR-053 (page layout from OCR lines)
+- Amends: ADR-079 (roles), ADR-053 (page layout from OCR lines)
 
 ### Context
 

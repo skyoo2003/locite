@@ -33,7 +33,7 @@ pub enum ModelKind {
     Embedding,
     Reranker,
     Llm,
-    /// Reads page images in place of the system OCR (ADR-081).
+    /// Reads page images in place of the system OCR (ADR-082).
     Vision,
 }
 

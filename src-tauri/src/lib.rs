@@ -328,7 +328,7 @@ fn start_indexing<R: Runtime>(
         .try_state::<rag::models::ModelManager>()
         .and_then(|m| active_vision(&m, &db))
         .unwrap_or(VISION_SYSTEM);
-    // Another page reader means every PDF and image is read again (ADR-081).
+    // Another page reader means every PDF and image is read again (ADR-082).
     if let Err(e) = db.sync_page_reader(reader) {
         tracing::warn!(error = %e, "page reader check failed; indexing is off");
         return;

@@ -39,7 +39,7 @@ pub trait OcrEngine: Send + Sync {
         langs: &[OcrLang],
     ) -> Result<Vec<OcrLine>, OcrError>;
 
-    /// The page's text in reading order. An engine that reads whole pages (ADR-081) writes it
+    /// The page's text in reading order. An engine that reads whole pages (ADR-082) writes it
     /// itself; one that finds lines leaves it to `layout::arrange`.
     fn read_page(
         &self,

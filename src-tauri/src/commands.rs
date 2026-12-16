@@ -1679,7 +1679,7 @@ fn reload_reranker<R: Runtime>(app: &AppHandle<R>) {
 /// relaunch reindexes every document (`Db::sync_embedding_model`). A reranker takes effect from
 /// the next search, and `None` turns reranking off. An answer model loads on the next question.
 /// A vision model relaunches too, and the relaunch reads every PDF and image again with it
-/// (ADR-081); `None` goes back to the system OCR.
+/// (ADR-082); `None` goes back to the system OCR.
 #[tauri::command]
 pub async fn set_model<R: Runtime>(
     app: AppHandle<R>,
