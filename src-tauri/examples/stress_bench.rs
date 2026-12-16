@@ -151,7 +151,10 @@ fn start(db: &Arc<Db>, (embedder, counter): &Models) -> R<IndexQueue> {
     Ok(IndexQueue::start(
         Services {
             db: db.clone(),
-            registry: ParserRegistry::full(&traps::library()),
+            registry: ParserRegistry::full(
+                &traps::library(),
+                std::sync::Arc::from(locite_lib::ingest::ocr::default_engine()),
+            ),
             chunker: ChunkerConfig::default(),
             counter: counter.clone(),
             embedder: embedder.clone(),

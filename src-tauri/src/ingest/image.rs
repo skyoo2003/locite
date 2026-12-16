@@ -8,7 +8,6 @@ use std::sync::Arc;
 use image::{ImageFormat, ImageReader, Limits};
 
 use super::error::ParseError;
-use super::layout;
 use super::ocr::{OcrEngine, OcrLang};
 use super::parser::{
     read_capped, DocKind, DocMeta, Locator, PageInfo, PageOcr, ParsedDocument, Parser, TextUnit,
@@ -72,7 +71,7 @@ impl Parser for ImageParser {
 
     fn ocr_page(&self, path: &ScopedPath, _page: u32) -> Result<PageOcr, ParseError> {
         let (image, _) = self.decode(path)?;
-        let a = layout::arrange(self.ocr.recognize(&image, &self.langs)?);
+        let a = self.ocr.read_page(&image, &self.langs)?;
         Ok(PageOcr {
             unit: (!a.text.is_empty()).then_some(TextUnit {
                 locator: Locator::Image,

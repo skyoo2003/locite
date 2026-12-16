@@ -38,6 +38,16 @@ pub trait OcrEngine: Send + Sync {
         image: &image::RgbaImage,
         langs: &[OcrLang],
     ) -> Result<Vec<OcrLine>, OcrError>;
+
+    /// The page's text in reading order. An engine that reads whole pages (ADR-081) writes it
+    /// itself; one that finds lines leaves it to `layout::arrange`.
+    fn read_page(
+        &self,
+        image: &image::RgbaImage,
+        langs: &[OcrLang],
+    ) -> Result<super::layout::Arranged, OcrError> {
+        Ok(super::layout::arrange(self.recognize(image, langs)?))
+    }
 }
 
 /// Recognizes nothing. For platforms without an engine, and for tests.

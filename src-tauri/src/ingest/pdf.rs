@@ -126,7 +126,7 @@ impl Parser for PdfParser {
         let page = doc.pages().get(index)?;
         let (w, h) = (page.width().value, page.height().value);
         let (text, _) = text_layer(&page)?;
-        let a = layout::arrange(self.ocr.recognize(&render(&page, w, h)?, &self.langs)?);
+        let a = self.ocr.read_page(&render(&page, w, h)?, &self.langs)?;
         let better = non_ws(&a.text) > non_ws(&text);
         Ok(PageOcr {
             has_tables: has_grid(&page, w, h) || (better && a.has_table),
@@ -783,6 +783,19 @@ pub(crate) mod tests {
     /// "Hello <APP_NAME> 2026" in 48 pt Helvetica, rendered by PDFium.
     pub(crate) fn hello_text() -> String {
         format!("Hello {} 2026", crate::brand::APP_NAME)
+    }
+
+    /// One A4 page of `(x, y, text, size)` items, rendered as OCR renders it.
+    pub(crate) fn page_image(items: &[(f32, f32, &str, f32)]) -> image::RgbaImage {
+        let bytes = build(&[&|d, p| {
+            for (x, y, s, size) in items {
+                text(d, p, *x, *y, s, *size);
+            }
+        }]);
+        let pdfium = parser(Arc::new(NoopOcr)).pdfium;
+        let doc = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
+        let page = doc.pages().get(0).unwrap();
+        render(&page, page.width().value, page.height().value).unwrap()
     }
 
     pub(crate) fn hello_image() -> image::RgbaImage {

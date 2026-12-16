@@ -126,13 +126,11 @@ impl ParserRegistry {
         }
     }
 
-    /// Every parser the app ships: text, Markdown, DOCX, PNG and JPEG through the system OCR,
-    /// and PDF when PDFium binds from `pdfium`. Without PDFium, PDFs are not admitted at all.
-    pub fn full(pdfium: &std::path::Path) -> Self {
+    /// Every parser the app ships: text, Markdown, DOCX, PNG and JPEG through `ocr`, and PDF
+    /// when PDFium binds from `pdfium`. Without PDFium, PDFs are not admitted at all.
+    pub fn full(pdfium: &std::path::Path, ocr: std::sync::Arc<dyn super::ocr::OcrEngine>) -> Self {
         use super::image::{ImageParser, JPEG_MAGIC, PNG_MAGIC};
         use super::pdf::{PdfParser, PDF_MAGIC};
-        let ocr: std::sync::Arc<dyn super::ocr::OcrEngine> =
-            std::sync::Arc::from(super::ocr::default_engine());
         let registry = Self::new()
             .with_parser(Some(PNG_MAGIC), ImageParser::png(ocr.clone()))
             .with_parser(Some(JPEG_MAGIC), ImageParser::jpeg(ocr.clone()));
@@ -668,7 +666,7 @@ pub(crate) mod tests {
     fn indexed_extensions_are_the_full_registrys() {
         let pdfium =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/pdfium/lib/libpdfium.dylib");
-        let full = ParserRegistry::full(&pdfium);
+        let full = ParserRegistry::full(&pdfium, std::sync::Arc::new(super::super::ocr::NoopOcr));
         for ext in INDEXED_EXTENSIONS {
             assert!(full.supports(ext), "{ext} has no parser");
         }

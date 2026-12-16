@@ -91,7 +91,10 @@ fn no_document_text_name_or_path_reaches_logs_crash_reports_or_diagnostics() {
         IndexQueue::start(
             Services {
                 db: db.clone(),
-                registry: ParserRegistry::full(&pdfium),
+                registry: ParserRegistry::full(
+                    &pdfium,
+                    std::sync::Arc::from(locite_lib::ingest::ocr::default_engine()),
+                ),
                 chunker: ChunkerConfig::default(),
                 counter: Arc::new(Chars),
                 embedder: Arc::new(FakeEmbedder),

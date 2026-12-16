@@ -3382,3 +3382,50 @@ KeywordOnly differs because each model's tokenizer cuts the chunks (1005 and 105
 
 - Settings › Models lists EmbeddingGemma 2 in the search group. Picking it rebuilds the vector table at 768 and re-embeds every document (ADR-077).
 - Image search with its vision tower is a later change, with the parsing models.
+
+## ADR-081. A vision model can read pages in place of Apple Vision
+
+- Date: 2026-12-17
+- Status: Accepted
+- Amends: ADR-078 (roles), ADR-053 (page layout from OCR lines)
+
+### Context
+
+The lead maintainer asked for image and PDF parsing models among the roles, such as Qwen3-VL. Asked what such a model should do, the maintainer chose to replace OCR, not to add figure descriptions beside it. Apple Vision reads lines with positions, so a citation lights up the line it came from, and `layout.rs` rebuilds columns and tables from those positions. A vision-language model reads tables, mixed layouts, and small print in its own reading order, but gives no reliable line positions, can write text that is not on the page, and takes seconds per page.
+
+### Decisions
+
+1. **A fourth role, `vision`, read by `rag/vision.rs`.** `VisionReader` runs a catalog vision model (a language model GGUF and its `mmproj` projector) through llama.cpp's multimodal library (`mtmd`) on Metal. It implements `OcrEngine`, so the PDF and image parsers and the OCR queue are unchanged. It loads on first use, idles out after `MODEL_IDLE`, checks both files against their pins before llama.cpp opens them, and reads one page at a time.
+2. **`OcrEngine::read_page` returns the page's arranged text.** Its default runs `layout::arrange` on `recognize`, as before. `VisionReader` writes the text itself: greedy decoding, at most 3072 tokens per page, a prompt that asks for an exact transcription in reading order with Markdown only for tables, and no fence around the reply. Each line gets a span over the whole page, so a citation opens the page and highlights all of it.
+3. **The user has to pick one.** Unlike the other roles, a vision model is never used because it is installed: `active_vision` returns the saved choice only while it is installed, and otherwise the system OCR. Settings › Models shows "Apple Vision (built in)" as the group's first row. A change relaunches the app, as an embedding change does. On startup `Db::sync_page_reader` compares the reader with the stored one and, when it differs, clears the sha256 of every PDF and image, so each is read again.
+4. **1024 image tokens per page.** On an A4 page rendered for OCR, 2048 tokens took 10.6 s with Qwen3-VL-2B and 1024 took 5.0 s, and 1024 still read 8 pt print.
+5. **All of llama.cpp's logging is off** from before the backend starts (`send_logs_to_tracing` with logs disabled), since `mtmd` and Metal log to stderr on their own, and the projector's log names its file. `void_logs` covered only llama's own log.
+6. **Two models join the catalog,** Apache-2.0 and redistributable. They stay out of the offline kit, which holds embedding models only.
+
+| Id | Files | Size | Source |
+| --- | --- | --- | --- |
+| `Qwen3-VL-2B-Instruct` | Q4_K_M GGUF, Q8_0 mmproj | 1.55 GB | `Qwen/Qwen3-VL-2B-Instruct-GGUF` @ 52d6c8f |
+| `Qwen3-VL-4B-Instruct` | Q4_K_M GGUF, Q8_0 mmproj | 2.95 GB | `Qwen/Qwen3-VL-4B-Instruct-GGUF` @ 1cd86af |
+
+Gemma 4's projectors (`gemma-4-E2B-it-mmproj.gguf`) sit in the same repositories as its answer models. Offering them would download the language model twice or need entries that share files, so they wait.
+
+### Dependency
+
+`llama-cpp-2` gains its `mtmd` feature, which builds llama.cpp's `tools/mtmd` from the same vendored source (MIT). It makes no network requests.
+
+### Verification
+
+`cargo test --release rag::vision -- --include-ignored` reads two rendered images with each installed vision model, on an Apple M4. Both read a one-line image exactly and an A4 page with a title, two sentences, a borderless 3 by 3 grid, and an 8 pt line, with every checked phrase present.
+
+| Model | One line (cold, with load) | A4 page |
+| --- | --- | --- |
+| Qwen3-VL-2B-Instruct | 3.1 s | 5.0 s |
+| Qwen3-VL-4B-Instruct | 5.3 s | 8.9 s |
+
+The 2B model kept the grid's columns on one line per row; the 4B model wrote one cell per line. Apple Vision was not timed against them, and no scanned document, Korean page, handwriting, or ruled table was tried. Retrieval and answer evals were not run.
+
+### Consequences
+
+- With a vision model, a scanned library takes seconds per page to index, and a citation from a read page lights up the whole page.
+- A vision model can write text that is not on the page. That text is indexed, and an answer can cite it; absolute rule 7 checks that answers follow their sources, not that a source is what the page says. Apple Vision stays the default.
+- The vision model and the answer model can both sit on the GPU, about 1.6 GB and 2.5 GB with the smallest of each.

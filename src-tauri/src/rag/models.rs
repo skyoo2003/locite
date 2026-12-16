@@ -33,6 +33,8 @@ pub enum ModelKind {
     Embedding,
     Reranker,
     Llm,
+    /// Reads page images in place of the system OCR (ADR-081).
+    Vision,
 }
 
 #[derive(Debug, Deserialize)]
@@ -672,6 +674,17 @@ mod tests {
             ids(ModelKind::Llm).next(),
             Some(super::super::synthesizer::DEFAULT_LLM)
         );
+        // A vision model is a language model GGUF and its `mmproj` projector (`VisionReader`).
+        for m in CATALOG.iter().filter(|m| m.kind == ModelKind::Vision) {
+            let names: Vec<_> = m.files.iter().map(|f| f.name.as_str()).collect();
+            assert!(
+                names.len() == 2
+                    && names.iter().all(|n| n.ends_with(".gguf"))
+                    && names.iter().filter(|n| n.starts_with("mmproj")).count() == 1,
+                "{}",
+                m.id
+            );
+        }
     }
 
     #[test]

@@ -143,7 +143,7 @@ function PiiWarningRow() {
 }
 
 /** Settings › Models shows one group per role, in the order search uses them (ADR-079). */
-const KINDS: ModelKind[] = ["embedding", "reranker", "llm"];
+const KINDS: ModelKind[] = ["embedding", "reranker", "llm", "vision"];
 
 export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 	const [models, setModels] = useState<ModelInfo[]>([]);
@@ -152,7 +152,11 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 	);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const [choosing, setChoosing] = useState<string | null>(null);
+	// A pick that relaunches the app waits for a confirmation; `id: null` is the system OCR.
+	const [choosing, setChoosing] = useState<{
+		kind: ModelKind;
+		id: string | null;
+	} | null>(null);
 
 	const refresh = useCallback(() => {
 		invoke<ModelInfo[]>("list_models").then(setModels, () =>
@@ -201,9 +205,9 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 		}
 	};
 
-	// An embedding model relaunches the app on success, so only a failure comes back. An answer
-	// model takes effect from the next question.
-	const use = async (kind: ModelKind, id: string) => {
+	// An embedding or vision model relaunches the app on success, so only a failure comes back.
+	// An answer model takes effect from the next question.
+	const use = async (kind: ModelKind, id: string | null) => {
 		setChoosing(null);
 		setError(null);
 		try {
@@ -282,6 +286,29 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 					title={t(`models.group.${kind}`)}
 					description={t(`models.groupNote.${kind}`)}
 				>
+					{kind === "vision" && (
+						<SettingsRow
+							label={
+								<>
+									<strong>{t("models.systemOcr")}</strong>
+									<div className="form-row-note">
+										{t("models.systemOcrNote")}
+									</div>
+								</>
+							}
+						>
+							{models.some((m) => m.kind === "vision" && m.active) ? (
+								<Button
+									size="small"
+									onClick={() => setChoosing({ kind: "vision", id: null })}
+								>
+									{t("models.use")}
+								</Button>
+							) : (
+								<Badge tone="success">{t("models.activeBadge")}</Badge>
+							)}
+						</SettingsRow>
+					)}
 					{models
 						.filter((m) => m.kind === kind)
 						.map((m) => {
@@ -327,8 +354,8 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 											<Button
 												size="small"
 												onClick={() =>
-													m.kind === "embedding"
-														? setChoosing(m.id)
+													m.kind === "embedding" || m.kind === "vision"
+														? setChoosing({ kind: m.kind, id: m.id })
 														: void use(m.kind, m.id)
 												}
 											>
@@ -384,12 +411,22 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 			<Alert
 				open={choosing !== null}
 				onOpenChange={(open) => !open && setChoosing(null)}
-				title={t("models.useTitle", { id: choosing ?? "" })}
-				message={t("models.useBody", { app: APP_NAME })}
+				title={
+					choosing?.kind === "vision"
+						? t("models.useVisionTitle", {
+								id: choosing.id ?? t("models.systemOcr"),
+							})
+						: t("models.useTitle", { id: choosing?.id ?? "" })
+				}
+				message={
+					choosing?.kind === "vision"
+						? t("models.useVisionBody", { app: APP_NAME })
+						: t("models.useBody", { app: APP_NAME })
+				}
 				confirmLabel={t("models.useConfirm")}
 				cancelLabel={t("action.cancel")}
 				tone="default"
-				onConfirm={() => choosing && void use("embedding", choosing)}
+				onConfirm={() => choosing && void use(choosing.kind, choosing.id)}
 			/>
 		</>
 	);

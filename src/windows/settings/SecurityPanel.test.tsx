@@ -66,3 +66,46 @@ it("models are grouped by role, and Use This Model picks an answer model without
 		within(answers).getByRole("button", { name: "Use This Model" }),
 	).toBeTruthy();
 });
+
+it("a vision model reads pages only after the user confirms the relaunch, and Apple Vision is the default", async () => {
+	const f = baseFixture();
+	f.models = [
+		...f.models,
+		{
+			...llm(true),
+			id: "Qwen3-VL-2B-Instruct",
+			kind: "vision",
+			license: "Apache-2.0",
+		},
+	];
+	installMockIpc("settings", f);
+	const invoke: MockInstance = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const user = userEvent.setup();
+	render(<ModelsPanel airGap={{ on: true, set: () => {}, error: null }} />);
+	const pages = await screen.findByRole("region", {
+		name: "Page Reading Models",
+	});
+	// Installed is not picked: the system OCR stays in use.
+	await within(pages).findByText("Qwen3-VL-2B-Instruct");
+	expect(within(pages).getAllByText("In Use")).toHaveLength(1);
+	expect(within(pages).getByText("Apple Vision (built in)")).toBeTruthy();
+	await user.click(
+		within(pages).getByRole("button", { name: "Use This Model" }),
+	);
+	const dialog = await screen.findByRole("alertdialog");
+	expect(
+		within(dialog).getByText("Read pages with Qwen3-VL-2B-Instruct?"),
+	).toBeTruthy();
+	expect(invoke.mock.calls.filter(([c]) => c === "set_model")).toHaveLength(0);
+	await user.click(
+		within(dialog).getByRole("button", { name: "Restart and Use" }),
+	);
+	const sets = invoke.mock.calls.filter(([c]) => c === "set_model");
+	expect(sets.map(([, a]) => a)).toEqual([
+		{ kind: "vision", id: "Qwen3-VL-2B-Instruct" },
+	]);
+});
