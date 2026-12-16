@@ -51,7 +51,7 @@ it("models are grouped by role, and Use This Model picks an answer model without
 	expect(screen.getByRole("region", { name: "Search Models" })).toBeTruthy();
 	expect(screen.getByRole("region", { name: "Ranking Models" })).toBeTruthy();
 	await user.click(
-		within(answers).getByRole("button", { name: "Use This Model" }),
+		await within(answers).findByRole("button", { name: "Use This Model" }),
 	);
 	const sets = invoke.mock.calls.filter(([c]) => c === "set_model");
 	expect(sets.map(([, a]) => a)).toEqual([
