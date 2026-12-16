@@ -3407,7 +3407,7 @@ The lead maintainer asked for image and PDF parsing models among the roles, such
 | `Qwen3-VL-2B-Instruct` | Q4_K_M GGUF, Q8_0 mmproj | 1.55 GB | `Qwen/Qwen3-VL-2B-Instruct-GGUF` @ 52d6c8f |
 | `Qwen3-VL-4B-Instruct` | Q4_K_M GGUF, Q8_0 mmproj | 2.95 GB | `Qwen/Qwen3-VL-4B-Instruct-GGUF` @ 1cd86af |
 
-Gemma 4's projectors (`gemma-4-E2B-it-mmproj.gguf`) sit in the same repositories as its answer models. Offering them would download the language model twice or need entries that share files, so they wait.
+Gemma 4's projectors (`gemma-4-E2B-it-mmproj.gguf`) sit in the same repositories as its answer models. Offering them would download the language model twice or need entries that share files, so they wait. ADR-082 adds them.
 
 ### Dependency
 
@@ -3429,3 +3429,43 @@ The 2B model kept the grid's columns on one line per row; the 4B model wrote one
 - With a vision model, a scanned library takes seconds per page to index, and a citation from a read page lights up the whole page.
 - A vision model can write text that is not on the page. That text is indexed, and an answer can cite it; absolute rule 7 checks that answers follow their sources, not that a source is what the page says. Apple Vision stays the default.
 - The vision model and the answer model can both sit on the GPU, about 1.6 GB and 2.5 GB with the smallest of each.
+
+## ADR-082. Gemma 4 vision models share their language model file
+
+- Date: 2026-12-17
+- Status: Accepted
+- Amends: ADR-017 (where model files live), ADR-081 (vision models)
+
+### Context
+
+ADR-081 held back Gemma 4's projectors because each sits in the repository of a Gemma 4 answer model, next to the language model GGUF that vision would also load. Each catalog model kept its files in `models/{id}/`, so a vision entry listing that GGUF would download and store 3.3 or 5.2 GB a second time.
+
+### Decisions
+
+1. **A file lives under the first catalog model that lists its sha256.** `models::relative_path` resolves every file to `{home id}/{name}`, and `ModelManager` downloads, imports, and checks files there, as `VisionReader` reads them. A file two models list is fetched, verified, and stored once, and either model counts it as installed. Model folders already on disk keep their paths, since each file's first listing is the model it was installed for. The catalog test requires every listing of a sha256 to agree on name, size, and URL.
+2. **Two downloads that share a file do not run at once.** A second one returns `Busy`, since both would write the same `.part`.
+3. **Two vision entries join the catalog,** Apache-2.0 and redistributable, both too big for the offline kit (ADR-080). Each lists its answer model's GGUF and the projector from the same revision.
+
+| Id | Files | New bytes with the answer model installed | Source |
+| --- | --- | --- | --- |
+| `gemma-4-E2B-it-vision` | `gemma-4-E2B_q4_0-it.gguf`, `gemma-4-E2B-it-mmproj.gguf` | 987 MB | `google/gemma-4-E2B-it-qat-q4_0-gguf` @ 675cff4 |
+| `gemma-4-E4B-it-vision` | `gemma-4-E4B_q4_0-it.gguf`, `gemma-4-E4B-it-mmproj.gguf` | 992 MB | `google/gemma-4-E4B-it-qat-q4_0-gguf` @ 4b4a2c1 |
+
+4. **Gemma 4's prompt is written by hand here too.** llama.cpp 0.1.161 refuses Gemma 4's template (ADR-078), so `VisionReader` uses `synthesizer::gemma4_prompt`, which now leaves out the system turn when the system text is empty.
+5. **Settings shows what is left to fetch.** A model that is not installed shows the size of its missing files, so a Gemma 4 vision model shows about 1 GB once its answer model is downloaded.
+
+### Verification
+
+`cargo test --release rag::vision -- --include-ignored` on an Apple M4, with the same images as ADR-081. Both models read the one-line image exactly and every checked phrase of the A4 page, the 8 pt line included.
+
+| Model | One line (cold, with load) | A4 page |
+| --- | --- | --- |
+| gemma-4-E2B-it-vision | 4.2 s | 7.4 s |
+| gemma-4-E4B-it-vision | 9.4 s | 11.6 s |
+
+E2B kept the grid's columns on one line per row. E4B wrote the borderless grid as a Markdown table. No scanned document, Korean page, handwriting, or ruled table was tried, and retrieval and answer evals were not run.
+
+### Consequences
+
+- When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
+- Gemma 4 is slower per page than Qwen3-VL of a similar size.

@@ -11,7 +11,7 @@ use llama_cpp_2::mtmd::{MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputTex
 use super::embedder::{IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::models::{CatalogFile, CatalogModel, ModelKind};
-use super::synthesizer::{backend, llm_err, verify_pin};
+use super::synthesizer::{backend, gemma4_prompt, llm_err, verify_pin};
 use crate::ingest::error::OcrError;
 use crate::ingest::layout::Arranged;
 use crate::ingest::ocr::{OcrEngine, OcrLang, OcrLine};
@@ -52,13 +52,13 @@ impl VisionReader {
         let [a, b] = entry.files.as_slice() else {
             return Err(RagError::UnknownModel);
         };
-        let (projector, language) = if a.name.starts_with("mmproj") {
+        let (projector, language) = if a.name.contains("mmproj") {
             (a, b)
         } else {
             (b, a)
         };
         let path = |f: &CatalogFile| {
-            ScopedPath::new(models_dir, &Path::new(&entry.id).join(&f.name))
+            ScopedPath::new(models_dir, &super::models::file_path(f))
                 .map(|p| p.as_path().to_owned())
         };
         Ok(Self {
@@ -109,12 +109,16 @@ impl VisionReader {
             .map_err(llm_err)?;
         let template = model.chat_template(None).map_err(llm_err)?;
         let marker = llama_cpp_2::mtmd::mtmd_default_marker();
-        let chat = [
-            LlamaChatMessage::new("user".into(), format!("{marker}{PROMPT}")).map_err(llm_err)?,
-        ];
-        let prompt = model
-            .apply_chat_template(&template, &chat, true)
-            .map_err(llm_err)?;
+        let user = format!("{marker}{PROMPT}");
+        let prompt = match gemma4_prompt(&template, "", &user) {
+            Some(p) => p,
+            None => {
+                let chat = [LlamaChatMessage::new("user".into(), user).map_err(llm_err)?];
+                model
+                    .apply_chat_template(&template, &chat, true)
+                    .map_err(llm_err)?
+            }
+        };
         let chunks = mtmd
             .tokenize(
                 MtmdInputText {
@@ -249,7 +253,12 @@ mod tests {
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../models"));
         let image = crate::ingest::pdf::tests::hello_image();
         for id in super::super::models::ids(ModelKind::Vision) {
-            if !dir.join(id).is_dir() {
+            let entry = super::super::models::find(id).unwrap();
+            if !entry
+                .files
+                .iter()
+                .all(|f| dir.join(super::super::models::file_path(f)).is_file())
+            {
                 continue;
             }
             let r = VisionReader::new(&dir, id).unwrap();

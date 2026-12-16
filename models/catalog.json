@@ -277,6 +277,46 @@
           "sha256": "30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d"
         }
       ]
+    },
+    {
+      "id": "gemma-4-E2B-it-vision",
+      "kind": "vision",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "gemma-4-E2B_q4_0-it.gguf",
+          "url": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+          "size": 3349516256,
+          "sha256": "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634"
+        },
+        {
+          "name": "gemma-4-E2B-it-mmproj.gguf",
+          "url": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B-it-mmproj.gguf",
+          "size": 986833664,
+          "sha256": "021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14"
+        }
+      ]
+    },
+    {
+      "id": "gemma-4-E4B-it-vision",
+      "kind": "vision",
+      "license": "Apache-2.0",
+      "redistributable": true,
+      "files": [
+        {
+          "name": "gemma-4-E4B_q4_0-it.gguf",
+          "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
+          "size": 5154941280,
+          "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee"
+        },
+        {
+          "name": "gemma-4-E4B-it-mmproj.gguf",
+          "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B-it-mmproj.gguf",
+          "size": 991552256,
+          "sha256": "7498a37cb619e55f2fcf87eb931f56e99389ed6d432e4c5c66110694c0d65578"
+        }
+      ]
     }
   ]
 }

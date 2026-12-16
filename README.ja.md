@@ -31,7 +31,7 @@ Locite は Apple Silicon の Mac で動きます([SUPPORT.md](SUPPORT.md))。初
 
 ## 機能
 
-- **検索**: テキスト、Markdown、DOCX、PDF、画像ファイルを探せます。スキャンした文書も macOS Vision か、選んだ Qwen3-VL モデルで文字を認識して探します。意味とキーワードを組み合わせ、キーワードは英語、韓国語、日本語、中国語それぞれに合わせて区切ります。
+- **検索**: テキスト、Markdown、DOCX、PDF、画像ファイルを探せます。スキャンした文書も macOS Vision か、選んだ Qwen3-VL か Gemma 4 のモデルで文字を認識して探します。意味とキーワードを組み合わせ、キーワードは英語、韓国語、日本語、中国語それぞれに合わせて区切ります。
 - **クイック検索**: どのアプリからでも `Cmd+Shift+Space` で開けます。ファイルを開く、Finder で表示する、引用をコピーする、までキーボードだけで済みます。
 - **質問**: クイック検索で Tab を押すと、ローカルモデルが文書と、文書が指す条文、別表、ファイルをもとに答え、一文ごとに引用を付けます。文書に答えがなければ、そう伝えます。メインウィンドウの「Ask」（質問）タブでも答え、続けて質問できます。
 - **比較と変更の追跡**: 1 つの質問について 2〜5 件の文書が何と言っているかを並べて見られ、食い違いそうな箇所に印が付きます。ある日付や印を付けた時点以降に追加、変更、名前変更、削除された文書も確認できます。
@@ -39,7 +39,7 @@ Locite は Apple Silicon の Mac で動きます([SUPPORT.md](SUPPORT.md))。初
 - **安全なコピーと共有**: 引用をコピーしたり Markdown に書き出したりする前に、メールアドレス、電話番号、カード番号、鍵などの個人情報を伏せます。
 - **入力しながら絞り込み**: `ext:pdf`、`type:image`、`folder:<名前>`、`after:2025-01`、`changed:7d`、`"完全一致のフレーズ"`。
 - **バックグラウンドでのインデックス化**: 検索中はインデックス化を待たせ、バッテリー駆動中や Mac が熱いときはゆっくり進めます。
-- **モデルを選ぶ**: 設定 › モデルで、検索、ランキング、回答のモデルを選べます。検索は bge-small、multilingual-e5、Qwen3-Embedding、EmbeddingGemma 2 から、ランキングは mmarco、bge-reranker-v2-m3、Qwen3-Reranker から、ページの読み取りは Apple Vision と Qwen3-VL から選べます。回答モデルは Phi-4-mini、Qwen3、Gemma 4 から選べ、どれも MIT または Apache-2.0 です。
+- **モデルを選ぶ**: 設定 › モデルで、検索、ランキング、回答のモデルを選べます。検索は bge-small、multilingual-e5、Qwen3-Embedding、EmbeddingGemma 2 から、ランキングは mmarco、bge-reranker-v2-m3、Qwen3-Reranker から、ページの読み取りは Apple Vision、Qwen3-VL、Gemma 4 から選べます。回答モデルは Phi-4-mini、Qwen3、Gemma 4 から選べ、どれも MIT または Apache-2.0 です。
 
 ## プライバシー
 

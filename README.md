@@ -31,7 +31,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 
 ## Features
 
-- **Search** your text, Markdown, DOCX, PDF, and image files, scans included (OCR with macOS Vision, or a Qwen3-VL model you pick). Meaning and keywords are combined, and keywords are split the right way for English, Korean, Japanese, and Chinese.
+- **Search** your text, Markdown, DOCX, PDF, and image files, scans included (OCR with macOS Vision, or a Qwen3-VL or Gemma 4 model you pick). Meaning and keywords are combined, and keywords are split the right way for English, Korean, Japanese, and Chinese.
 - **Quick search** from any app with `Cmd+Shift+Space`. Open the file, show it in Finder, or copy a citation without the mouse.
 - **Ask a question.** Press Tab in quick search, and a local model answers from your documents, and from the articles, annexes, and files they point to, with a citation on every sentence. When your documents don't cover it, the answer says so. The library window's Ask tab answers too, and takes follow-up questions.
 - **Compare and track changes.** See what 2 to 5 documents say about one question side by side, with possible conflicts flagged. See which documents were added, changed, renamed, or deleted since a date or a point you marked.
@@ -39,7 +39,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 - **Copy and share safely.** Emails, phone numbers, card numbers, keys, and other personal data are masked before a citation is copied or exported as Markdown.
 - **Filter as you type** with `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `changed:7d`, and `"exact phrase"`.
 - **Index in the background.** Indexing waits while you search and slows down on battery or when the Mac runs hot.
-- **Pick your models.** Choose the search, ranking, and answer model in Settings › Models. Search can use bge-small, multilingual-e5, Qwen3-Embedding, or EmbeddingGemma 2, ranking mmarco, bge-reranker-v2-m3, or Qwen3-Reranker, and page reading Apple Vision or Qwen3-VL. Answers can come from Phi-4-mini, Qwen3, or Gemma 4, all under MIT or Apache-2.0.
+- **Pick your models.** Choose the search, ranking, and answer model in Settings › Models. Search can use bge-small, multilingual-e5, Qwen3-Embedding, or EmbeddingGemma 2, ranking mmarco, bge-reranker-v2-m3, or Qwen3-Reranker, and page reading Apple Vision, Qwen3-VL, or Gemma 4. Answers can come from Phi-4-mini, Qwen3, or Gemma 4, all under MIT or Apache-2.0.
 
 ## Privacy
 
