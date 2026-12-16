@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- Settings › Models can also read pages with Gemma 4 E2B or E4B, which share their language model file with the Gemma 4 answer models, so one already downloaded leaves only about 1 GB to fetch.
+- Settings › Models can also read pages with Gemma 4 E2B or E4B, which share their language model file with the Gemma 4 answer models, so one already downloaded leaves only about 1 GB to fetch ([#263](https://github.com/skyoo2003/locite/pull/263)).
 - Settings › Models can read images and scanned PDF pages with Qwen3-VL 2B or 4B instead of Apple Vision, which reads tables and small print better but takes seconds per page and points citations at the whole page ([#257](https://github.com/skyoo2003/locite/pull/257)).
 - Settings › Models offers EmbeddingGemma 2 as a search model, which keeps its full 768-wide vectors and runs on your Mac like the others ([#256](https://github.com/skyoo2003/locite/pull/256)).
 - Settings › Models offers Qwen3-Reranker-0.6B as a third ranking model, next to mmarco and bge-reranker-v2-m3 ([#255](https://github.com/skyoo2003/locite/pull/255)).
