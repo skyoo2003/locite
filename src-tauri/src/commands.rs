@@ -29,7 +29,7 @@ use crate::rag::compare::{self, CompareResult};
 use crate::rag::conversation::{self, Sessions, Turn};
 use crate::rag::error::{ModelError, PackError, RagError};
 use crate::rag::hybrid::{self, CopyText, SearchHit, SearchMode, SearchResults, SearchService};
-use crate::rag::models::{self, ImportedFile, ModelInfo, ModelManager};
+use crate::rag::models::{self, ImportedFile, ModelInfo, ModelKind, ModelManager};
 use crate::rag::pack::{self, Pack, PackItem};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
@@ -275,7 +275,9 @@ pub async fn compare<R: Runtime>(
             ..SearchFilter::default()
         });
         let llm = match (app.try_state::<ModelManager>(), app.try_state::<Asks>()) {
-            (Some(m), Some(asks)) if m.is_installed(synthesizer::LLM_ID) => Some(asks.llm(&m)?),
+            (Some(m), Some(asks)) if crate::active_llm(&m, &db).is_some() => {
+                Some(asks.llm(&m, &db)?)
+            }
             _ => None,
         };
         // shortcut: a compare cannot be cancelled and runs beside a question; route it through
@@ -300,7 +302,8 @@ pub async fn compare<R: Runtime>(
     .map_err(|_| AppError::internal("compare task failed"))?
 }
 
-/// The answer model, created on the first question after it is installed, and the running
+/// The answer model, created on the first question that needs it and again after the user picks
+/// another, and the running
 /// question with the label of the window that asked it. One question runs at a time; a new one
 /// cancels the last.
 #[derive(Default)]
@@ -310,12 +313,14 @@ pub struct Asks {
 }
 
 impl Asks {
-    fn llm(&self, models: &ModelManager) -> Result<Arc<synthesizer::Llama>, AppError> {
+    fn llm(&self, models: &ModelManager, db: &Db) -> Result<Arc<synthesizer::Llama>, AppError> {
+        let id = crate::active_llm(models, db).ok_or_else(AppError::llm_missing)?;
         let mut llm = self.llm.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(l) = llm.as_ref() {
+        if let Some(l) = llm.as_ref().filter(|l| l.id() == id) {
             return Ok(l.clone());
         }
-        let l = synthesizer::Llama::new(models.dir())
+        // A question still running keeps the model it started with until it ends.
+        let l = synthesizer::Llama::new(models.dir(), id)
             .map(Arc::new)
             .map_err(|_| AppError::llm_missing())?;
         *llm = Some(l.clone());
@@ -449,16 +454,13 @@ pub async fn ask<R: Runtime>(
         ) else {
             return Err(AppError::internal("app is not ready"));
         };
-        if !models.is_installed(synthesizer::LLM_ID) {
-            return Err(AppError::llm_missing());
-        }
+        let llm = asks.llm(&models, &db)?;
         let history = match &turn {
             Some(t) => sessions
                 .history(&label, &t.session_id, t.turn, Instant::now())
                 .map_err(session_error)?,
             None => Vec::new(),
         };
-        let llm = asks.llm(&models)?;
         let cancel = asks.start(&label, ask_id);
         let scheduler = app.try_state::<Arc<Scheduler>>();
         if let Some(s) = &scheduler {
@@ -1648,17 +1650,20 @@ pub fn open_sponsor<R: Runtime>(
 
 #[tauri::command]
 pub fn list_models(models: State<'_, ModelManager>, db: State<'_, Arc<Db>>) -> Vec<ModelInfo> {
-    let active = crate::active_embedding(&models, &db).map(|s| s.id);
-    let reranker = crate::active_reranker(&models, &db);
+    let active = [
+        crate::active_embedding(&models, &db).map(|s| s.id),
+        crate::active_reranker(&models, &db),
+        crate::active_llm(&models, &db),
+    ];
     let mut list = models.list();
     for m in &mut list {
-        m.active = Some(m.id.as_str()) == active || Some(m.id.as_str()) == reranker;
+        m.active = active.contains(&Some(m.id.as_str()));
     }
     list
 }
 
 fn is_reranker(id: &str) -> bool {
-    crate::rag::reranker::RERANKERS.contains(&id)
+    models::find(id).is_some_and(|m| m.kind == ModelKind::Reranker)
 }
 
 /// After a reranker install; a failure leaves search in fused order, which the log notes.
@@ -1668,11 +1673,14 @@ fn reload_reranker<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Reranks search results with the installed reranker `id`, or turns reranking off with
-/// `None`. Takes effect from the next search, without a relaunch.
+/// Makes the installed model `id` the one its role uses (ADR-079). An embedding model relaunches
+/// the app, because the loaded model, the index queue, and search all hold the old one, and the
+/// relaunch reindexes every document (`Db::sync_embedding_model`). A reranker takes effect from
+/// the next search, and `None` turns reranking off. An answer model loads on the next question.
 #[tauri::command]
-pub async fn set_reranker<R: Runtime>(
+pub async fn set_model<R: Runtime>(
     app: AppHandle<R>,
+    kind: ModelKind,
     id: Option<String>,
 ) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1681,39 +1689,29 @@ pub async fn set_reranker<R: Runtime>(
         else {
             return Err(AppError::internal("app is not ready"));
         };
-        let value = match &id {
-            Some(id) if is_reranker(id) && models.is_installed(id) => id.as_str(),
-            Some(_) => return Err(model_error(ModelError::NotInCatalog)),
-            None => crate::RERANKER_OFF,
+        let value = match (&id, kind) {
+            (None, ModelKind::Reranker) => crate::RERANKER_OFF,
+            (Some(id), _) if models.is_installed(id) && models::ids(kind).any(|m| m == id) => {
+                id.as_str()
+            }
+            _ => return Err(model_error(ModelError::NotInCatalog)),
         };
-        save(&db, crate::RERANKER_SETTING, value)?;
-        crate::load_reranker(&app).map_err(|e| {
-            // RagError messages carry no paths.
-            tracing::warn!(error = %e, "reranker not loaded");
-            AppError::internal("the ranking model could not be loaded")
-        })
+        save(&db, crate::choice_setting(kind), value)?;
+        match kind {
+            ModelKind::Embedding => {
+                tracing::info!("embedding model changed; relaunching");
+                app.restart()
+            }
+            ModelKind::Reranker => crate::load_reranker(&app).map_err(|e| {
+                // RagError messages carry no paths.
+                tracing::warn!(error = %e, "reranker not loaded");
+                AppError::internal("the ranking model could not be loaded")
+            }),
+            ModelKind::Llm => Ok(()),
+        }
     })
     .await
-    .map_err(|_| AppError::internal("reranker task failed"))?
-}
-
-/// Makes the installed embedding model `id` the one search uses, then relaunches the app,
-/// because the loaded model, the index queue, and search all hold the old one. The relaunch
-/// reindexes every document with the new model (`Db::sync_embedding_model`).
-#[tauri::command]
-pub fn set_embedding_model<R: Runtime>(
-    app: AppHandle<R>,
-    id: String,
-    db: State<'_, Arc<Db>>,
-    models: State<'_, ModelManager>,
-) -> Result<(), AppError> {
-    let embedding = crate::rag::embedder::MODELS.iter().any(|s| s.id == id);
-    if !embedding || !models.is_installed(&id) {
-        return Err(model_error(ModelError::NotInCatalog));
-    }
-    save(&db, crate::EMBEDDING_CHOICE_SETTING, &id)?;
-    tracing::info!("embedding model changed; relaunching");
-    app.restart()
+    .map_err(|_| AppError::internal("model task failed"))?
 }
 
 fn model_error(e: ModelError) -> AppError {

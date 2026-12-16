@@ -22,7 +22,7 @@
 //! and of a typed search after a pause, without and with a `refine` that a keystroke stopped.
 //! `--trial` runs the example-only batched scorer and requires exact per-query agreement
 //! when a baseline is supplied. `--during-generation` adds idle and busy typed latencies.
-//! `--answer` also asks the local answer model (`models/Phi-4-mini-instruct/`) every query
+//! `--answer` also asks the local answer model (`--llm <id>`, default `models/Phi-4-mini-instruct/`) every query
 //! over Hybrid search with the first `--rerank`, as the app does, and prints how often it
 //! answers (in its own words, or by copying or listing sources), cites a relevant file, or
 //! refuses, with latency. `--seed <n>` samples the answers
@@ -137,6 +137,7 @@ struct Args {
     answer: bool,
     save_answers: Option<PathBuf>,
     seed: Option<u32>,
+    llm: String,
     neighbors: bool,
     source_tokens: usize,
     renamed: bool,
@@ -171,7 +172,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -183,6 +184,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         answer: false,
         save_answers: None,
         seed: None,
+        llm: synthesizer::DEFAULT_LLM.to_owned(),
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
         renamed: false,
@@ -230,6 +232,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--answer" => a.answer = true,
             "--save-answers" => a.save_answers = Some(value()?.into()),
             "--seed" => a.seed = Some(value()?.parse()?),
+            "--llm" => a.llm = value()?,
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
             "--renamed" => a.renamed = true,
@@ -859,7 +862,7 @@ fn typed_latency(
     db: &Db,
     queries: &[Query],
 ) -> Result<(), Box<dyn Error>> {
-    let llm = Llama::new(&Path::new(ROOT).join("models"))?;
+    let llm = Llama::new(&Path::new(ROOT).join("models"), synthesizer::DEFAULT_LLM)?;
     llm.count_tokens("warm up")?;
     for busy in [false, true] {
         let mut ms = Vec::new();
@@ -1093,7 +1096,7 @@ fn answer_eval(
     if let Some(r) = rerank {
         service.set_reranker(load_reranker(r)?);
     }
-    let llm = Llama::new(&models)?;
+    let llm = Llama::new(&models, &args.llm)?;
     let llm = match args.seed {
         Some(seed) => llm.with_seed(seed),
         None => llm,
@@ -1102,7 +1105,7 @@ fn answer_eval(
     llm.count_tokens("warm up")?;
     println!(
         "\n== Answers ({}, sources trimmed to {} tokens) ==",
-        synthesizer::LLM_ID,
+        llm.id(),
         args.source_tokens
     );
     println!("model load: {:.1} s", t.elapsed().as_secs_f64());

@@ -74,8 +74,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::list_models,
         commands::download_model,
         commands::cancel_model_download,
-        commands::set_embedding_model,
-        commands::set_reranker,
+        commands::set_model,
         commands::import_model_file,
         commands::pack_preview,
         commands::export_pack_markdown,
@@ -190,9 +189,33 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// The reranker the user picked in Settings › Models, or `off`; saved by `set_reranker`.
-pub(crate) const RERANKER_SETTING: &str = "reranker_choice";
+/// Where `set_model` saves the user's pick for each role (ADR-079).
+pub(crate) fn choice_setting(kind: rag::models::ModelKind) -> &'static str {
+    use rag::models::ModelKind;
+    match kind {
+        ModelKind::Embedding => "embedding_model_choice",
+        ModelKind::Reranker => "reranker_choice",
+        ModelKind::Llm => "llm_choice",
+    }
+}
+
+/// The saved reranker choice that turns reranking off.
 pub(crate) const RERANKER_OFF: &str = "off";
+
+/// The model of a role to load: the user's pick while it is installed, otherwise the first
+/// installed one of that kind in catalog order.
+fn active_of(
+    models: &rag::models::ModelManager,
+    db: &storage::db::Db,
+    kind: rag::models::ModelKind,
+) -> Option<&'static str> {
+    let chosen = db.setting(choice_setting(kind)).ok().flatten();
+    let mut installed = rag::models::ids(kind).filter(|id| models.is_installed(id));
+    installed
+        .clone()
+        .find(|id| Some(*id) == chosen.as_deref())
+        .or_else(|| installed.next())
+}
 
 /// The installed reranker search uses: the chosen one, else the first installed, unless the
 /// user turned reranking off.
@@ -200,19 +223,24 @@ pub(crate) fn active_reranker(
     models: &rag::models::ModelManager,
     db: &storage::db::Db,
 ) -> Option<&'static str> {
-    let chosen = db.setting(RERANKER_SETTING).ok().flatten();
-    if chosen.as_deref() == Some(RERANKER_OFF) {
+    use rag::models::ModelKind;
+    let off = db
+        .setting(choice_setting(ModelKind::Reranker))
+        .ok()
+        .flatten();
+    if off.as_deref() == Some(RERANKER_OFF) {
         return None;
     }
-    let installed = || {
-        rag::reranker::RERANKERS
-            .iter()
-            .copied()
-            .filter(|id| models.is_installed(id))
-    };
-    installed()
-        .find(|id| Some(*id) == chosen.as_deref())
-        .or_else(|| installed().next())
+    active_of(models, db, ModelKind::Reranker)
+}
+
+/// The answer model questions and Compare use: any catalog `llm` entry loads (ADR-079).
+pub(crate) fn active_llm(
+    models: &rag::models::ModelManager,
+    db: &storage::db::Db,
+) -> Option<&'static str> {
+    use rag::models::ModelKind;
+    active_of(models, db, ModelKind::Llm)
 }
 
 /// Puts the active reranker, or none, into search. Blocks while the model loads; does nothing
@@ -238,24 +266,14 @@ pub(crate) fn load_reranker<R: Runtime>(app: &AppHandle<R>) -> Result<(), rag::e
     Ok(())
 }
 
-/// The model the user picked in Settings › Models, saved by `set_embedding_model`.
-pub(crate) const EMBEDDING_CHOICE_SETTING: &str = "embedding_model_choice";
-
 /// The embedding model to load: the user's pick while it is installed, otherwise the first
 /// installed model in ADR-013 order.
 pub(crate) fn active_embedding(
     models: &rag::models::ModelManager,
     db: &storage::db::Db,
 ) -> Option<&'static rag::embedder::ModelSpec> {
-    let chosen = db.setting(EMBEDDING_CHOICE_SETTING).ok().flatten();
-    let installed = || {
-        rag::embedder::MODELS
-            .iter()
-            .filter(|s| models.is_installed(s.id))
-    };
-    installed()
-        .find(|s| Some(s.id) == chosen.as_deref())
-        .or_else(|| installed().next())
+    let id = active_of(models, db, rag::models::ModelKind::Embedding)?;
+    rag::embedder::MODELS.iter().find(|s| s.id == id)
 }
 
 /// Starts the index queue and the folder watcher, which rescans every present folder.
@@ -516,8 +534,7 @@ mod tests {
             "list_models",
             "download_model",
             "cancel_model_download",
-            "set_embedding_model",
-            "set_reranker",
+            "set_model",
             "import_model_file",
             "check_for_update",
             "install_update",
@@ -608,8 +625,7 @@ mod tests {
             "list_models",
             "download_model",
             "cancel_model_download",
-            "set_embedding_model",
-            "set_reranker",
+            "set_model",
             "import_model_file",
             "check_for_update",
             "install_update",
@@ -651,8 +667,7 @@ mod tests {
             "expand_context",
             "check_for_update",
             "install_update",
-            "set_embedding_model",
-            "set_reranker",
+            "set_model",
             "open_sponsor",
             "open_settings",
             "get_air_gap",
@@ -801,7 +816,8 @@ mod tests {
         assert_eq!(active(), Some(second));
         install(first);
         assert_eq!(active(), Some(first), "no pick: ADR-013 order");
-        db.set_setting(EMBEDDING_CHOICE_SETTING, second).unwrap();
+        db.set_setting(choice_setting(rag::models::ModelKind::Embedding), second)
+            .unwrap();
         assert_eq!(active(), Some(second));
         std::fs::remove_dir_all(models_dir.path().join(second)).unwrap();
         assert_eq!(active(), Some(first), "a removed pick falls back");
@@ -829,10 +845,47 @@ mod tests {
         assert_eq!(active(), Some(second));
         install(first);
         assert_eq!(active(), Some(first), "no pick: ADR-040 order");
-        db.set_setting(RERANKER_SETTING, second).unwrap();
+        db.set_setting(choice_setting(rag::models::ModelKind::Reranker), second)
+            .unwrap();
         assert_eq!(active(), Some(second));
-        db.set_setting(RERANKER_SETTING, RERANKER_OFF).unwrap();
+        db.set_setting(
+            choice_setting(rag::models::ModelKind::Reranker),
+            RERANKER_OFF,
+        )
+        .unwrap();
         assert_eq!(active(), None);
+    }
+
+    #[test]
+    fn the_picked_answer_model_answers_while_it_is_installed() {
+        let (_dir, db) = storage::db::tests::temp_db();
+        let models_dir = tempfile::tempdir().unwrap();
+        let models = rag::models::ModelManager::new(models_dir.path().into());
+        let active = || active_llm(&models, &db);
+        assert_eq!(active(), None);
+        let install = |id: &str| {
+            for f in &rag::models::find(id).unwrap().files {
+                let path = models_dir.path().join(id).join(&f.name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::File::create(path)
+                    .unwrap()
+                    .set_len(f.size)
+                    .unwrap();
+            }
+        };
+        let llms: Vec<_> = rag::models::ids(rag::models::ModelKind::Llm).collect();
+        let [first, second, ..] = llms[..] else {
+            panic!("the catalog offers one answer model");
+        };
+        install(second);
+        assert_eq!(active(), Some(second));
+        install(first);
+        assert_eq!(active(), Some(first), "no pick: catalog order");
+        db.set_setting(choice_setting(rag::models::ModelKind::Llm), second)
+            .unwrap();
+        assert_eq!(active(), Some(second));
+        std::fs::remove_dir_all(models_dir.path().join(second)).unwrap();
+        assert_eq!(active(), Some(first), "a removed pick falls back");
     }
 
     #[test]

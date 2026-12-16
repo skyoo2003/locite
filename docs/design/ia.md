@@ -90,7 +90,7 @@ Tabs in the toolbar, icon over label, in this order. Each pane reuses today's pa
 |---|---|
 | General | Software Update: check, install (`SecurityPanel` update part). Data: export diagnostics, delete all indexes with an `Alert` (`DataPanel`). |
 | Folders & Indexing | Folder table with add, remove (`Alert`), enable; exclude patterns; schedule: mode, allowed hours, low power (`FolderAndSchedulePanel`). |
-| Models | Model list, download with progress, cancel, import from a kit (`SecurityPanel` model part). |
+| Models | One group per role (search, ranking, answer) with each model's license and size, the model in use per role, download with progress, cancel, import from a kit (`SecurityPanel` model part). |
 | Privacy & Air-Gap | Air-Gap switch with what it blocks, link to "How to verify Air-Gap" (`SecurityPanel` Air-Gap part). |
 | Shortcuts | Quick-search shortcut recorder and conflict state (`ShortcutSetting`), then a read-only list of the app's shortcuts (the same table as Help › Keyboard Shortcuts). |
 | Appearance | Theme, accent (`ThemeSetting`). |

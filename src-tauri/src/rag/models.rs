@@ -70,6 +70,14 @@ pub fn find(id: &str) -> Option<&'static CatalogModel> {
     CATALOG.iter().find(|m| m.id == id)
 }
 
+/// The catalog's models of `kind`, in catalog order.
+pub fn ids(kind: ModelKind) -> impl Iterator<Item = &'static str> + Clone {
+    CATALOG
+        .iter()
+        .filter(move |m| m.kind == kind)
+        .map(|m| m.id.as_str())
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -609,9 +617,9 @@ mod tests {
     #[test]
     fn the_built_in_catalog_is_valid() {
         assert!(!CATALOG.is_empty());
-        let mut ids = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::new();
         for m in CATALOG.iter() {
-            assert!(ids.insert(&m.id), "duplicate {}", m.id);
+            assert!(seen.insert(&m.id), "duplicate {}", m.id);
             for f in &m.files {
                 assert!(
                     !f.name.is_empty() && !f.name.contains(['/', '\\']) && !f.name.starts_with('.'),
@@ -642,6 +650,28 @@ mod tests {
                 assert!(m.files.iter().any(|f| f.name == name), "{} {name}", spec.id);
             }
         }
+        // Every catalog model of a role is one this build loads, in the order it falls back to.
+        let specs: Vec<&str> = super::super::embedder::MODELS
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids(ModelKind::Embedding).collect::<Vec<_>>(), specs);
+        assert_eq!(
+            ids(ModelKind::Reranker).collect::<Vec<_>>(),
+            super::super::reranker::RERANKERS
+        );
+        // An answer model is one GGUF, which `synthesizer::Llama` loads by its chat template.
+        for m in CATALOG.iter().filter(|m| m.kind == ModelKind::Llm) {
+            assert!(
+                matches!(m.files.as_slice(), [f] if f.name.ends_with(".gguf")),
+                "{}",
+                m.id
+            );
+        }
+        assert_eq!(
+            ids(ModelKind::Llm).next(),
+            Some(super::super::synthesizer::DEFAULT_LLM)
+        );
     }
 
     #[test]

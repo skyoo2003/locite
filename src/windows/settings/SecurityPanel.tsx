@@ -10,6 +10,7 @@ import type { AvailableUpdate } from "../../ipc/AvailableUpdate";
 import type { DownloadProgress } from "../../ipc/DownloadProgress";
 import type { ImportedFile } from "../../ipc/ImportedFile";
 import type { ModelInfo } from "../../ipc/ModelInfo";
+import type { ModelKind } from "../../ipc/ModelKind";
 import type { Settings } from "../../ipc/Settings";
 import {
 	formatBytes,
@@ -141,6 +142,9 @@ function PiiWarningRow() {
 	);
 }
 
+/** Settings › Models shows one group per role, in the order search uses them (ADR-079). */
+const KINDS: ModelKind[] = ["embedding", "reranker", "llm"];
+
 export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 	const [models, setModels] = useState<ModelInfo[]>([]);
 	const [progress, setProgress] = useState<Record<string, DownloadProgress>>(
@@ -197,14 +201,17 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 		}
 	};
 
-	// On success the app relaunches with the model, so only a failure comes back.
-	const use = async (id: string) => {
+	// An embedding model relaunches the app on success, so only a failure comes back. An answer
+	// model takes effect from the next question.
+	const use = async (kind: ModelKind, id: string) => {
 		setChoosing(null);
 		setError(null);
 		try {
-			await invoke("set_embedding_model", { id });
+			await invoke("set_model", { kind, id });
 		} catch (e) {
 			setError(modelErrorText(e));
+		} finally {
+			if (kind === "llm") refresh();
 		}
 	};
 
@@ -221,7 +228,7 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 			),
 		);
 		try {
-			await invoke("set_reranker", { id: on ? model : null });
+			await invoke("set_model", { kind: "reranker", id: on ? model : null });
 		} catch (e) {
 			setError(modelErrorText(e));
 		} finally {
@@ -269,93 +276,109 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 					</SettingsRow>
 				</SettingsGroup>
 			)}
-			<SettingsGroup title={t("settings.models")}>
-				{models.map((m) => {
-					const p = progress[m.id];
-					return (
-						<SettingsRow
-							key={m.id}
-							label={
-								<>
-									<strong>{m.id}</strong>
-									<div className="form-row-note">
-										{t(`models.kind.${m.kind}`)} · {m.license} ·{" "}
-										{formatBytes(m.size)}
-									</div>
-								</>
-							}
-							note={
-								<>
-									{!m.installed &&
-										!m.downloading &&
-										airGap.on !== false &&
-										t("models.airGapOnNote")}
-									{!m.installed && (
-										<details>
-											<summary>{t("models.manualFiles")}</summary>
-											<FileList model={m} />
-										</details>
-									)}
-								</>
-							}
-						>
-							{m.kind === "reranker" && m.installed ? (
-								<Switch
-									label={t("models.rerank")}
-									checked={m.active}
-									disabled={reranking}
-									onCheckedChange={(on) => void rerank(m.id, on)}
-								/>
-							) : m.active ? (
-								<Badge tone="success">{t("models.activeBadge")}</Badge>
-							) : m.installed ? (
-								<>
-									<Badge>{t("models.installedBadge")}</Badge>
-									{m.kind === "embedding" && (
-										<Button size="small" onClick={() => setChoosing(m.id)}>
-											{t("models.use")}
+			{KINDS.map((kind, i) => (
+				<SettingsGroup
+					key={kind}
+					title={t(`models.group.${kind}`)}
+					description={t(`models.groupNote.${kind}`)}
+				>
+					{models
+						.filter((m) => m.kind === kind)
+						.map((m) => {
+							const p = progress[m.id];
+							return (
+								<SettingsRow
+									key={m.id}
+									label={
+										<>
+											<strong>{m.id}</strong>
+											<div className="form-row-note">
+												{m.license} · {formatBytes(m.size)}
+											</div>
+										</>
+									}
+									note={
+										<>
+											{!m.installed &&
+												!m.downloading &&
+												airGap.on !== false &&
+												t("models.airGapOnNote")}
+											{!m.installed && (
+												<details>
+													<summary>{t("models.manualFiles")}</summary>
+													<FileList model={m} />
+												</details>
+											)}
+										</>
+									}
+								>
+									{m.kind === "reranker" && m.installed ? (
+										<Switch
+											label={t("models.rerank")}
+											checked={m.active}
+											disabled={reranking}
+											onCheckedChange={(on) => void rerank(m.id, on)}
+										/>
+									) : m.active ? (
+										<Badge tone="success">{t("models.activeBadge")}</Badge>
+									) : m.installed ? (
+										<>
+											<Badge>{t("models.installedBadge")}</Badge>
+											<Button
+												size="small"
+												onClick={() =>
+													m.kind === "embedding"
+														? setChoosing(m.id)
+														: void use(m.kind, m.id)
+												}
+											>
+												{t("models.use")}
+											</Button>
+										</>
+									) : m.downloading ? (
+										<>
+											<ProgressBar
+												label={t("models.downloading", { id: m.id })}
+												value={p ? percent(p.done, p.total) / 100 : undefined}
+											/>
+											<span>
+												{p
+													? `${percent(p.done, p.total)}%`
+													: t("models.starting")}
+											</span>
+											<Button
+												size="small"
+												onClick={() =>
+													void invoke("cancel_model_download", { id: m.id })
+												}
+											>
+												{t("action.cancel")}
+											</Button>
+										</>
+									) : (
+										<Button
+											size="small"
+											icon={Download}
+											disabled={airGap.on === null}
+											onClick={() => void download(m.id)}
+										>
+											{airGap.on
+												? t("models.firstRun.downloadAirGap")
+												: t("models.download")}
 										</Button>
 									)}
-								</>
-							) : m.downloading ? (
-								<>
-									<ProgressBar
-										label={t("models.downloading", { id: m.id })}
-										value={p ? percent(p.done, p.total) / 100 : undefined}
-									/>
-									<span>
-										{p ? `${percent(p.done, p.total)}%` : t("models.starting")}
-									</span>
-									<Button
-										size="small"
-										onClick={() =>
-											void invoke("cancel_model_download", { id: m.id })
-										}
-									>
-										{t("action.cancel")}
-									</Button>
-								</>
-							) : (
-								<Button
-									size="small"
-									icon={Download}
-									disabled={airGap.on === null}
-									onClick={() => void download(m.id)}
-								>
-									{airGap.on
-										? t("models.firstRun.downloadAirGap")
-										: t("models.download")}
-								</Button>
-							)}
+								</SettingsRow>
+							);
+						})}
+					{i === KINDS.length - 1 && (
+						<SettingsRow>
+							<Button icon={FileInput} onClick={() => void importFile()}>
+								{t("models.importModelFile")}
+							</Button>
 						</SettingsRow>
-					);
-				})}
-				<SettingsRow>
-					<Button icon={FileInput} onClick={() => void importFile()}>
-						{t("models.importModelFile")}
-					</Button>
-				</SettingsRow>
-			</SettingsGroup>
+					)}
+				</SettingsGroup>
+			))}
 			{notice && <Banner tone="success">{notice}</Banner>}
 			{error && <Banner tone="error">{error}</Banner>}
 			<Alert
@@ -366,7 +389,7 @@ export function ModelsPanel({ airGap }: { airGap: AirGap }) {
 				confirmLabel={t("models.useConfirm")}
 				cancelLabel={t("action.cancel")}
 				tone="default"
-				onConfirm={() => choosing && void use(choosing)}
+				onConfirm={() => choosing && void use("embedding", choosing)}
 			/>
 		</>
 	);
@@ -412,7 +435,10 @@ export function UpdatePanel({ airGap }: { airGap: AirGap }) {
 
 	const unknown = airGap.on === null;
 	return (
-		<SettingsGroup title={t("update.heading")} description={t("update.manualNote")}>
+		<SettingsGroup
+			title={t("update.heading")}
+			description={t("update.manualNote")}
+		>
 			<SettingsRow
 				label={<span role="status">{status}</span>}
 				note={airGap.on ? t("update.airGapOnNote") : undefined}
