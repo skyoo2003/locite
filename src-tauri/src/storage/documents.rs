@@ -385,6 +385,7 @@ const EMBEDDING_MODEL_KEY: &str = "embedding_model_id";
 const EMBEDDING_DIM_KEY: &str = "embedding_dim";
 /// Settings key for the layout algorithm version behind the stored table pages.
 const LAYOUT_VERSION_KEY: &str = "layout_version";
+const PAGE_READER_KEY: &str = "page_reader";
 
 /// A page waiting in the OCR queue, with the document hash it was queued under.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -672,6 +673,32 @@ impl Db {
                 "INSERT INTO settings(key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 [LAYOUT_VERSION_KEY, version.as_str()],
+            )?;
+            tx.commit()
+        })?;
+        Ok(stored.is_some())
+    }
+
+    /// Records `reader`, what reads page images (a vision model id, or the system OCR), and when
+    /// it differs from the stored one clears the sha256 of every PDF and image, so the next scan
+    /// reads them again. The first call only records it. Returns whether anything was cleared.
+    pub fn sync_page_reader(&self, reader: &str) -> Result<bool, StorageError> {
+        let stored = self.setting(PAGE_READER_KEY)?;
+        if stored.as_deref() == Some(reader) {
+            return Ok(false);
+        }
+        self.write(|c| {
+            let tx = c.transaction()?;
+            if stored.is_some() {
+                tx.execute(
+                    "UPDATE documents SET sha256 = NULL WHERE ext IN ('pdf', 'png', 'jpg', 'jpeg')",
+                    [],
+                )?;
+            }
+            tx.execute(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [PAGE_READER_KEY, reader],
             )?;
             tx.commit()
         })?;
@@ -1325,6 +1352,35 @@ mod tests {
         };
         assert!(reset(tables) && !reset(plain));
         assert!(!db.sync_layout_version(2).unwrap());
+    }
+
+    #[test]
+    fn another_page_reader_resets_pdfs_and_images_only() {
+        let (_dir, db) = temp_db();
+        assert!(
+            !db.sync_page_reader("system").unwrap(),
+            "the first call records"
+        );
+        let f = folder(&db, "/root");
+        let pdf = doc(&db, f, 1, false, 1, &[]);
+        let text = doc(&db, f, 2, false, 1, &[]);
+        db.write(|c| c.execute("UPDATE documents SET ext = 'md' WHERE id = ?1", [text.0]))
+            .unwrap();
+        let reset = |d: DocId| -> bool {
+            db.read(|c| {
+                c.query_row(
+                    "SELECT sha256 IS NULL FROM documents WHERE id = ?1",
+                    [d.0],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+        };
+        assert!(!db.sync_page_reader("system").unwrap());
+        assert!(!reset(pdf));
+        assert!(db.sync_page_reader("Qwen3-VL-2B-Instruct").unwrap());
+        assert!(reset(pdf) && !reset(text));
+        assert!(!db.sync_page_reader("Qwen3-VL-2B-Instruct").unwrap());
     }
 
     #[test]

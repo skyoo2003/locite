@@ -31,7 +31,7 @@ Locite는 Apple Silicon Mac에서 돌아갑니다([SUPPORT.md](SUPPORT.md)). 초
 
 ## 기능
 
-- **검색**: 텍스트, Markdown, DOCX, PDF, 이미지 파일을 찾습니다. 스캔한 문서도 macOS Vision으로 글자를 인식해 찾습니다. 의미와 키워드를 함께 보고, 키워드는 한국어, 영어, 일본어, 중국어에 맞게 나눠 찾습니다.
+- **검색**: 텍스트, Markdown, DOCX, PDF, 이미지 파일을 찾습니다. 스캔한 문서도 macOS Vision이나 직접 고른 Qwen3-VL 모델로 글자를 인식해 찾습니다. 의미와 키워드를 함께 보고, 키워드는 한국어, 영어, 일본어, 중국어에 맞게 나눠 찾습니다.
 - **빠른 검색**: 어느 앱에서든 `Cmd+Shift+Space`로 엽니다. 파일 열기, Finder에서 보기, 인용 복사까지 키보드로 끝납니다.
 - **질문**: 빠른 검색에서 Tab을 누르면 로컬 모델이 문서와 문서가 가리키는 조문, 별표, 파일을 근거로 답하고, 문장마다 인용을 붙입니다. 문서에 답이 없으면 없다고 말합니다. 라이브러리 창의 질문 탭에서도 답하고, 이어서 질문할 수 있습니다.
 - **비교와 변경 추적**: 한 질문에 대해 문서 2~5개가 뭐라고 하는지 나란히 보고, 어긋날 수 있는 부분을 표시합니다. 특정 날짜나 표시해 둔 시점 이후 추가, 변경, 이름 변경, 삭제된 문서도 봅니다.
@@ -39,7 +39,7 @@ Locite는 Apple Silicon Mac에서 돌아갑니다([SUPPORT.md](SUPPORT.md)). 초
 - **안전한 복사와 공유**: 인용을 복사하거나 Markdown으로 내보내기 전에 이메일, 전화번호, 카드 번호, 키 같은 개인정보를 가립니다.
 - **입력하면서 거르기**: `ext:pdf`, `type:image`, `folder:<이름>`, `after:2025-01`, `changed:7d`, `"정확한 구절"`.
 - **백그라운드 색인**: 검색하는 동안에는 색인을 미루고, 배터리로 쓰거나 Mac이 뜨거우면 천천히 돌립니다.
-- **모델 선택**: 설정 › 모델에서 검색, 순위, 답변 모델을 고릅니다. 검색 모델은 bge-small, multilingual-e5, Qwen3-Embedding, EmbeddingGemma 2 중에서, 순위 모델은 mmarco, bge-reranker-v2-m3, Qwen3-Reranker 중에서 고를 수 있습니다. 답변 모델은 Phi-4-mini, Qwen3, Gemma 4 중에서 고를 수 있고, 모두 MIT 또는 Apache-2.0 라이선스입니다.
+- **모델 선택**: 설정 › 모델에서 검색, 순위, 답변 모델을 고릅니다. 검색 모델은 bge-small, multilingual-e5, Qwen3-Embedding, EmbeddingGemma 2 중에서, 순위 모델은 mmarco, bge-reranker-v2-m3, Qwen3-Reranker 중에서, 페이지 읽기 모델은 Apple Vision과 Qwen3-VL 중에서 고를 수 있습니다. 답변 모델은 Phi-4-mini, Qwen3, Gemma 4 중에서 고를 수 있고, 모두 MIT 또는 Apache-2.0 라이선스입니다.
 
 ## 개인정보
 

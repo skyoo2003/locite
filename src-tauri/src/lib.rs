@@ -196,11 +196,14 @@ pub(crate) fn choice_setting(kind: rag::models::ModelKind) -> &'static str {
         ModelKind::Embedding => "embedding_model_choice",
         ModelKind::Reranker => "reranker_choice",
         ModelKind::Llm => "llm_choice",
+        ModelKind::Vision => "vision_choice",
     }
 }
 
 /// The saved reranker choice that turns reranking off.
 pub(crate) const RERANKER_OFF: &str = "off";
+/// The saved vision choice that keeps the system OCR.
+pub(crate) const VISION_SYSTEM: &str = "system";
 
 /// The model of a role to load: the user's pick while it is installed, otherwise the first
 /// installed one of that kind in catalog order.
@@ -241,6 +244,37 @@ pub(crate) fn active_llm(
 ) -> Option<&'static str> {
     use rag::models::ModelKind;
     active_of(models, db, ModelKind::Llm)
+}
+
+/// The vision model that reads page images, only when the user picked it and it is installed.
+/// Unlike the other roles there is no fallback: downloading one never replaces the system OCR.
+pub(crate) fn active_vision(
+    models: &rag::models::ModelManager,
+    db: &storage::db::Db,
+) -> Option<&'static str> {
+    let chosen = db
+        .setting(choice_setting(rag::models::ModelKind::Vision))
+        .ok()
+        .flatten()?;
+    rag::models::ids(rag::models::ModelKind::Vision)
+        .find(|id| *id == chosen && models.is_installed(id))
+}
+
+/// The OCR engine the parsers use: the picked vision model, else the system OCR.
+fn ocr_engine<R: Runtime>(
+    app: &AppHandle<R>,
+    db: &storage::db::Db,
+) -> Arc<dyn ingest::ocr::OcrEngine> {
+    let picked = app
+        .try_state::<rag::models::ModelManager>()
+        .and_then(|m| active_vision(&m, db).map(|id| (m.dir().to_owned(), id)));
+    if let Some((dir, id)) = picked {
+        match rag::vision::VisionReader::new(&dir, id) {
+            Ok(r) => return Arc::new(r),
+            Err(e) => tracing::warn!(error = %e, "vision model not usable; using the system OCR"),
+        }
+    }
+    Arc::from(ingest::ocr::default_engine())
 }
 
 /// Puts the active reranker, or none, into search. Blocks while the model loads; does nothing
@@ -289,9 +323,19 @@ fn start_indexing<R: Runtime>(
         tracing::warn!(error = %e, "layout version check failed; indexing is off");
         return;
     }
+    let ocr = ocr_engine(app, &db);
+    let reader = app
+        .try_state::<rag::models::ModelManager>()
+        .and_then(|m| active_vision(&m, &db))
+        .unwrap_or(VISION_SYSTEM);
+    // Another page reader means every PDF and image is read again (ADR-082).
+    if let Err(e) = db.sync_page_reader(reader) {
+        tracing::warn!(error = %e, "page reader check failed; indexing is off");
+        return;
+    }
     let svc = Services {
         db: db.clone(),
-        registry: ingest::parser::ParserRegistry::full(&pdfium_path()),
+        registry: ingest::parser::ParserRegistry::full(&pdfium_path(), ocr),
         chunker: ingest::chunker::ChunkerConfig::default(),
         counter: embedder.clone(),
         embedder,
@@ -857,6 +901,42 @@ mod tests {
     }
 
     #[test]
+    fn only_a_picked_and_installed_vision_model_replaces_the_system_ocr() {
+        let (_dir, db) = storage::db::tests::temp_db();
+        let models_dir = tempfile::tempdir().unwrap();
+        let models = rag::models::ModelManager::new(models_dir.path().into());
+        let id = rag::models::ids(rag::models::ModelKind::Vision)
+            .next()
+            .unwrap();
+        for f in &rag::models::find(id).unwrap().files {
+            let path = models_dir.path().join(id).join(&f.name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::File::create(path)
+                .unwrap()
+                .set_len(f.size)
+                .unwrap();
+        }
+        assert_eq!(active_vision(&models, &db), None, "installed is not picked");
+        db.set_setting(choice_setting(rag::models::ModelKind::Vision), id)
+            .unwrap();
+        assert_eq!(active_vision(&models, &db), Some(id));
+        db.set_setting(
+            choice_setting(rag::models::ModelKind::Vision),
+            VISION_SYSTEM,
+        )
+        .unwrap();
+        assert_eq!(active_vision(&models, &db), None);
+        db.set_setting(choice_setting(rag::models::ModelKind::Vision), id)
+            .unwrap();
+        std::fs::remove_dir_all(models_dir.path().join(id)).unwrap();
+        assert_eq!(
+            active_vision(&models, &db),
+            None,
+            "a removed pick is the system OCR"
+        );
+    }
+
+    #[test]
     fn the_picked_answer_model_answers_while_it_is_installed() {
         let (_dir, db) = storage::db::tests::temp_db();
         let models_dir = tempfile::tempdir().unwrap();
@@ -891,7 +971,10 @@ mod tests {
     #[test]
     fn the_app_registry_indexes_pdfs_and_images() {
         // v0.1.0 indexed only txt, md, and docx, because the app never registered these parsers.
-        let reg = ingest::parser::ParserRegistry::full(&pdfium_path());
+        let reg = ingest::parser::ParserRegistry::full(
+            &pdfium_path(),
+            Arc::from(ingest::ocr::default_engine()),
+        );
         for ext in ["pdf", "png", "jpg", "jpeg", "txt", "md", "docx"] {
             assert!(reg.supports(ext), "{ext}");
         }

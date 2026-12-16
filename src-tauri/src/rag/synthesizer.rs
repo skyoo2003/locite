@@ -1171,20 +1171,22 @@ pub struct Llama {
     seed: u32,
 }
 
-fn backend() -> Result<&'static llama_cpp_2::llama_backend::LlamaBackend, RagError> {
+pub(super) fn backend() -> Result<&'static llama_cpp_2::llama_backend::LlamaBackend, RagError> {
     static BACKEND: OnceLock<Option<llama_cpp_2::llama_backend::LlamaBackend>> = OnceLock::new();
     BACKEND
         .get_or_init(|| {
-            let mut b = llama_cpp_2::llama_backend::LlamaBackend::init().ok()?;
-            // llama.cpp's own log goes to stderr and can quote model metadata; keep it out.
-            b.void_logs();
-            Some(b)
+            // llama.cpp's own logs, Metal's and the vision projector's included, go to stderr and
+            // can quote model metadata and paths; keep them all out, from before the first one.
+            llama_cpp_2::send_logs_to_tracing(
+                llama_cpp_2::LogOptions::default().with_logs_enabled(false),
+            );
+            llama_cpp_2::llama_backend::LlamaBackend::init().ok()
         })
         .as_ref()
         .ok_or(RagError::Llm)
 }
 
-fn llm_err<E>(_: E) -> RagError {
+pub(super) fn llm_err<E>(_: E) -> RagError {
     // llama errors can quote paths or prompt text.
     RagError::Llm
 }
@@ -1253,7 +1255,7 @@ fn gemma4_prompt(
 
 /// Checks the GGUF against its catalog sha256 before llama.cpp parses it, as the embedders
 /// check theirs. llama.cpp maps the file itself, so a swap after this check is not caught.
-fn verify_pin(path: &Path, pin: &'static CatalogFile) -> Result<(), RagError> {
+pub(super) fn verify_pin(path: &Path, pin: &'static CatalogFile) -> Result<(), RagError> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut file = std::fs::File::open(path).map_err(RagError::Io)?;

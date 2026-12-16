@@ -1654,6 +1654,7 @@ pub fn list_models(models: State<'_, ModelManager>, db: State<'_, Arc<Db>>) -> V
         crate::active_embedding(&models, &db).map(|s| s.id),
         crate::active_reranker(&models, &db),
         crate::active_llm(&models, &db),
+        crate::active_vision(&models, &db),
     ];
     let mut list = models.list();
     for m in &mut list {
@@ -1677,6 +1678,8 @@ fn reload_reranker<R: Runtime>(app: &AppHandle<R>) {
 /// the app, because the loaded model, the index queue, and search all hold the old one, and the
 /// relaunch reindexes every document (`Db::sync_embedding_model`). A reranker takes effect from
 /// the next search, and `None` turns reranking off. An answer model loads on the next question.
+/// A vision model relaunches too, and the relaunch reads every PDF and image again with it
+/// (ADR-082); `None` goes back to the system OCR.
 #[tauri::command]
 pub async fn set_model<R: Runtime>(
     app: AppHandle<R>,
@@ -1691,6 +1694,7 @@ pub async fn set_model<R: Runtime>(
         };
         let value = match (&id, kind) {
             (None, ModelKind::Reranker) => crate::RERANKER_OFF,
+            (None, ModelKind::Vision) => crate::VISION_SYSTEM,
             (Some(id), _) if models.is_installed(id) && models::ids(kind).any(|m| m == id) => {
                 id.as_str()
             }
@@ -1698,8 +1702,8 @@ pub async fn set_model<R: Runtime>(
         };
         save(&db, crate::choice_setting(kind), value)?;
         match kind {
-            ModelKind::Embedding => {
-                tracing::info!("embedding model changed; relaunching");
+            ModelKind::Embedding | ModelKind::Vision => {
+                tracing::info!("embedding or vision model changed; relaunching");
                 app.restart()
             }
             ModelKind::Reranker => crate::load_reranker(&app).map_err(|e| {

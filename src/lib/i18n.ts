@@ -322,12 +322,20 @@ const en = {
   "models.group.embedding": "Search Models",
   "models.group.reranker": "Ranking Models",
   "models.group.llm": "Answer Models",
+  "models.group.vision": "Page Reading Models",
   "models.groupNote.embedding":
     "Finds passages by meaning. Changing it restarts the app and indexes your library again.",
   "models.groupNote.reranker":
     "Reorders the top results. A change takes effect from the next search.",
   "models.groupNote.llm":
     "Writes answers and Compare summaries from your documents. A change takes effect from the next question.",
+  "models.groupNote.vision":
+    "Reads images and scanned PDF pages. A vision model reads tables and small print better but takes seconds per page, may write text that is not on the page, and points a citation at the whole page instead of the line. Changing it restarts the app and reads every PDF and image again.",
+  "models.systemOcr": "Apple Vision (built in)",
+  "models.systemOcrNote": "Fast, and points a citation at the line it came from.",
+  "models.useVisionTitle": "Read pages with {id}?",
+  "models.useVisionBody":
+    "{app} restarts and reads every PDF and image again. This can take a long time for a large library.",
   "models.file.installed": ", installed",
   "models.installedBadge": "Installed",
   "models.activeBadge": "In Use",
@@ -926,12 +934,20 @@ const ko: Record<MessageKey, string> = {
   "models.group.embedding": "검색 모델",
   "models.group.reranker": "순위 모델",
   "models.group.llm": "답변 모델",
+  "models.group.vision": "페이지 읽기 모델",
   "models.groupNote.embedding":
     "의미로 구절을 찾습니다. 바꾸면 앱이 다시 시작되고 라이브러리를 다시 색인합니다.",
   "models.groupNote.reranker":
     "상위 결과의 순서를 다시 매깁니다. 다음 검색부터 적용됩니다.",
   "models.groupNote.llm":
     "문서를 근거로 답변과 비교 요약을 씁니다. 다음 질문부터 적용됩니다.",
+  "models.groupNote.vision":
+    "이미지와 스캔한 PDF 페이지를 읽습니다. 비전 모델은 표와 작은 글씨를 더 잘 읽지만 페이지마다 몇 초가 걸리고, 페이지에 없는 글자를 쓸 수 있으며, 인용이 해당 줄이 아니라 페이지 전체를 가리킵니다. 바꾸면 앱을 다시 시작하고 모든 PDF와 이미지를 다시 읽습니다.",
+  "models.systemOcr": "Apple Vision (내장)",
+  "models.systemOcrNote": "빠르고, 인용이 해당 줄을 가리킵니다.",
+  "models.useVisionTitle": "{id} 모델로 페이지를 읽을까요?",
+  "models.useVisionBody":
+    "{app}을(를) 다시 시작하고 모든 PDF와 이미지를 다시 읽습니다. 문서가 많으면 오래 걸릴 수 있습니다.",
   "models.file.installed": ", 설치됨",
   "models.installedBadge": "설치됨",
   "models.activeBadge": "사용 중",
