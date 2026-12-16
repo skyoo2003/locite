@@ -380,7 +380,7 @@ mod tests {
         let since = f.mark();
         // An embedding model switch clears every hash, so the next scan writes a version with
         // the same content.
-        f.db.sync_embedding_model("other-model").unwrap();
+        f.db.sync_embedding_model("other-model", 384).unwrap();
         f.index();
         let versions: i64 =
             f.db.read(|c| c.query_row("SELECT count(*) FROM doc_versions", [], |r| r.get(0)))
