@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use locite_lib::diagnostics::{self, AppState, CRASH_DIR};
 use locite_lib::ingest::chunker::{ChunkerConfig, TokenCounter};
+use locite_lib::ingest::isolate::{HelperCommand, HELPER_ARG};
 use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::queue::{IndexQueue, QueueConfig, Services};
 use locite_lib::ingest::watcher::{self, FolderWatcher};
@@ -93,7 +94,12 @@ fn no_document_text_name_or_path_reaches_logs_crash_reports_or_diagnostics() {
                 db: db.clone(),
                 registry: ParserRegistry::full(
                     &pdfium,
-                    std::sync::Arc::from(locite_lib::ingest::ocr::default_engine()),
+                    HelperCommand {
+                        program: env!("CARGO_BIN_EXE_locite").into(),
+                        args: vec![HELPER_ARG.into(), pdfium.clone().into()],
+                        envs: Vec::new(),
+                    },
+                    None,
                 ),
                 chunker: ChunkerConfig::default(),
                 counter: Arc::new(Chars),

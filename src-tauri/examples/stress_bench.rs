@@ -28,6 +28,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use locite_lib::ingest::chunker::{ChunkerConfig, TokenCounter};
+use locite_lib::ingest::isolate::{self, HelperCommand};
 use locite_lib::ingest::parser::{ParserRegistry, INDEXED_EXTENSIONS};
 use locite_lib::ingest::pipeline::register_folder;
 use locite_lib::ingest::queue::{IndexQueue, QueueConfig, Services};
@@ -92,6 +93,9 @@ const QUERIES: &[&str] = &[
 const SEARCHES: usize = 300;
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(isolate::HELPER_ARG) {
+        serve_helper();
+    }
     if let Err(e) = run() {
         eprintln!("error: {e}");
         std::process::exit(1);
@@ -131,6 +135,46 @@ fn run() -> R<()> {
     }
 }
 
+/// The app's parse helper, plus an abort on T18's marker in place of a real PDFium crash.
+fn serve_helper() -> ! {
+    let parsers = isolate::Parsers::load(&traps::library());
+    isolate::serve(move |req| {
+        if req
+            .bytes()
+            .windows(traps::CRASH_MARKER.len())
+            .any(|w| w == traps::CRASH_MARKER)
+        {
+            std::process::abort();
+        }
+        parsers.handle(req)
+    })
+}
+
+/// This binary as the parse helper. Under `cargo test` the test harness stands in, through
+/// `tests::helper_entry`.
+fn helper() -> HelperCommand {
+    let program = std::env::current_exe().unwrap_or_default();
+    if cfg!(test) {
+        return HelperCommand {
+            program,
+            args: [
+                "tests::helper_entry",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ]
+            .map(Into::into)
+            .to_vec(),
+            envs: vec![("STRESS_BENCH_HELPER".into(), "1".into())],
+        };
+    }
+    HelperCommand {
+        program,
+        args: vec![isolate::HELPER_ARG.into()],
+        envs: Vec::new(),
+    }
+}
+
 fn open(work: &Path, fresh: bool) -> R<Arc<Db>> {
     let key_file = work.join("key");
     let key = if fresh {
@@ -151,10 +195,7 @@ fn start(db: &Arc<Db>, (embedder, counter): &Models) -> R<IndexQueue> {
     Ok(IndexQueue::start(
         Services {
             db: db.clone(),
-            registry: ParserRegistry::full(
-                &traps::library(),
-                std::sync::Arc::from(locite_lib::ingest::ocr::default_engine()),
-            ),
+            registry: ParserRegistry::full(&traps::library(), helper(), None),
             chunker: ChunkerConfig::default(),
             counter: counter.clone(),
             embedder: embedder.clone(),
@@ -341,6 +382,7 @@ struct Outcome {
     kind: String,
     doc_id: Option<i64>,
     outcome: String,
+    chunks: i64,
 }
 
 /// The second scan, after the move and the rename. Only the CI test reads it.
@@ -461,12 +503,14 @@ fn trap_id(rel: &str) -> String {
 }
 
 fn outcomes(db: &Db, folder: i64, root: &Path, rels: &[String]) -> R<Vec<Outcome>> {
-    let rows: HashMap<String, (i64, String, Option<String>)> = db.read(|c| {
+    let rows: HashMap<String, (i64, String, Option<String>, i64)> = db.read(|c| {
         let mut s = c.prepare(
-            "SELECT rel_path, id, status, error_code FROM documents WHERE folder_id = ?1",
+            "SELECT rel_path, id, status, error_code,
+                    (SELECT count(*) FROM chunks WHERE chunks.doc_id = documents.id)
+             FROM documents WHERE folder_id = ?1",
         )?;
         let rows = s.query_map([folder], |r| {
-            Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
         })?;
         rows.collect()
     })?;
@@ -478,12 +522,14 @@ fn outcomes(db: &Db, folder: i64, root: &Path, rels: &[String]) -> R<Vec<Outcome
                 .and_then(|e| e.to_str())
                 .map_or("-".to_owned(), str::to_ascii_lowercase);
             let (doc_id, outcome) = match rows.get(rel) {
-                Some((id, status, _)) if status == "indexed" => (Some(*id), "indexed".to_owned()),
-                Some((id, status, code)) if status == "error" => (
+                Some((id, status, _, _)) if status == "indexed" => {
+                    (Some(*id), "indexed".to_owned())
+                }
+                Some((id, status, code, _)) if status == "error" => (
                     Some(*id),
                     format!("failed {}", code.as_deref().unwrap_or("-")),
                 ),
-                Some((id, status, _)) => (Some(*id), status.clone()),
+                Some((id, status, _, _)) => (Some(*id), status.clone()),
                 None if !root.join(rel).exists() => (None, "gone".to_owned()),
                 None if !INDEXED_EXTENSIONS.contains(&kind.as_str()) => {
                     (None, "skipped unsupported_type".to_owned())
@@ -495,6 +541,7 @@ fn outcomes(db: &Db, folder: i64, root: &Path, rels: &[String]) -> R<Vec<Outcome
                 kind,
                 doc_id,
                 outcome,
+                chunks: rows.get(rel).map_or(0, |r| r.3),
             }
         })
         .collect())
@@ -502,14 +549,15 @@ fn outcomes(db: &Db, folder: i64, root: &Path, rels: &[String]) -> R<Vec<Outcome
 
 /// One line per trap, kind, and outcome, with the file count and doc_ids as ranges.
 fn print_outcomes(all: &[Outcome]) {
-    let mut groups: BTreeMap<(&str, &str, &str), Vec<Option<i64>>> = BTreeMap::new();
+    // Per trap, kind, and outcome: the doc_ids and their chunks.
+    type Group = (Vec<Option<i64>>, i64);
+    let mut groups: BTreeMap<(&str, &str, &str), Group> = BTreeMap::new();
     for o in all {
-        groups
-            .entry((&o.trap, &o.kind, &o.outcome))
-            .or_default()
-            .push(o.doc_id);
+        let g = groups.entry((&o.trap, &o.kind, &o.outcome)).or_default();
+        g.0.push(o.doc_id);
+        g.1 += o.chunks;
     }
-    for ((trap, kind, outcome), ids) in groups {
+    for ((trap, kind, outcome), (ids, chunks)) in groups {
         let n = ids.len();
         let mut ids: Vec<i64> = ids.into_iter().flatten().collect();
         ids.sort();
@@ -532,7 +580,7 @@ fn print_outcomes(all: &[Outcome]) {
         } else {
             ranges.join(",")
         };
-        println!("{trap:<5} {kind:<5} {outcome:<26} {n:>4}  doc_id {ids}");
+        println!("{trap:<5} {kind:<5} {outcome:<26} {n:>4}  {chunks:>5} chunks  doc_id {ids}");
     }
 }
 
@@ -553,6 +601,14 @@ mod tests {
                 (rel, b)
             })
             .collect()
+    }
+
+    /// Runs only as the parse helper that `helper()` starts.
+    #[test]
+    fn helper_entry() {
+        if std::env::var_os("STRESS_BENCH_HELPER").is_some() {
+            serve_helper();
+        }
     }
 
     #[test]
@@ -585,7 +641,16 @@ mod tests {
         let out = second.outcomes;
         assert!(out.iter().all(|o| o.outcome != "pending"));
         let traps: std::collections::BTreeSet<&str> = out.iter().map(|o| o.trap.as_str()).collect();
-        assert_eq!(traps.len(), 15, "{traps:?}"); // T01–T16 with T05a and T05b, less the full-only T09 and T12
+        assert_eq!(traps.len(), 16, "{traps:?}"); // T01–T16 and T18 with T05a and T05b, less the full-only T09 and T12
+        let crash: Vec<&str> = out
+            .iter()
+            .filter(|o| o.trap == "T18")
+            .map(|o| o.outcome.as_str())
+            .collect();
+        assert_eq!(crash, ["failed crashed"]);
+        // OCR runs in the sandboxed helper; a cold Core ML cache it cannot write yields no text.
+        #[cfg(target_os = "macos")]
+        assert!(out.iter().filter(|o| o.trap == "T14").all(|o| o.chunks > 0));
         let moved: Vec<&str> = out
             .iter()
             .filter(|o| o.trap == "T15" || o.trap == "T16")

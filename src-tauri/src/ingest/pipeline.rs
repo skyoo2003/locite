@@ -107,6 +107,10 @@ pub fn prepare(
         }))
     };
     let (doc_id, state, change) = match row {
+        // It crashed or hung a parser: try again only once the file changes.
+        Some((doc_id, None)) if db.failed_stat(doc_id)? == Some(stat) => {
+            return skip(doc_id, Change::Skip);
+        }
         Some((doc_id, prev)) => {
             db.set_file_id(doc_id, file_id)?;
             match hash::decide(prev.as_ref(), stat, || hash::sha256_file(&path)) {
@@ -152,7 +156,17 @@ pub fn prepare(
     let doc = match registry.parse(&path) {
         Ok(d) => d,
         Err(e) => {
-            db.mark_error(doc_id, fail_reason(&e))?;
+            let reason = fail_reason(&e);
+            let stopped = matches!(e, ParseError::Crashed | ParseError::TimedOut);
+            if stopped {
+                tracing::warn!(
+                    doc_id = doc_id.0,
+                    kind = %ext,
+                    reason = reason.as_str(),
+                    "parser stopped on a file"
+                );
+            }
+            db.mark_failed(doc_id, reason, stopped.then_some(stat))?;
             return Err(e.into());
         }
     };
@@ -206,7 +220,11 @@ fn fail_reason(e: &ParseError) -> FailReason {
         | ParseError::Image
         | ParseError::Pdfium(_) => FailReason::Corrupted,
         ParseError::Io(_) => FailReason::ReadFailed,
-        ParseError::UnsupportedType | ParseError::PdfiumUnavailable => FailReason::ParseFailed,
+        ParseError::Crashed => FailReason::Crashed,
+        ParseError::TimedOut => FailReason::TimedOut,
+        ParseError::UnsupportedType
+        | ParseError::PdfiumUnavailable
+        | ParseError::HelperUnavailable(_) => FailReason::ParseFailed,
     }
 }
 
@@ -688,6 +706,47 @@ mod tests {
         // No hash was stored, so the next run still tries, on the same row.
         assert!(matches!(run(), Err(PipelineError::Parse(_))));
         assert_eq!(count(&db, "SELECT count(*) FROM documents"), 1);
+    }
+
+    #[test]
+    fn a_file_that_crashes_its_parser_fails_alone_and_waits_for_a_change() {
+        use crate::ingest::isolate::tests::{fast_limits, test_command, CRASH};
+        use crate::ingest::isolate::{HelperPool, IsolatedParser, Kind};
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let crash = [b"%PDF-1.7 ".as_slice(), CRASH].concat();
+        std::fs::write(dir.path().join("a.pdf"), b"%PDF-1.7 alpha").unwrap();
+        std::fs::write(dir.path().join("crash.pdf"), &crash).unwrap();
+        std::fs::write(dir.path().join("b.pdf"), b"%PDF-1.7 beta").unwrap();
+        let pool = HelperPool::new(test_command(), fast_limits());
+        let reg = ParserRegistry::new().with_parser(
+            Some(crate::ingest::pdf::PDF_MAGIC),
+            IsolatedParser::new(Kind::Pdf, pool, None),
+        );
+        let cfg = ChunkerConfig::default();
+        let run =
+            || index_folder_once(&db, &reg, dir.path(), &cfg, &CharApprox, &FakeEmbedder).unwrap();
+        let first = run();
+        assert_eq!((first.new, first.failed), (2, 1));
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM documents WHERE status = 'error' AND error_code = 'crashed'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM documents WHERE status = 'indexed'"
+            ),
+            2
+        );
+        // Unchanged, so it is not sent to a parser again.
+        assert_eq!(run().failed, 0);
+        set_mtime(&dir.path().join("crash.pdf"), 1_000);
+        assert_eq!(run().failed, 1);
+        assert_eq!(count(&db, "SELECT count(*) FROM documents"), 3);
     }
 
     struct FailEmbedder;

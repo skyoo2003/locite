@@ -12,7 +12,8 @@ use super::error::ParseError;
 use super::layout;
 use super::ocr::{OcrEngine, OcrLang};
 use super::parser::{
-    read_capped, DocKind, Locator, PageInfo, PageOcr, ParsedDocument, Parser, Span, TextUnit,
+    non_ws, read_capped, DocKind, DocMeta, Locator, PageImage, PageInfo, PageOcr, ParsedDocument,
+    Parser, Span, TextUnit,
 };
 use crate::security::paths::ScopedPath;
 
@@ -74,8 +75,27 @@ impl Parser for PdfParser {
     }
 
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
-        let (bytes, mut meta) = read_capped(path)?;
+        let (bytes, meta) = read_capped(path)?;
+        let mut doc = self.parse_bytes(bytes)?;
+        doc.meta.created = meta.created;
+        doc.meta.modified = meta.modified;
+        Ok(doc)
+    }
+
+    fn ocr_page(&self, path: &ScopedPath, number: u32) -> Result<PageOcr, ParseError> {
+        self.ocr_bytes(read_capped(path)?.0, number)
+    }
+}
+
+impl PdfParser {
+    /// Everything but OCR, from the file's bytes. The dates in `meta` are left empty.
+    pub fn parse_bytes(&self, bytes: Vec<u8>) -> Result<ParsedDocument, ParseError> {
         let doc = self.pdfium.load_pdf_from_byte_vec(bytes, None)?;
+        let mut meta = DocMeta {
+            title: None,
+            created: None,
+            modified: None,
+        };
         meta.title = doc
             .metadata()
             .get(PdfDocumentMetadataTagType::Title)
@@ -115,9 +135,15 @@ impl Parser for PdfParser {
         })
     }
 
-    // shortcut: reads and loads the whole PDF for each page; keep the last document per worker if long scans show it.
-    fn ocr_page(&self, path: &ScopedPath, number: u32) -> Result<PageOcr, ParseError> {
-        let (bytes, _) = read_capped(path)?;
+    /// OCR of one page, 1-based.
+    pub fn ocr_bytes(&self, bytes: Vec<u8>, number: u32) -> Result<PageOcr, ParseError> {
+        self.render_bytes(bytes, number)?
+            .read(&*self.ocr, &self.langs, Locator::Page(number))
+    }
+
+    /// One page, 1-based, drawn for OCR.
+    // shortcut: reads and loads the whole PDF for each page; keep the last document per helper if long scans show it.
+    pub fn render_bytes(&self, bytes: Vec<u8>, number: u32) -> Result<PageImage, ParseError> {
         let doc = self.pdfium.load_pdf_from_byte_vec(bytes, None)?;
         let index = number
             .checked_sub(1)
@@ -126,21 +152,12 @@ impl Parser for PdfParser {
         let page = doc.pages().get(index)?;
         let (w, h) = (page.width().value, page.height().value);
         let (text, _) = text_layer(&page)?;
-        let a = self.ocr.read_page(&render(&page, w, h)?, &self.langs)?;
-        let better = non_ws(&a.text) > non_ws(&text);
-        Ok(PageOcr {
-            has_tables: has_grid(&page, w, h) || (better && a.has_table),
-            unit: better.then_some(TextUnit {
-                locator: Locator::Page(number),
-                text: a.text,
-                spans: a.spans,
-            }),
+        Ok(PageImage {
+            image: render(&page, w, h)?,
+            layer_chars: u32::try_from(non_ws(&text)).unwrap_or(u32::MAX),
+            grid: has_grid(&page, w, h),
         })
     }
-}
-
-fn non_ws(s: &str) -> usize {
-    s.chars().filter(|c| !c.is_whitespace()).count()
 }
 
 fn needs_ocr(text: &str, spans: &[Span]) -> bool {

@@ -3,4 +3,4 @@
 /**
  * Why a document's last index attempt failed. Stored in `documents.error_code`.
  */
-export type FailReason = "encrypted" | "corrupted" | "too_large" | "ocr_failed" | "read_failed" | "embed_failed" | "parse_failed";
+export type FailReason = "encrypted" | "corrupted" | "too_large" | "ocr_failed" | "read_failed" | "embed_failed" | "parse_failed" | "crashed" | "timed_out";

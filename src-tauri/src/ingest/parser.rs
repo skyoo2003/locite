@@ -86,6 +86,41 @@ pub struct PageOcr {
     pub has_tables: bool,
 }
 
+/// A page drawn for OCR, with what the reader's text is weighed against. No Debug: it shows
+/// a document.
+pub struct PageImage {
+    pub image: image::RgbaImage,
+    /// Non-space characters in the page's own text layer; OCR text replaces it only when longer.
+    pub layer_chars: u32,
+    /// The page draws a ruled grid, so it has a table whatever OCR finds.
+    pub grid: bool,
+}
+
+impl PageImage {
+    /// Reads the page with `ocr`, keeping the text layer when OCR finds no more.
+    pub fn read(
+        &self,
+        ocr: &dyn super::ocr::OcrEngine,
+        langs: &[super::ocr::OcrLang],
+        locator: Locator,
+    ) -> Result<PageOcr, ParseError> {
+        let a = ocr.read_page(&self.image, langs)?;
+        let better = non_ws(&a.text) > self.layer_chars as usize;
+        Ok(PageOcr {
+            has_tables: self.grid || (better && a.has_table),
+            unit: better.then_some(TextUnit {
+                locator,
+                text: a.text,
+                spans: a.spans,
+            }),
+        })
+    }
+}
+
+pub(crate) fn non_ws(s: &str) -> usize {
+    s.chars().filter(|c| !c.is_whitespace()).count()
+}
+
 pub trait Parser: Send + Sync {
     /// `ext` is lower-cased, without the dot.
     fn supports(&self, ext: &str) -> bool;
@@ -126,20 +161,28 @@ impl ParserRegistry {
         }
     }
 
-    /// Every parser the app ships: text, Markdown, DOCX, PNG and JPEG through `ocr`, and PDF
-    /// when PDFium binds from `pdfium`. Without PDFium, PDFs are not admitted at all.
-    pub fn full(pdfium: &std::path::Path, ocr: std::sync::Arc<dyn super::ocr::OcrEngine>) -> Self {
-        use super::image::{ImageParser, JPEG_MAGIC, PNG_MAGIC};
-        use super::pdf::{PdfParser, PDF_MAGIC};
+    /// Every parser the app ships: text, Markdown, and DOCX in this process; PNG, JPEG, and PDF
+    /// (when the PDFium library is there) in parse helpers that `helper` starts (ADR-084).
+    /// A `reader` (a vision model) reads pages here from bitmaps the helpers render; without
+    /// one, the helpers read them with the system OCR.
+    pub fn full(
+        pdfium: &std::path::Path,
+        helper: super::isolate::HelperCommand,
+        reader: Option<std::sync::Arc<dyn super::ocr::OcrEngine>>,
+    ) -> Self {
+        use super::image::{JPEG_MAGIC, PNG_MAGIC};
+        use super::isolate::{HelperPool, IsolatedParser, Kind, Limits};
+        use super::pdf::PDF_MAGIC;
+        let pool = HelperPool::new(helper, Limits::default());
+        let isolated = |kind| IsolatedParser::new(kind, pool.clone(), reader.clone());
         let registry = Self::new()
-            .with_parser(Some(PNG_MAGIC), ImageParser::png(ocr.clone()))
-            .with_parser(Some(JPEG_MAGIC), ImageParser::jpeg(ocr.clone()));
-        match PdfParser::new(pdfium, ocr) {
-            Ok(p) => registry.with_parser(Some(PDF_MAGIC), p),
-            Err(e) => {
-                tracing::warn!(error = %e, "PDF support is off");
-                registry
-            }
+            .with_parser(Some(PNG_MAGIC), isolated(Kind::Png))
+            .with_parser(Some(JPEG_MAGIC), isolated(Kind::Jpeg));
+        if pdfium.is_file() {
+            registry.with_parser(Some(PDF_MAGIC), isolated(Kind::Pdf))
+        } else {
+            tracing::warn!("PDF support is off");
+            registry
         }
     }
 
@@ -666,7 +709,11 @@ pub(crate) mod tests {
     fn indexed_extensions_are_the_full_registrys() {
         let pdfium =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/pdfium/lib/libpdfium.dylib");
-        let full = ParserRegistry::full(&pdfium, std::sync::Arc::new(super::super::ocr::NoopOcr));
+        let full = ParserRegistry::full(
+            &pdfium,
+            crate::ingest::isolate::HelperCommand::app(&pdfium),
+            None,
+        );
         for ext in INDEXED_EXTENSIONS {
             assert!(full.supports(ext), "{ext} has no parser");
         }
