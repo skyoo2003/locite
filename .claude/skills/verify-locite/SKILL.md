@@ -69,6 +69,7 @@ The search input in both quick search and the main toolbar has the stable handle
 Rules:
 
 - Keystrokes go to whatever app is frontmost. Before typing, confirm that the frontmost pid is ours: `lsappinfo info -only pid "$(lsappinfo front)"`. System Events never reports Locite as frontmost, because it is an Accessory (UIElement) app.
+- The Mac's keyboard and mouse are shared with the person at it, and synthetic keys reset the HID idle time as theirs do. `journey-fixtures.sh` sends a key only after 2s with no input other than its own (`HIDIdleTime` compared with the time of its last key). If focus moves away, the run exits 75 and starts over, up to three runs. It does not bring Locite back, because that would not bring back the window the next key was meant for (the popup hides on blur). The third interruption counts as a failure.
 - WebKit builds its AX tree lazily. The first `ax.js` call after a window appears often shows an empty `AXGroup`. Poll a few times, as `journey-quick-search.sh` does, before you call it a failure.
 - Type digits or other non-words. Words trigger the macOS autocorrect bubble, and the next Escape closes the bubble instead of reaching the page.
 - With a non-Latin input source (this Mac uses Korean 2-Set), typed keys pass through the input method: letters can arrive seconds late, Escape or Tab during composition never reaches the page, and `keystroke "c" using command down` never fires Cmd+C. Paste words and send shortcuts by key code, as `journey-fixtures.sh` does.

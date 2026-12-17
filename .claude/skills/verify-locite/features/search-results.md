@@ -42,6 +42,8 @@ Preconditions: `doctor.sh` prints `doctor: ok` and the UI is English. A `lvf7731
 
 - **Adding the folder.** The journey opens the picker from the `/` palette, types `/` to open Go to Folder, types the path, and presses Open only after the panel shows `AXPopUpButton title=Where: value=lvf7731`. Otherwise it cancels: Open on any other folder registers that folder in the user's library.
 - **Saving the export.** In the save panel, Shift+Cmd+G (`key code 5`) opens Go to Folder. The journey saves only after `AXPopUpButton title=Where:` shows the run dir, so nothing lands outside `.verify/`.
+- **Someone using the Mac.** The run waits until the keyboard and mouse have been idle for 2s before each key, and logs `waiting for the keyboard and mouse to be idle`. If focus is taken, the run logs `INTERRUPTED: …` and starts over (`run N was interrupted …; starting over`), up to three runs.
+- **Status line.** `“query”: N results` stays only until the reranker finishes. Then the same live region says `Results updated. The selected result is the same.`, so a wait accepts either.
 - **Selection.** Before Cmd+C or Enter, the journey waits until two AX dumps of the list agree, then presses Up three times, so the top hit is the selected one.
 
 ## Gotchas

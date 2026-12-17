@@ -11,18 +11,49 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 alive || die "no live instance; run launch.sh"
+# The run shares the keyboard and mouse with whoever sits at the Mac. Their input can take focus, so
+# such a run exits 75 and starts over. Preflight makes a rerun safe.
+if [ -z "${FIXTURES_TRY:-}" ]; then
+  for t in 1 2 3; do rc=0; FIXTURES_TRY=$t "$0" || rc=$?; [ "$rc" = 75 ] || exit "$rc"
+    echo "run $t was interrupted by keyboard or mouse input; starting over"; done
+  exit 75
+fi
 P=$(pid); EV=$(readlink "$RUN"); OUT="$EV/fixtures.txt"; : > "$OUT"
 FX="$ROOT/.claude/skills/verify-locite/fixtures/lvf7731"
 NAME=lvf7731
 TXT_CITE='[notice.txt] "Locite verification fixture. This file is synthetic and holds no real data. Harbor gate code 48151623 opens the north storage room at the Lumen Bay depot."'
 PDF_CITE='[report.pdf, p.2] "Sample batch 31415926 was stored at minus 18 degrees Celsius in freezer K7."'
 log() { echo "$*" | tee -a "$OUT"; }
-fail() { alive || set -- "$* (the app exited)"; log "FAIL: $*"; exit 1; }
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+idle_ms() { local i; i=$(ioreg -c IOHIDSystem -d 4 | awk '/HIDIdleTime/ {print int($NF / 1e6); exit}'); echo "${i:-99999999}"; }
+LAST_SENT=0; HUMAN_AT=0; START=$(now_ms)
+# Our own keys reset the HID idle time too, so only input after our last key is someone else's.
+note_human() { local now i; now=$(now_ms); i=$(idle_ms)
+  [ $((now - i)) -gt $((LAST_SENT + 300)) ] && HUMAN_AT=$((now - i)); return 0; }
+# The last run reports an interruption as a failure, so a real bug cannot hide behind retries.
+interrupted() { [ "$FIXTURES_TRY" -lt 3 ] || { log "FAIL: $* (interrupted in every run)"; exit 1; }
+  log "INTERRUPTED: $*"; exit 75; }
+# A failure while another app is frontmost, in a run someone used the Mac during, is their doing.
+fail() {
+  alive || set -- "$* (the app exited)"
+  note_human
+  [ "$(front)" != "$P" ] && [ "$HUMAN_AT" -gt "$START" ] && interrupted "$*"
+  log "FAIL: $*"; exit 1
+}
 # lsappinfo, not System Events: Locite is an Accessory app. Newer macOS prints `pid = N`.
 front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }
 front_is_us() { for _ in 1 2 3 4 5 6; do [ "$(front)" = "$P" ] && return 0; sleep 0.5; done; return 1; }
+# Never type into someone's typing: send only after 2s without keyboard or mouse input.
+wait_idle() { local said=""; while note_human; [ $(($(now_ms) - HUMAN_AT)) -lt 2000 ]; do
+  [ -n "$said" ] || { log "  waiting for the keyboard and mouse to be idle"; said=1; }; sleep 0.5; done; }
+send() { wait_idle; osascript -e "tell application \"System Events\" to $1"; LAST_SENT=$(now_ms); }
 # Every keystroke is guarded: keys go to whatever app is frontmost.
-key() { front_is_us || fail "$APP_SLUG not frontmost ($(ps -o comm= -p "$(front)" | xargs basename) is); refusing to send keys"; osascript -e "tell application \"System Events\" to $1"; }
+key() {
+  # Bringing Locite back would not bring back the window the key was meant for (the popup hides on
+  # blur), so a run that lost focus starts over.
+  wait_idle; front_is_us || interrupted "$(ps -o comm= -p "$(front)" | xargs basename) took focus"
+  send "$1"
+}
 # Shortcuts go by key code: with a non-Latin input source (Korean 2-Set), `keystroke "c" using command
 # down` never reaches the page.
 copy() { key 'key code 8 using command down'; }
@@ -30,7 +61,7 @@ copy() { key 'key code 8 using command down'; }
 # Escape or Tab during composition belongs to the IME.
 paste() { printf '%s' "$1" | pbcopy; key 'key code 9 using command down'; sleep 0.4; }
 shown() { osascript -l JavaScript "$SCRIPTS/windows.js" "$P" | awk -v l="$1" '$1==l {print $2}' | sort -r | head -1; }
-press() { osascript -l JavaScript "$SCRIPTS/press.js" "$P" "$1" "$2" >/dev/null; }
+press() { osascript -l JavaScript "$SCRIPTS/press.js" "$P" "$@" >/dev/null; }
 dump() { osascript -l JavaScript "$SCRIPTS/ax.js" "$P" > "$EV/fixtures-$1-ax.txt"; }
 wait_ax() { ax_until "$EV/fixtures-$1-ax.txt" "$2" "${3:-20}"; }
 # ax.js dumps every window. Popup checks read only the popup's block: the library's Ask page has the
@@ -58,7 +89,7 @@ open_settings() { # on the Folders & Indexing tab; notes the user's last tab onc
   [ -n "$TAB" ] || TAB=$(grep -oE 'AXRadioButton title=.* value=1' "$EV/fixtures-settings-tabs-ax.txt" | head -1 | sed -E 's/AXRadioButton title=(.*) value=1/\1/')
   press AXRadioButton "Folders & Indexing"; sleep 0.5
 }
-close_front() { front_is_us && osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 0.7; }
+close_front() { front_is_us && send 'key code 13 using command down'; sleep 0.7; }
 remove_folder() {
   open_settings
   wait_ax remove "AXButton title=Remove $NAME" 10 || { log "  fixture folder not listed; nothing to remove"; return 0; }
@@ -76,7 +107,7 @@ finish() {
   if [ "$ADDED" = 1 ]; then ADDED=0; remove_folder || rc=1; fi
   if [ "$(shown settings)" = 1 ]; then [ -n "$TAB" ] && press AXRadioButton "$TAB"; close_front; fi
   [ "$(shown main)" = 1 ] && close_front
-  [ "$(shown quick-search)" = 1 ] && front_is_us && osascript -e 'tell application "System Events" to key code 53'
+  [ "$(shown quick-search)" = 1 ] && front_is_us && send 'key code 53'
   exit "$rc"
 }
 trap finish EXIT
@@ -87,7 +118,7 @@ popup_clean() {
     if [ "$(shown quick-search)" = 1 ]; then key 'key code 53'; for _ in $(seq 1 8); do [ "$(shown quick-search)" = 0 ] && break; sleep 0.5; done; fi
     # The shortcut toggles: sent to a popup that is still up, it would hide it.
     [ "$(shown quick-search)" = 0 ] || continue
-    osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
+    send 'key code 49 using {command down, shift down}'
     for _ in $(seq 1 8); do front_is_us && break; sleep 0.5; done; front_is_us || continue
     # Right after launch the app is busy loading models and WebKit answers AX slowly.
     wait_popup popup 'AXComboBox title=Search desc=Search$' 20 || continue
@@ -111,8 +142,9 @@ query() { # $1 = filter, $2 = rest; the status line proves the search ran
 # until two dumps agree, then press Up past the top: the top hit is selected, whatever the order was.
 settle() { # $1 = step name, $2 = status pattern, $3 = popup (default) or main
   local w=${3:-popup} prev="" cur
-  wait_in "$w" "$1" "$2" 30 || fail "no results status line"
-  for _ in $(seq 1 20); do sleep 1; wait_in "$w" "$1" . 1; cur=$(grep -A40 'title=Results' "$EV/fixtures-$1-$w.txt")
+  # The reranker replaces the status line with its own notice in the same live region.
+  wait_in "$w" "$1" "$2\|Results updated\. " 30 || fail "no results status line"
+  for _ in $(seq 1 20); do sleep 1; wait_in "$w" "$1" . 1 || true; cur=$(grep -A40 'title=Results' "$EV/fixtures-$1-$w.txt" || true)
     [ -n "$cur" ] && [ "$cur" = "$prev" ] && break; prev=$cur; done
   key 'key code 126'; key 'key code 126'; key 'key code 126'
 }
@@ -157,12 +189,15 @@ key 'key code 36'; wait_ax panel 'AXButton title=Open' || fail "folder picker di
 # `/` opens Go to Folder prefilled with "/". The typed path is checked before Return.
 key 'keystroke "/"'; wait_ax goto 'AXStaticText value=Go to:' 10 || fail "Go to Folder did not open"
 key "keystroke \"${FX#/}\""
-cancel() { press AXButton Cancel || key 'key code 53'; fail "$1"; }
+cancel() { press AXButton Cancel AXSheet || key 'key code 53'; fail "$1"; }
 wait_ax goto-path "AXTextField value=$FX\$" 10 || { key 'key code 53'; cancel "Go to field does not hold the fixture path"; }
 key 'key code 36'
 # Never press Open on another folder: that registers it in the user's library.
 wait_ax where "AXPopUpButton title=Where: value=$NAME" 10 || cancel "picker is not in $NAME"
-press AXButton Open || cancel "could not press Open"; ADDED=1
+press AXButton Open AXSheet || cancel "could not press Open"; ADDED=1
+# A pressed Open that the panel ignored leaves it up; the folder is not added then.
+for _ in $(seq 1 10); do dump opened; grep -q 'AXSheet desc=open' "$EV/fixtures-opened-ax.txt" || break; sleep 0.5; done
+grep -q 'AXSheet desc=open' "$EV/fixtures-opened-ax.txt" && cancel "the folder picker stayed open after Open"
 log "  added"
 
 log "step 2: wait for indexing"
@@ -218,12 +253,12 @@ grep -q 'The file is not encrypted' "$EV/fixtures-sheet-ax.txt" || fail "no unen
 rm -f "$EV/$APP_SLUG.md"
 press AXButton 'Export…'; wait_ax save 'AXButton title=Save' 10 || fail "no save panel"
 # The panel opens where it was last, which can be the fixture folder: an export there would be indexed.
-key 'key code 5 using {command down, shift down}'; wait_ax save-goto 'Go to:' 10 || { press AXButton Cancel; fail "Go to Folder did not open"; }
+key 'key code 5 using {command down, shift down}'; wait_ax save-goto 'Go to:' 10 || { press AXButton Cancel AXSheet; fail "Go to Folder did not open"; }
 key 'key code 0 using command down'; key "keystroke \"$EV\""
-wait_ax save-path "AXTextField value=$EV\$" 10 || { key 'key code 53'; press AXButton Cancel; fail "Go to field does not hold the run dir"; }
+wait_ax save-path "AXTextField value=$EV\$" 10 || { key 'key code 53'; press AXButton Cancel AXSheet; fail "Go to field does not hold the run dir"; }
 key 'key code 36'
-wait_ax save-where "AXPopUpButton title=Where: value=$(basename "$EV")" 10 || { press AXButton Cancel; fail "save panel is not in the run dir"; }
-press AXButton Save
+wait_ax save-where "AXPopUpButton title=Where: value=$(basename "$EV")" 10 || { press AXButton Cancel AXSheet; fail "save panel is not in the run dir"; }
+press AXButton Save AXSheet
 for _ in $(seq 1 10); do [ -s "$EV/$APP_SLUG.md" ] && break; sleep 0.5; done
 [ -s "$EV/$APP_SLUG.md" ] || fail "no $APP_SLUG.md written"
 # Everything but the Created line (time and version) is fixed by the fixture.
