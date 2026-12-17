@@ -24,7 +24,6 @@ Locite is at 0.1. There is no 1.0 planned for now. Releases stay on 0.x, so a mi
 
 | Theme | Items |
 | --- | --- |
-| Answers | Streamed answers |
 | Distribution | Notarization (needs the paid Apple Developer Program) |
 | Verification | A manual Air-Gap run by a person ([airgap-verification.md](airgap-verification.md)) |
 

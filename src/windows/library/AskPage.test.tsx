@@ -185,3 +185,21 @@ it("puts a stopped question back in the field and keeps the turns", () => {
 		askReducer(s, { type: "answered", askId: 0, answer: { sentences: [], dropped: 0, status: "ok" } }),
 	).toBe(s);
 });
+
+it("shows checked sentences of the latest question only, and counts the ones the answer drops", () => {
+	const a = { text: "A.", citations: [1] };
+	const b = { text: "B.", citations: [2] };
+	let s = initialAsk("s");
+	s = askReducer(s, { type: "send", askId: 2, sessionId: "s", question: "budget" });
+	expect(askReducer(s, { type: "sentence", askId: 1, sentence: a })).toBe(s);
+	s = askReducer(s, { type: "sentence", askId: 2, sentence: a });
+	s = askReducer(s, { type: "sentence", askId: 2, sentence: b });
+	expect(s.request.kind === "running" && s.request.provisional).toEqual([a, b]);
+	s = askReducer(s, {
+		type: "answered",
+		askId: 2,
+		answer: { sentences: [a], dropped: 1, status: "ok" },
+	});
+	expect(s.turns[0]?.withdrawn).toBe(1);
+	expect(s.request).toEqual({ kind: "idle" });
+});

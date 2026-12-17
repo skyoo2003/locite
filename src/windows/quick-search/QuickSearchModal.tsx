@@ -20,6 +20,7 @@ import {
 import { type MessageKey, t } from "../../lib/i18n";
 import type { Answer } from "../../ipc/Answer";
 import type { AnswerResultsEvent } from "../../ipc/AnswerResultsEvent";
+import type { AnswerSentenceEvent } from "../../ipc/AnswerSentenceEvent";
 import type { FilterChip } from "../../ipc/FilterChip";
 import type { FilterSuggestion } from "../../ipc/FilterSuggestion";
 import type { IndexProgress } from "../../ipc/IndexProgress";
@@ -95,8 +96,9 @@ import "./quick-search.css";
 // Must match `ingest::queue::PROGRESS_EVENT` and `desktop::AIR_GAP_EVENT`.
 const PROGRESS_EVENT = "index://progress";
 const AIR_GAP_EVENT = "settings://air-gap";
-// Must match `rag::synthesizer::RESULTS_EVENT`.
+// Must match `rag::synthesizer::RESULTS_EVENT`, `rag::synthesizer::SENTENCE_EVENT`.
 const RESULTS_EVENT = "answer://results";
+const SENTENCE_EVENT = "answer://sentence";
 // Must match `desktop::QUICK_SHORTCUTS_EVENT`: Help › Keyboard Shortcuts (⌘/) while this has focus.
 const SHORTCUTS_EVENT = "quick://shortcuts";
 const COPIED_MS = 1500;
@@ -207,6 +209,15 @@ export function QuickSearchModal() {
 		});
 		return () => void un.then((f) => f());
 	}, [searcher]);
+	useEffect(() => {
+		const un = getCurrentWebview().listen<AnswerSentenceEvent>(SENTENCE_EVENT, ({ payload }) => {
+			if (payload.askId !== askId.current) return;
+			setAsk((a) =>
+				a?.kind === "running" ? { ...a, sentences: [...a.sentences, payload.sentence] } : a,
+			);
+		});
+		return () => void un.then((f) => f());
+	}, []);
 
 	const stopAsking = () => {
 		void invoke("cancel_ask", { askId: askId.current }).catch(() => {});
@@ -220,7 +231,7 @@ export function QuickSearchModal() {
 		const id = askId.current;
 		const query = fullQuery;
 		askedQuery.current = query;
-		setAsk({ kind: "running" });
+		setAsk({ kind: "running", sentences: [] });
 		invoke<Answer>("ask", {
 			askId: id,
 			query,
@@ -228,7 +239,8 @@ export function QuickSearchModal() {
 			summarizeAnyway: anyway,
 		}).then(
 			(answer) => {
-				if (askId.current === id) setAsk(askOutcome({ answer }));
+				if (askId.current === id)
+					setAsk((a) => askOutcome({ answer }, a?.kind === "running" ? a.sentences : []));
 			},
 			(error) => {
 				const next = askOutcome({ error });

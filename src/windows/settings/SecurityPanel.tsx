@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Settings › Privacy & Air-Gap, Models, and General › Software Update. All three read the same
+// Settings › Privacy, Models, and General › Software Update. All three read the same
 // Air-Gap state, which the settings window owns (`AirGap`), so a toggle in one pane shows in all.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

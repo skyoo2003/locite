@@ -115,8 +115,6 @@
 	"citations_fine": "示例文件均为虚构。",
 	"roadmap_title": "后续计划",
 	"roadmap_lede": "以下功能还在计划中，顺序和时间都还没有确定。",
-	"r_stream_title": "逐句显示回答",
-	"r_stream": "本地模型每写出一句带引用的句子，就立刻显示出来。",
 	"r_notarize_title": "Apple 公证",
 	"r_notarize": "经过公证的版本打开时，不再需要点击“仍要打开”。这需要加入付费的 Apple 开发者计划。",
 	"roadmap_ideas": "想法和投票请发到 <a href=\"{{REPO_URL}}/discussions\">GitHub Discussions</a>。发现 bug 请在 <a href=\"{{REPO_URL}}/issues\">issues</a> 中报告。",

@@ -1,0 +1,4 @@
+Depot 27182818 opens at 06:40 and closes at 21:15 every weekday.
+Trucks leaving depot 27182818 may carry at most 7300 kilograms.
+Every forklift at depot 27182818 is inspected on the 3rd day of each month.
+Visitors to depot 27182818 sign in at window 12 and wear an orange vest.

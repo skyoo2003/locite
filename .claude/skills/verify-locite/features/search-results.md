@@ -38,6 +38,7 @@ Preconditions: `doctor.sh` prints `doctor: ok` and the UI is English. A `lvf7731
 | answer | Ask: `folder:lvf7731 What does gate code 48151623 open?` | a `[n] notice.txt` citation button and no "Not found". The wording is the model's, so the journey does not match it |
 | library answer, follow-up | library Ask: the same question, then `folder:lvf7731 Which room is that?` | a `[n] notice.txt` citation, then `Searched for: folder:lvf7731 …` |
 | remove | Settings: Remove `lvf7731` while the library is open | the library sidebar no longer lists `lvf7731` |
+| streamed answer | Ask: `folder:lvf7731 What are the hours, truck limit, forklift inspection day, and visitor rules of depot 27182818?` | "Checking sources…" shows before the answer settles; the dimmed sentence is on screen but not in the AX tree (`aria-hidden`), then the settled answer cites `[n] depot.txt` |
 | not found | Ask: `folder:lvf7731 Which planet did probe 99887766 land on?` | "Not found in the provided local documents" |
 
 - **Adding the folder.** The journey opens the picker from the `/` palette, types `/` to open Go to Folder, types the path, and presses Open only after the panel shows `AXPopUpButton title=Where: value=lvf7731`. Otherwise it cancels: Open on any other folder registers that folder in the user's library.
@@ -56,3 +57,4 @@ Preconditions: `doctor.sh` prints `doctor: ok` and the UI is English. A `lvf7731
 - Indexing a new folder takes a minute or more on a debug build when other folders have work queued. Wait for "Up to date." in Settings > Folders & Indexing. Searching too early shows the "Still indexing" notice and no hits.
 - The query must never appear in the log (rule 5). The journey greps the new log lines for every probe and fixture name.
 - Searches without `folder:lvf7731` show the user's real file names and text. Those stay in `.verify/`.
+- Export marks live as long as the library window, across folder removal. A second `journey-fixtures.sh` run in the same instance can find a mark from the first run on a reused chunk id and export the wrong page (step 6 fails with `report.pdf` p.1). Relaunch between runs.

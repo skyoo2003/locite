@@ -50,12 +50,12 @@ Search shows its first order at once and may replace it about a second later, wh
 
 ## Trust UI (identical everywhere)
 
-- Air-Gap indicator: a shield icon and "Air-Gap On/Off" in a pill, in the toolbar trailing area, the quick-search field, the Ask header, and the tray. Calm green when on, amber when off (the status color on its own tint, `--success-soft`/`--warning-soft`). Clicking opens Settings > Privacy.
+- Air-Gap indicator: a round shield icon, checked when on and slashed when off, named "Air-Gap On/Off" for VoiceOver and in its tooltip, in the toolbar trailing area, the quick-search field, the Ask header, and the tray. Calm green when on, amber when off (the status color on its own tint, `--success-soft`/`--warning-soft`). Clicking opens Settings > Privacy.
 - Source chip: `[n] file label · p.X`, monospaced number, accent outline. Hover shows the excerpt, and a click jumps to the source.
 - Evidence level: Strong / Weak / None as icon and text, never color alone.
 - "Not found in the provided local documents" is its own neutral component, never styled as an error.
 - AI-generated text always carries a small "AI summary — check the sources" label and sits in a neutral bubble (`--bg-hover`), in Ask and in Compare.
-- Ask is a chat: a header with the avatar, the app name, and the Air-Gap indicator; the question in an accent bubble on the right (`--bg-question`, darkened so its text keeps 4.5:1 with every accent); the answer in a neutral bubble on the left next to the avatar, with a source chip after each cited sentence; the input bar with a send button at the bottom. Only cited sentences are shown (absolute rule 7). While the answer model runs, a three-dot typing indicator (static with reduced motion) stands in for the answer; it covers the wait and never streams tokens.
+- Ask is a chat: a header with the avatar, the app name, and the Air-Gap indicator; the question in an accent bubble on the right (`--bg-question`, darkened so its text keeps 4.5:1 with every accent); the answer in a neutral bubble on the left next to the avatar, with a source chip after each cited sentence; the input bar with a send button at the bottom. Only cited sentences are shown (absolute rule 7). While the answer model runs, a three-dot typing indicator (static with reduced motion) stands in for the answer until a sentence passes the citation check. Checked sentences then show dimmed, with "Checking sources…", until the checked answer replaces them, and a note says how many the checks removed (ADR-086). Tokens never stream, only whole checked sentences.
 
 ## States every screen must design
 

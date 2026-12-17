@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Air-Gap journey: flip the Settings > Privacy & Air-Gap switch, relaunch, check it persisted, then restore it
+# Air-Gap journey: flip the Settings > Privacy switch, relaunch, check it persisted, then restore it
 # the same way. Settings opens with Cmd+, from the quick-search popup, the only window a script can bring
 # frontmost while the app is an Accessory. Needs the default Cmd+Shift+Space shortcut and an English UI
 # (launch.sh -- -AppleLanguages '(en)'); its relaunches reuse those args.
@@ -13,7 +13,7 @@ EV=$(readlink "$RUN"); OUT="$EV/air-gap.txt"; : > "$OUT"
 log() { echo "$*" | tee -a "$OUT"; }
 fail() { log "FAIL: $*"; exit 1; }
 SWITCH="AXCheckBox/AXSwitch title=Air-Gap mode value="
-PRIVACY="Privacy & Air-Gap"
+PRIVACY="Privacy"
 shown() { osascript -l JavaScript "$SCRIPTS/windows.js" "$(pid)" | awk -v l="$1" '$1==l {print $2}'; }
 # Same parsing as journey-quick-search.sh: newer macOS prints `pid = N` instead of `"pid"=N`.
 front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }

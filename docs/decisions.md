@@ -1484,7 +1484,7 @@ It is redistributable, so `scripts/make-models-kit.sh` puts it in the offline ki
 - The weights are checked against their catalog sha256 before llama.cpp loads them, as the embedders' are (about 1 s for 2.5 GB on an M4). llama.cpp maps the file itself, so a swap after the check is not caught; a damaged or replaced file is.
 - `ask` sends the search results it answers from on `answer://results` before the first sentence, and quick search shows them as the cards. A citation always has its card, even when the index changed between the search on screen and the question.
 - Document text and the question pass through `defang`, which breaks `<|` and `<source`/`</source` in any letter case, so a chunk cannot open or close a source tag or open a chat role. That is not enough on its own: with "<source id=\"1\">…ninety (90) days" inside source 2, the model still cited "90 days" to [1] even after defanging. The number check in the guard drops it, because 90 is not in source 1. A claim with no digits that moves onto another source is not caught.
-- `ask(askId, query)` returns `Answer { sentences, dropped, status }` once the model stops. Sentences are not streamed: a NOT_FOUND at the end withdraws what came before it, and a streamed sentence would already have been on screen. This costs the decode time (about 2–14 s on M4) before the first sentence shows. `cancel_ask(askId)` cancels between prompt batches and between tokens. A new question cancels the previous one; a question whose thread registers after a newer one's is cancelled instead. While the model runs, the scheduler holds Interactive through a new `answering` signal, even after the panel hides. Both commands go only to the quick-search window. This replaces ADR-028's proposed `ask://event` stream. Weak evidence is not offered as "Summarize anyway": the gate returns `InsufficientEvidence` instead. (Superseded by ADR-048, which adds a Weak level with "Summarize anyway".)
+- `ask(askId, query)` returns `Answer { sentences, dropped, status }` once the model stops. Sentences are not streamed: a NOT_FOUND at the end withdraws what came before it, and a streamed sentence would already have been on screen. This costs the decode time (about 2–14 s on M4) before the first sentence shows. (Amended by ADR-086: each sentence the guard passes streams on `answer://sentence`, shown as provisional until the checked answer replaces it.) `cancel_ask(askId)` cancels between prompt batches and between tokens. A new question cancels the previous one; a question whose thread registers after a newer one's is cancelled instead. While the model runs, the scheduler holds Interactive through a new `answering` signal, even after the panel hides. Both commands go only to the quick-search window. This replaces ADR-028's proposed `ask://event` stream. Weak evidence is not offered as "Summarize anyway": the gate returns `InsufficientEvidence` instead. (Superseded by ADR-048, which adds a Weak level with "Summarize anyway".)
 - Error codes `llm_missing`, `answer_cancelled`, and `answer_failed`. The model is used only once `Phi-4-mini-instruct` is installed from Settings › Models, by download or import.
 
 ### Evidence gate
@@ -2961,7 +2961,7 @@ On the dev set's real answers (seed 0), the NLI models judged only the sentence 
 
 - `checked()` ends with one call of the answer model (`synthesizer::support`) when the guard left at least one sentence. It sends the question, the cited sources labelled A, B, …, and the numbered sentences, and asks for one word per sentence. Only `SUPPORTED` sentences stay, in their order. A sentence the reply does not judge is dropped. If none stay, the answer is `NotFound`, which shows 「제공된 로컬 문서에서 확인되지 않음」.
 - The same check runs on answers and on Compare summaries and diff notes, since both go through `checked()`.
-- Answers are not streamed. `ask` returns after the check, so no sentence is shown and then taken back.
+- Answers are not streamed. `ask` returns after the check, so no sentence is shown and then taken back. (Amended by ADR-086: sentences stream as provisional, and the ones this check drops are withdrawn with a note.)
 - `Answer.dropped` also counts the sentences the check dropped.
 - The check is one model call per answer, never per chunk and never in typed search. `search_typed` is not touched.
 - Nothing is stored. The prompt and reply live in memory for the call.
@@ -3144,7 +3144,7 @@ Typed search is not changed. `examples/eval.rs --rerank mmarco-mMiniLMv2-L12-H38
 
 ### Revisit when
 
-- Answers stream (ADR-043 checks the whole answer first).
+- ~~Answers stream (ADR-043 checks the whole answer first).~~ Done in ADR-086: streamed sentences are provisional, and `Sessions` records only the checked answer.
 - A larger answer model can keep a longer history in its prompt.
 
 ## ADR-077. The vector table takes the embedding model's width
@@ -3610,6 +3610,63 @@ Qwen3-Reranker ranks Korean and Japanese worse than no reranker. A gate cannot f
 - With bge or Qwen3 picked, no answerable eval question is None any more.
 - With Qwen3 picked, 40 of 132 answerable questions need "Summarize Anyway", against 26 with mmarco.
 - Without a reranker nothing changes (ADR-068).
+
+## ADR-086. Ask streams provisional sentences
+
+- Date: 2026-12-18
+- Status: Accepted
+- Amends: ADR-043 (the "Sentences are not streamed" rule), ADR-074 ("Answers are not streamed")
+
+### Context
+
+ADR-043 held the whole answer back until the model stopped, and ADR-074 until the support check ran too, so no sentence is shown and then taken back. Two later steps can still remove a sentence the citation guard passed: a NOT_FOUND later in the reply withdraws the whole answer, and the support check drops sentences their source does not state. The cost is the decode time plus the support pass before the first sentence shows, with only the typing dots on screen. The maintainer chose to show sentences early and say when one goes.
+
+### Decisions
+
+1. **Only guard-passed sentences stream.** `synthesizer::checked_with` reports each sentence to a callback as soon as the `Validator` appends it, that is, once it has a valid citation and its numbers are in its source (absolute rule 7 holds). Sentences checked only in `Validator::finish`, at the end of the reply, are not streamed; they arrive with the answer. `checked` keeps its signature, so Compare does not stream.
+2. **`answer://sentence`.** `ask` emits `AnswerSentenceEvent { askId, sentence }` to the asking window only, after `answer://results`. The returned `Answer` is unchanged and replaces the streamed sentences.
+3. **Provisional on screen.** The Ask tab and quick search show the streamed sentences dimmed (`data-provisional`) with their source chips and "Checking sources…". Screen readers do not get them: the provisional text is `aria-hidden` and its chips take no focus, so the polite live region around it hears only the checked answer, as before. `aria-live="off"` was tried first and is not enough, because WebKit's `AXObjectCache::handleTextChanged` walks every ancestor and posts the change for any live region it finds, past an `off` one.
+4. **Withdrawn sentences are said, not hidden.** When the answer returns, streamed sentences whose text is not among its sentences are counted, and the answer bubble says "N sentences were removed after checking their sources." A NotFound answer keeps the not-found message and adds the same note.
+5. **Nothing else changes.** The conversation records only the checked answer, nothing is stored or logged, and copy uses the checked answer.
+
+### Consequences
+
+- The first sentence shows after prefill and its own decode instead of after the whole reply and the support pass.
+- A user can read a sentence that is then removed. The note says so, and the final answer never holds it.
+
+### Measured (M4, 16 GB, release build, Phi-4-mini, warm model)
+
+- One short source and a four-part question ("hours, truck limit, forklift inspection day, and visitor rules"): the first sentence came after 1.59–1.72 s and the checked answer after 5.76–6.02 s (three runs, load average about 14 from a build and the fixture journey, so the seconds are high and the ratio is the point). The app's prompt is about 3,000 tokens, so its prefill comes before both and is unchanged.
+- `journey-fixtures.sh` step 8b proves the stream in the running app: "Checking sources…" shows with a dimmed sentence before the answer settles.
+- Known effect: with the same question and an unrelated second source, Phi-4-mini wrote all four cited facts and then "NOT_FOUND [2]." about the second source. ADR-043's rule withdraws the whole answer, so the four shown sentences went and the note said "4 sentences were removed after checking their sources." Without streaming the answer was the same NotFound; streaming makes it visible. ADR-087 stops a bare NOT_FOUND after cited sentences from withdrawing them.
+
+## ADR-087. A bare NOT_FOUND after an answer sets aside a source
+
+- Date: 2026-12-18
+- Status: Accepted
+- Amends: ADR-043 ("NOT_FOUND anywhere in the reply … withdraws the whole answer")
+
+### Context
+
+ADR-043 withdraws the whole answer on any NOT_FOUND, because a model that writes "X is 30 days [2]. Y is not in the sources [NOT_FOUND]." found the sources short and X was a guess. Phi-4-mini also uses NOT_FOUND another way. Asked a four-part question with an unrelated second source, it wrote the four facts, each cited `[1]`, and then "NOT_FOUND [2]." about the second source. The rule withdrew four correct sentences, and with streaming (ADR-086) the user saw them go.
+
+### Decision
+
+- A refusal with no words of its own, only NOT_FOUND or "not found" in any spelling and citation marks ("NOT_FOUND [2].", "[2] Not found."), that comes after at least one sentence passed the guard, is skipped. It is not counted as dropped, and generation goes on.
+- A refusal with words of its own ("The deadline is not in the sources [NOT_FOUND].") still withdraws the whole answer, as does any refusal before the first passed sentence.
+- In a reply that puts marks first, the marks after a skipped refusal still go to the next sentence.
+- The kept sentences still go through the support check (ADR-074).
+
+### Measured
+
+The en answer eval (`--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --answer`, default seed), replies recorded with the old guard and replayed through the new one with `EVAL_REPLIES`, so only the guard differs. The support check runs again in a replay. 4 of 134 replies hold NOT_FOUND after other text, and two outcomes changed:
+
+| | Old guard | New guard |
+| --- | --- | --- |
+| Answerable answered (n=47) | 24 | 25 (q122, the MNDA return-or-destroy clause, cited [1]) |
+| No-answer refused (n=87) | 86 | 86 |
+
+q81 (trademark term, no answer in the corpus) ends "… This is not directly addressed in the provided sources [1]…[6]. NOT_FOUND." Its bare NOT_FOUND is now skipped, but no sentence before it passed the guard, so it is still NotFound. In the app, the four-part depot question of `journey-fixtures.sh` step 8b now settles with its four cited sentences instead of none.
 
 ## ADR-088. A chunk id is never reused
 

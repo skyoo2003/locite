@@ -5,3 +5,8 @@
 .answer-text .source-chip {
 	vertical-align: baseline;
 }
+/* Dimmed by color, not opacity, so the text and its chips keep 4.5:1 contrast. */
+.answer-text[data-provisional],
+.answer-text[data-provisional] :is(.source-chip, .source-chip-index, .source-chip-location) {
+	color: var(--fg-secondary);
+}

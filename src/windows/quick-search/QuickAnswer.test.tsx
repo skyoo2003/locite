@@ -27,8 +27,8 @@ function renderAsk(ask: AskState, airGap: boolean | null = true) {
 }
 
 describe("QuickAnswer", () => {
-	it("shows the question and a typing indicator while the model runs, never partial text", () => {
-		const { container } = renderAsk({ kind: "running" });
+	it("shows the question and a typing indicator before the first checked sentence", () => {
+		const { container } = renderAsk({ kind: "running", sentences: [] });
 		expect(
 			container.querySelector('[data-side="question"]')?.textContent,
 		).toContain("budget");
@@ -37,6 +37,31 @@ describe("QuickAnswer", () => {
 		);
 		expect(screen.getByRole("button", { name: "Stop" })).toBeDefined();
 		expect(container.querySelector(".answer-text")).toBeNull();
+	});
+
+	it("dims checked sentences while the answer runs and keeps them from screen readers", () => {
+		const hit = hits[0];
+		if (!hit) throw new Error("fixture has no hits");
+		const { container } = renderAsk({
+			kind: "running",
+			sentences: [{ text: "So far.", citations: [hit.chunkId] }],
+		});
+		const text = container.querySelector(".answer-text");
+		expect(text?.textContent).toContain("So far.");
+		expect(text?.hasAttribute("data-provisional")).toBe(true);
+		expect(text?.getAttribute("aria-hidden")).toBe("true");
+		expect(text?.querySelector(".source-chip")?.getAttribute("tabindex")).toBe("-1");
+		expect(container.textContent).toContain("Checking sources…");
+	});
+
+	it("says how many shown sentences the checks removed, also when nothing was found", () => {
+		const { container } = renderAsk({
+			kind: "done",
+			answer: { status: "not_found", dropped: 0, sentences: [] },
+			withdrawn: 2,
+		});
+		expect(container.textContent).toContain("Not found in the provided local documents");
+		expect(container.textContent).toContain("2 sentences were removed after checking their sources.");
 	});
 
 	it("puts a source chip after each cited sentence and keeps the AI label", () => {
@@ -49,16 +74,26 @@ describe("QuickAnswer", () => {
 				dropped: 0,
 				sentences: [{ text: "Cited.", citations: [hit.chunkId] }],
 			},
+			withdrawn: 0,
 		});
 		const text = container.querySelector(".answer-text");
 		expect(text?.textContent).toContain("Cited.");
 		expect(text?.querySelector(".source-chip")?.textContent).toContain("[1]");
 		expect(container.querySelector(".ai-label")).not.toBeNull();
+		expect(text?.hasAttribute("data-provisional")).toBe(false);
+		expect(container.textContent).not.toContain("removed after checking");
 	});
 
 	it("hides the Air-Gap indicator until its state is known", () => {
 		const { container } = renderAsk({ kind: "idle" }, null);
 		expect(container.querySelector(".airgap")).toBeNull();
 		expect(container.querySelector('[data-side="question"]')).toBeNull();
+	});
+
+	it("shows Air-Gap as a shield alone, named by its state", () => {
+		renderAsk({ kind: "idle" }, false);
+		const shield = screen.getByRole("button", { name: "Air-Gap Off" });
+		expect(shield.textContent).toBe("");
+		expect(shield.title).toBe("Air-Gap Off");
 	});
 });
