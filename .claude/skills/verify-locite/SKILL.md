@@ -18,7 +18,7 @@ The debug build runs as `DEV_BUNDLE_ID` from `src-tauri/src/brand.rs`, currently
 - **Never set `HOME` to a scratch dir to isolate it.** The data dir moves, but macOS then reports the keychain missing and shows a **"Reset your keychain?"** dialog. Clicking Reset deletes all of the user's saved passwords. If any keychain dialog appears, never click it: run `cleanup.sh`, then tell the user.
 - Ad-hoc signed rebuilds make macOS ask "locite wants to use your confidential information stored in … keychain" again. `launch.sh` starts the app through `scripts/dev-sign.sh`, which re-signs with `$LOCITE_DEV_SIGN_IDENTITY` when it is set (see CONTRIBUTING.md), and then no prompt appears after rebuilds. If the variable is unset or the prompt appears anyway, only the user may answer it. `launch.sh` times out after 120s with a screenshot and tells you to ask the user.
 - `launch.sh` refuses to start if any `locite` process is already running. Never drive or kill an instance you did not start.
-- `journey-fixtures.sh` adds the committed fixture folder `fixtures/lvf7731` to this library through Add Folder…, and removes it through Settings on every exit, even a failed one. If a run is killed hard, Settings > Folders & Indexing still lists `lvf7731`; remove it there before anything else.
+- `journey-fixtures.sh` adds the committed fixture folder `fixtures/lvf7731` to this library through Add Folder…, and removes it through Settings on every exit, even a failed one. If a run is killed hard, Settings > Folders & Indexing still lists `lvf7731`. The next run's preflight removes it, but only when its path is the committed fixture folder. A `lvf7731` at any other path stops the run untouched.
 - Evidence can show the user's real UI state. Once ingestion lands, that includes document text. It stays local in `.verify/`. Never attach it to issues, PRs, or chat (see the governance rules in CLAUDE.md).
 
 Requirements: the terminal app needs Accessibility and Screen Recording permission (System Settings > Privacy & Security). `doctor.sh` checks Accessibility.
@@ -32,6 +32,7 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 ```
 
 - The build embeds `dist/`, so no Vite server or port 1420 is involved. A cold build takes about 40s, and an incremental one a few seconds.
+- A plain `cargo build`, `cargo test`, or `cargo clippy` rewrites `src-tauri/target/debug/locite` without the frontend. That binary loads `localhost:1420`, and every window renders as an empty grey box. `doctor.sh` reports `NO FRONTEND` and `launch.sh --no-build` refuses it. Relaunch without `--no-build`.
 - The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite.dev/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed` and the process exits.
 - The app has no Dock icon (Accessory). At launch it shows `onboarding` until onboarding is done; after that, `main` opens only when no folder is registered or the shortcut failed to register. Otherwise every window starts hidden. The app switches to Regular (Dock icon) while main, settings, or onboarding is open and back when they close.
 - On success the script prints the run dir. On failure it exits non-zero with the reason: build failed, `storage open failed`, the app exited, or a 120s timeout plus `launch-timeout.png`.
@@ -72,6 +73,8 @@ Rules:
 - Type digits or other non-words. Words trigger the macOS autocorrect bubble, and the next Escape closes the bubble instead of reaching the page.
 - With a non-Latin input source (this Mac uses Korean 2-Set), typed keys pass through the input method: letters can arrive seconds late, Escape or Tab during composition never reaches the page, and `keystroke "c" using command down` never fires Cmd+C. Paste words and send shortcuts by key code, as `journey-fixtures.sh` does.
 - A key sent right after a window appears can land before the field has focus. Poll for its effect (Tab: the Ask placeholder) and send it again.
+- From the popup, Cmd+1 opens the library's Search page and Cmd+2 its Ask page. `press.js "$P" AXTextField Question` focuses the Ask page's field.
+- `ax.js` dumps every visible window. The library's Ask page has the same placeholder and answers as the popup, so read only the popup's block (`popup_ax` in `journey-fixtures.sh`).
 
 ## Evidence
 

@@ -18,6 +18,7 @@ if [ "$build" = 1 ]; then
   (cd "$ROOT" && pnpm tauri build --debug --no-bundle) > "$RUNS/build.log" 2>&1 || die "build failed; see $RUNS/build.log"
 fi
 [ -x "$BIN" ] || die "no binary at $BIN"
+embeds_frontend || die "$BIN does not embed the current dist/ (a plain cargo build or test rebuilt it), so every window would be blank; run launch.sh without --no-build"
 
 dir="$RUNS/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$dir"

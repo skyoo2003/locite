@@ -13,10 +13,15 @@ LOG="$LOG_DIR/$APP_SLUG.$(date -u +%F).log"
 RUNS="$ROOT/.verify"
 RUN="$RUNS/current"
 SCRIPTS="$ROOT/.claude/skills/verify-locite/scripts"
+# Plain `cargo build` / `cargo test` / `cargo clippy` write the same $BIN without the embedded frontend;
+# that binary loads the dev server (localhost:1420) and every window stays blank. The asset name is hashed
+# per build, so this also catches a binary older than dist/.
+embeds_frontend() { local a; a=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' "$ROOT/dist/index.html" 2>/dev/null | head -1)
+  [ -n "$a" ] && grep -aqF "$a" "$BIN"; }
 die() { echo "verify-locite: $*" >&2; exit 1; }
 pid() { cat "$RUN/pid" 2>/dev/null; }
 alive() { local p; p=$(pid) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 # WebKit builds its AX tree lazily, and a busy main thread (setup, keychain prompt) answers nothing,
 # so poll. Usage: ax_until <outfile> <grep pattern> [tries]
 ax_until() {
-  for _ in $(seq 1 "${3:-5}"); do osascript -l JavaScript "$SCRIPTS/ax.js" "$(pid)" > "$1" 2>&1; grep -q "$2" "$1" && return 0; sleep 0.5; done; return 1; }
+  for _ in $(seq 1 "${3:-5}"); do alive || return 1; osascript -l JavaScript "$SCRIPTS/ax.js" "$(pid)" > "$1" 2>&1; grep -q "$2" "$1" && return 0; sleep 0.5; done; return 1; }

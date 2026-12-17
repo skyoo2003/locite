@@ -3,7 +3,9 @@
 # Fixture journey: add the committed fixture folder (fixtures/lvf7731) through Add Folder…, wait for it
 # to index, then check fixed expectations scoped with folder:lvf7731 so the user's own documents never
 # match: search + chip, citation copy (txt and PDF page), open in the viewer, reveal in Finder, no match,
-# a cited answer, and not found. It removes the folder through Settings on every exit.
+# Markdown export from the library, a cited answer and a follow-up on the library Ask page, quick-search
+# Ask, and not found. It removes the folder through Settings on every exit, and a folder an earlier
+# killed run left behind at the start.
 # Needs a live English instance (launch.sh -- -AppleLanguages '(en)') and the default shortcut.
 # Usage: journey-fixtures.sh   Evidence -> .verify/current/fixtures.txt and fixtures-*-ax.txt / *.png
 set -euo pipefail
@@ -15,12 +17,12 @@ NAME=lvf7731
 TXT_CITE='[notice.txt] "Locite verification fixture. This file is synthetic and holds no real data. Harbor gate code 48151623 opens the north storage room at the Lumen Bay depot."'
 PDF_CITE='[report.pdf, p.2] "Sample batch 31415926 was stored at minus 18 degrees Celsius in freezer K7."'
 log() { echo "$*" | tee -a "$OUT"; }
-fail() { log "FAIL: $*"; exit 1; }
+fail() { alive || set -- "$* (the app exited)"; log "FAIL: $*"; exit 1; }
 # lsappinfo, not System Events: Locite is an Accessory app. Newer macOS prints `pid = N`.
 front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }
 front_is_us() { for _ in 1 2 3 4 5 6; do [ "$(front)" = "$P" ] && return 0; sleep 0.5; done; return 1; }
 # Every keystroke is guarded: keys go to whatever app is frontmost.
-key() { front_is_us || fail "$APP_SLUG not frontmost; refusing to send keys"; osascript -e "tell application \"System Events\" to $1"; }
+key() { front_is_us || fail "$APP_SLUG not frontmost ($(ps -o comm= -p "$(front)" | xargs basename) is); refusing to send keys"; osascript -e "tell application \"System Events\" to $1"; }
 # Shortcuts go by key code: with a non-Latin input source (Korean 2-Set), `keystroke "c" using command
 # down` never reaches the page.
 copy() { key 'key code 8 using command down'; }
@@ -31,9 +33,19 @@ shown() { osascript -l JavaScript "$SCRIPTS/windows.js" "$P" | awk -v l="$1" '$1
 press() { osascript -l JavaScript "$SCRIPTS/press.js" "$P" "$1" "$2" >/dev/null; }
 dump() { osascript -l JavaScript "$SCRIPTS/ax.js" "$P" > "$EV/fixtures-$1-ax.txt"; }
 wait_ax() { ax_until "$EV/fixtures-$1-ax.txt" "$2" "${3:-20}"; }
+# ax.js dumps every window. Popup checks read only the popup's block: the library's Ask page has the
+# same placeholder and its own answers, and would match.
+popup_ax() { awk '/^AXWindow/ {if (b ~ /AXHeading title=Quick search/) printf "%s", b; b = ""} {b = b $0 "\n"}
+  END {if (b ~ /AXHeading title=Quick search/) printf "%s", b}' "$EV/fixtures-$1-ax.txt"; }
+wait_in() { # $1 = popup or main, then wait_popup's arguments; main reads the whole dump
+  if [ "$1" = popup ]; then shift; wait_popup "$@"; else shift
+    wait_ax "$1" "$2" "${3:-20}" && cp "$EV/fixtures-$1-ax.txt" "$EV/fixtures-$1-main.txt"; fi; }
+wait_popup() { # $1 = step name, $2 = pattern, $3 = tries; leaves the popup's block in fixtures-$1-popup.txt
+  for _ in $(seq 1 "${3:-20}"); do alive || return 1; dump "$1"; popup_ax "$1" > "$EV/fixtures-$1-popup.txt"
+    grep -q "$2" "$EV/fixtures-$1-popup.txt" && return 0; sleep 0.5; done; return 1; }
 shot() { "$SCRIPTS/shot.sh" "$1" "fixtures-$2" >/dev/null 2>&1 || true; }
 
-CLIP=$(pbpaste); ADDED=0; TAB=""
+CLIP=$(pbpaste); ADDED=0; TAB=""; ASKED=ask/followup/notfound
 open_settings() { # on the Folders & Indexing tab; notes the user's last tab once
   # Cmd+, can land before the popup is key (right after main took focus), so try twice.
   for _ in 1 2; do
@@ -60,6 +72,7 @@ finish() {
   local rc=$?
   printf '%s' "$CLIP" | pbcopy
   osascript -e "tell application \"Finder\" to if (count of windows) > 0 then if name of target of front window is \"$NAME\" then close front window" >/dev/null 2>&1 || true
+  alive || { [ "$ADDED" = 1 ] && log "  $NAME stays registered; the next run's preflight removes it"; exit 1; }
   if [ "$ADDED" = 1 ]; then ADDED=0; remove_folder || rc=1; fi
   if [ "$(shown settings)" = 1 ]; then [ -n "$TAB" ] && press AXRadioButton "$TAB"; close_front; fi
   [ "$(shown main)" = 1 ] && close_front
@@ -71,32 +84,48 @@ trap finish EXIT
 # Hidden by Escape (which clears it), then shown again with an empty field.
 popup_clean() {
   for _ in 1 2 3; do
-    if [ "$(shown quick-search)" = 1 ]; then key 'key code 53'; for _ in 1 2 3 4; do [ "$(shown quick-search)" = 0 ] && break; sleep 0.5; done; fi
+    if [ "$(shown quick-search)" = 1 ]; then key 'key code 53'; for _ in $(seq 1 8); do [ "$(shown quick-search)" = 0 ] && break; sleep 0.5; done; fi
+    # The shortcut toggles: sent to a popup that is still up, it would hide it.
+    [ "$(shown quick-search)" = 0 ] || continue
     osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
-    front_is_us || fail "popup not frontmost after the shortcut"
-    wait_ax popup 'AXComboBox title=Search desc=Search$' 6 || continue
+    for _ in $(seq 1 8); do front_is_us && break; sleep 0.5; done; front_is_us || continue
+    # Right after launch the app is busy loading models and WebKit answers AX slowly.
+    wait_popup popup 'AXComboBox title=Search desc=Search$' 20 || continue
     # Ask mode outlives a hide by blur (Finder, Settings), so leave it with Tab.
-    grep -q 'Ask about your documents' "$EV/fixtures-popup-ax.txt" && { key 'key code 48'; wait_ax popup 'Search your folders' 6; }
-    grep -q 'Search your folders' "$EV/fixtures-popup-ax.txt" && return 0
+    if grep -q 'Ask about your documents' "$EV/fixtures-popup-popup.txt"; then
+      key 'key code 48'; wait_popup popup 'Search your folders' 6 || true
+    fi
+    grep -q 'Search your folders' "$EV/fixtures-popup-popup.txt" && return 0
   done
+  grep -q 'AXComboBox' "$EV/fixtures-popup-ax.txt" && ! grep -q 'AXHeading title=Quick search' "$EV/fixtures-popup-ax.txt" &&
+    fail "the UI is not English; relaunch with: launch.sh -- -AppleLanguages '(en)'"
   fail "popup is not an empty Search field after Escape"
 }
 # A typed space after the operator turns it into a chip.
 query() { # $1 = filter, $2 = rest; the status line proves the search ran
   popup_clean; paste "$1"; key 'key code 49'
-  wait_ax "chip" "Remove filter $1" || fail "no chip for $1"
+  wait_popup chip "Remove filter $1" || fail "no chip for $1"
   paste "$2"
 }
 # The reranker reorders the list after the first results without moving the selection, so wait
 # until two dumps agree, then press Up past the top: the top hit is selected, whatever the order was.
-settle() { # $1 = step name, $2 = status pattern
-  wait_ax "$1" "$2" 30 || fail "no results status line"
-  local prev=""
-  for _ in $(seq 1 20); do sleep 1; dump "$1"; local cur; cur=$(grep -A40 'title=Results' "$EV/fixtures-$1-ax.txt")
+settle() { # $1 = step name, $2 = status pattern, $3 = popup (default) or main
+  local w=${3:-popup} prev="" cur
+  wait_in "$w" "$1" "$2" 30 || fail "no results status line"
+  for _ in $(seq 1 20); do sleep 1; wait_in "$w" "$1" . 1; cur=$(grep -A40 'title=Results' "$EV/fixtures-$1-$w.txt")
     [ -n "$cur" ] && [ "$cur" = "$prev" ] && break; prev=$cur; done
   key 'key code 126'; key 'key code 126'; key 'key code 126'
 }
-first_hit() { grep -A40 'title=Results' "$EV/fixtures-$1-ax.txt" | grep -oE 'AXStaticText title=[^ ]+ \.[a-z]+' | head -1 | sed 's/AXStaticText title=//; s/ \./\./'; }
+first_hit() { grep -A40 'title=Results' "$EV/fixtures-$1-popup.txt" | grep -oE 'AXStaticText title=[^ ]+ \.[a-z]+' | head -1 | sed 's/AXStaticText title=//; s/ \./\./'; }
+# The library window: Cmd+1 Search, Cmd+2 Ask. Sent from the popup, they bring main forward.
+library() { # $1 = key code (18 Search, 19 Ask), $2 = step name, $3 = pattern that proves the page
+  popup_clean; key "key code $1 using command down"
+  for _ in $(seq 1 10); do [ "$(shown main)" = 1 ] && break; sleep 0.5; done
+  wait_ax "$2" "$3" 20 || fail "library page did not open"
+}
+# An Ask answer has settled once it shows a citation, Not found, the weak-evidence banner, or no model.
+SETTLED='AXButton title=\[[0-9]*\] \|Not found in the provided\|Summarize Anyway\|Answers need the answer model'
+NO_MODEL='Answers need the answer model'
 check_copy() { # $1 = expected clipboard
   printf 'sentinel' | pbcopy; copy
   for _ in $(seq 1 10); do [ "$(pbpaste)" != sentinel ] && break; sleep 0.5; done
@@ -104,17 +133,22 @@ check_copy() { # $1 = expected clipboard
 }
 ask() { # $1 = question (with filter), $2 = step name; waits for a settled answer
   popup_clean
-  for _ in 1 2 3; do key 'key code 48'; wait_ax "$2-mode" 'Ask about your documents' 4 && break; done
-  grep -q 'Ask about your documents' "$EV/fixtures-$2-mode-ax.txt" || fail "Tab did not switch to Ask"
+  for _ in 1 2 3; do key 'key code 48'; wait_popup "$2-mode" 'Ask about your documents' 4 && break; done
+  grep -q 'Ask about your documents' "$EV/fixtures-$2-mode-popup.txt" || fail "Tab did not switch to Ask"
   paste "$1"; key 'key code 36'
-  wait_ax "$2" 'AXButton title=\[[0-9]*\] \|Not found in the provided\|Summarize Anyway\|Answers need the answer model' 180 || fail "no answer within the wait"
-  grep -q 'Answers need the answer model' "$EV/fixtures-$2-ax.txt" && { log "  UNREACHABLE: no answer model installed (Settings > Models)"; return 1; }
+  wait_popup "$2" "$SETTLED" 180 || fail "no answer within the wait"
+  grep -q "$NO_MODEL" "$EV/fixtures-$2-popup.txt" && { log "  UNREACHABLE: no answer model installed (Settings > Models)"; return 1; }
   return 0
 }
 
 log "preflight"
 open_settings
-dump pre; grep -q "AXButton title=Remove $NAME" "$EV/fixtures-pre-ax.txt" && fail "$NAME is already registered (an earlier run left it). Remove it in Settings > Folders & Indexing, then rerun"
+dump pre
+if grep -q "AXButton title=Remove $NAME" "$EV/fixtures-pre-ax.txt"; then
+  # Only this journey registers this path, so a listed one is a killed run's leftover.
+  grep -qF "value=$FX" "$EV/fixtures-pre-ax.txt" || fail "a folder named $NAME at another path is registered; not touching it"
+  log "  removing the fixture folder an earlier run left behind"; remove_folder
+fi
 close_front
 
 log "step 1: Add Folder… from the / palette, Go to the fixture folder, Open"
@@ -141,7 +175,7 @@ log "  up to date, $NAME: 2 documents, 0 failed"
 log "step 3: txt hit, chip, citation, open in the viewer"
 query "folder:$NAME" 48151623
 settle txt "“folder:$NAME 48151623”: [1-9][0-9]* results"
-grep -q "Edit filter Folder: $NAME" "$EV/fixtures-txt-ax.txt" || fail "no Edit filter chip"
+grep -q "Edit filter Folder: $NAME" "$EV/fixtures-txt-popup.txt" || fail "no Edit filter chip"
 [ "$(first_hit txt)" = notice.txt ] || fail "top hit is $(first_hit txt), not notice.txt"
 shot quick-search txt
 check_copy "$TXT_CITE"; log "  top hit notice.txt; Cmd+C copied the exact citation"
@@ -166,28 +200,76 @@ log "  Cmd+Enter selected report.pdf in Finder (the popup hides when Finder take
 
 log "step 5: no match"
 query "folder:nomatch" 20261122
-wait_ax nomatch 'No matching passages in your folders.' 30 || fail "no 'No matching passages'"
-grep -q 'Try again without a filter: Folder: nomatch.' "$EV/fixtures-nomatch-ax.txt" || fail "no 'Try again without a filter'"
+wait_popup nomatch 'No matching passages in your folders.' 30 || fail "no 'No matching passages'"
+grep -q 'Try again without a filter: Folder: nomatch.' "$EV/fixtures-nomatch-popup.txt" || fail "no 'Try again without a filter'"
 log "  no-match message and filter hint shown"
 
-log "step 6: Ask, answered with a citation"
-ASKED=ask/notfound
+log "step 6: library search, mark the top hit, export it as Markdown"
+library 18 lib-search 'AXToolbar title=Library'
+key 'key code 3 using command down'; paste "folder:$NAME 31415926"
+settle lib-search "“folder:$NAME 31415926”: [1-9][0-9]* results" main
+# Cmd+X toggles, and the library keeps marks across searches, so mark only an unmarked hit. Cmd+F
+# selected the field, and Cmd+X with text selected cuts it: collapse the selection first.
+grep -q 'Marked for export report .pdf' "$EV/fixtures-lib-search-main.txt" || { key 'key code 124'; key 'key code 7 using command down'; }
+wait_ax lib-marked 'AXButton title=Export 1… ⇧⌘E' 10 || fail "Cmd+X did not mark the top hit"
+grep -q 'Marked for export report .pdf' "$EV/fixtures-lib-marked-ax.txt" || fail "the marked hit is not report.pdf"
+press AXButton 'Export 1… ⇧⌘E'; wait_ax sheet 'Export excerpts' 10 || fail "no export sheet"
+grep -q 'The file is not encrypted' "$EV/fixtures-sheet-ax.txt" || fail "no unencrypted-file warning"
+rm -f "$EV/$APP_SLUG.md"
+press AXButton 'Export…'; wait_ax save 'AXButton title=Save' 10 || fail "no save panel"
+# The panel opens where it was last, which can be the fixture folder: an export there would be indexed.
+key 'key code 5 using {command down, shift down}'; wait_ax save-goto 'Go to:' 10 || { press AXButton Cancel; fail "Go to Folder did not open"; }
+key 'key code 0 using command down'; key "keystroke \"$EV\""
+wait_ax save-path "AXTextField value=$EV\$" 10 || { key 'key code 53'; press AXButton Cancel; fail "Go to field does not hold the run dir"; }
+key 'key code 36'
+wait_ax save-where "AXPopUpButton title=Where: value=$(basename "$EV")" 10 || { press AXButton Cancel; fail "save panel is not in the run dir"; }
+press AXButton Save
+for _ in $(seq 1 10); do [ -s "$EV/$APP_SLUG.md" ] && break; sleep 0.5; done
+[ -s "$EV/$APP_SLUG.md" ] || fail "no $APP_SLUG.md written"
+# Everything but the Created line (time and version) is fixed by the fixture.
+expected=$(printf '%s\n' "# folder:$NAME 31415926" '' '' '## [1] Document A, p.2' '' '> Sample batch 31415926 was stored at minus 18 degrees Celsius in freezer K7.' '' 'SHA-256 of the source chunk: `e15d048efe31b73dc99ddd6f13d0220b457018b5fb60a0ae42d2e191fcc92012`')
+[ "$(grep -v '^Created ' "$EV/$APP_SLUG.md")" = "$expected" ] || fail "export differs from the expected Markdown; see $EV/$APP_SLUG.md"
+log "  exported the marked excerpt as the expected Markdown"
+
+log "step 7: library Ask, a cited answer and a follow-up that keeps its filter"
+library 19 lib-ask 'AXSearchField title=Question'
+press AXTextField Question; paste "folder:$NAME What does gate code 48151623 open?"; key 'key code 36'
+wait_ax lib-answer "$SETTLED" 180 || fail "no answer within the wait"
+if grep -q "$NO_MODEL" "$EV/fixtures-lib-answer-ax.txt"; then
+  log "  UNREACHABLE: no answer model installed (Settings > Models)"; ASKED="ask UNREACHABLE"
+else
+  grep -q 'AXButton title=\[[0-9]*\] notice.txt' "$EV/fixtures-lib-answer-ax.txt" || fail "library answer does not cite notice.txt"
+  press AXTextField Question; paste "folder:$NAME Which room is that?"; key 'key code 36'
+  # The rewritten follow-up must keep the folder: filter the user typed, whatever the model writes.
+  wait_ax lib-follow 'Searched for: ' 180 || fail "follow-up shows no 'Searched for'"
+  grep -q "Searched for: folder:$NAME " "$EV/fixtures-lib-follow-ax.txt" || fail "follow-up search dropped folder:$NAME: $(grep -o 'Searched for: .*' "$EV/fixtures-lib-follow-ax.txt" | head -1)"
+  shot main lib-ask; log "  answered citing notice.txt; the follow-up kept folder:$NAME"
+fi
+press AXButton 'New Chat' || true
+
+log "step 8: Ask, answered with a citation"
 if ask "folder:$NAME What does gate code 48151623 open?" answer; then
-  grep -q 'AXButton title=\[[0-9]*\] notice.txt' "$EV/fixtures-answer-ax.txt" || fail "answer does not cite notice.txt"
-  grep -q 'north storage room' "$EV/fixtures-answer-ax.txt" || fail "answer text lacks 'north storage room'"
+  # Model-independent: the wording varies by answer model, but a shown sentence always cites (rule 7).
+  grep -q 'AXButton title=\[[0-9]*\] notice.txt' "$EV/fixtures-answer-popup.txt" || fail "answer does not cite notice.txt"
+  grep -q 'Not found in the provided' "$EV/fixtures-answer-popup.txt" && fail "answerable question came back not found"
   shot quick-search answer; log "  answered, citing notice.txt"
-  log "step 7: Ask, not found"
+  log "step 9: Ask, not found"
   ask "folder:$NAME Which planet did probe 99887766 land on?" notfound
-  grep -q 'Not found in the provided local documents' "$EV/fixtures-notfound-ax.txt" || fail "no 'Not found' answer"
+  grep -q 'Not found in the provided local documents' "$EV/fixtures-notfound-popup.txt" || fail "no 'Not found' answer"
   log "  not found shown"
-else ASKED="ask UNREACHABLE"
+else ASKED="ask UNREACHABLE"; log "step 9: Ask, not found: skipped, no answer model"
 fi
 
-log "step 8: rule 5, no probe or fixture name in the log"
+log "step 10: rule 5, no probe or fixture name in the log"
 new=$(tail -n +"$(( $(cat "$EV/log-start") + 1 ))" "$LOG")
-grep -qE '48151623|31415926|99887766|20261122|lvf7731|notice\.txt|report\.pdf' <<<"$new" && fail "a probe or fixture name reached the log"
+grep -qE '48151623|31415926|99887766|20261122|lvf7731|notice\.txt|report\.pdf|gate code|Which room' <<<"$new" && fail "a probe or fixture name reached the log"
 log "  clean"
 
-log "step 9: remove the fixture folder"
+log "step 11: remove the fixture folder while the library window shows it"
+library 18 lib-before "AXButton title=$NAME [0-9]"
 ADDED=0; remove_folder
-log "PASS: fixtures add/index/search/chip/copy/open/reveal/nomatch/$ASKED/remove"
+# The library hears folders://changed: its sidebar must drop the folder without being focused.
+for _ in $(seq 1 10); do dump lib-after; grep -q "AXButton title=$NAME [0-9]" "$EV/fixtures-lib-after-ax.txt" || break; sleep 0.5; done
+grep -q "AXButton title=$NAME [0-9]" "$EV/fixtures-lib-after-ax.txt" && fail "the library sidebar still lists $NAME after removal"
+log "  the library sidebar dropped it"
+log "PASS: fixtures add/index/search/chip/copy/open/reveal/nomatch/export/$ASKED/remove"
