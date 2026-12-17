@@ -59,12 +59,12 @@ This is read-only. It checks that the recorded pid is alive, that no foreign `lo
 | Cmd shortcuts | By key code: Cmd+C is `key code 8 using command down`, Cmd+V `key code 9`, Cmd+, `key code 43`, Cmd+Enter `key code 36 using command down` |
 | Escape | `osascript -e 'tell application "System Events" to key code 53'` |
 | Window screenshot | `.claude/skills/verify-locite/scripts/shot.sh <main\|settings\|onboarding\|quick-search> <name>` writes `.verify/current/<name>.png` |
-| Open settings | Show the popup with the shortcut, confirm our pid is frontmost, then `osascript -e 'tell application "System Events" to keystroke "," using command down'`. Pick a tab with `press.js … AXRadioButton "Privacy & Air-Gap"` |
+| Open settings | Show the popup with the shortcut, confirm our pid is frontmost, then `osascript -e 'tell application "System Events" to keystroke "," using command down'`. Pick a tab with `press.js … AXRadioButton "Privacy"` |
 | Close the frontmost window | `osascript -e 'tell application "System Events" to keystroke "w" using command down'` (frontmost pid checked first) |
 | Press a control (checkbox, switch, button) | `osascript -l JavaScript .claude/skills/verify-locite/scripts/press.js "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"` |
 | Scripted journeys | `.claude/skills/verify-locite/scripts/journey-quick-search.sh`, `.claude/skills/verify-locite/scripts/journey-air-gap.sh`, `.claude/skills/verify-locite/scripts/journey-fixtures.sh` (fixed search, citation, open, reveal, and Ask cases on committed fixtures) |
 
-The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). Settings tabs are `AXRadioButton title=<tab>`, and only the selected tab's content is in the AX tree. Every window has the title `Locite`, so identify them by `windows.js` label, never by title. Hidden windows are missing from `ax.js` and `press.js`. The popup is the only window a script can bring forward without a click: a tray press through `AXExtrasMenuBar` did not open its menu in a live run, so reach settings or main through the popup (`Cmd+,`, or Enter on a hit for the viewer).
+The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy tab). Settings tabs are `AXRadioButton title=<tab>`, and only the selected tab's content is in the AX tree. Every window has the title `Locite`, so identify them by `windows.js` label, never by title. Hidden windows are missing from `ax.js` and `press.js`. The popup is the only window a script can bring forward without a click: a tray press through `AXExtrasMenuBar` did not open its menu in a live run, so reach settings or main through the popup (`Cmd+,`, or Enter on a hit for the viewer).
 
 Rules:
 

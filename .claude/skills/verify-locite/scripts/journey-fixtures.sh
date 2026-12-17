@@ -163,12 +163,22 @@ check_copy() { # $1 = expected clipboard
   for _ in $(seq 1 10); do [ "$(pbpaste)" != sentinel ] && break; sleep 0.5; done
   [ "$(pbpaste)" = "$1" ] || fail "clipboard is not the expected citation: $(pbpaste | head -c 120)"
 }
-ask() { # $1 = question (with filter), $2 = step name; waits for a settled answer
+# A sentence streamed while the answer is checked already shows its [n] citation (ADR-086), so an
+# answer has settled only once "Checking sources…" is gone too.
+wait_settled() { # $1 = popup or main, $2 = step name; leaves the dump in fixtures-$2-popup.txt or -ax.txt
+  local f; for _ in $(seq 1 360); do alive || return 1
+    if [ "$1" = popup ]; then wait_popup "$2" "$SETTLED" 1 || true; f="$EV/fixtures-$2-popup.txt"
+    else dump "$2"; f="$EV/fixtures-$2-ax.txt"; fi
+    grep -q "$SETTLED" "$f" && ! grep -q 'Checking sources' "$f" && return 0; sleep 0.5; done; return 1; }
+ask_send() { # $1 = question (with filter), $2 = step name
   popup_clean
   for _ in 1 2 3; do key 'key code 48'; wait_popup "$2-mode" 'Ask about your documents' 4 && break; done
   grep -q 'Ask about your documents' "$EV/fixtures-$2-mode-popup.txt" || fail "Tab did not switch to Ask"
   paste "$1"; key 'key code 36'
-  wait_popup "$2" "$SETTLED" 180 || fail "no answer within the wait"
+}
+ask() { # $1 = question (with filter), $2 = step name; waits for a settled answer
+  ask_send "$1" "$2"
+  wait_settled popup "$2" || fail "no answer within the wait"
   grep -q "$NO_MODEL" "$EV/fixtures-$2-popup.txt" && { log "  UNREACHABLE: no answer model installed (Settings > Models)"; return 1; }
   return 0
 }
@@ -202,9 +212,9 @@ log "  added"
 
 log "step 2: wait for indexing"
 open_settings
-for _ in $(seq 1 100); do dump index; grep -q 'Up to date' "$EV/fixtures-index-ax.txt" && grep -q '2 documents, 0 failed' <<<"$(grep -A6 "value=$FX" "$EV/fixtures-index-ax.txt")" && break; sleep 6; done
+for _ in $(seq 1 100); do dump index; grep -q 'Up to date' "$EV/fixtures-index-ax.txt" && grep -q '3 documents, 0 failed' <<<"$(grep -A6 "value=$FX" "$EV/fixtures-index-ax.txt")" && break; sleep 6; done
 grep -q 'Up to date' "$EV/fixtures-index-ax.txt" || fail "indexing not up to date after 10 min"
-log "  up to date, $NAME: 2 documents, 0 failed"
+log "  up to date, $NAME: 3 documents, 0 failed"
 [ -n "$TAB" ] && press AXRadioButton "$TAB"; close_front
 
 log "step 3: txt hit, chip, citation, open in the viewer"
@@ -269,7 +279,7 @@ log "  exported the marked excerpt as the expected Markdown"
 log "step 7: library Ask, a cited answer and a follow-up that keeps its filter"
 library 19 lib-ask 'AXSearchField title=Question'
 press AXTextField Question; paste "folder:$NAME What does gate code 48151623 open?"; key 'key code 36'
-wait_ax lib-answer "$SETTLED" 180 || fail "no answer within the wait"
+wait_settled main lib-answer || fail "no answer within the wait"
 if grep -q "$NO_MODEL" "$EV/fixtures-lib-answer-ax.txt"; then
   log "  UNREACHABLE: no answer model installed (Settings > Models)"; ASKED="ask UNREACHABLE"
 else
@@ -288,6 +298,19 @@ if ask "folder:$NAME What does gate code 48151623 open?" answer; then
   grep -q 'AXButton title=\[[0-9]*\] notice.txt' "$EV/fixtures-answer-popup.txt" || fail "answer does not cite notice.txt"
   grep -q 'Not found in the provided' "$EV/fixtures-answer-popup.txt" && fail "answerable question came back not found"
   shot quick-search answer; log "  answered, citing notice.txt"
+  log "step 8b: Ask, checked sentences show while the answer is still checked"
+  # Four facts draw several sentences; only a sentence the next one follows streams.
+  ask_send "folder:$NAME What are the hours, truck limit, forklift inspection day, and visitor rules of depot 27182818?" stream
+  wait_popup stream 'Checking sources' 360 || fail "no checked sentence showed before the answer settled"
+  # The streamed sentence is on screen (see the shot) but aria-hidden, so VoiceOver gets only the
+  # checked answer: its text and chip must not be in the AX tree.
+  grep -q 'AXStaticText value=Depot 27182818\|AXButton title=\[[0-9]*\] depot.txt' "$EV/fixtures-stream-popup.txt" \
+    && fail "a provisional sentence is in the AX tree, so VoiceOver would read it"
+  shot quick-search stream
+  wait_settled popup stream-done || fail "streamed answer never settled"
+  grep -q 'AXButton title=\[[0-9]*\] depot.txt' "$EV/fixtures-stream-done-popup.txt" \
+    || grep -q 'removed after checking' "$EV/fixtures-stream-done-popup.txt" || fail "settled answer neither cites depot.txt nor says what it removed"
+  log "  a sentence showed while checking, hidden from VoiceOver, then the answer settled"
   log "step 9: Ask, not found"
   ask "folder:$NAME Which planet did probe 99887766 land on?" notfound
   grep -q 'Not found in the provided local documents' "$EV/fixtures-notfound-popup.txt" || fail "no 'Not found' answer"

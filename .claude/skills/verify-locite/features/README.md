@@ -8,7 +8,7 @@ This directory is the maintained source for verifying Locite's user-facing behav
 - Launch with `$S/launch.sh` (or `--no-build` when `doctor.sh` says the binary is up to date), then require `$S/doctor.sh` to print `doctor: ok`.
 - The instance runs on the user's real data dir and login keychain. There is no disposable data dir and no seed data. Read SKILL.md's "you are driving the user's real data" section before the first run.
 - The quick-search popup starts hidden (`quick-search 0` in `windows.js`).
-- Fixed expectations come from the committed fixtures in `.claude/skills/verify-locite/fixtures/lvf7731/` (`notice.txt`, and the two-page `report.pdf` made by `$S/make-fixture-pdf.py`). Every query scopes itself with `folder:lvf7731`, so the user's own documents never change the outcome. The text is synthetic: keep it that way.
+- Fixed expectations come from the committed fixtures in `.claude/skills/verify-locite/fixtures/lvf7731/` (`notice.txt`, `depot.txt` with four facts for a streamed answer, and the two-page `report.pdf` made by `$S/make-fixture-pdf.py`). Every query scopes itself with `folder:lvf7731`, so the user's own documents never change the outcome. The text is synthetic: keep it that way.
 
 ## Driving conventions
 
