@@ -137,3 +137,18 @@ it("shows the progress from get_index_status, follows index://progress, and stop
 		"list_folders",
 	);
 });
+
+it("re-reads the folders when another window changes them", async () => {
+	const fixture = baseFixture();
+	installMockIpc("settings", fixture);
+	render(<FolderAndSchedulePanel />);
+	await screen.findByText("Archive", { selector: "strong" });
+
+	// The library window removed it; this one only hears the event.
+	fixture.folders = fixture.folders.filter((f) => f.label !== "Archive");
+	await act(() => emit("folders://changed"));
+
+	await waitFor(() =>
+		expect(screen.queryByText("Archive", { selector: "strong" })).toBeNull(),
+	);
+});

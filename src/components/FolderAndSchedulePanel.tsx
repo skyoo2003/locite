@@ -30,6 +30,8 @@ const EXCLUDE_EXAMPLES = ["drafts/", "*.bak"] as const;
 
 // Must match `ingest::queue::PROGRESS_EVENT`.
 const PROGRESS_EVENT = "index://progress";
+// Must match `commands::FOLDERS_EVENT`: a folder added, removed, or turned on or off anywhere.
+const FOLDERS_EVENT = "folders://changed";
 
 function errorText(e: unknown): string {
 	switch ((e as Partial<AppError>)?.code) {
@@ -112,7 +114,9 @@ export function FolderAndSchedulePanel() {
 		});
 		// Re-read rather than use the payload, because the tray's Pause also changes the settings.
 		const unlistenSchedule = listen(SCHEDULE_EVENT, () => void loadSchedule());
+		const unlistenFolders = listen(FOLDERS_EVENT, refresh);
 		return () => {
+			void unlistenFolders.then((f) => f());
 			void unlisten.then((f) => f());
 			void unlistenSchedule.then((f) => f());
 		};

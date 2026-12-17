@@ -1151,7 +1151,17 @@ fn add_folder_at<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<AddedFol
         .try_state::<Arc<Db>>()
         .ok_or_else(|| AppError::internal("storage is not open"))?;
     let watcher = app.try_state::<FolderWatcher>();
-    watcher::add_folder(&db, watcher.as_deref(), path).map_err(folder_error)
+    let added = watcher::add_folder(&db, watcher.as_deref(), path).map_err(folder_error)?;
+    folders_changed(app);
+    Ok(added)
+}
+
+/// No payload. Sent after a folder is added, removed, or turned on or off, so every window that
+/// lists folders re-reads them, whichever window made the change.
+pub const FOLDERS_EVENT: &str = "folders://changed";
+
+fn folders_changed<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit(FOLDERS_EVENT, ());
 }
 
 /// Payload [`FolderDrop`], to the onboarding window after a drop on it.
@@ -1192,7 +1202,9 @@ pub async fn remove_watched_folder<R: Runtime>(app: AppHandle<R>, id: i64) -> Re
         let watcher = app.try_state::<FolderWatcher>();
         let queue = app.try_state::<Arc<IndexQueue>>();
         watcher::remove_folder(&db, watcher.as_deref(), queue.as_deref().map(|q| &**q), id)
-            .map_err(folder_error)
+            .map_err(folder_error)?;
+        folders_changed(&app);
+        Ok(())
     })
     .await
     .map_err(|_| AppError::internal("remove folder task failed"))?
@@ -1218,7 +1230,9 @@ pub async fn set_folder_enabled<R: Runtime>(
             id,
             enabled,
         )
-        .map_err(folder_error)
+        .map_err(folder_error)?;
+        folders_changed(&app);
+        Ok(())
     })
     .await
     .map_err(|_| AppError::internal("folder toggle task failed"))?
