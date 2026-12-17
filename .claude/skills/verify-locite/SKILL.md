@@ -18,6 +18,7 @@ The debug build runs as `DEV_BUNDLE_ID` from `src-tauri/src/brand.rs`, currently
 - **Never set `HOME` to a scratch dir to isolate it.** The data dir moves, but macOS then reports the keychain missing and shows a **"Reset your keychain?"** dialog. Clicking Reset deletes all of the user's saved passwords. If any keychain dialog appears, never click it: run `cleanup.sh`, then tell the user.
 - Ad-hoc signed rebuilds make macOS ask "locite wants to use your confidential information stored in … keychain" again. `launch.sh` starts the app through `scripts/dev-sign.sh`, which re-signs with `$LOCITE_DEV_SIGN_IDENTITY` when it is set (see CONTRIBUTING.md), and then no prompt appears after rebuilds. If the variable is unset or the prompt appears anyway, only the user may answer it. `launch.sh` times out after 120s with a screenshot and tells you to ask the user.
 - `launch.sh` refuses to start if any `locite` process is already running. Never drive or kill an instance you did not start.
+- `journey-fixtures.sh` adds the committed fixture folder `fixtures/lvf7731` to this library through Add Folder…, and removes it through Settings on every exit, even a failed one. If a run is killed hard, Settings > Folders & Indexing still lists `lvf7731`; remove it there before anything else.
 - Evidence can show the user's real UI state. Once ingestion lands, that includes document text. It stays local in `.verify/`. Never attach it to issues, PRs, or chat (see the governance rules in CLAUDE.md).
 
 Requirements: the terminal app needs Accessibility and Screen Recording permission (System Settings > Privacy & Security). `doctor.sh` checks Accessibility.
@@ -43,7 +44,7 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 .claude/skills/verify-locite/scripts/doctor.sh
 ```
 
-This is read-only. It checks that the recorded pid is alive, that no foreign `locite` pids exist, that the binary is not older than `src/` or `src-tauri/src/`, that the log has `app ready` since launch (and shows the last WARN/ERROR), and that System Events is reachable. It also lists every window as `<label> <onscreen> <CGWindowID> <size>`. Run it first whenever anything looks off. `doctor: NOT ok` means do not drive.
+This is read-only. It checks that the recorded pid is alive, that no foreign `locite` pids exist (the app's own `--parse-helper` children, which parse PDFs and images, are not foreign), that the binary is not older than `src/` or `src-tauri/src/`, that the log has `app ready` since launch (and shows the last WARN/ERROR), and that System Events is reachable. It also lists every window as `<label> <onscreen> <CGWindowID> <size>`. Run it first whenever anything looks off. `doctor: NOT ok` means do not drive.
 
 ## Drive
 
@@ -52,13 +53,15 @@ This is read-only. It checks that the recorded pid is alive, that no foreign `lo
 | Window state | `osascript -l JavaScript .claude/skills/verify-locite/scripts/windows.js "$(cat .verify/current/pid)"` gives `main 0 2440 1080x720`, `settings 0 2441 680x560`, `onboarding 0 2442 600x521`, and `quick-search 0 2443 680x189` (labels come from width and layer) |
 | UI tree (ARIA labels, input values, headings) | `osascript -l JavaScript .claude/skills/verify-locite/scripts/ax.js "$(cat .verify/current/pid)"` |
 | Toggle quick-search | `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'` |
-| Type into the focused field | `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
+| Type into the focused field | Digits only: `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
+| Enter words or operators | Paste them: save `pbpaste`, `printf '%s' 'folder:lvf7731' \| pbcopy`, then `osascript -e 'tell application "System Events" to key code 9 using command down'`, and restore the clipboard |
+| Cmd shortcuts | By key code: Cmd+C is `key code 8 using command down`, Cmd+V `key code 9`, Cmd+, `key code 43`, Cmd+Enter `key code 36 using command down` |
 | Escape | `osascript -e 'tell application "System Events" to key code 53'` |
 | Window screenshot | `.claude/skills/verify-locite/scripts/shot.sh <main\|settings\|onboarding\|quick-search> <name>` writes `.verify/current/<name>.png` |
 | Open settings | Show the popup with the shortcut, confirm our pid is frontmost, then `osascript -e 'tell application "System Events" to keystroke "," using command down'`. Pick a tab with `press.js … AXRadioButton "Privacy & Air-Gap"` |
 | Close the frontmost window | `osascript -e 'tell application "System Events" to keystroke "w" using command down'` (frontmost pid checked first) |
 | Press a control (checkbox, switch, button) | `osascript -l JavaScript .claude/skills/verify-locite/scripts/press.js "$(cat .verify/current/pid)" AXCheckBox "Air-Gap mode"` |
-| Scripted journeys | `.claude/skills/verify-locite/scripts/journey-quick-search.sh`, `.claude/skills/verify-locite/scripts/journey-air-gap.sh` |
+| Scripted journeys | `.claude/skills/verify-locite/scripts/journey-quick-search.sh`, `.claude/skills/verify-locite/scripts/journey-air-gap.sh`, `.claude/skills/verify-locite/scripts/journey-fixtures.sh` (fixed search, citation, open, reveal, and Ask cases on committed fixtures) |
 
 The search input in both quick search and the main toolbar has the stable handle `AXComboBox desc=Search` (`aria-label="Search"`). The Air-Gap switch is in the settings window (Privacy & Air-Gap tab). Settings tabs are `AXRadioButton title=<tab>`, and only the selected tab's content is in the AX tree. Every window has the title `Locite`, so identify them by `windows.js` label, never by title. Hidden windows are missing from `ax.js` and `press.js`. The popup is the only window a script can bring forward without a click: a tray press through `AXExtrasMenuBar` did not open its menu in a live run, so reach settings or main through the popup (`Cmd+,`, or Enter on a hit for the viewer).
 
@@ -67,6 +70,8 @@ Rules:
 - Keystrokes go to whatever app is frontmost. Before typing, confirm that the frontmost pid is ours: `lsappinfo info -only pid "$(lsappinfo front)"`. System Events never reports Locite as frontmost, because it is an Accessory (UIElement) app.
 - WebKit builds its AX tree lazily. The first `ax.js` call after a window appears often shows an empty `AXGroup`. Poll a few times, as `journey-quick-search.sh` does, before you call it a failure.
 - Type digits or other non-words. Words trigger the macOS autocorrect bubble, and the next Escape closes the bubble instead of reaching the page.
+- With a non-Latin input source (this Mac uses Korean 2-Set), typed keys pass through the input method: letters can arrive seconds late, Escape or Tab during composition never reaches the page, and `keystroke "c" using command down` never fires Cmd+C. Paste words and send shortcuts by key code, as `journey-fixtures.sh` does.
+- A key sent right after a window appears can land before the field has focus. Poll for its effect (Tab: the Ask placeholder) and send it again.
 
 ## Evidence
 
@@ -84,7 +89,7 @@ A proof has three parts, all from the real user path: the action you took, the r
 .claude/skills/verify-locite/scripts/cleanup.sh
 ```
 
-This stops only the pid recorded in `.verify/current/pid`, after checking that its command path is our binary. It never kills by process name. Evidence in `.verify/<run>/` is kept, and the script prints where. It never deletes the user's DB, logs, or keychain item. Run it after every failed attempt too.
+This stops only the pid recorded in `.verify/current/pid`, after checking that its command path is our binary, then waits for its `--parse-helper` children to exit, so a relaunch does not see them. It never kills by process name. Evidence in `.verify/<run>/` is kept, and the script prints where. It never deletes the user's DB, logs, or keychain item. Run it after every failed attempt too.
 
 ## Features
 

@@ -6,7 +6,8 @@ source "$(dirname "$0")/lib.sh"
 ok=1
 say() { printf '%-12s %s\n' "$1" "$2"; }
 if alive; then say process "pid $(pid) up ($(ps -o comm= -p "$(pid)"))"; else say process "NOT RUNNING (no live pid in $RUN/pid)"; ok=0; fi
-others=$(pgrep -x "$APP_SLUG" | grep -vx "$(pid)" | tr '\n' ' ')
+# The app re-runs its own binary as --parse-helper children (PDF/image parsing); those are ours too.
+others=$(pgrep -x "$APP_SLUG" | grep -vxF "$(printf '%s\n' "$(pid)" $(pgrep -P "$(pid)"))" | tr '\n' ' ')
 [ -z "$others" ] || { say others "FOREIGN $APP_SLUG pids: $others (not ours; do not drive or kill)"; ok=0; }
 if [ -n "$(find "$ROOT/src" "$ROOT/src-tauri/src" -newer "$BIN" -type f 2>/dev/null | head -1)" ]; then
   say build "STALE: sources newer than $BIN; relaunch without --no-build"; ok=0

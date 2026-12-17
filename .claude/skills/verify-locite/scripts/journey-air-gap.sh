@@ -42,7 +42,7 @@ flip() { # $1 = step name, $2 = expected new value
   osascript -l JavaScript "$SCRIPTS/press.js" "$(pid)" AXCheckBox "Air-Gap mode" || fail "press failed"
   for _ in 1 2 3 4 5; do [ "$(value "$1")" = "$2" ] && break; sleep 0.5; done
   [ "$(value "$1")" = "$2" ] || fail "switch did not change to $2 after press"
-  grep -q "role=alert\|Could not" "$EV/air-gap-$1-ax.txt" && fail "error shown after press"
+  grep -q "AXApplicationAlert\|Could not" "$EV/air-gap-$1-ax.txt" && fail "error shown after press"
   shot "$1"; log "  $1: switch shows $2"
 }
 

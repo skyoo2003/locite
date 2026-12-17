@@ -8,6 +8,7 @@ This directory is the maintained source for verifying Locite's user-facing behav
 - Launch with `$S/launch.sh` (or `--no-build` when `doctor.sh` says the binary is up to date), then require `$S/doctor.sh` to print `doctor: ok`.
 - The instance runs on the user's real data dir and login keychain. There is no disposable data dir and no seed data. Read SKILL.md's "you are driving the user's real data" section before the first run.
 - The quick-search popup starts hidden (`quick-search 0` in `windows.js`).
+- Fixed expectations come from the committed fixtures in `.claude/skills/verify-locite/fixtures/lvf7731/` (`notice.txt`, and the two-page `report.pdf` made by `$S/make-fixture-pdf.py`). Every query scopes itself with `folder:lvf7731`, so the user's own documents never change the outcome. The text is synthetic: keep it that way.
 
 ## Driving conventions
 
@@ -30,4 +31,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [App launch](./app-launch.md): onboarding or main opens (or nothing, after setup), and the encrypted DB and log are created. Status: drivable.
 - [Quick search popup](./quick-search.md): the global shortcut shows the popup, the user types, Escape clears and hides it, and Tab switches to Ask. Status: drivable, proven by `journey-quick-search.sh` (including the shortcut toggle).
 - [Air-Gap toggle](./air-gap.md): turn network access for model downloads and update checks on or off in Settings > Privacy & Air-Gap. Status: drivable, proven by `journey-air-gap.sh` (English UI).
-- [Search results and citations](./search-results.md): run a query, open the source in the viewer, copy a citation, ask a question. Status: drivable by hand (see the recipe). There is no scripted journey yet.
+- [Search results and citations](./search-results.md): run a query, open the source in the viewer, reveal it, copy a citation, ask a question. Status: drivable, proven by `journey-fixtures.sh` on the committed fixtures (English UI, answer model for the Ask steps).

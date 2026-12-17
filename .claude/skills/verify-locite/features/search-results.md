@@ -1,36 +1,49 @@
 # Search results and citations
 
-The user types a query in the quick-search popup (or the main window's toolbar search) and gets results from their indexed folders. Each card shows an icon, the file name, the folder label, the modified date, and a highlighted snippet. Operators such as `ext:txt` turn into editable filter chips. From a result the user can open it in Locite's viewer (or the default app), reveal it in Finder, copy a citation, or preview it. In Ask mode the popup answers with cited sentences, or says the documents do not support an answer.
+The user types a query in the quick-search popup (or the main window's toolbar search) and gets results from their indexed folders. Each card shows an icon, the file name, the folder label (or "Referenced in {place}" for a hit reached through a reference), the modified date, and a highlighted snippet. Operators such as `ext:txt` turn into editable filter chips. From a result the user can open it in Locite's viewer (or the default app), reveal it in Finder, copy a citation, or preview it. In Ask mode the popup answers with cited sentences, or says the documents do not support an answer.
 
 ## Sub-features
 
-- `search-query` shows ranked results and filter chips. A typed operator becomes a chip once a space follows it. A notice shows while indexing is still running.
+- `search-query` shows ranked results and filter chips. A typed operator becomes a chip once a space follows it. A notice ("Still indexing N files. Results may be incomplete.") shows while indexing runs. The reranker reorders the list after the first results without moving the selection.
 - `search-open-source` (Enter) hides the popup and opens the hit with the method chosen in Settings > General > "Open results in". The default is the in-app viewer in the main window ("File contents", passage highlighted). Option+Enter opens it the other way (the default app).
-- `search-reveal` (Cmd+Enter) selects the file in Finder. The popup stays open.
-- `search-copy-citation` (Cmd+C with no text selected in the input) copies `[file, p.N] "excerpt…"`, or `[file, p.A–B]`, `[file, section]`, or `[file]` when there is no page. Detected personal data shows a preview first. With the preview pane (→) open, Cmd+C first asks how much to copy.
+- `search-reveal` (Cmd+Enter) selects the file in Finder. The popup does not hide itself, but Finder takes focus, and the popup hides on blur.
+- `search-copy-citation` (Cmd+C with no text selected in the input) copies `[file, p.N] "excerpt…"`, or `[file, section] "excerpt…"` or `[file] "excerpt…"` when there is no page. `p.A–B` appears only for a context copy from the preview. Detected personal data shows a preview first. With the preview pane (→) open, Cmd+C first asks how much to copy. Shift+Cmd+C always masks personal data.
 - `search-no-results` shows "No matching passages in your folders.", plus "Try again without a filter: …" when chips are set.
-- `search-insufficient` (Ask mode: Tab, type a question, Return) shows "Not found in the provided local documents" (「제공된 로컬 문서에서 확인되지 않음」), with "The closest results are too far from the question to answer from them." when evidence is insufficient. It needs the answer model, or the popup says "Answers need the answer model…".
-- `search-related` shows "Related documents" in the main window's search detail pane when another indexed document shares the folder or keywords.
+- `search-ask` (Tab, a question, Return) answers with cited sentences and `[n] file` citation buttons. Without evidence it shows "Not found in the provided local documents" (「제공된 로컬 문서에서 확인되지 않음」), plus "The closest results are too far from the question to answer from them." when evidence is insufficient. Weak evidence shows a "Summarize Anyway" banner instead. With no answer model the popup says "Answers need the answer model…".
+- `search-related` shows "Related documents" in the main window's search detail pane, each with its reason: "Referenced in …", "Same folder", "Shared keywords: …", or "Similar content".
+- The library window has its own Ask page (sidebar "Ask") with follow-up questions, and marked results export as Markdown ("Export {count}…", Shift+Cmd+E). The journey does not drive these yet.
 
 ## How to get to it (user POV)
 
-- Register a folder with the main toolbar's "Add Folder…" button or Settings > Folders & Indexing > Add Folder…, wait for the sidebar footer to say "Up to date", then press the shortcut and type.
+- Register a folder with the main toolbar's "Add Folder…" button, the popup's `/` palette "Add Folder…", or Settings > Folders & Indexing > Add Folder…. Wait for Settings to say "Up to date.", then press the shortcut and type.
 
 ## Driving it with System Events + AX
 
-Preconditions: `doctor.sh` prints `doctor: ok`, the UI is English, and some indexed file matches the probe. The registered folders are the user's real ones. Drive open, reveal, and copy only on a hit whose file is public text (for example a license notice), or on a synthetic folder the user agreed to register. Use a digit token such as `20261122`, since words trigger autocorrect.
+Preconditions: `doctor.sh` prints `doctor: ok`, the UI is English, and the fixture folder `lvf7731` is not registered yet. The Ask steps need an installed answer model.
 
-- **Query and chip.** Type `ext:txt ` (with the trailing space), then `20261122`. `ax.js` shows `AXButton title=Edit filter Extension: txt`, `AXButton title=Remove filter ext:txt`, and `AXComboBox … value=20261122`. Before any Cmd+C or Enter, poll until the status line `“ext:txt 20261122”: N results` is in the dump (`ax_until … ': [1-9][0-9]* results'`). A fixed sleep is not enough: right after a relaunch the first search shows skeleton cards for several seconds while the reranker loads, and keys sent then act on nothing. Cards sit in `AXList title=Results` as `AXStaticText title=<name> .<ext>` (with a space before the extension). Semantic matching returns nearby passages even when no file holds the digits.
-- **Copy.** Save `pbpaste`, press Cmd+C, check that `pbpaste` matches `^\[<file>(, p\.[0-9–]+)?\] ".*"`, then restore the clipboard with `pbcopy`.
-- **Open.** Press Enter. `windows.js` shows `quick-search 0` and `main 1`, and the main window's AX dump has "File contents" and the file name. Close main with Cmd+W afterward.
-- **Reveal.** Press Cmd+Enter. `lsappinfo front` is Finder, and `tell application "Finder" to get name of item 1 of (get selection)` is the file. Close that Finder window afterward.
-- **Not found.** Press Tab, type `99887766`, and press Return. Within about 6s, `ax.js` shows "Not found in the provided local documents".
-- **No match.** Type `folder:nomatch ` and `20261122`. The dump shows "No matching passages in your folders." and "Try again without a filter: Folder: nomatch."
+- **Whole journey.** Run `$S/journey-fixtures.sh`. Expect exit 0 and a last line of `PASS: fixtures add/index/search/chip/copy/open/reveal/nomatch/ask/notfound/remove`. It takes about 2 minutes, most of it indexing and the answer. Evidence: `fixtures.txt`, `fixtures-*-ax.txt`, and `fixtures-{txt,viewer,answer}.png` in the run dir. Without an answer model it logs `UNREACHABLE: no answer model installed` and skips the Ask steps.
+- **Fixed expectations** (all queries scoped with `folder:lvf7731`):
+
+| Case | Input | Expected |
+| --- | --- | --- |
+| txt hit | `folder:lvf7731 ` (chip) + `48151623` | chips `Edit filter Folder: lvf7731` and `Remove filter folder:lvf7731`, status `“folder:lvf7731 48151623”: N results`, top hit `notice .txt` |
+| txt citation | Cmd+C on the top hit | `[notice.txt] "Locite verification fixture. This file is synthetic and holds no real data. Harbor gate code 48151623 opens the north storage room at the Lumen Bay depot."` |
+| open | Enter | popup hidden, main shows `AXHeading title=notice.txt` and "File contents" |
+| PDF citation | `31415926`, Cmd+C | top hit `report .pdf`, `[report.pdf, p.2] "Sample batch 31415926 was stored at minus 18 degrees Celsius in freezer K7."` |
+| reveal | Cmd+Enter | Finder frontmost, selection `report.pdf` in window `lvf7731` |
+| no match | `folder:nomatch ` + `20261122` | "No matching passages in your folders." and "Try again without a filter: Folder: nomatch." |
+| answer | Ask: `folder:lvf7731 What does gate code 48151623 open?` | a sentence with "north storage room" and a `[1] notice.txt` button |
+| not found | Ask: `folder:lvf7731 Which planet did probe 99887766 land on?` | "Not found in the provided local documents" |
+
+- **Adding the folder.** The journey opens the picker from the `/` palette, types `/` to open Go to Folder, types the path, and presses Open only after the panel shows `AXPopUpButton title=Where: value=lvf7731`. Otherwise it cancels: Open on any other folder registers that folder in the user's library.
+- **Selection.** Before Cmd+C or Enter, the journey waits until two AX dumps of the list agree, then presses Up three times, so the top hit is the selected one.
 
 ## Gotchas
 
-- The UI follows the system language. Launch with `-- -AppleLanguages '(en)'`, or grep for values, not labels.
-- macOS turns a typed `"` into `“` or `”`. The parser accepts both.
-- The first `ax.js` call after typing can come back empty. Poll again.
-- The query must never appear in the log (rule 5). Grep the new log lines for the probe after every run.
-- Results and screenshots show the user's real file names and text. They stay in `.verify/`.
+- The UI follows the system language. Launch with `-- -AppleLanguages '(en)'`.
+- With the Korean input source, typed letters arrive late or stick, and `keystroke "c" using command down` copies nothing. Paste words and send Cmd+C as `key code 8 using command down`.
+- A pasted operator stays text and still filters. Only a typed space after it makes a chip, which is why the journey pastes the operator and then sends `key code 49`.
+- Ask mode survives a hide by blur (reveal, opening Settings). Only Escape clears it. Check the placeholder ("Search your folders" or "Ask about your documents") before you press Enter.
+- Indexing a new folder takes a minute or more on a debug build when other folders have work queued. Wait for "Up to date." in Settings > Folders & Indexing. Searching too early shows the "Still indexing" notice and no hits.
+- The query must never appear in the log (rule 5). The journey greps the new log lines for every probe and fixture name.
+- Searches without `folder:lvf7731` show the user's real file names and text. Those stay in `.verify/`.

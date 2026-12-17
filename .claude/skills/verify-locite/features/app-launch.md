@@ -9,6 +9,7 @@ Starting Locite opens or creates the encrypted database and writes a daily log t
 - `launch-storage` opens or creates the SQLCipher DB `locite.db` in the data dir, encrypted on disk.
 - `launch-log` writes `app started labels=[...]` (all four window labels), then `app ready` once setup returns, with no ERROR line.
 - `launch-shortcut` registers the saved shortcut (default `Cmd+Shift+Space`), or logs WARN `quick-search shortcut not registered` and still starts.
+- `launch-helpers` starts PDF and image parsing in child processes: the same binary run as `locite --parse-helper …`. They start on the first such file, stay idle in a pool, and exit with the app.
 
 ## How to get to it (user POV)
 
@@ -36,3 +37,4 @@ Preconditions:
 - The log file name uses the UTC date. Around midnight UTC, a run's lines can span two files.
 - `Cmd+Shift+Space` can be owned by another app (input source switching, Spotlight variants). Startup still succeeds, and the warning appears in the log.
 - There is no `AXHeading title=Locite`. The name `Locite` is only the native window title, shared by every window.
+- `pgrep -x locite` also lists the parse helpers. `ps -o pid,ppid,args` tells them apart: `--parse-helper` and a parent pid equal to `.verify/current/pid`. `doctor.sh` ignores them, and `cleanup.sh` waits for them to exit.
