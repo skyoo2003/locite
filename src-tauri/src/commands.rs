@@ -476,7 +476,7 @@ pub async fn ask<R: Runtime>(
                 let (results, text) =
                     run_search(&app, searched, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
                 let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
-                let evidence = EvidenceLevel::of(&text, &results.hits, results.reranked, &sources);
+                let evidence = EvidenceLevel::of(&text, &results.hits, results.gate, &sources);
                 let searched = rewritten.then(|| searched.to_owned());
                 let _ = app.emit_to(
                     label.as_str(),

@@ -16,6 +16,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- With bge-reranker-v2-m3 or Qwen3-Reranker-0.6B picked in Settings › Models, answers judge the strength of the evidence on that model's own scale, so fewer questions are refused outright and fewer weak matches are answered as if they were strong ([#265](https://github.com/skyoo2003/locite/pull/265)).
 - With Qwen3-Embedding-0.6B picked in Settings › Models, Locite now keeps its whole 1024-value vectors instead of the first 384, and reindexes your library once after this update ([#251](https://github.com/skyoo2003/locite/pull/251)).
 - A PDF or image that crashes or hangs the reader no longer closes Locite or stops indexing: that one file shows as "Reading it stopped" or "Took too long to read", and the rest of the folder is indexed ([#258](https://github.com/skyoo2003/locite/pull/258)).
 - Answers and Compare summaries now leave out each sentence that its cited passage does not state, which makes them match their sources more often and take a few seconds longer ([#239](https://github.com/skyoo2003/locite/pull/239)).

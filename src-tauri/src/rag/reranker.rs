@@ -18,7 +18,7 @@ use tokenizers::{Tokenizer, TruncationParams, TruncationStrategy};
 use super::embedder::{hex, read_model_file, IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::hybrid::{Candidate, Reranker};
-use super::synthesizer::defang;
+use super::synthesizer::{defang, Gate};
 use crate::ingest::chunker::title;
 
 /// Reranker models this build can load. ADR-040 picks the first.
@@ -246,6 +246,10 @@ impl Reranker for CrossEncoderReranker {
         // Stable, so equal scores keep their fused order.
         candidates[..n].sort_by(|a, b| b.score.total_cmp(&a.score));
         Ok(())
+    }
+
+    fn gate(&self) -> Gate {
+        Gate::of(self.id)
     }
 }
 

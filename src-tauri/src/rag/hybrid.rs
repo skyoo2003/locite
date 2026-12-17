@@ -18,7 +18,7 @@ use super::query_parser::QueryFilter;
 use super::query_profile::QueryProfile;
 use super::reranker::{DEEP_N, TOP_N};
 use super::revisions;
-use super::synthesizer::AnswerSentence;
+use super::synthesizer::{AnswerSentence, Gate};
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
@@ -118,10 +118,10 @@ pub struct SearchResults {
     pub scores: Vec<f32>,
     /// Operators parsed from the query, for the read-only chips. Set by the `search` command.
     pub filters: Vec<QueryFilter>,
-    /// The top hit carries a reranker's relevance logit: a reranker ran, did not fail, and was
-    /// not stopped. Otherwise the top scores are fusion values.
+    /// The gate of the reranker whose relevance logit the top hit carries: a reranker ran, did
+    /// not fail, and was not stopped. None when the top scores are fusion values.
     #[serde(skip)]
-    pub reranked: bool,
+    pub gate: Option<Gate>,
 }
 
 /// How Hybrid mode merges the vector and keyword lists (ADR-041); `QueryProfile::fusion` picks one
@@ -168,6 +168,11 @@ pub trait Reranker: Send + Sync {
         top_n: usize,
         stop: &dyn Fn() -> bool,
     ) -> Result<(), RagError>;
+
+    /// Where its logits cut the evidence levels.
+    fn gate(&self) -> Gate {
+        Gate::DEFAULT
+    }
 }
 
 /// Keeps the fused order.
@@ -396,7 +401,10 @@ impl SearchService {
             top_score: scores.first().copied().unwrap_or(0.0),
             scores,
             filters: Vec::new(),
-            reranked: candidates.first().is_some_and(|c| c.reranked),
+            gate: candidates
+                .first()
+                .is_some_and(|c| c.reranked)
+                .then(|| refinement.reranker.gate()),
         };
         Ok((results, refinement))
     }
@@ -1247,17 +1255,17 @@ pub(crate) mod tests {
         s.set_reranker(Box::new(Slow(Duration::from_millis(20))));
         let r = typed(&s);
         assert_eq!(r.hits[0].rel_path, "b.txt");
-        assert!(r.reranked && r.hits.iter().all(|h| h.reranked));
+        assert!(r.gate.is_some() && r.hits.iter().all(|h| h.reranked));
 
         s.set_reranker(Box::new(Slow(RERANK_DEADLINE * 10)));
         let t = Instant::now();
         let r = typed(&s);
         assert!(t.elapsed() < RERANK_DEADLINE * 3, "{:?}", t.elapsed());
         assert_eq!(r.hits[0].rel_path, "a.txt");
-        assert!(!r.reranked && r.hits.iter().all(|h| !h.reranked));
+        assert!(r.gate.is_none() && r.hits.iter().all(|h| !h.reranked));
         // Ask and Compare wait for the reranker: the evidence gate needs its logits.
         let r = search(&s, &db, "apple banana", SearchMode::Hybrid, 10);
-        assert!(r.reranked);
+        assert!(r.gate.is_some());
     }
 
     #[test]
@@ -1286,12 +1294,12 @@ pub(crate) mod tests {
             (old.join().unwrap(), new)
         });
         assert!(
-            !old.0.reranked,
+            old.0.gate.is_none(),
             "the superseded search keeps the fused order"
         );
         // Stopped by the deadline, it would have taken at least RERANK_DEADLINE.
         assert!(old.1 < RERANK_DEADLINE, "{:?}", old.1);
-        assert!(new.reranked);
+        assert!(new.gate.is_some());
     }
 
     /// Scores the file `best` above the rest, as a cross-encoder does, and counts scored pairs.
@@ -1404,13 +1412,31 @@ pub(crate) mod tests {
                 .map(|h| h.rel_path)
                 .collect::<Vec<_>>()
         };
-        let reranked =
-            |s: &SearchService| search(s, &db, "apple banana", SearchMode::Hybrid, 10).reranked;
+        let gate = |s: &SearchService| search(s, &db, "apple banana", SearchMode::Hybrid, 10).gate;
+        let reranked = |s: &SearchService| gate(s).is_some();
         assert_eq!(order(&s), ["a.txt", "b.txt"]);
         assert!(!reranked(&s), "the no-op reranker leaves fusion scores");
         s.set_reranker(Box::new(Reverse(false)));
         assert_eq!(order(&s), ["b.txt", "a.txt"]);
-        assert!(reranked(&s));
+        assert_eq!(gate(&s), Some(Gate::DEFAULT));
+        // The gate is the one of the reranker that scored the hits.
+        struct Wide;
+        impl Reranker for Wide {
+            fn rerank(
+                &self,
+                q: &str,
+                c: &mut Vec<Candidate>,
+                n: usize,
+                stop: &dyn Fn() -> bool,
+            ) -> Result<(), RagError> {
+                Reverse(false).rerank(q, c, n, stop)
+            }
+            fn gate(&self) -> Gate {
+                Gate::of("Qwen3-Reranker-0.6B")
+            }
+        }
+        s.set_reranker(Box::new(Wide));
+        assert_eq!(gate(&s), Some(Gate::of("Qwen3-Reranker-0.6B")));
         s.set_reranker(Box::new(Reverse(true)));
         assert_eq!(order(&s), ["a.txt", "b.txt"]);
         assert!(
