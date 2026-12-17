@@ -14,7 +14,7 @@ import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { ChatBubble, ChatTyping } from "../../ui/ChatBubble";
 import { NotFoundState } from "../../ui/NotFoundState";
-import { AnswerText } from "../../components/AnswerText";
+import { AnswerText, ProvisionalAnswer, WithdrawnNote } from "../../components/AnswerText";
 
 type Props = {
 	ask: AskState;
@@ -131,11 +131,11 @@ function Reply({
 									: undefined
 							}
 						/>
+						<WithdrawnNote count={ask.withdrawn} />
 					</ChatBubble>
 				);
 	}
 	const running = ask.kind === "running";
-	const sentences = running ? [] : ask.answer.sentences;
 	return (
 		<ChatBubble
 			side="answer"
@@ -157,15 +157,25 @@ function Reply({
 					</Button>
 				)}
 			</div>
-			{running ? (
-				<ChatTyping label={t("ask.answering")} />
-			) : (
-				<AnswerText
-					sentences={sentences}
+			{!running ? (
+				<>
+					<AnswerText
+						sentences={ask.answer.sentences}
+						hits={hits}
+						onCite={onCite}
+						chipTabIndex={-1}
+					/>
+					<WithdrawnNote count={ask.withdrawn} />
+				</>
+			) : ask.sentences.length > 0 ? (
+				<ProvisionalAnswer
+					sentences={ask.sentences}
 					hits={hits}
 					onCite={onCite}
 					chipTabIndex={-1}
 				/>
+			) : (
+				<ChatTyping label={t("ask.answering")} />
 			)}
 		</ChatBubble>
 	);

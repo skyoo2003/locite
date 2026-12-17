@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A checked answer's sentences, each followed by a source chip per citation. Quick search and the
-// library's Ask page show answers with it.
+// library's Ask page show answers with it, and the sentences streamed before it is checked.
 import type { AnswerSentence } from "../ipc/AnswerSentence";
 import type { SearchHit } from "../ipc/SearchHit";
+import { t } from "../lib/i18n";
 import { SourceChip } from "../ui/SourceChip";
+import { Text } from "../ui/Text";
 import { hitLocation } from "./SearchResultCard";
 import "./AnswerText.css";
 
@@ -15,11 +17,18 @@ type Props = {
 	onCite(i: number): void;
 	/** -1 where the field keeps focus (quick search). */
 	chipTabIndex?: number;
+	/** Streamed before the answer is checked (ADR-086): dimmed, and not announced. */
+	provisional?: boolean;
 };
 
-export function AnswerText({ sentences, hits, onCite, chipTabIndex }: Props) {
+export function AnswerText({ sentences, hits, onCite, chipTabIndex, provisional }: Props) {
 	return (
-		<p className="answer-text text-reading">
+		<p
+			className="answer-text text-reading"
+			data-provisional={provisional || undefined}
+			// Screen readers hear only the checked answer.
+			aria-live={provisional ? "off" : undefined}
+		>
 			{sentences.map((s, i) => (
 				// The sentences of one answer never change, so the index is stable.
 				// biome-ignore lint/suspicious/noArrayIndexKey: see above
@@ -42,5 +51,27 @@ export function AnswerText({ sentences, hits, onCite, chipTabIndex }: Props) {
 				</span>
 			))}
 		</p>
+	);
+}
+
+/** The sentences that passed the citation check so far, while the rest of the checks run. */
+export function ProvisionalAnswer(props: Omit<Props, "provisional">) {
+	return (
+		<>
+			<AnswerText {...props} provisional />
+			<Text variant="footnote" tone="secondary" as="p">
+				{t("ask.checking")}
+			</Text>
+		</>
+	);
+}
+
+/** Says that shown sentences went away once checked; nothing when none did. */
+export function WithdrawnNote({ count }: { count: number }) {
+	if (count === 0) return null;
+	return (
+		<Text variant="footnote" tone="secondary" as="p">
+			{t("answer.withdrawn", { count })}
+		</Text>
 	);
 }

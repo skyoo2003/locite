@@ -2,6 +2,7 @@
 // What the quick-search panel shows, as pure functions of its state (QuickSearchModal.tsx).
 import type { MessageKey } from "./i18n";
 import type { Answer } from "../ipc/Answer";
+import type { AnswerSentence } from "../ipc/AnswerSentence";
 import type { AppError } from "../ipc/AppError";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { SearchResults } from "../ipc/SearchResults";
@@ -53,17 +54,28 @@ export function groupHits(hits: SearchHit[]): Group[] {
 	];
 }
 
-/** The Q&A view (Tab). The answer shows only once the model stops and it is checked. */
+/** The Q&A view (Tab). While running, the sentences that passed the citation check so far show,
+ * provisional; the checked answer replaces them once the model stops (ADR-086). */
 export type AskState =
 	| { kind: "idle" }
-	| { kind: "running" }
-	| { kind: "done"; answer: Answer }
+	| { kind: "running"; sentences: AnswerSentence[] }
+	/** `withdrawn`: streamed sentences the checked answer left out. */
+	| { kind: "done"; answer: Answer; withdrawn: number }
 	| { kind: "llmMissing" }
 	| { kind: "error" };
 
-/** What a finished or failed `ask` leaves on screen; a cancelled one changes nothing. */
-export function askOutcome(r: { answer: Answer } | { error: unknown }): AskState | null {
-	if ("answer" in r) return { kind: "done", answer: r.answer };
+/** How many of the `provisional` sentences shown while running the checked `answer` left out. */
+export const withdrawnCount = (provisional: AnswerSentence[], answer: Answer) =>
+	provisional.filter((p) => !answer.sentences.some((s) => s.text === p.text)).length;
+
+/** What a finished or failed `ask` leaves on screen, after the `provisional` sentences it
+ * streamed; a cancelled one changes nothing. */
+export function askOutcome(
+	r: { answer: Answer } | { error: unknown },
+	provisional: AnswerSentence[] = [],
+): AskState | null {
+	if ("answer" in r)
+		return { kind: "done", answer: r.answer, withdrawn: withdrawnCount(provisional, r.answer) };
 	switch ((r.error as Partial<AppError>)?.code) {
 		case "answer_cancelled":
 			return null;

@@ -115,8 +115,6 @@
 	"citations_fine": "ファイルは架空のものです。",
 	"roadmap_title": "今後の予定",
 	"roadmap_lede": "予定している機能です。順番と時期は決まっていません。",
-	"r_stream_title": "回答のストリーミング表示",
-	"r_stream": "Mac 上のモデルが出典付きの文を生成するたびに、その文をすぐに表示します。",
 	"r_notarize_title": "Apple の公証",
 	"r_notarize": "公証済みのリリースは、「このまま開く」の手順なしで開けるようになります。これには有料の Apple Developer Program への登録が必要です。",
 	"roadmap_ideas": "アイデアの投稿と投票は <a href=\"{{REPO_URL}}/discussions\">GitHub Discussions</a> で受け付けています。バグは <a href=\"{{REPO_URL}}/issues\">Issue</a> で報告してください。",

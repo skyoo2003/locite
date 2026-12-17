@@ -258,6 +258,7 @@ export function baseFixture(): Fixture {
 		compare: compareFixture,
 		evidence: "strong",
 		askTurns: 10,
+		askStreamsOnly: false,
 		changes: changeFixtures(),
 		snapshots: [
 			{ id: 1, name: "Before review", createdAt: Math.floor(Date.now() / 1000) - 2 * 86_400 },

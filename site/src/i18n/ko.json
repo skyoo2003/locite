@@ -115,8 +115,6 @@
 	"citations_fine": "예시 파일은 지어낸 것입니다.",
 	"roadmap_title": "다음 계획",
 	"roadmap_lede": "아래 기능은 계획 단계입니다. 순서와 일정은 아직 정하지 않았습니다.",
-	"r_stream_title": "실시간 답변",
-	"r_stream": "로컬 모델이 출처가 달린 문장을 하나 쓸 때마다 바로 보여 줍니다.",
 	"r_notarize_title": "Apple 공증",
 	"r_notarize": "공증을 받은 릴리스는 '그래도 열기'를 누르는 단계 없이 열립니다. 공증을 받으려면 유료인 Apple Developer Program에 가입해야 합니다.",
 	"roadmap_ideas": "아이디어와 투표는 <a href=\"{{REPO_URL}}/discussions\">GitHub Discussions</a>에 남겨 주세요. 버그는 <a href=\"{{REPO_URL}}/issues\">이슈</a>로 알려 주세요.",

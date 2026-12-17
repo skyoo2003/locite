@@ -5,3 +5,6 @@
 .answer-text .source-chip {
 	vertical-align: baseline;
 }
+.answer-text[data-provisional] {
+	opacity: 0.6;
+}

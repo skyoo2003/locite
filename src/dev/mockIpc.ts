@@ -9,6 +9,7 @@ import type { Accent } from "../ipc/Accent";
 import type { AddedFolder } from "../ipc/AddedFolder";
 import type { Answer } from "../ipc/Answer";
 import type { AnswerResultsEvent } from "../ipc/AnswerResultsEvent";
+import type { AnswerSentenceEvent } from "../ipc/AnswerSentenceEvent";
 import type { AppError } from "../ipc/AppError";
 import type { AskTurn } from "../ipc/AskTurn";
 import type { CopyPreview } from "../ipc/CopyPreview";
@@ -82,7 +83,7 @@ export type Commands = {
 		utcOffsetMinutes: number;
 		summarizeAnyway: boolean;
 		turn?: AskTurn;
-	}) => Answer;
+	}) => Answer | Promise<Answer>;
 	cancel_ask: (a: { askId: number }) => boolean;
 	end_ask_session: (a: { sessionId: string }) => null;
 	open_source: (a: { chunkId: number; mode: OpenMode; terms?: string[] }) => null;
@@ -163,6 +164,7 @@ export type Command = keyof Commands;
 export type Events = {
 	"index://progress": IndexProgress;
 	"answer://results": AnswerResultsEvent;
+	"answer://sentence": AnswerSentenceEvent;
 	"ask://ended": null;
 	"search://reranked": RerankedEvent;
 	"index://schedule": Current;
@@ -204,6 +206,8 @@ export type Fixture = {
 	evidence: "strong" | "weak";
 	/** Questions an Ask session takes before `ask` says it ended; Rust's cap is 10. */
 	askTurns: number;
+	/** `ask` sends its checked sentences and never returns, as while the support check runs. */
+	askStreamsOnly: boolean;
 	/** The change history `changes_since` filters, newest first. */
 	changes: DocChange[];
 	snapshots: Snapshot[];
@@ -401,6 +405,10 @@ function handlers(f: Fixture): Commands {
 							dropped: 0,
 							status: "ok",
 						};
+			// As the guard streams them: each checked sentence before the answer returns.
+			for (const sentence of answer.sentences)
+				void emit("answer://sentence", { askId, sentence });
+			if (f.askStreamsOnly) return new Promise<Answer>(() => {});
 			if (answer.status !== "weak_evidence") asked?.push(query);
 			return answer;
 		},

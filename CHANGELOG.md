@@ -16,6 +16,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- Answers in the Ask tab and quick search show each cited sentence as soon as it passes the citation check, dimmed until the whole answer is checked, and say how many shown sentences the final check removed.
 - The Air-Gap status in search and chat is now a shield alone, checked when on and slashed when off, with its state in the tooltip, and its Settings tab is now called Privacy.
 - With bge-reranker-v2-m3 or Qwen3-Reranker-0.6B picked in Settings › Models, answers judge the strength of the evidence on that model's own scale, so fewer questions are refused outright and fewer weak matches are answered as if they were strong ([#265](https://github.com/skyoo2003/locite/pull/265)).
 - With Qwen3-Embedding-0.6B picked in Settings › Models, Locite now keeps its whole 1024-value vectors instead of the first 384, and reindexes your library once after this update ([#251](https://github.com/skyoo2003/locite/pull/251)).

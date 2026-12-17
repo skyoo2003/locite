@@ -76,8 +76,9 @@ A chat of questions and cited answers (ADR-076). The input bar stays at the bott
 |---|---|---|---|
 | Empty, no folders | "Add a folder to ask about its documents", the promise that nothing leaves the Mac, and **Add Folder…**. | `ask.noFolders`, `search.firstRunNote` | `main/ask-no-folders` |
 | Empty, before a question | What answers come from and how follow-ups work. | `ask.emptyTitle`, `ask.emptyBody` | `main/ask` |
-| Loading | The question, then the AI label, **Stop**, and the typing dots. No partial text. Stop puts the question back in the field. | `ask.answering`, `ask.stop` | `main/ask-running` |
-| Answered | Each sentence with a source chip per citation, as quick search shows it. A chip opens the source in the viewer. | `answer.aiLabel` | `main/ask-answer` |
+| Loading | The question, then the AI label, **Stop**, and the typing dots. Stop puts the question back in the field. | `ask.answering`, `ask.stop` | `main/ask-running` |
+| Checking | Sentences that passed the citation check, dimmed with their source chips, and "Checking sources…". Screen readers wait for the checked answer (ADR-086). | `ask.checking` | `main/ask-streaming` |
+| Answered | Each sentence with a source chip per citation, as quick search shows it. A chip opens the source in the viewer. If the checks removed shown sentences, a note under the answer (or the not-found message) says how many. | `answer.aiLabel`, `answer.withdrawn` | `main/ask-answer` |
 | Follow-up answered | "Searched for: …" with the rewritten query, then the answer. | `ask.searched` | `main/ask-follow-up` |
 | Partial (weak evidence) | Warning banner and **Summarize Anyway**, which asks the same question again. | `ask.weak`, `ask.summarizeAnyway` | `main/ask-weak` |
 | No results | The fixed not-found message in the answer bubble, never styled as an error. | `answer.notFound`, `ask.insufficient` | `main/ask-not-found` |

@@ -650,6 +650,16 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "quick-search",
+		state: "ask-streaming",
+		note: "Checked sentences shown dimmed while the rest of the checks run",
+		setup: (f) => {
+			withAnswerModel(f);
+			f.askStreamsOnly = true;
+		},
+		steps: [...ask(BUDGET), { wait: ".answer-text[data-provisional]" }],
+	},
+	{
+		screen: "quick-search",
 		state: "ask-llm-missing",
 		note: "No answer model: install guidance, the results stay",
 		steps: [...ask(BUDGET), { wait: ".quick-banner" }],
@@ -843,6 +853,15 @@ export const SCENARIOS: Scenario[] = [
 			f.hang = ["ask"];
 		},
 		[...askMain(BUDGET), { wait: ".ask-page .chat-typing" }],
+	),
+	askState(
+		"ask-streaming",
+		"Checked sentences shown dimmed while the rest of the checks run",
+		(f) => {
+			withAnswerModel(f);
+			f.askStreamsOnly = true;
+		},
+		[...askMain(BUDGET), { wait: ".ask-page .answer-text[data-provisional]" }],
 	),
 	askState("ask-answer", "A cited answer, as quick search shows it", withAnswerModel, [
 		...askMain(BUDGET),

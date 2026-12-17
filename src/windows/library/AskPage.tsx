@@ -7,10 +7,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FolderPlus, MessageSquareText } from "lucide-react";
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
-import { AnswerText } from "../../components/AnswerText";
+import { AnswerText, ProvisionalAnswer, WithdrawnNote } from "../../components/AnswerText";
 import { t } from "../../lib/i18n";
+import { withdrawnCount } from "../../lib/quickSearch";
 import type { Answer } from "../../ipc/Answer";
 import type { AnswerResultsEvent } from "../../ipc/AnswerResultsEvent";
+import type { AnswerSentence } from "../../ipc/AnswerSentence";
+import type { AnswerSentenceEvent } from "../../ipc/AnswerSentenceEvent";
 import type { AppError } from "../../ipc/AppError";
 import type { SearchHit } from "../../ipc/SearchHit";
 import { AiLabel } from "../../ui/AiLabel";
@@ -23,8 +26,10 @@ import { NotFoundState } from "../../ui/NotFoundState";
 import { SearchField } from "../../ui/SearchField";
 import { Text } from "../../ui/Text";
 
-// Must match `synthesizer::RESULTS_EVENT`, `desktop::ASK_ENDED_EVENT`, `conversation::MAX_TURNS`.
+// Must match `synthesizer::RESULTS_EVENT`, `synthesizer::SENTENCE_EVENT`,
+// `desktop::ASK_ENDED_EVENT`, `conversation::MAX_TURNS`.
 const RESULTS_EVENT = "answer://results";
+const SENTENCE_EVENT = "answer://sentence";
 const ENDED_EVENT = "ask://ended";
 export const MAX_TURNS = 10;
 
@@ -34,6 +39,8 @@ type Turn = {
 	searched: string | null;
 	hits: SearchHit[];
 	answer: Answer;
+	/** Streamed sentences the checked answer left out. */
+	withdrawn: number;
 };
 
 /** The question after the last turn, if any. Only answered turns are kept in the session. */
@@ -45,6 +52,8 @@ type Request =
 			question: string;
 			searched: string | null;
 			hits: SearchHit[];
+			/** Sentences that passed the citation check so far; the answer replaces them. */
+			provisional: AnswerSentence[];
 	  }
 	/** Weak evidence: not a turn yet; Summarize Anyway asks the same turn again. */
 	| { kind: "weak"; question: string; searched: string | null }
@@ -69,6 +78,7 @@ type Action =
 	| { type: "draft"; text: string }
 	| { type: "send"; askId: number; sessionId: string; question: string }
 	| ({ type: "results" } & AnswerResultsEvent)
+	| ({ type: "sentence" } & AnswerSentenceEvent)
 	| { type: "answered"; askId: number; answer: Answer }
 	| { type: "failed"; askId: number; error: unknown }
 	| { type: "reset"; sessionId: string };
@@ -102,6 +112,7 @@ export function askReducer(s: AskPageState, a: Action): AskPageState {
 					question: a.question,
 					searched: null,
 					hits: [],
+					provisional: [],
 				},
 			};
 		case "results":
@@ -109,6 +120,12 @@ export function askReducer(s: AskPageState, a: Action): AskPageState {
 			return {
 				...s,
 				request: { ...s.request, hits: a.results.hits, searched: a.searched },
+			};
+		case "sentence":
+			if (s.request.kind !== "running" || s.request.askId !== a.askId) return s;
+			return {
+				...s,
+				request: { ...s.request, provisional: [...s.request.provisional, a.sentence] },
 			};
 		case "answered": {
 			const r = s.request;
@@ -123,6 +140,7 @@ export function askReducer(s: AskPageState, a: Action): AskPageState {
 				searched: r.searched,
 				hits: r.hits,
 				answer: a.answer,
+				withdrawn: withdrawnCount(r.provisional, a.answer),
 			};
 			return { ...s, turns: [...s.turns, turn], request: { kind: "idle" } };
 		}
@@ -222,9 +240,14 @@ export function AskPage({ folders, airGap, onAddFolder, onCite }: Props) {
 			RESULTS_EVENT,
 			({ payload }) => dispatch({ type: "results", ...payload }),
 		);
+		const sentence = webview.listen<AnswerSentenceEvent>(
+			SENTENCE_EVENT,
+			({ payload }) => dispatch({ type: "sentence", ...payload }),
+		);
 		const ended = webview.listen(ENDED_EVENT, () => onEnded());
 		return () => {
 			void results.then((f) => f());
+			void sentence.then((f) => f());
 			void ended.then((f) => f());
 		};
 	}, []);
@@ -270,7 +293,18 @@ export function AskPage({ folders, airGap, onAddFolder, onCite }: Props) {
 								{t("ask.stop")}
 							</Button>
 						</div>
-						<ChatTyping label={t("ask.answering")} />
+						{r.provisional.length > 0 ? (
+							<ProvisionalAnswer
+								sentences={r.provisional}
+								hits={r.hits}
+								onCite={(i) => {
+									const hit = r.hits[i];
+									if (hit) onCite(hit);
+								}}
+							/>
+						) : (
+							<ChatTyping label={t("ask.answering")} />
+						)}
 					</ChatBubble>
 				)}
 				{r.kind === "weak" && (
@@ -414,6 +448,7 @@ function TurnView({
 							if (hit) onCite(hit);
 						}}
 					/>
+					<WithdrawnNote count={turn.withdrawn} />
 				</ChatBubble>
 			) : (
 				<ChatBubble side="answer" speaker={t("ask.answer")}>
@@ -426,6 +461,7 @@ function TurnView({
 								: undefined
 						}
 					/>
+					<WithdrawnNote count={turn.withdrawn} />
 				</ChatBubble>
 			)}
 		</>
