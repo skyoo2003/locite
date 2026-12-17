@@ -12,7 +12,7 @@ Locite promises that document content, chunks, embeddings, queries, and file pat
 ## Procedure
 
 1. Install the embedding model, a ranking model, and the answer model first (Settings > Models: **Download**, or **Import Model File or Kit…**). After that, Locite needs no network for anything below.
-2. Turn Air-Gap ON in Settings > Privacy & Air-Gap if it is off, then quit Locite.
+2. Turn Air-Gap ON in Settings > Privacy if it is off, then quit Locite.
 3. Turn off Wi-Fi and unplug Ethernet.
 4. Start Locite and find its process id: `pgrep -x locite`.
 5. In a terminal, start recording its network activity and leave it running:

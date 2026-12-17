@@ -1299,7 +1299,7 @@ export const SCENARIOS: Scenario[] = [
 			{ scroll: "#pane-models [role=alert]" },
 		],
 	}),
-	pane("privacy", "Privacy & Air-Gap: on"),
+	pane("privacy", "Privacy: on"),
 	pane("privacy", "Air-Gap off", {
 		state: "privacy-airgap-off",
 		setup: airGapOff,

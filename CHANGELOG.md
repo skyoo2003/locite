@@ -16,6 +16,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- The Air-Gap status in search and chat is now a shield alone, checked when on and slashed when off, with its state in the tooltip, and its Settings tab is now called Privacy.
 - With bge-reranker-v2-m3 or Qwen3-Reranker-0.6B picked in Settings › Models, answers judge the strength of the evidence on that model's own scale, so fewer questions are refused outright and fewer weak matches are answered as if they were strong ([#265](https://github.com/skyoo2003/locite/pull/265)).
 - With Qwen3-Embedding-0.6B picked in Settings › Models, Locite now keeps its whole 1024-value vectors instead of the first 384, and reindexes your library once after this update ([#251](https://github.com/skyoo2003/locite/pull/251)).
 - A PDF or image that crashes or hangs the reader no longer closes Locite or stops indexing: that one file shows as "Reading it stopped" or "Took too long to read", and the rest of the folder is indexed ([#258](https://github.com/skyoo2003/locite/pull/258)).
@@ -25,6 +26,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Fixed
 
 - A search result, export mark, or citation still on screen while a file is indexed again, or a folder is removed and added back, no longer opens or exports a different passage ([#271](https://github.com/skyoo2003/locite/pull/271)).
+- You can move the library, Settings, and onboarding windows again by dragging their toolbar, and double-clicking it zooms the window.
 - Locite saves the Air-Gap switch all the way to the drive, so after a sudden power loss it relaunches with Air-Gap still on if you had turned it on ([#269](https://github.com/skyoo2003/locite/pull/269)).
 - A follow-up question in the Ask tab keeps the filters and quoted phrases you typed, such as `folder:`, so it searches the same documents you named ([#267](https://github.com/skyoo2003/locite/pull/267)).
 - Adding, removing, or turning off a folder in Settings now updates the library window's sidebar at once, without reopening it ([#267](https://github.com/skyoo2003/locite/pull/267)).

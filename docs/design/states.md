@@ -138,7 +138,7 @@ Compare and Changes shipped in 0.1.4. Their harness states are `main/compare-emp
 | Models | Downloading | Progress bar, percent, and **Cancel**. | `models.downloading` | `settings/models-downloading` |
 | Models | Integrity check failed | "The file did not pass its integrity check, so it was not installed." | `models.error.hashMismatch` | `settings/models-hash-mismatch` |
 | Models | Other errors | Not in the catalog, cancelled, download stopped. | `models.error.*` | — |
-| Privacy & Air-Gap | On, off | Switch and what each state allows. | `security.airGapOn`, `security.airGapOff` | `settings/privacy`, `settings/privacy-airgap-off` |
+| Privacy | On, off | Switch and what each state allows. | `security.airGapOn`, `security.airGapOff` | `settings/privacy`, `settings/privacy-airgap-off` |
 | Shortcuts | Conflict | "{keys} is in use by another app…" | `shortcut.unregistered` | `settings/shortcuts-conflict` |
 | Appearance | — | No waiting or error state beyond the shared ones. | — | `settings/appearance` |
 | Sponsor | Blocked by Air-Gap | A QR code and the address instead of opening the browser. | `sponsor.qrHint` | `settings/sponsor-qr` |
