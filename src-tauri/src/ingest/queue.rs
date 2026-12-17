@@ -764,7 +764,12 @@ impl Shared {
         let blocked = matches!(result, Ok(PageEnd::Blocked));
         if let Err(e) = result {
             // PipelineError messages carry no paths or content.
-            tracing::warn!(error = %e, page = page.page, "OCR page failed; keeping its text layer");
+            tracing::warn!(
+                error = %e,
+                doc_id = page.doc_id.0,
+                page = page.page,
+                "OCR page failed; keeping its text layer"
+            );
             if let Err(e) = pipeline::drop_page(&self.svc.db, &page) {
                 tracing::warn!(error = %e, "OCR page could not leave the queue");
             }

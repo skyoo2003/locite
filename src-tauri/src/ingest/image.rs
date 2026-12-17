@@ -10,7 +10,7 @@ use image::{ImageFormat, ImageReader, Limits};
 use super::error::ParseError;
 use super::ocr::{OcrEngine, OcrLang};
 use super::parser::{
-    read_capped, DocKind, DocMeta, Locator, PageInfo, PageOcr, ParsedDocument, Parser, TextUnit,
+    read_capped, DocKind, DocMeta, Locator, PageImage, PageInfo, PageOcr, ParsedDocument, Parser,
 };
 use crate::security::paths::ScopedPath;
 
@@ -54,13 +54,30 @@ impl Parser for ImageParser {
         }
     }
 
-    /// Decodes to reject a damaged file now; the text comes from `ocr_page`.
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
-        let (_, meta) = self.decode(path)?;
+        let (bytes, meta) = read_capped(path)?;
+        let mut doc = self.parse_bytes(bytes)?;
+        doc.meta = meta;
+        Ok(doc)
+    }
+
+    fn ocr_page(&self, path: &ScopedPath, _page: u32) -> Result<PageOcr, ParseError> {
+        self.ocr_bytes(read_capped(path)?.0)
+    }
+}
+
+impl ImageParser {
+    /// Decodes to reject a damaged file now; the text comes from `ocr_bytes`. `meta` is empty.
+    pub fn parse_bytes(&self, bytes: Vec<u8>) -> Result<ParsedDocument, ParseError> {
+        self.decode(bytes)?;
         Ok(ParsedDocument {
             kind: DocKind::Image,
             units: Vec::new(),
-            meta,
+            meta: DocMeta {
+                title: None,
+                created: None,
+                modified: None,
+            },
             pages: vec![PageInfo {
                 number: 1,
                 needs_ocr: true,
@@ -69,30 +86,28 @@ impl Parser for ImageParser {
         })
     }
 
-    fn ocr_page(&self, path: &ScopedPath, _page: u32) -> Result<PageOcr, ParseError> {
-        let (image, _) = self.decode(path)?;
-        let a = self.ocr.read_page(&image, &self.langs)?;
-        Ok(PageOcr {
-            unit: (!a.text.is_empty()).then_some(TextUnit {
-                locator: Locator::Image,
-                text: a.text,
-                spans: a.spans,
-            }),
-            has_tables: a.has_table,
+    pub fn ocr_bytes(&self, bytes: Vec<u8>) -> Result<PageOcr, ParseError> {
+        self.render_bytes(bytes)?
+            .read(&*self.ocr, &self.langs, Locator::Image)
+    }
+
+    /// The image as OCR sees it. It has no text layer.
+    pub fn render_bytes(&self, bytes: Vec<u8>) -> Result<PageImage, ParseError> {
+        Ok(PageImage {
+            image: self.decode(bytes)?,
+            layer_chars: 0,
+            grid: false,
         })
     }
-}
 
-impl ImageParser {
-    fn decode(&self, path: &ScopedPath) -> Result<(image::RgbaImage, DocMeta), ParseError> {
-        let (bytes, meta) = read_capped(path)?;
+    fn decode(&self, bytes: Vec<u8>) -> Result<image::RgbaImage, ParseError> {
         let mut limits = Limits::default();
         limits.max_image_width = Some(MAX_IMAGE_SIDE);
         limits.max_image_height = Some(MAX_IMAGE_SIDE);
         limits.max_alloc = Some(MAX_DECODE_BYTES);
         let mut reader = ImageReader::with_format(Cursor::new(bytes), self.format);
         reader.limits(limits);
-        Ok((reader.decode()?.to_rgba8(), meta))
+        Ok(reader.decode()?.to_rgba8())
     }
 }
 

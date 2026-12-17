@@ -1015,6 +1015,8 @@ export const SCENARIOS: Scenario[] = [
 				["Shared/permissions test.txt", "read_failed"],
 				["Notes/long meeting.md", "embed_failed"],
 				["Drafts/odd format.docx", "parse_failed"],
+				["Scans/vendor brochure.pdf", "crashed"],
+				["Scans/site survey photo.png", "timed_out"],
 			] as const;
 			f.failed = {
 				1: reasons.map(([relPath, reason], i) => ({

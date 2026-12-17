@@ -1270,6 +1270,9 @@ pub fn retry_document<R: Runtime>(
         .map_err(|_| AppError::internal("document could not be read"))?
         .ok_or_else(source_not_found)?;
     if file.enabled {
+        // A file that stopped a parser waits for a change; asking is one.
+        db.forget_failed_stat(DocId(doc_id))
+            .map_err(|_| AppError::internal("document could not be read"))?;
         // The worker checks the path with `ScopedPath` before reading it.
         queue.submit(IndexJob {
             folder_id: file.folder_id,

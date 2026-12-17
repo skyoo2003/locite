@@ -217,10 +217,14 @@ pub enum FailReason {
     EmbedFailed,
     /// Any other parse failure, and codes written before the reasons were split.
     ParseFailed,
+    /// The parse helper died or ran out of memory on it (ADR-084).
+    Crashed,
+    /// The parse helper ran past its deadline on it (ADR-084).
+    TimedOut,
 }
 
 impl FailReason {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::Encrypted,
         Self::Corrupted,
         Self::TooLarge,
@@ -228,6 +232,8 @@ impl FailReason {
         Self::ReadFailed,
         Self::EmbedFailed,
         Self::ParseFailed,
+        Self::Crashed,
+        Self::TimedOut,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -239,6 +245,8 @@ impl FailReason {
             Self::ReadFailed => "read_failed",
             Self::EmbedFailed => "embed_failed",
             Self::ParseFailed => "parse_failed",
+            Self::Crashed => "crashed",
+            Self::TimedOut => "timed_out",
         }
     }
 
@@ -825,6 +833,36 @@ impl Db {
         }))
     }
 
+    /// The stat a document crashed or timed out a parser at.
+    pub fn failed_stat(&self, doc: DocId) -> Result<Option<FileStat>, StorageError> {
+        let row = self.read(|c| {
+            c.query_row(
+                "SELECT size, mtime FROM documents WHERE id = ?1 AND status = 'error'
+                   AND error_code IN ('crashed', 'timed_out')
+                   AND size IS NOT NULL AND mtime IS NOT NULL",
+                [doc.0],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()
+        })?;
+        Ok(row.map(|(size, mtime_ns)| FileStat {
+            size: u64::try_from(size).unwrap_or(u64::MAX),
+            mtime_ns,
+        }))
+    }
+
+    /// Drops the stat `failed_stat` returns, so the next attempt reads the file again.
+    pub fn forget_failed_stat(&self, doc: DocId) -> Result<(), StorageError> {
+        self.write(|c| {
+            c.execute(
+                "UPDATE documents SET size = NULL, mtime = NULL WHERE id = ?1 AND status = 'error'
+                   AND error_code IN ('crashed', 'timed_out')",
+                [doc.0],
+            )
+        })?;
+        Ok(())
+    }
+
     pub fn insert_pending_document(
         &self,
         folder_id: i64,
@@ -1182,12 +1220,29 @@ impl Db {
 
     /// Also drops the file's skip row: it was read, so it is listed as failed instead.
     pub fn mark_error(&self, doc: DocId, reason: FailReason) -> Result<(), StorageError> {
+        self.mark_failed(doc, reason, None)
+    }
+
+    /// Like `mark_error`, and keeps the stat the file failed at, so a rescan tries it again only
+    /// once the file changes (`failed_stat`).
+    pub fn mark_failed(
+        &self,
+        doc: DocId,
+        reason: FailReason,
+        stat: Option<FileStat>,
+    ) -> Result<(), StorageError> {
         self.write(|c| {
             let tx = c.transaction()?;
             tx.execute(
                 "UPDATE documents SET status = 'error', error_code = ?2 WHERE id = ?1",
                 params![doc.0, reason.as_str()],
             )?;
+            if let Some(s) = stat {
+                tx.execute(
+                    "UPDATE documents SET size = ?2, mtime = ?3 WHERE id = ?1",
+                    params![doc.0, i64::try_from(s.size).unwrap_or(-1), s.mtime_ns],
+                )?;
+            }
             tx.execute(FORGET_DOC_SKIP, [doc.0])?;
             tx.commit()
         })
@@ -1544,5 +1599,26 @@ mod tests {
         assert_eq!(counts(other), [(TooLarge, 1)]);
         db.set_folder_index_datasets(other, true).unwrap();
         assert!(db.folder(other).unwrap().unwrap().index_datasets);
+    }
+
+    #[test]
+    fn only_a_crash_or_timeout_keeps_its_failed_stat_until_forgotten() {
+        let (_d, db) = temp_db();
+        let folder = db.upsert_folder("/root", "root").unwrap();
+        let stat = FileStat {
+            size: 9,
+            mtime_ns: 42,
+        };
+        let crashed = db.insert_pending_document(folder, "a.pdf", "pdf").unwrap();
+        let corrupt = db.insert_pending_document(folder, "b.pdf", "pdf").unwrap();
+        db.mark_failed(crashed, FailReason::Crashed, Some(stat))
+            .unwrap();
+        db.mark_failed(corrupt, FailReason::Corrupted, Some(stat))
+            .unwrap();
+        assert_eq!(db.failed_stat(crashed).unwrap(), Some(stat));
+        assert_eq!(db.failed_stat(corrupt).unwrap(), None);
+        db.forget_failed_stat(crashed).unwrap();
+        assert_eq!(db.failed_stat(crashed).unwrap(), None);
+        assert_eq!(FailReason::parse(Some("timed_out")), FailReason::TimedOut);
     }
 }

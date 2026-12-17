@@ -53,6 +53,8 @@ qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 tauri-plugin-updater = { version = "2.14.1", default-features = false }
 rust-stemmers = "1.2.0"
 llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["mtmd"] }
+# Parse helper: parent-death watch, priority, RSS, and physical memory (ADR-084).
+libc = "0.2"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

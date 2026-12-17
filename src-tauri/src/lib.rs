@@ -260,21 +260,22 @@ pub(crate) fn active_vision(
         .find(|id| *id == chosen && models.is_installed(id))
 }
 
-/// The OCR engine the parsers use: the picked vision model, else the system OCR.
-fn ocr_engine<R: Runtime>(
+/// The picked vision model, which reads pages in the app. `None` leaves them to the system
+/// OCR in the parse helpers.
+fn page_reader<R: Runtime>(
     app: &AppHandle<R>,
     db: &storage::db::Db,
-) -> Arc<dyn ingest::ocr::OcrEngine> {
+) -> Option<Arc<dyn ingest::ocr::OcrEngine>> {
     let picked = app
         .try_state::<rag::models::ModelManager>()
         .and_then(|m| active_vision(&m, db).map(|id| (m.dir().to_owned(), id)));
     if let Some((dir, id)) = picked {
         match rag::vision::VisionReader::new(&dir, id) {
-            Ok(r) => return Arc::new(r),
+            Ok(r) => return Some(Arc::new(r)),
             Err(e) => tracing::warn!(error = %e, "vision model not usable; using the system OCR"),
         }
     }
-    Arc::from(ingest::ocr::default_engine())
+    None
 }
 
 /// Puts the active reranker, or none, into search. Blocks while the model loads; does nothing
@@ -323,7 +324,7 @@ fn start_indexing<R: Runtime>(
         tracing::warn!(error = %e, "layout version check failed; indexing is off");
         return;
     }
-    let ocr = ocr_engine(app, &db);
+    let vision = page_reader(app, &db);
     let reader = app
         .try_state::<rag::models::ModelManager>()
         .and_then(|m| active_vision(&m, &db))
@@ -335,7 +336,11 @@ fn start_indexing<R: Runtime>(
     }
     let svc = Services {
         db: db.clone(),
-        registry: ingest::parser::ParserRegistry::full(&pdfium_path(), ocr),
+        registry: ingest::parser::ParserRegistry::full(
+            &pdfium_path(),
+            ingest::isolate::HelperCommand::app(&pdfium_path()),
+            vision,
+        ),
         chunker: ingest::chunker::ChunkerConfig::default(),
         counter: embedder.clone(),
         embedder,
@@ -971,9 +976,11 @@ mod tests {
     #[test]
     fn the_app_registry_indexes_pdfs_and_images() {
         // v0.1.0 indexed only txt, md, and docx, because the app never registered these parsers.
+        let pdfium = pdfium_path();
         let reg = ingest::parser::ParserRegistry::full(
-            &pdfium_path(),
-            Arc::from(ingest::ocr::default_engine()),
+            &pdfium,
+            ingest::isolate::HelperCommand::app(&pdfium),
+            None,
         );
         for ext in ["pdf", "png", "jpg", "jpeg", "txt", "md", "docx"] {
             assert!(reg.supports(ext), "{ext}");

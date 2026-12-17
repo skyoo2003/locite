@@ -3469,3 +3469,66 @@ E2B kept the grid's columns on one line per row. E4B wrote the borderless grid a
 
 - When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
 - Gemma 4 is slower per page than Qwen3-VL of a similar size.
+
+## ADR-084. PDFium, image decoding, and OCR run in parse helper processes
+
+- Date: 2026-12-16
+- Status: Accepted
+- Concerns: absolute rules 2 to 5, ADR-053 (page-by-page OCR), ADR-082 and ADR-083 (vision models), E01 (trap set), E05 (Windows and Linux), E17 and E18 (more third-party parsers)
+
+### Context
+
+PDFium, the `image` decoders, and Apple Vision ran on the parse worker threads of the app process. A segfault in PDFium on a hostile PDF closed the app, an allocation that ran away took the app's memory with it, and a hang held a parse worker until the app quit. Media decoding (E17) and code walking (E18) would add more third-party code on the same path.
+
+### Decisions
+
+1. **A helper per busy parse worker.** `ingest::isolate::HelperPool` keeps helpers warm between files. A parse worker takes one for each call, so the pool never holds more than there are parse workers (5 by default). A helper is the app's own binary started with `--parse-helper <pdfium>`. `main()` checks for the argument before `run()`, so a helper never starts Tauri, the DB, the keychain, or `net::Client`. It is signed with the app, found with `current_exe()`, and needs nothing new in the bundle.
+2. **Bytes in, documents out.** PDF, PNG, and JPEG register as `IsolatedParser`. The parent opens the file through `ScopedPath` (`read_capped`, 200 MB cap) and sends its bytes. The helper answers with a `ParsedDocument`, a `PageOcr`, or a failure code. Frames are a little-endian `u32` length and a hand-written binary payload (`isolate/wire.rs`, no new crate). The parent decodes a frame as untrusted input: each count is checked against the bytes left, a frame is at most 1 GiB, and a malformed frame counts as a crash. TXT, Markdown, and DOCX stay in-process; they are pure Rust with their own size limits.
+3. **What a helper can reach.** It starts with an empty environment, inherits only its stdin and stdout pipes (stderr goes to `/dev/null`, because a parser's message could quote the document), and is given no path, DB, or key. Every fd the parent opens is close-on-exec, the SQLCipher DB included. On macOS, once PDFium is loaded, `sandbox_init` applies `(deny network*)(deny file-write*)` with one exception: Core ML's compiled-model cache, `~/Library/Caches/<app>/com.apple.e5rt.e5bundlecache`. Without that write, Vision returns no text and no error whenever the cache is cold: on a new install, after a macOS update, or after the cache is cleared. A helper whose sandbox fails to apply exits, so every PDF and image fails rather than run unsandboxed. The named `no-network` profile cannot be used: macOS 27 kills a process that asks for it.
+4. **A watchdog.** One thread per pool looks at every helper each second and kills one that is over `Limits::rss_bytes` (a quarter of physical memory, at least 2 GB) or past its request's deadline (2 minutes to parse, 15 minutes to OCR one page). Parsing never runs OCR (ADR-053), so the OCR deadline applies to a single page. The killed request fails with `ParseError::TimedOut` (deadline) or `Crashed` (memory, or the helper died). The next call starts a new helper after a backoff of 100 ms that doubles with each death in a row, up to 30 s. A good answer resets it. A helper that died while idle is dropped before it is used, so it never fails an innocent file.
+5. **Helpers die with the app.** EOF on stdin ends a helper between requests. During a request, macOS watches the parent with a kqueue `EVFILT_PROC`/`NOTE_EXIT` source, and Linux uses `PR_SET_PDEATHSIG`. Both then compare `getppid()` with the pid the parent passed, in case the parent died before the watch was in place. Helpers run at `nice(10)`.
+6. **Failure reasons and retry.** `FailReason` gains `crashed` and `timed_out` (`error_code` is `TEXT`, so there is no migration). Neither is retried within the session. `Db::mark_failed` keeps the size and mtime the file failed at, and the next rescan skips the file while they are unchanged (`Db::failed_stat`), so a file that hangs a parser does not cost 2 to 15 minutes on every scan. A change to the file makes the rescan try it once. Retry in the "not read" sheet also tries again (`forget_failed_stat`). A crash while OCR'ing one page drops that page and keeps the document's text layer, as any OCR page failure did before. The log line carries the doc_id, the kind, and the reason, never a path or a name.
+7. **UI copy.** "Reading it stopped" and "Took too long to read", each with what happens next, in English and Korean (docs/design/states.md, `main/folder-failed-reasons`).
+
+8. **A vision model reads pages in the app, from pixels a helper draws.** A picked vision model (ADR-082) is 1.6 to 6 GB. Loaded in each helper, it would sit on the GPU up to five times, and Gemma 4 E4B alone is over the watchdog's limit on a 16 GB Mac. So `ParserRegistry::full` takes the vision model as `reader: Option<Arc<dyn OcrEngine>>`. With one, `IsolatedParser::ocr_page` sends `RenderPage`, and the helper answers with a `PageImage`: the page rendered as for OCR (or the decoded image), its text layer's non-space character count, and whether it draws a ruled grid. The app runs the model on it, and `PageImage::read` keeps the text layer unless the model read more, as the helper does. PDFium and the decoders stay in the helper. The app decodes the frame as untrusted input: each side is at most `MAX_IMAGE_SIDE` (8192) and the pixel bytes must be exactly width × height × 4. A render gets the parse deadline (2 minutes). The model's own read has no deadline, as before this change. Without a vision model, the helper runs Apple Vision as above.
+
+### New dependency
+
+- `libc` 0.2 (MIT OR Apache-2.0), already in the lockfile through other crates at 0.2.191. Used for the kqueue parent watch, `prctl`, `getppid`, `nice`, `proc_pidinfo` (a helper's RSS), `sysconf` (physical memory), and the sandbox probe in tests. It makes no network requests.
+
+### Measurements
+
+Apple M4, 16 GB, on AC power. Frame cost: all 616 PDFs and images in the beta stress set (164.6 MB) sent as frames to a long-lived child and echoed back took 49 ms in total (per file: p50 0.02 ms, p95 0.25 ms, max 1.05 ms). Starting a bare child and doing one round trip took 1.35 ms. Indexing the set took 939 s on `main`.
+
+Trap set, small, `--fake-embedder`, one run each on a loaded machine (load average 8 to 20 from other sessions): `main` 2,657 chunks, peak RSS 1.02 GB. This change: 2,657 chunks, the parent's peak RSS 0.74 GB, and 1.15 GB summed over the parent and its helpers. T18 shows `failed crashed`, and every other trap ends as on `main`.
+
+Beta stress set (2,000 files, real embedder), `/usr/bin/time -l`. For `main` the app process holds everything. For this change the parent's peak RSS excludes the helpers, so "tree" is the parent plus its helpers, sampled once a second; it counts PDFium and Vision's shared pages once per helper. Other sessions' evals shared the machine, and the runs marked * overlapped one.
+
+| Run | Indexing | Chunks | App max RSS | App peak footprint | Tree peak RSS | Search p95 |
+|---|---|---|---|---|---|---|
+| `main`, baseline | 939.0 s | 12,472 | 5.50 GB | 1.69 GB | | 20 ms |
+| `main` | 947.8 s | 11,336 | 6.17 GB | 1.78 GB | 5.85 GB | 20 ms |
+| this change | 951.6 s | 11,750 | 2.05 GB | 1.75 GB | 6.34 GB | 20 ms |
+| this change * | 1,331.8 s | 12,472 | 2.47 GB | 1.81 GB | 8.52 GB | 20 ms |
+| this change * | 847.9 s | 12,472 | 2.27 GB | 1.82 GB | 8.04 GB | 20 ms |
+| `main` * | 1,055.8 s | 12,472 | 7.47 GB | 1.78 GB | 7.12 GB | 20 ms |
+
+The back-to-back pair without overlap (rows 2 and 3) differs by 0.4% in indexing time and 8% in tree RSS, both within 10%. The app process's own peak RSS falls by about two thirds, because PDFium's and Vision's memory now sits in helpers the watchdog can kill. With overlap, time swings ±20% on both sides and tree RSS is 13% higher than `main` (rows 5 and 6): five warm helpers each map PDFium and Vision. The chunk count also varies between runs of `main` itself (11,336 to 12,472), so OCR yields less text when the machine is loaded; that is not from this change and is not explained here.
+
+### Rejected
+
+- **Deadlines and memory accounting in-process.** Rust cannot stop a thread, so a stuck PDFium call can only be abandoned with its memory. PDFium allocates outside Rust's allocator, so memory per job cannot be measured. A segfault still closes the app.
+- **A new helper for every file or page.** It needs no restart logic, and nothing one file leaves behind reaches the next. It pays process start, PDFium binding, and Vision's cold start for each of about 900 PDFs, images, and OCR pages in the stress set; at a guessed 50 to 300 ms each, that is 1% to 30% of indexing time.
+- **Passing the open file descriptor instead of the bytes.** It saves one copy (about 0.1 ms per file here) and needs `SCM_RIGHTS` on Unix and `DuplicateHandle` on Windows.
+
+### Known limits
+
+- **Windows.** The helper starts with `CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS`. The Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, the RSS check, and a network block wait for E05: Locite has no Windows build to compile or test them on.
+- **Linux.** The parent-death watch, `nice`, and the RSS check are written but not compiled, because CI builds macOS only. There is no OS network block on Linux; `unshare(CLONE_NEWNET)` needs unprivileged user namespaces and a single-threaded process.
+- **The sandbox's cache rule assumes a home under `/Users`.** A home elsewhere gets no OCR text in the helper until the rule is built from `getpwuid`'s home. The rule also lets a helper create a direct child of `~/Library/Caches`.
+- Each OCR page sends the whole PDF again, as the in-process parser read it again before (ADR-053).
+
+### Revisit when
+
+- E05 brings a Windows or Linux build.
+- E17 or E18 adds a parser: it goes behind `IsolatedParser` with its own `Kind`.

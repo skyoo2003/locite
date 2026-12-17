@@ -23,6 +23,10 @@ pub const MOVE: (&str, &str) = ("t15-move/a/minutes.txt", "t15-move/b/minutes.tx
 /// The file `stress_bench traps` renames between its two scans: (from, to).
 pub const RENAME: (&str, &str) = ("t16-rename/draft.txt", "t16-rename/final.txt");
 
+/// T18's bytes contain this. The bench's parse helper aborts on it, as PDFium would crash on a
+/// hostile PDF; the app's helper has no such marker.
+pub const CRASH_MARKER: &[u8] = b"LOCITE-TRAP-CRASH";
+
 /// Article 1 of the Universal Declaration of Human Rights, one entry per drawn line. The garbled
 /// PDFs draw these lines as an image (`tests/fixtures/udhr1-*.jpg`) under a broken text layer.
 pub const KO_LINES: &[&str] = &[
@@ -124,6 +128,12 @@ pub fn write(out: &Path, full: bool) -> R<()> {
     // T15–T16: the bench moves and renames these between its two scans.
     put(MOVE.0, text.body(1500).as_bytes())?;
     put(RENAME.0, text.body(1500).as_bytes())?;
+
+    // T18: a PDF that crashes the parse helper (ADR-084).
+    put(
+        "t18-parser-crash/crash.pdf",
+        &[b"%PDF-1.7\n".as_slice(), CRASH_MARKER].concat(),
+    )?;
     Ok(())
 }
 

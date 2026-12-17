@@ -64,6 +64,10 @@ Same set and command on an M4 with 16 GB, `main` at 5c5d1b9 and then the referen
 
 The run with the change was faster, which is drift between runs, not the change. Extraction alone, over all 1,974 indexed documents, took 2.13 s (1.08 ms per document).
 
+### Parse helpers (2026-12-17, ADR-084)
+
+PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084.
+
 ## EmbeddingGemma 2 (2026-12-17, ADR-081)
 
 The ko set with EmbeddingGemma 2 at 768 and the default reranker, Apple M4 (16 GB). nDCG@10: VectorOnly 0.774, KeywordOnly 0.723, Hybrid 0.809, reranked 0.905, against 0.848, 0.693, 0.792, and 0.866 for Qwen3-Embedding-0.6B at 1024. Latency was not compared, because other benchmarks shared the machine. ADR-081 has the command and the reading.
@@ -77,8 +81,8 @@ The ko set with Qwen3-Embedding-0.6B and the default reranker, Apple M4 (16 GB).
 Each trap is a folder under `traps/` whose name starts with its ID. A prompt that changes how one is indexed names the row it changes, then updates the row here with a new run.
 
 - Build: `cargo run --release --example make_corpus -- <out> --traps [--full]` writes `<out>/traps`. Deterministic: the same bytes on every run with the same PDFium build. `--full` adds T09 and T12.
-- Run: `/usr/bin/time -l cargo run --release --example stress_bench -- <out> <work> traps [--full] [--fake-embedder]`. It rewrites `<out>/traps`, indexes it, moves T15's file and renames T16's, rescans, and prints how many passages the second scan embedded, how many chunks the renamed file holds, and each file's outcome by trap ID, kind, and doc_id. It never prints a file name, so its output can go into an issue.
-- CI: `cargo test` runs the stress bench's tests (`test = true` in `Cargo.toml`). One writes the small set twice and compares every byte. The other runs `traps` on the small set with `FakeEmbedder` and the CI PDFium, and fails if a file is left pending, the moved and renamed files do not keep their doc_ids at their new paths, or the second scan embeds anything but the renamed file's chunks.
+- Run: `/usr/bin/time -l cargo run --release --example stress_bench -- <out> <work> traps [--full] [--fake-embedder]`. It rewrites `<out>/traps`, indexes it, moves T15's file and renames T16's, rescans, and prints how many passages the second scan embedded, how many chunks the renamed file holds, and each file's outcome by trap ID, kind, chunk count, and doc_id. It never prints a file name, so its output can go into an issue.
+- CI: `cargo test` runs the stress bench's tests (`test = true` in `Cargo.toml`). One writes the small set twice and compares every byte. The other runs `traps` on the small set with `FakeEmbedder` and the CI PDFium, and fails if a file is left pending, the moved and renamed files do not keep their doc_ids at their new paths, the second scan embeds anything but the renamed file's chunks, T18 is not `failed crashed`, or (on macOS) a T14 image has no chunks after OCR in the sandboxed helper.
 
 | ID | Files | What it tests |
 |---|---|---|
@@ -100,6 +104,7 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 | T15 | A file moved to another subfolder between the two scans | Move |
 | T16 | A file renamed in place between the two scans | Rename |
 | T17 | A cloud placeholder (by hand only, below) | A file whose bytes are not on disk |
+| T18 | A `.pdf` whose bytes carry a marker on which the bench's parse helper aborts, as PDFium would crash on a hostile PDF | A parser that crashes (ADR-084) |
 
 ### Baseline (v0.1.6 + this change)
 
@@ -131,6 +136,7 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 | T15 | txt, moved | Same doc_id; it keeps its file name, so nothing is parsed or embedded, and change history lists it as renamed (ADR-059) | Unchanged |
 | T16 | txt, renamed | Same doc_id; nothing is parsed, and its chunks are embedded again under the new name once no file job waits (ADR-059) | Unchanged |
 | T17 | placeholder | Not run. Counted by `ScanPlan::placeholders`, then indexed, which downloads it | Skipped and shown as "in the cloud" with no read (E02) |
+| T18 | pdf | failed `crashed`; the helper restarts and the other files index (ADR-084) | Unchanged |
 
 Bold marks the behavior a later prompt is expected to change.
 

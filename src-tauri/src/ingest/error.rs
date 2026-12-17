@@ -28,6 +28,14 @@ pub enum ParseError {
     Image,
     #[error("OCR failed")]
     Ocr(#[from] OcrError),
+    /// The parse helper died or ran out of memory on this file.
+    #[error("parser crashed")]
+    Crashed,
+    /// The parse helper took longer than the deadline for this file.
+    #[error("parser timed out")]
+    TimedOut,
+    #[error("parse helper could not start")]
+    HelperUnavailable(#[source] std::io::Error),
 }
 
 /// OCR failures. Messages are fixed, so recognized text never reaches an error.
@@ -89,11 +97,14 @@ pub enum PipelineError {
 
 impl PipelineError {
     /// Whether trying again can succeed. A file whose content is corrupt, encrypted, too large,
-    /// or of the wrong type fails the same way every time; reads, OCR, embedding, and storage
-    /// can fail for a moment.
+    /// or of the wrong type fails the same way every time, and so does one that crashed or hung
+    /// a parser; reads, OCR, embedding, and storage can fail for a moment.
     pub fn is_retryable(&self) -> bool {
         match self {
-            Self::Parse(p) => matches!(p, ParseError::Io(_) | ParseError::Ocr(_)),
+            Self::Parse(p) => matches!(
+                p,
+                ParseError::Io(_) | ParseError::Ocr(_) | ParseError::HelperUnavailable(_)
+            ),
             Self::Scope(_) | Self::Exclude(_) | Self::CloudOnly => false,
             Self::Io(_) | Self::Embed(_) | Self::Storage(_) | Self::Unstable => true,
         }

@@ -4,6 +4,7 @@ pub mod dataset;
 pub mod error;
 pub mod hash;
 pub mod image;
+pub mod isolate;
 pub mod layout;
 pub mod ocr;
 pub mod parser;

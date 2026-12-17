@@ -3000,6 +3000,7 @@ dependencies = [
  "flate2",
  "ignore",
  "image",
+ "libc",
  "lindera",
  "llama-cpp-2",
  "notify",
