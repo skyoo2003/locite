@@ -3610,3 +3610,23 @@ Qwen3-Reranker ranks Korean and Japanese worse than no reranker. A gate cannot f
 - With bge or Qwen3 picked, no answerable eval question is None any more.
 - With Qwen3 picked, 40 of 132 answerable questions need "Summarize Anyway", against 26 with mmarco.
 - Without a reranker nothing changes (ADR-068).
+
+## ADR-088. A chunk id is never reused
+
+- Date: 2026-12-18
+- Status: Accepted
+
+### Context
+
+`chunks.id` is a plain `INTEGER PRIMARY KEY`, so SQLite gives a new row `max(id) + 1`. Deleting the rows with the highest ids and inserting new ones hands out the same ids again. `replace_chunks` does exactly that when the last file indexed is indexed again, and so does removing the last folder added and adding it back. Windows keep chunk ids after the index changes: search hits, export marks, citations, the viewer. With a reused id they open, cite, or export another passage under the old one's name. The fixture journey hit it: a mark kept from an earlier run exported page 1 of `report.pdf` instead of page 2.
+
+### Decision
+
+- Migration 0016 adds `chunk_ids(next)`, set to `max(id) + 1` of the chunks there, and a trigger that raises it past every inserted id.
+- `insert_chunks`, the one production insert, takes `id` from `chunk_ids.next`. An id a window still holds now names its own passage or nothing.
+- Rebuilding `chunks` with `AUTOINCREMENT` was rejected: it means recreating the table with its FTS content link, triggers, and the foreign keys of `doc_refs`, for the same guarantee.
+
+### Consequences
+
+- An old id that no longer exists fails the way a deleted file already does, instead of showing other text.
+- Ids grow without reuse. At one id per chunk, `i64` does not run out.
