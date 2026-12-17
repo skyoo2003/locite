@@ -61,4 +61,11 @@ describe("QuickAnswer", () => {
 		expect(container.querySelector(".airgap")).toBeNull();
 		expect(container.querySelector('[data-side="question"]')).toBeNull();
 	});
+
+	it("shows Air-Gap as a shield alone, named by its state", () => {
+		renderAsk({ kind: "idle" }, false);
+		const shield = screen.getByRole("button", { name: "Air-Gap Off" });
+		expect(shield.textContent).toBe("");
+		expect(shield.title).toBe("Air-Gap Off");
+	});
 });

@@ -50,7 +50,7 @@ Search shows its first order at once and may replace it about a second later, wh
 
 ## Trust UI (identical everywhere)
 
-- Air-Gap indicator: a shield icon and "Air-Gap On/Off" in a pill, in the toolbar trailing area, the quick-search field, the Ask header, and the tray. Calm green when on, amber when off (the status color on its own tint, `--success-soft`/`--warning-soft`). Clicking opens Settings > Privacy.
+- Air-Gap indicator: a round shield icon, checked when on and slashed when off, named "Air-Gap On/Off" for VoiceOver and in its tooltip, in the toolbar trailing area, the quick-search field, the Ask header, and the tray. Calm green when on, amber when off (the status color on its own tint, `--success-soft`/`--warning-soft`). Clicking opens Settings > Privacy.
 - Source chip: `[n] file label · p.X`, monospaced number, accent outline. Hover shows the excerpt, and a click jumps to the source.
 - Evidence level: Strong / Weak / None as icon and text, never color alone.
 - "Not found in the provided local documents" is its own neutral component, never styled as an error.
