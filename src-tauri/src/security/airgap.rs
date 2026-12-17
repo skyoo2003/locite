@@ -131,12 +131,13 @@ impl AirGapGuard {
         *self.on.borrow()
     }
 
-    /// Persists first, so a failed write leaves the current mode in force.
+    /// Persists first, so a failed write leaves the current mode in force. The write reaches the
+    /// drive before memory changes, so the mode the user was told survives a power loss.
     /// Turning ON returns only after every in-flight request has been cancelled or has finished,
     /// so once the caller sees Ok, no request leaves until Air-Gap is turned OFF again.
     pub fn set_enabled(&self, db: &Db, on: bool) -> Result<(), StorageError> {
         let _toggle = lock(&self.toggle);
-        db.set_setting(SETTING, if on { "1" } else { "0" })?;
+        db.set_setting_durable(SETTING, if on { "1" } else { "0" })?;
         self.store(on);
         Ok(())
     }

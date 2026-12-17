@@ -84,11 +84,24 @@ pub fn destroy(path: &Path, keys: &dyn KeyProvider) -> Result<(), StorageError> 
     keys.delete()
 }
 
+fn upsert_setting(c: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO settings(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )?;
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path, key: &DbKey) -> Result<Self, StorageError> {
         register_sqlite_vec();
         let mut writer = connect(path, key)?;
         writer.pragma_update(None, "journal_mode", "WAL")?;
+        // A checkpoint moves committed rows from the WAL into the DB file, then lets the WAL be
+        // reused, so it must reach the drive too, or `set_setting_durable` would not hold. One
+        // flush per checkpoint, which runs about every 1,000 pages.
+        writer.pragma_update(None, "checkpoint_fullfsync", true)?;
         migrate(&mut writer)?;
         let readers = (0..READERS)
             .map(|_| {
@@ -154,12 +167,20 @@ impl Db {
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), StorageError> {
+        self.write(|c| upsert_setting(c, key, value))?;
+        Ok(())
+    }
+
+    /// Like [`Db::set_setting`], but the commit reaches the drive itself (`F_FULLFSYNC` on
+    /// macOS, where a plain fsync can leave it in the drive's cache), so it survives a power
+    /// loss. That flush takes about 4 ms, so only this commit pays it, not indexing.
+    pub fn set_setting_durable(&self, key: &str, value: &str) -> Result<(), StorageError> {
         self.write(|c| {
-            c.execute(
-                "INSERT INTO settings(key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [key, value],
-            )
+            c.pragma_update(None, "fullfsync", true)?;
+            let saved = upsert_setting(c, key, value);
+            // Only speed depends on this; the row is already committed, so a failure is not an error.
+            let _ = c.pragma_update(None, "fullfsync", false);
+            saved
         })?;
         Ok(())
     }
@@ -360,6 +381,26 @@ pub(crate) mod tests {
         scan();
         drop(db);
         scan();
+    }
+
+    #[test]
+    fn a_durable_setting_is_saved_and_later_commits_skip_the_drive_flush() {
+        let (_dir, path) = db_path();
+        let db = Db::open(&path, &key(1)).unwrap();
+        let w = |db: &Db, sql: &str| -> i64 {
+            db.write(|c| c.query_row(sql, [], |r| r.get(0))).unwrap()
+        };
+        db.set_setting_durable("airgap_enabled", "1").unwrap();
+        assert_eq!(
+            w(&db, "PRAGMA fullfsync"),
+            0,
+            "indexing commits must not pay the flush"
+        );
+        assert_eq!(w(&db, "PRAGMA checkpoint_fullfsync"), 1);
+        db.set_setting_durable("airgap_enabled", "0").unwrap();
+        drop(db);
+        let db = Db::open(&path, &key(1)).unwrap();
+        assert_eq!(db.setting("airgap_enabled").unwrap().as_deref(), Some("0"));
     }
 
     #[test]
