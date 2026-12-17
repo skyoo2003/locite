@@ -408,14 +408,24 @@ fn ask_turn(
     cancel: &CancellationToken,
     search: impl FnOnce(&str, bool) -> Result<Searched, AppError>,
 ) -> Result<Answer, AppError> {
-    let rewritten = if history.is_empty() {
-        None
+    let s = if history.is_empty() {
+        search(question, false)?
     } else {
-        Some(synthesizer::standalone_query(llm, history, question, cancel).map_err(answer_error)?)
-    };
-    let s = match &rewritten {
-        Some(q) => search(q, q != question)?,
-        None => search(question, false)?,
+        // Filters and quoted phrases are the user's constraints, so they skip the model: it
+        // rewrites only the free text and may drop anything else.
+        let parsed = query_parser::parse(question);
+        let rewritten = synthesizer::standalone_query(llm, history, &parsed.text, cancel)
+            .map_err(answer_error)?;
+        let q = parsed
+            .filters
+            .iter()
+            .map(ToString::to_string)
+            .chain(parsed.phrases.iter().map(|p| format!("\"{p}\"")))
+            .chain([rewritten])
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        search(&q, q != question)?
     };
     synthesizer::answer(
         llm,
