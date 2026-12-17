@@ -27,6 +27,8 @@ use crate::storage::db::{ChunkId, Db};
 /// The answer model tools and tests load when none is named. The app loads the user's pick.
 pub const DEFAULT_LLM: &str = "Phi-4-mini-instruct";
 pub const RESULTS_EVENT: &str = "answer://results";
+/// Each sentence that passed the citation check, sent while the model still writes (ADR-086).
+pub const SENTENCE_EVENT: &str = "answer://sentence";
 pub const MAX_SOURCES: usize = 6;
 /// Tokens of the numbered source block, counted with the LLM's tokenizer.
 pub const SOURCE_TOKENS: usize = 3000;
@@ -362,9 +364,11 @@ pub trait Llm: Send + Sync {
 }
 
 /// Asks `llm` about `sources`, [`trim`]med to `budget`, and returns the sentences that pass the
-/// citation check. Nothing is returned before the model stops: a NOT_FOUND at the end withdraws
-/// what came before it. `None` evidence skips the model, and so does `Weak` unless `anyway`
-/// (the user's "Summarize anyway").
+/// citation check. Each cited sentence goes to `on_sentence` as the model writes it, provisional:
+/// a NOT_FOUND later in the reply or the support pass may still remove it from the returned
+/// answer (ADR-086). `None` evidence skips the model, and so does `Weak` unless `anyway` (the
+/// user's "Summarize anyway").
+#[allow(clippy::too_many_arguments)]
 pub fn answer(
     llm: &dyn Llm,
     query: &str,
@@ -373,6 +377,7 @@ pub fn answer(
     anyway: bool,
     budget: usize,
     cancel: &CancellationToken,
+    on_sentence: &mut dyn FnMut(&AnswerSentence),
 ) -> Result<Answer, RagError> {
     match (evidence, anyway) {
         (EvidenceLevel::None, _) => return Ok(Answer::empty(AnswerStatus::InsufficientEvidence)),
@@ -380,7 +385,7 @@ pub fn answer(
         _ => {}
     }
     let sources = trim(query, sources, budget, |t| llm.count_tokens(t))?;
-    checked(llm, query, query, &sources, cancel)
+    checked_with(llm, query, query, &sources, cancel, on_sentence)
 }
 
 const REWRITE_PROMPT: &str = "Rewrite the follow-up question as one standalone search query in \
@@ -576,6 +581,19 @@ pub fn checked(
     sources: &[Source],
     cancel: &CancellationToken,
 ) -> Result<Answer, RagError> {
+    checked_with(llm, question, query, sources, cancel, &mut |_| {})
+}
+
+/// [`checked`], reporting each sentence to `on_sentence` once the [`Validator`] passes it, before
+/// the model stops. Reported sentences are provisional: the returned answer may lack them.
+pub fn checked_with(
+    llm: &dyn Llm,
+    question: &str,
+    query: &str,
+    sources: &[Source],
+    cancel: &CancellationToken,
+    on_sentence: &mut dyn FnMut(&AnswerSentence),
+) -> Result<Answer, RagError> {
     if sources.is_empty() {
         return Ok(Answer::empty(AnswerStatus::InsufficientEvidence));
     }
@@ -593,8 +611,14 @@ pub fn checked(
         return Ok(Answer::empty(AnswerStatus::InsufficientEvidence));
     }
     let mut v = Validator::new(query, kept);
+    let mut reported = 0;
     llm.generate(SYSTEM_PROMPT, &user, cancel, &mut |text| {
         v.push(text);
+        // Sentences only checked in `finish` arrive with the answer instead.
+        for s in &v.sentences()[reported..] {
+            on_sentence(s);
+        }
+        reported = v.sentences().len();
         if v.stopped() {
             ControlFlow::Break(())
         } else {
@@ -605,7 +629,7 @@ pub fn checked(
     if a.status != AnswerStatus::Ok {
         return Ok(a);
     }
-    // Returned only after this check, so no sentence is shown and then taken back.
+    // Streamed sentences this check rejects are withdrawn when the answer returns (ADR-086).
     let verdicts = support(llm, query, &a.sentences, sources, cancel)?;
     let before = a.sentences.len();
     let mut verdict = verdicts.iter();
@@ -699,6 +723,11 @@ impl<'a> Validator<'a> {
             self.check(&done[start..end]);
             start = end;
         }
+    }
+
+    /// The sentences that passed so far.
+    pub fn sentences(&self) -> &[AnswerSentence] {
+        &self.sentences
     }
 
     /// A refusal ends the answer; a repeat means the model is looping.
@@ -2133,6 +2162,7 @@ mod tests {
                 false,
                 ANSWER_TOKENS,
                 &CancellationToken::new(),
+                &mut |_| {},
             )
             .unwrap();
             assert_eq!(
@@ -2955,6 +2985,33 @@ mod tests {
     }
 
     #[test]
+    fn checked_with_reports_cited_sentences_as_they_complete() {
+        let sources = [source(7, "a"), source(8, "b")];
+        let cancel = CancellationToken::new();
+        let streamed = |reply| {
+            let mut seen = Vec::new();
+            let a = checked_with(&Script(reply), "q", "q", &sources, &cancel, &mut |s| {
+                seen.push(s.clone())
+            })
+            .unwrap();
+            (seen, a)
+        };
+
+        // "Also [1]." ends the reply, so `finish` checks it and only the answer carries it.
+        let (seen, a) = streamed("Yes [2]. Uncited. Fees [1]. Also [1].");
+        assert_eq!(seen, vec![s("Yes.", &[8]), s("Fees.", &[7])]);
+        assert_eq!(
+            a.sentences,
+            vec![s("Yes.", &[8]), s("Fees.", &[7]), s("Also.", &[7])]
+        );
+
+        let (seen, a) = streamed("Yes [2]. Not in the sources [NOT_FOUND]. More.");
+        assert_eq!(seen, vec![s("Yes.", &[8])], "shown before the refusal");
+        assert_eq!(a.status, AnswerStatus::NotFound);
+        assert!(a.sentences.is_empty(), "the refusal withdraws it");
+    }
+
+    #[test]
     fn answer_keeps_checked_sentences_and_skips_the_model_without_evidence() {
         let sources = [source(7, "a"), source(8, "b")];
         let cancel = CancellationToken::new();
@@ -2967,6 +3024,7 @@ mod tests {
                 anyway,
                 ANSWER_TOKENS,
                 &cancel,
+                &mut |_| {},
             )
             .unwrap()
         };
@@ -2999,6 +3057,7 @@ mod tests {
             false,
             ANSWER_TOKENS,
             &cancel,
+            &mut |_| {},
         );
         assert!(matches!(r, Err(RagError::Cancelled)));
     }
@@ -3016,6 +3075,7 @@ mod tests {
             false,
             ANSWER_TOKENS,
             &CancellationToken::new(),
+            &mut |_| {},
         )
         .unwrap()
     }
@@ -3177,6 +3237,7 @@ mod tests {
             false,
             ANSWER_TOKENS,
             &CancellationToken::new(),
+            &mut |_| {},
         )
         .unwrap()
     }

@@ -1168,6 +1168,7 @@ fn answer_eval(
             true,
             args.source_tokens,
             &cancel,
+            &mut |_| {},
         )?;
         if evidence == EvidenceLevel::Weak {
             weak.push(q.id.as_str());

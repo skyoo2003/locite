@@ -381,6 +381,17 @@ pub struct AnswerResultsEvent {
     pub searched: Option<String>,
 }
 
+/// A sentence of question `ask_id`'s answer that passed the citation check, on
+/// `synthesizer::SENTENCE_EVENT` to the window that asked, while the model still writes. It is
+/// provisional: the answer `ask` returns replaces it and may lack it (ADR-086).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerSentenceEvent {
+    pub ask_id: u32,
+    pub sentence: AnswerSentence,
+}
+
 /// Which turn of an Ask tab conversation a question is. Turn 0 starts session `session_id`;
 /// turn n follows the n answered before it.
 #[derive(Debug, Clone, Deserialize)]
@@ -399,7 +410,8 @@ struct Searched {
 }
 
 /// Answers `question`. With `history`, the question is first rewritten into a standalone query,
-/// and `search` gets that text and `true`; otherwise the question and `false`.
+/// and `search` gets that text and `true`; otherwise the question and `false`. Checked sentences
+/// go to `on_sentence` as the model writes them.
 fn ask_turn(
     llm: &dyn synthesizer::Llm,
     history: &[Turn],
@@ -407,6 +419,7 @@ fn ask_turn(
     summarize_anyway: bool,
     cancel: &CancellationToken,
     search: impl FnOnce(&str, bool) -> Result<Searched, AppError>,
+    on_sentence: &mut dyn FnMut(&AnswerSentence),
 ) -> Result<Answer, AppError> {
     let s = if history.is_empty() {
         search(question, false)?
@@ -435,13 +448,15 @@ fn ask_turn(
         summarize_anyway,
         synthesizer::ANSWER_TOKENS,
         cancel,
+        on_sentence,
     )
     .map_err(answer_error)
 }
 
 /// Answers `query` from its top search hits with the local answer model. The results go out on
-/// `answer://results` to the asking window first; the checked answer is returned once the model
-/// stops, so nothing it later withdraws is ever shown. With `turn`, the question is part of an Ask
+/// `answer://results` to the asking window first, then each sentence that passes the citation
+/// check on `answer://sentence`, provisional; the checked answer, returned once the model stops,
+/// replaces them and may withdraw some (ADR-086). With `turn`, the question is part of an Ask
 /// tab conversation, kept in memory only. Questions, rewrites, and answers are never stored or
 /// logged.
 #[tauri::command]
@@ -502,6 +517,16 @@ pub async fn ask<R: Runtime>(
                     sources,
                     evidence,
                 })
+            },
+            &mut |sentence| {
+                let _ = app.emit_to(
+                    label.as_str(),
+                    synthesizer::SENTENCE_EVENT,
+                    AnswerSentenceEvent {
+                        ask_id,
+                        sentence: sentence.clone(),
+                    },
+                );
             },
         );
         if asks.end(&label, ask_id) {
@@ -2376,6 +2401,7 @@ mod tests {
                     evidence: EvidenceLevel::Strong,
                 })
             },
+            &mut |_| {},
         )
         .unwrap();
         let calls = *llm.calls.lock().unwrap();
