@@ -130,21 +130,61 @@ pub enum EvidenceLevel {
 
 impl EvidenceLevel {
     /// The level of a search's results; `sources` are the hits' [`sources`], best first.
-    pub fn of(query: &str, hits: &[SearchHit], reranked: bool, sources: &[Source]) -> Self {
-        Evidence::of(query, hits, reranked, sources).map_or(Self::None, |e| e.level())
+    pub fn of(query: &str, hits: &[SearchHit], gate: Option<Gate>, sources: &[Source]) -> Self {
+        Evidence::of(query, hits, gate, sources).map_or(Self::None, |e| e.level())
     }
 }
 
 /// Sources, best first, that the matched-term ratio reads.
 pub const EVIDENCE_TEXTS: usize = 3;
-// Calibrated on the en, ko, ja, and zh search evals with the default reranker (ADR-048, ADR-069).
-// No answerable query falls below NONE_TOP (lowest −4.43). From STRONG_TOP up the logit is enough;
-// from PLAUSIBLE_TOP to there, no-answer queries outnumber answerable ones, so the query's words
-// must also sit together. j21 (logit 1.12, gap 0.32) is why the gap counts.
-const NONE_TOP: f32 = -4.5;
-const PLAUSIBLE_TOP: f32 = -2.0;
-const STRONG_TOP: f32 = 0.0;
-const STRONG_GAP: f32 = 0.5;
+
+/// Where one reranker's top logit cuts the evidence levels. Each reranker spreads its logits its
+/// own way, so each is calibrated on the en, ko, ja, and zh search evals (ADR-048, ADR-069,
+/// ADR-085).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gate {
+    /// Below it, None. No answerable eval query falls below it.
+    pub none: f32,
+    /// From here to `strong`, no-answer queries outnumber answerable ones, so Strong also needs
+    /// the query's words together.
+    pub plausible: f32,
+    /// From here up the logit is enough for Strong.
+    pub strong: f32,
+    /// The lead over the second hit that Strong needs; j21 (logit 1.12, gap 0.32) is why.
+    pub gap: f32,
+}
+
+impl Gate {
+    /// mmarco-mMiniLMv2-L12-H384-v1's, the default reranker's.
+    pub const DEFAULT: Self = Self {
+        none: -4.5,
+        plausible: -2.0,
+        strong: 0.0,
+        gap: 0.5,
+    };
+
+    /// The gate calibrated for a catalog reranker; `DEFAULT` for any other (ADR-085). bge's
+    /// lowest answerable logit is −6.88 (k39) and Qwen3's −9.71 (k24). Their words-together band
+    /// gained nothing on bge, and Qwen3 gives no-answer queries up to 7.79, so its `strong` is high.
+    pub fn of(reranker: &str) -> Self {
+        match reranker {
+            "bge-reranker-v2-m3" => Self {
+                none: -7.0,
+                plausible: 0.5,
+                strong: 0.5,
+                gap: 0.5,
+            },
+            "Qwen3-Reranker-0.6B" => Self {
+                none: -10.0,
+                plausible: 0.0,
+                strong: 4.5,
+                gap: 0.5,
+            },
+            _ => Self::DEFAULT,
+        }
+    }
+}
+
 /// Without a reranker the term ratio is the only signal (ADR-068).
 const STRONG_RATIO: f32 = 0.8;
 /// Characters between two query terms that still count as near each other, about a clause. On the
@@ -154,18 +194,23 @@ const NEAR_CHARS: usize = 60;
 /// The signals EvidenceGuard reads, for a search with at least one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Evidence {
-    /// The top hit's reranker logit and its lead over the second (infinite with one hit). None
-    /// without a reranker, whose fusion scores say nothing about relevance.
-    pub rerank: Option<(f32, f32)>,
+    /// The top hit's reranker logit, its lead over the second (infinite with one hit), and the
+    /// reranker's gate. None without a reranker, whose fusion scores say nothing about relevance.
+    pub rerank: Option<(f32, f32, Gate)>,
     /// The best [`near_share`] of the top `EVIDENCE_TEXTS` sources, in the reading
     /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).
-    /// With a reranker it only settles a logit between `PLAUSIBLE_TOP` and `STRONG_TOP`.
+    /// With a reranker it only settles a logit between the gate's `plausible` and `strong`.
     pub term_ratio: f32,
 }
 
 impl Evidence {
     /// None when there are no hits.
-    pub fn of(query: &str, hits: &[SearchHit], reranked: bool, sources: &[Source]) -> Option<Self> {
+    pub fn of(
+        query: &str,
+        hits: &[SearchHit],
+        gate: Option<Gate>,
+        sources: &[Source],
+    ) -> Option<Self> {
         let top = hits.first()?.score;
         let readings = query_readings(query);
         let term_ratio = sources
@@ -175,7 +220,7 @@ impl Evidence {
             .fold(0.0, f32::max);
         let gap = hits.get(1).map_or(f32::INFINITY, |h| top - h.score);
         Some(Self {
-            rerank: reranked.then_some((top, gap)),
+            rerank: gate.map(|g| (top, gap, g)),
             term_ratio,
         })
     }
@@ -183,10 +228,9 @@ impl Evidence {
     pub fn level(&self) -> EvidenceLevel {
         let together = self.term_ratio >= STRONG_RATIO;
         match self.rerank {
-            Some((top, _)) if top < NONE_TOP => EvidenceLevel::None,
-            Some((top, gap))
-                if gap >= STRONG_GAP
-                    && (top >= STRONG_TOP || (top >= PLAUSIBLE_TOP && together)) =>
+            Some((top, _, g)) if top < g.none => EvidenceLevel::None,
+            Some((top, gap, g))
+                if gap >= g.gap && (top >= g.strong || (top >= g.plausible && together)) =>
             {
                 EvidenceLevel::Strong
             }
@@ -2388,7 +2432,47 @@ mod tests {
 
     fn level(query: &str, scores: &[f32], reranked: bool, texts: &[&str]) -> EvidenceLevel {
         let hits: Vec<SearchHit> = scores.iter().map(|&x| hit(x)).collect();
-        EvidenceLevel::of(query, &hits, reranked, &evidence_sources(texts))
+        let gate = reranked.then_some(Gate::DEFAULT);
+        EvidenceLevel::of(query, &hits, gate, &evidence_sources(texts))
+    }
+
+    #[test]
+    fn each_reranker_reads_its_logits_through_its_own_gate() {
+        let text = ["Either party may terminate with 30 days notice."];
+        let q = "termination notice";
+        let at = |id: &str, scores: &[f32]| level_of(id, q, scores, &text);
+        let [mmarco, bge, qwen] = super::super::reranker::RERANKERS else {
+            panic!("three rerankers")
+        };
+        assert_eq!(Gate::of(mmarco), Gate::DEFAULT);
+        // The lowest answerable logit of each reranker still lets the user ask anyway.
+        assert_eq!(at(bge, &[-6.88, -8.0]), EvidenceLevel::Weak);
+        assert_eq!(at(qwen, &[-9.71, -11.0]), EvidenceLevel::Weak);
+        assert_eq!(at(mmarco, &[-6.88, -8.0]), EvidenceLevel::None);
+        // Words together do not lift a doubtful bge logit.
+        assert_eq!(at(bge, &[-1.0, -3.0]), EvidenceLevel::Weak);
+        assert_eq!(at(mmarco, &[-1.0, -3.0]), EvidenceLevel::Strong);
+        // Qwen3 gives no-answer queries logits that would be Strong for mmarco.
+        assert_eq!(
+            at(qwen, &[3.0, 1.0]),
+            EvidenceLevel::Strong,
+            "words together"
+        );
+        assert_eq!(
+            level_of(qwen, "liquidated damages", &[3.0, 1.0], &text),
+            EvidenceLevel::Weak
+        );
+        assert_eq!(at(qwen, &[5.0, 1.0]), EvidenceLevel::Strong);
+        assert_eq!(
+            Gate::of("an unknown reranker"),
+            Gate::DEFAULT,
+            "a test double or a new model starts from the default"
+        );
+    }
+
+    fn level_of(id: &str, query: &str, scores: &[f32], texts: &[&str]) -> EvidenceLevel {
+        let hits: Vec<SearchHit> = scores.iter().map(|&x| hit(x)).collect();
+        EvidenceLevel::of(query, &hits, Some(Gate::of(id)), &evidence_sources(texts))
     }
 
     #[test]
@@ -2501,7 +2585,7 @@ mod tests {
             EvidenceLevel::of(
                 "Apache redistribution contributor patent license",
                 &hits,
-                false,
+                None,
                 std::slice::from_ref(s),
             )
         };
@@ -2517,7 +2601,7 @@ mod tests {
     fn the_term_ratio_reads_only_the_top_texts() {
         let hits = [hit(1.0)];
         let ratio = |texts: &[&str]| {
-            let e = Evidence::of("arbitration", &hits, false, &evidence_sources(texts)).unwrap();
+            let e = Evidence::of("arbitration", &hits, None, &evidence_sources(texts)).unwrap();
             assert_eq!(e.rerank, None);
             e.term_ratio
         };

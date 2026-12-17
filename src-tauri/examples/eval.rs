@@ -60,7 +60,7 @@ use locite_lib::rag::hybrid::{
 };
 use locite_lib::rag::query_profile::QueryProfile;
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
-use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Llama, Llm};
+use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Gate, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::{ChunkId, Db};
 use locite_lib::storage::keychain::DbKey;
@@ -635,7 +635,9 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     refine_ms.push(t.elapsed().as_secs_f64() * 1000.0);
                     let ids = |h: &[SearchHit]| h.iter().map(|h| h.chunk_id).collect::<Vec<_>>();
                     reordered += usize::from(ids(&hits) != ids(&r.hits));
-                    r.reranked = hits.first().is_some_and(|h| h.reranked);
+                    r.gate = rerank
+                        .filter(|_| hits.first().is_some_and(|h| h.reranked))
+                        .map(|x| Gate::of(&x.id));
                     r.hits = hits;
                 }
                 r
@@ -644,7 +646,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 ms.push(t.elapsed().as_secs_f64() * 1000.0);
                 r
             };
-            if args.trial.is_some() && rerank.is_some() && !r.reranked && !r.hits.is_empty() {
+            if args.trial.is_some() && rerank.is_some() && r.gate.is_none() && !r.hits.is_empty() {
                 return Err("trial failed and fell back to fusion".into());
             }
             // A reranked run shows the cross-encoder's top logit: the candidate no-answer signal.
@@ -654,7 +656,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             };
             if mode == SearchMode::Hybrid {
                 let sources = synthesizer::sources(&db, &r.hits)?;
-                let e = Evidence::of(&q.query, &r.hits, r.reranked, &sources);
+                let e = Evidence::of(&q.query, &r.hits, r.gate, &sources);
                 let level = e.map_or(EvidenceLevel::None, |e| e.level());
                 let none = q.kind == Kind::NoAnswer;
                 *levels.entry((none, format!("{level:?}"))).or_default() += 1;
@@ -663,8 +665,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                     "  {} {:<10} top {:>6} gap {:>6} terms {:.2} {level:?} {:?}",
                     q.id,
                     if none { "no_answer" } else { "answerable" },
-                    rerank.map_or("-".into(), |(t, _)| format!("{t:.2}")),
-                    rerank.map_or("-".into(), |(_, g)| format!("{g:.2}")),
+                    rerank.map_or("-".into(), |(t, ..)| format!("{t:.2}")),
+                    rerank.map_or("-".into(), |(_, g, _)| format!("{g:.2}")),
                     e.map_or(0.0, |e| e.term_ratio),
                     QueryProfile::of(&q.query, false),
                 ));
@@ -875,7 +877,7 @@ fn typed_latency(
                 let start = Instant::now();
                 (search(), start.elapsed().as_secs_f64() * 1000.0, 0)
             };
-            reranked += usize::from(result?.0.reranked);
+            reranked += usize::from(result?.0.gate.is_some());
             tokens += generated;
             ms.push(elapsed);
         }
@@ -1145,7 +1147,7 @@ fn answer_eval(
         if args.neighbors {
             widen(db, &mut sources)?;
         }
-        let evidence = EvidenceLevel::of(&q.query, &r.hits, r.reranked, &sources);
+        let evidence = EvidenceLevel::of(&q.query, &r.hits, r.gate, &sources);
         let rec = Recorded {
             llm: &llm,
             replay: replayed

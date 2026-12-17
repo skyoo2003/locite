@@ -3326,7 +3326,7 @@ ADR-079 lets the user pick a reranker from the catalog. The choices were two cro
 
 `cargo test --release rag::reranker -- --include-ignored` loads the real weights, checks the reference scores' order, and checks that a long passage is cut to the limit with the prompt tail kept.
 
-The retrieval eval was not run, at the lead maintainer's call. Its nDCG@10 and latency against mmarco are not measured. The evidence gate's thresholds (ADR-048) were set on mmarco logits. Both are log-odds of relevance, so 0 means "as likely as not" for both, but Qwen3 spreads wider (about -11 to +7 on the pairs above), so the gate's levels may differ for it. A 0.6B decoder is also several times larger than mmarco, so search with it will be slower on CPU. The default reranker stays mmarco.
+The retrieval eval was not run, at the lead maintainer's call. Its nDCG@10 and latency against mmarco are not measured. The evidence gate's thresholds (ADR-048) were set on mmarco logits. Both are log-odds of relevance, so 0 means "as likely as not" for both, but Qwen3 spreads wider (about -11 to +7 on the pairs above), so the gate's levels may differ for it (each reranker has its own gate since ADR-085, which also measured nDCG@10). A 0.6B decoder is also several times larger than mmarco, so search with it will be slower on CPU. The default reranker stays mmarco.
 
 ### Model files
 
@@ -3532,3 +3532,81 @@ The back-to-back pair without overlap (rows 2 and 3) differs by 0.4% in indexing
 
 - E05 brings a Windows or Linux build.
 - E17 or E18 adds a parser: it goes behind `IsolatedParser` with its own `Kind`.
+
+## ADR-085. Each reranker has its own evidence gate
+
+- Date: 2026-12-17
+- Status: Accepted
+- Amends: ADR-048 and ADR-069 (the reranker rule), ADR-080 (the gate for Qwen3-Reranker)
+
+### Context
+
+The evidence gate (ADR-048, ADR-069) reads the top reranker logit against fixed thresholds: None below −4.5, Strong from 0, or from −2.0 when the query's words sit together, with a lead of 0.5. They were set on mmarco-mMiniLMv2-L12-H384-v1's logits. ADR-079 and ADR-080 added bge-reranker-v2-m3 and Qwen3-Reranker-0.6B as choices, and both spread their logits differently. Under mmarco's thresholds:
+
+| Reranker | Answerable Strong / Weak / None (of 132) | No-answer Strong (of 351) |
+| --- | --- | --- |
+| mmarco | 106 / 26 / 0 | 23 |
+| bge-reranker-v2-m3 | 100 / 31 / 1 | 28 |
+| Qwen3-Reranker-0.6B | 105 / 23 / 4 | 66 |
+
+bge rated one answerable question None (k39, −6.88), and Qwen3 four, so those questions could not be asked anyway. Qwen3 rated almost three times as many no-answer questions Strong as mmarco; it gives some of them logits up to 7.79.
+
+### Decisions
+
+1. **`synthesizer::Gate` holds the four thresholds** (`none`, `plausible`, `strong`, `gap`), and `Gate::of(id)` gives each catalog reranker its own. `Reranker::gate` returns it, and `SearchResults::gate` replaces `reranked`, so the gate always matches the reranker that scored the hits. A reranker with no calibration, such as a test double, uses mmarco's.
+2. **mmarco keeps its thresholds.** It stays the default.
+3. **bge-reranker-v2-m3:** None below −7.0, Strong from 0.5 with a lead of 0.5. The words-together band added no answerable Strong query, so it is empty (`plausible` = `strong`).
+4. **Qwen3-Reranker-0.6B:** None below −10.0, Strong from 4.5, or from 0 when the query's words sit together, with a lead of 0.5.
+
+### Calibration
+
+`EVAL_SIGNALS=1 cargo run --release --example eval -- --rerank <id>:5:512` over the en, ko, ja, and zh sets, with each set's baseline embedding model. The rule was fixed before the ja and zh runs finished, as in ADR-048:
+
+- `none` is the highest multiple of 0.5 below the reranker's lowest answerable logit, so None keeps every answerable query.
+- `plausible`, `strong`, and `gap`, on a grid of 0.5, rate the most answerable queries Strong while rating no more no-answer queries Strong than mmarco does (23). Ties go to fewer no-answer Strong, then to higher thresholds.
+
+| Reranker | Answerable Strong / Weak / None (of 132) | No-answer Strong / Weak / None (of 351) |
+| --- | --- | --- |
+| mmarco (unchanged) | 106 / 26 / 0 | 23 / 211 / 117 |
+| bge-reranker-v2-m3 | 99 / 33 / 0 | 18 / 302 / 31 |
+| Qwen3-Reranker-0.6B | 92 / 40 / 0 | 22 / 322 / 7 |
+
+Per set, answerable and no-answer Strong:
+
+| Reranker | en (41 / 87) | ko (51 / 84) | ja (20 / 90) | zh (20 / 90) |
+| --- | --- | --- | --- | --- |
+| mmarco | 32 / 5 | 39 / 6 | 18 / 5 | 17 / 7 |
+| bge-reranker-v2-m3 | 28 / 2 | 36 / 5 | 16 / 8 | 19 / 3 |
+| Qwen3-Reranker-0.6B | 29 / 1 | 31 / 5 | 14 / 11 | 18 / 5 |
+
+To see how much the fit depends on the queries it saw, each language was left out in turn: the gate was fitted on the other three and counted on it.
+
+- bge's held-out gates are close to the fitted one (Strong from 0 to 0.5). Summed over the four held-out languages: 99 answerable and 20 no-answer Strong, against mmarco's 106 and 23.
+- Qwen3's are not (Strong from 2.0 to 5.0, None from −10.0 to −4.0). Summed: 89 answerable and 27 no-answer Strong. Fitted without Japanese, the gate rates 17 of the 90 Japanese no-answer queries Strong. Qwen3's logits separate answerable from no-answer queries less well than mmarco's, and its gate rests on fewer clear cases.
+
+The `none` thresholds each rest on one query: k39 for bge (the next lowest is −4.12) and k24 for Qwen3 (the next lowest is −7.45). With Qwen3 almost no question is None (7 of 351 no-answer), so the gate mostly chooses between Strong and "Summarize Anyway".
+
+### Ranking
+
+The same runs measured ranking, which ADR-080 left unmeasured. nDCG@10 on the answerable queries:
+
+| Set | No reranker | mmarco | bge-reranker-v2-m3 | Qwen3-Reranker-0.6B |
+| --- | --- | --- | --- | --- |
+| en | 0.906 | 0.928 | 0.955 | 0.946 |
+| ko | 0.684 | 0.843 | 0.834 | 0.575 |
+| ja | 0.813 | 0.926 | 0.901 | 0.688 |
+| zh | 0.882 | 0.932 | 0.957 | 0.932 |
+
+Qwen3-Reranker ranks Korean and Japanese worse than no reranker. A gate cannot fix the order of the hits.
+
+### Rejected
+
+- **One gate for all rerankers, scaled.** The logits do not differ by a scale: bge is close to mmarco above 0 and far lower below it, and Qwen3 is wider on both sides with more overlap.
+- **Keeping the words-together band for bge.** It rated no more answerable queries Strong at the same budget.
+- **Putting the gate in the catalog JSON.** The thresholds are calibration of this code's rule, not facts about the model files, and they change only with an ADR.
+
+### Consequences
+
+- With bge or Qwen3 picked, no answerable eval question is None any more.
+- With Qwen3 picked, 40 of 132 answerable questions need "Summarize Anyway", against 26 with mmarco.
+- Without a reranker nothing changes (ADR-068).
