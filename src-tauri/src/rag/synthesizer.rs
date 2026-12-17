@@ -768,7 +768,10 @@ impl<'a> Validator<'a> {
         if raw.is_empty() {
             return;
         }
-        if raw.contains("NOT_FOUND") {
+        // After a sentence that passed, a refusal with no words of its own ("NOT_FOUND [2].") sets
+        // aside a source the model did not use, not the answer: it is skipped (ADR-087).
+        let set_aside = !self.sentences.is_empty() && bare_refusal(raw);
+        if raw.contains("NOT_FOUND") && !set_aside {
             self.refused = true;
             return;
         }
@@ -782,6 +785,10 @@ impl<'a> Validator<'a> {
         } else {
             raw.to_owned()
         };
+        // Skipped only now, so a leading reply's marks after it still go to the next sentence.
+        if set_aside {
+            return;
+        }
         let cited = cite(&marked, self.sources.len());
         if cited.as_ref().is_some_and(|(text, _)| is_not_found(text)) {
             self.refused = true;
@@ -936,6 +943,26 @@ fn script(c: char) -> Option<Script> {
 }
 
 /// "NOT_FOUND", or the model's looser spellings of it ("Not found.", "Not found, not found.").
+/// A refusal and citation marks, nothing else: "NOT_FOUND [2].", "[2] Not found.".
+fn bare_refusal(sentence: &str) -> bool {
+    let mut depth = 0u32;
+    let outside: String = sentence
+        .chars()
+        .filter(|&c| match c {
+            '[' => {
+                depth += 1;
+                false
+            }
+            ']' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect();
+    is_not_found(&outside)
+}
+
 fn is_not_found(text: &str) -> bool {
     let letters: String = text
         .chars()
@@ -2174,11 +2201,11 @@ mod tests {
     }
 
     #[test]
-    fn not_found_anywhere_in_the_reply_withdraws_the_whole_answer() {
+    fn a_refusal_with_words_of_its_own_withdraws_the_whole_answer() {
         for reply in [
             "Answer NOT_FOUND [2].",
             "The fee is 5 EUR [1]. The deadline is not in the sources [NOT_FOUND].",
-            "[1] Fees are due. [2] NOT_FOUND. [1] Late fees apply after thirty days.",
+            "NOT_FOUND [2]. Fees are due [1].",
         ] {
             let a = run(reply);
             assert_eq!(
@@ -2187,6 +2214,26 @@ mod tests {
                 "{reply:?}"
             );
             assert!(a.sentences.is_empty(), "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn a_bare_refusal_after_an_answer_sets_aside_a_source_and_keeps_the_answer() {
+        for reply in [
+            "Fees are due [1]. Late fees apply after thirty days [1]. NOT_FOUND [2].",
+            "[1] Fees are due. [2] NOT_FOUND. [1] Late fees apply after thirty days.",
+            "Fees are due [1]. Not found [2]. Late fees apply after thirty days [1].",
+        ] {
+            let a = run(reply);
+            assert_eq!((a.status, a.dropped), (AnswerStatus::Ok, 0), "{reply:?}");
+            assert_eq!(
+                a.sentences,
+                vec![
+                    s("Fees are due.", &[10]),
+                    s("Late fees apply after thirty days.", &[10])
+                ],
+                "{reply:?}"
+            );
         }
     }
 

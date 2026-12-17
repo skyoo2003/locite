@@ -1478,11 +1478,19 @@ mod trial_tests {
         let none: [&str; 0] = [];
         assert_eq!(of("The notice period is 30 days [1].", &sources), none);
         assert_eq!(of("The notice period is 30 days.", &sources), none);
-        // No source supports it, and a refusal withdraws the reply.
+        // No source supports it, and a refusal in words of its own withdraws the reply.
         assert_eq!(of("The notice period is 90 days [3].", &sources), none);
         assert_eq!(
-            of("The notice period is 30 days [3]. NOT_FOUND", &sources),
+            of(
+                "The notice period is 30 days [3]. The term is not in the sources [NOT_FOUND].",
+                &sources
+            ),
             none
+        );
+        // A bare refusal after it sets aside a source instead (ADR-087), so cited right it stays.
+        assert_eq!(
+            of("The notice period is 30 days [3]. NOT_FOUND", &sources),
+            [right]
         );
         // One source holds most of it, so the guard moves it and it is not lost.
         assert_eq!(of("The notice period is 30 days [3].", &sources[1..]), none);

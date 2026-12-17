@@ -38,7 +38,7 @@ Preconditions: `doctor.sh` prints `doctor: ok` and the UI is English. A `lvf7731
 | answer | Ask: `folder:lvf7731 What does gate code 48151623 open?` | a `[n] notice.txt` citation button and no "Not found". The wording is the model's, so the journey does not match it |
 | library answer, follow-up | library Ask: the same question, then `folder:lvf7731 Which room is that?` | a `[n] notice.txt` citation, then `Searched for: folder:lvf7731 …` |
 | remove | Settings: Remove `lvf7731` while the library is open | the library sidebar no longer lists `lvf7731` |
-| streamed answer | Ask: `folder:lvf7731 What are the hours, truck limit, forklift inspection day, and visitor rules of depot 27182818?` | "Checking sources…" shows before the answer settles; the dimmed sentence is on screen but not in the AX tree (`aria-hidden`), then a `[n] depot.txt` citation or "N sentences were removed after checking their sources." |
+| streamed answer | Ask: `folder:lvf7731 What are the hours, truck limit, forklift inspection day, and visitor rules of depot 27182818?` | "Checking sources…" shows before the answer settles; the dimmed sentence is on screen but not in the AX tree (`aria-hidden`), then the settled answer cites `[n] depot.txt` |
 | not found | Ask: `folder:lvf7731 Which planet did probe 99887766 land on?` | "Not found in the provided local documents" |
 
 - **Adding the folder.** The journey opens the picker from the `/` palette, types `/` to open Go to Folder, types the path, and presses Open only after the panel shows `AXPopUpButton title=Where: value=lvf7731`. Otherwise it cancels: Open on any other folder registers that folder in the user's library.

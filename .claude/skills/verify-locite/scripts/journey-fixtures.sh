@@ -308,8 +308,8 @@ if ask "folder:$NAME What does gate code 48151623 open?" answer; then
     && fail "a provisional sentence is in the AX tree, so VoiceOver would read it"
   shot quick-search stream
   wait_settled popup stream-done || fail "streamed answer never settled"
-  grep -q 'AXButton title=\[[0-9]*\] depot.txt' "$EV/fixtures-stream-done-popup.txt" \
-    || grep -q 'removed after checking' "$EV/fixtures-stream-done-popup.txt" || fail "settled answer neither cites depot.txt nor says what it removed"
+  # Phi-4-mini ends this reply with "NOT_FOUND [2]." about notice.txt; that must not withdraw it (ADR-087).
+  grep -q 'AXButton title=\[[0-9]*\] depot.txt' "$EV/fixtures-stream-done-popup.txt" || fail "settled answer does not cite depot.txt"
   log "  a sentence showed while checking, hidden from VoiceOver, then the answer settled"
   log "step 9: Ask, not found"
   ask "folder:$NAME Which planet did probe 99887766 land on?" notfound

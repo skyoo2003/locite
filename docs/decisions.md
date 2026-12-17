@@ -3638,7 +3638,35 @@ ADR-043 held the whole answer back until the model stopped, and ADR-074 until th
 
 - One short source and a four-part question ("hours, truck limit, forklift inspection day, and visitor rules"): the first sentence came after 1.59–1.72 s and the checked answer after 5.76–6.02 s (three runs, load average about 14 from a build and the fixture journey, so the seconds are high and the ratio is the point). The app's prompt is about 3,000 tokens, so its prefill comes before both and is unchanged.
 - `journey-fixtures.sh` step 8b proves the stream in the running app: "Checking sources…" shows with a dimmed sentence before the answer settles.
-- Known effect: with the same question and an unrelated second source, Phi-4-mini wrote all four cited facts and then "NOT_FOUND [2]." about the second source. ADR-043's rule withdraws the whole answer, so the four shown sentences went and the note said "4 sentences were removed after checking their sources." Without streaming the answer was the same NotFound; streaming makes it visible. Whether a bare NOT_FOUND after cited sentences should withdraw them is left to a follow-up with the answer eval.
+- Known effect: with the same question and an unrelated second source, Phi-4-mini wrote all four cited facts and then "NOT_FOUND [2]." about the second source. ADR-043's rule withdraws the whole answer, so the four shown sentences went and the note said "4 sentences were removed after checking their sources." Without streaming the answer was the same NotFound; streaming makes it visible. ADR-087 stops a bare NOT_FOUND after cited sentences from withdrawing them.
+
+## ADR-087. A bare NOT_FOUND after an answer sets aside a source
+
+- Date: 2026-12-18
+- Status: Accepted
+- Amends: ADR-043 ("NOT_FOUND anywhere in the reply … withdraws the whole answer")
+
+### Context
+
+ADR-043 withdraws the whole answer on any NOT_FOUND, because a model that writes "X is 30 days [2]. Y is not in the sources [NOT_FOUND]." found the sources short and X was a guess. Phi-4-mini also uses NOT_FOUND another way. Asked a four-part question with an unrelated second source, it wrote the four facts, each cited `[1]`, and then "NOT_FOUND [2]." about the second source. The rule withdrew four correct sentences, and with streaming (ADR-086) the user saw them go.
+
+### Decision
+
+- A refusal with no words of its own, only NOT_FOUND or "not found" in any spelling and citation marks ("NOT_FOUND [2].", "[2] Not found."), that comes after at least one sentence passed the guard, is skipped. It is not counted as dropped, and generation goes on.
+- A refusal with words of its own ("The deadline is not in the sources [NOT_FOUND].") still withdraws the whole answer, as does any refusal before the first passed sentence.
+- In a reply that puts marks first, the marks after a skipped refusal still go to the next sentence.
+- The kept sentences still go through the support check (ADR-074).
+
+### Measured
+
+The en answer eval (`--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --answer`, default seed), replies recorded with the old guard and replayed through the new one with `EVAL_REPLIES`, so only the guard differs. The support check runs again in a replay. 4 of 134 replies hold NOT_FOUND after other text, and two outcomes changed:
+
+| | Old guard | New guard |
+| --- | --- | --- |
+| Answerable answered (n=47) | 24 | 25 (q122, the MNDA return-or-destroy clause, cited [1]) |
+| No-answer refused (n=87) | 86 | 86 |
+
+q81 (trademark term, no answer in the corpus) ends "… This is not directly addressed in the provided sources [1]…[6]. NOT_FOUND." Its bare NOT_FOUND is now skipped, but no sentence before it passed the guard, so it is still NotFound. In the app, the four-part depot question of `journey-fixtures.sh` step 8b now settles with its four cited sentences instead of none.
 
 ## ADR-088. A chunk id is never reused
 
