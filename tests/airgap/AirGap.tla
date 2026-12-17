@@ -197,7 +197,15 @@ Next ==
     \/ Restart
     \/ Done
 
-Spec == Init /\ [][Next]_vars
+\* The code drives every request it began: a caller awaits Client::get or Body::chunk, and both
+\* race turned_on. So a cancel that stays possible happens, and a drain that stays possible ends.
+\* BodyDone gets no fairness: a server may stall a body forever.
+Fairness ==
+    /\ \A r \in Requests : WF_vars(RequestCancel(r))
+    /\ \A t \in Toggles : WF_vars(ToggleDrain(t))
+    /\ \A l \in Lifts : WF_vars(LiftDrain(l))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
 
 -----------------------------------------------------------------------------
 \* While Air-Gap is ON in the guard, no request passes the check.
@@ -211,4 +219,10 @@ NoBodyAfterOnAck == ~(UserExpectsOn /\ \E r \in Requests : rpc[r] = "receiving")
 
 \* If the user's last choice was ON, a relaunch keeps it ON, even mid-download.
 OnSurvivesRestart == ~onLostOnRestart
+
+\* Turning ON returns without waiting for a body to end: in-flight requests are cancelled.
+\* A relaunch also ends the wait. A lift's restore of ON ends the same way.
+OnReturns ==
+    /\ \A t \in Toggles : tpc[t] = "drain" ~> tpc[t] /= "drain"
+    /\ \A l \in Lifts : lpc[l] = "drain" ~> lpc[l] /= "drain"
 =============================================================================

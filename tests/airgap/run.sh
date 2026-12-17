@@ -15,6 +15,7 @@ AirGap:CheckedOnlyWhenOff:PASS
 AirGap:NoSendAfterOnAck:PASS
 AirGap:NoBodyAfterOnAck:PASS
 AirGap:OnSurvivesRestart:PASS
+AirGap:OnReturns:PASS
 "
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,14 +35,17 @@ cp "$here/AirGap.tla" "$work/"
 status=0
 for line in $EXPECTED; do
   cfg=${line%%:*}; rest=${line#*:}; inv=${rest%%:*}; want=${rest#*:}
-  # Same constants, one invariant, so TLC reports every invariant, not only the first to break.
+  # Same constants, one check, so TLC reports every check, not only the first to break.
+  # A name listed under PROPERTIES is a temporal property; the rest are invariants.
+  kind=INVARIANT
+  sed -n '/^PROPERTIES/,$p' "$here/$cfg.cfg" | grep -qw "$inv" && kind=PROPERTY
   sed '/^INVARIANTS/,$d' "$here/$cfg.cfg" > "$work/$cfg-$inv.cfg"
-  printf 'INVARIANT %s\n' "$inv" >> "$work/$cfg-$inv.cfg"
+  printf '%s %s\n' "$kind" "$inv" >> "$work/$cfg-$inv.cfg"
   out="$work/$cfg-$inv.out"
   (cd "$work" && java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -cleanup \
      -metadir "$work/meta-$cfg-$inv" -config "$cfg-$inv.cfg" AirGap.tla) > "$out" 2>&1 || true
   if grep -q "Model checking completed. No error has been found" "$out"; then got=PASS
-  elif grep -q "Invariant $inv is violated" "$out"; then got=FAIL
+  elif grep -qE "Invariant $inv is violated|Temporal properties were violated" "$out"; then got=FAIL
   else got=ERROR; fi
   states=$(grep -o '[0-9,]* distinct states found' "$out" | tail -1 | cut -d' ' -f1)
   mark=ok; [ "$got" = "$want" ] || { mark=UNEXPECTED; status=1; }
