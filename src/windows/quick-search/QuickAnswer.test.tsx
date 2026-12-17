@@ -49,7 +49,8 @@ describe("QuickAnswer", () => {
 		const text = container.querySelector(".answer-text");
 		expect(text?.textContent).toContain("So far.");
 		expect(text?.hasAttribute("data-provisional")).toBe(true);
-		expect(text?.getAttribute("aria-live")).toBe("off");
+		expect(text?.getAttribute("aria-hidden")).toBe("true");
+		expect(text?.querySelector(".source-chip")?.getAttribute("tabindex")).toBe("-1");
 		expect(container.textContent).toContain("Checking sources…");
 	});
 

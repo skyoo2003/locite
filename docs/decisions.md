@@ -3625,7 +3625,7 @@ ADR-043 held the whole answer back until the model stopped, and ADR-074 until th
 
 1. **Only guard-passed sentences stream.** `synthesizer::checked_with` reports each sentence to a callback as soon as the `Validator` appends it, that is, once it has a valid citation and its numbers are in its source (absolute rule 7 holds). Sentences checked only in `Validator::finish`, at the end of the reply, are not streamed; they arrive with the answer. `checked` keeps its signature, so Compare does not stream.
 2. **`answer://sentence`.** `ask` emits `AnswerSentenceEvent { askId, sentence }` to the asking window only, after `answer://results`. The returned `Answer` is unchanged and replaces the streamed sentences.
-3. **Provisional on screen.** The Ask tab and quick search show the streamed sentences dimmed (`data-provisional`) with their source chips and "Checking sources…". Screen readers are not told about them (`aria-live="off"`); they hear the checked answer, as before.
+3. **Provisional on screen.** The Ask tab and quick search show the streamed sentences dimmed (`data-provisional`) with their source chips and "Checking sources…". Screen readers do not get them: the provisional text is `aria-hidden` and its chips take no focus, so the polite live region around it hears only the checked answer, as before. `aria-live="off"` was tried first and is not enough, because WebKit's `AXObjectCache::handleTextChanged` walks every ancestor and posts the change for any live region it finds, past an `off` one.
 4. **Withdrawn sentences are said, not hidden.** When the answer returns, streamed sentences whose text is not among its sentences are counted, and the answer bubble says "N sentences were removed after checking their sources." A NotFound answer keeps the not-found message and adds the same note.
 5. **Nothing else changes.** The conversation records only the checked answer, nothing is stored or logged, and copy uses the checked answer.
 
@@ -3633,6 +3633,12 @@ ADR-043 held the whole answer back until the model stopped, and ADR-074 until th
 
 - The first sentence shows after prefill and its own decode instead of after the whole reply and the support pass.
 - A user can read a sentence that is then removed. The note says so, and the final answer never holds it.
+
+### Measured (M4, 16 GB, release build, Phi-4-mini, warm model)
+
+- One short source and a four-part question ("hours, truck limit, forklift inspection day, and visitor rules"): the first sentence came after 1.59–1.72 s and the checked answer after 5.76–6.02 s (three runs, load average about 14 from a build and the fixture journey, so the seconds are high and the ratio is the point). The app's prompt is about 3,000 tokens, so its prefill comes before both and is unchanged.
+- `journey-fixtures.sh` step 8b proves the stream in the running app: "Checking sources…" shows with a dimmed sentence before the answer settles.
+- Known effect: with the same question and an unrelated second source, Phi-4-mini wrote all four cited facts and then "NOT_FOUND [2]." about the second source. ADR-043's rule withdraws the whole answer, so the four shown sentences went and the note said "4 sentences were removed after checking their sources." Without streaming the answer was the same NotFound; streaming makes it visible. Whether a bare NOT_FOUND after cited sentences should withdraw them is left to a follow-up with the answer eval.
 
 ## ADR-088. A chunk id is never reused
 

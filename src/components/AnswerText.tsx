@@ -17,7 +17,8 @@ type Props = {
 	onCite(i: number): void;
 	/** -1 where the field keeps focus (quick search). */
 	chipTabIndex?: number;
-	/** Streamed before the answer is checked (ADR-086): dimmed, and not announced. */
+	/** Streamed before the answer is checked (ADR-086): dimmed, and out of the accessibility tree,
+	 * so its chips take no focus. */
 	provisional?: boolean;
 };
 
@@ -26,8 +27,9 @@ export function AnswerText({ sentences, hits, onCite, chipTabIndex, provisional 
 		<p
 			className="answer-text text-reading"
 			data-provisional={provisional || undefined}
-			// Screen readers hear only the checked answer.
-			aria-live={provisional ? "off" : undefined}
+			// Screen readers get only the checked answer. WebKit announces a change inside
+			// aria-live="off" for the polite region around it, so the text must not be in the tree.
+			aria-hidden={provisional || undefined}
 		>
 			{sentences.map((s, i) => (
 				// The sentences of one answer never change, so the index is stable.
@@ -40,7 +42,7 @@ export function AnswerText({ sentences, hits, onCite, chipTabIndex, provisional 
 						return hit ? (
 							<SourceChip
 								key={chunkId}
-								tabIndex={chipTabIndex}
+								tabIndex={provisional ? -1 : chipTabIndex}
 								index={card + 1}
 								label={hit.fileName}
 								location={hitLocation(hit)}
