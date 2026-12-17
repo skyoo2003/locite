@@ -408,14 +408,24 @@ fn ask_turn(
     cancel: &CancellationToken,
     search: impl FnOnce(&str, bool) -> Result<Searched, AppError>,
 ) -> Result<Answer, AppError> {
-    let rewritten = if history.is_empty() {
-        None
+    let s = if history.is_empty() {
+        search(question, false)?
     } else {
-        Some(synthesizer::standalone_query(llm, history, question, cancel).map_err(answer_error)?)
-    };
-    let s = match &rewritten {
-        Some(q) => search(q, q != question)?,
-        None => search(question, false)?,
+        // Filters and quoted phrases are the user's constraints, so they skip the model: it
+        // rewrites only the free text and may drop anything else.
+        let parsed = query_parser::parse(question);
+        let rewritten = synthesizer::standalone_query(llm, history, &parsed.text, cancel)
+            .map_err(answer_error)?;
+        let q = parsed
+            .filters
+            .iter()
+            .map(ToString::to_string)
+            .chain(parsed.phrases.iter().map(|p| format!("\"{p}\"")))
+            .chain([rewritten])
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        search(&q, q != question)?
     };
     synthesizer::answer(
         llm,
@@ -1141,7 +1151,17 @@ fn add_folder_at<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<AddedFol
         .try_state::<Arc<Db>>()
         .ok_or_else(|| AppError::internal("storage is not open"))?;
     let watcher = app.try_state::<FolderWatcher>();
-    watcher::add_folder(&db, watcher.as_deref(), path).map_err(folder_error)
+    let added = watcher::add_folder(&db, watcher.as_deref(), path).map_err(folder_error)?;
+    folders_changed(app);
+    Ok(added)
+}
+
+/// No payload. Sent after a folder is added, removed, or turned on or off, so every window that
+/// lists folders re-reads them, whichever window made the change.
+pub const FOLDERS_EVENT: &str = "folders://changed";
+
+fn folders_changed<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit(FOLDERS_EVENT, ());
 }
 
 /// Payload [`FolderDrop`], to the onboarding window after a drop on it.
@@ -1182,7 +1202,9 @@ pub async fn remove_watched_folder<R: Runtime>(app: AppHandle<R>, id: i64) -> Re
         let watcher = app.try_state::<FolderWatcher>();
         let queue = app.try_state::<Arc<IndexQueue>>();
         watcher::remove_folder(&db, watcher.as_deref(), queue.as_deref().map(|q| &**q), id)
-            .map_err(folder_error)
+            .map_err(folder_error)?;
+        folders_changed(&app);
+        Ok(())
     })
     .await
     .map_err(|_| AppError::internal("remove folder task failed"))?
@@ -1208,7 +1230,9 @@ pub async fn set_folder_enabled<R: Runtime>(
             id,
             enabled,
         )
-        .map_err(folder_error)
+        .map_err(folder_error)?;
+        folders_changed(&app);
+        Ok(())
     })
     .await
     .map_err(|_| AppError::internal("folder toggle task failed"))?
@@ -2376,5 +2400,22 @@ mod tests {
         assert_eq!(searched, [("annual plan refund window".into(), true)]);
         assert_eq!(calls, 1, "one rewrite pass");
         assert_eq!(answer.sentences.len(), 1);
+    }
+
+    #[test]
+    fn a_follow_up_keeps_its_filters_and_phrases_whatever_the_rewrite_returns() {
+        let history = [Turn {
+            question: "refund window for monthly plans".into(),
+            answer: "Monthly plans refund within 14 days.".into(),
+        }];
+        // The fake rewrite drops everything but its own words, as a real model may.
+        let (_, searched, _) = turn_with(&history, "folder:Contracts \"net 30\" and annual?");
+        assert_eq!(
+            searched,
+            [(
+                "folder:Contracts \"net 30\" annual plan refund window".into(),
+                true
+            )]
+        );
     }
 }

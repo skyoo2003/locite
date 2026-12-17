@@ -76,6 +76,8 @@ const AIR_GAP_EVENT = "settings://air-gap";
 const COMPARE_EVENT = "compare://request";
 // Must match `commands::VIEWER_EVENT`: a result opened in the viewer, from either window.
 const VIEWER_EVENT = "viewer://open";
+// Must match `commands::FOLDERS_EVENT`: a folder added, removed, or turned on or off anywhere.
+const FOLDERS_EVENT = "folders://changed";
 
 const SECTIONS: SidebarItem[] = [
 	{ id: "search", label: t("nav.search"), icon: Search },
@@ -161,6 +163,7 @@ export function MainWindow() {
 			setStatus({ indexing: true, progress: e.payload });
 			loadFolders();
 		});
+		const folders = listen(FOLDERS_EVENT, () => loadFolders());
 		const airGap = listen<boolean>(AIR_GAP_EVENT, (e) =>
 			setSettings((s) => (s ? { ...s, airGap: e.payload } : s)),
 		);
@@ -172,6 +175,7 @@ export function MainWindow() {
 			navigate({ kind: "viewer", chunkId: v.chunkId, terms: v.terms }),
 		);
 		return () => {
+			void folders.then((f) => f());
 			void compare.then((f) => f());
 			void viewer.then((f) => f());
 			window.removeEventListener("focus", onFocus);

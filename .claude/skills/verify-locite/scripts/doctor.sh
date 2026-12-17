@@ -11,6 +11,8 @@ others=$(pgrep -x "$APP_SLUG" | grep -vxF "$(printf '%s\n' "$(pid)" $(pgrep -P "
 [ -z "$others" ] || { say others "FOREIGN $APP_SLUG pids: $others (not ours; do not drive or kill)"; ok=0; }
 if [ -n "$(find "$ROOT/src" "$ROOT/src-tauri/src" -newer "$BIN" -type f 2>/dev/null | head -1)" ]; then
   say build "STALE: sources newer than $BIN; relaunch without --no-build"; ok=0
+elif ! embeds_frontend; then
+  say build "NO FRONTEND: $BIN does not embed the current dist/ (a plain cargo build or test rebuilt it); relaunch without --no-build"; ok=0
 else say build "binary up to date"; fi
 new=$(tail -n +"$(( $(cat "$RUN/log-start" 2>/dev/null || echo 0) + 1 ))" "$LOG" 2>/dev/null)
 # app ready, not app started: started is logged before storage opens, so a keychain prompt can block after it.

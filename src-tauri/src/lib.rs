@@ -1569,6 +1569,38 @@ mod tests {
     }
 
     #[test]
+    fn every_window_hears_when_a_folder_is_turned_off_or_removed() {
+        let (app, _db_dir, _dir, _root) = indexed_app();
+        let settings = window(&app, "settings");
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen_any("folders://changed", move |_| {
+            let _ = tx.send(());
+        });
+        let heard = || rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
+        let folders = invoke(&settings, "list_folders")
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        let id = folders[0]["id"].clone();
+        let off = serde_json::json!({ "id": id, "enabled": false });
+        invoke_with(
+            &settings,
+            "set_folder_enabled",
+            tauri::ipc::InvokeBody::Json(off),
+        )
+        .unwrap();
+        assert!(heard(), "turned off");
+        let gone = serde_json::json!({ "id": id });
+        invoke_with(
+            &settings,
+            "remove_watched_folder",
+            tauri::ipc::InvokeBody::Json(gone),
+        )
+        .unwrap();
+        assert!(heard(), "removed");
+    }
+
+    #[test]
     fn open_source_in_app_sends_the_chunk_and_terms_to_the_library() {
         let (app, _db_dir, _dir, _root) = indexed_app();
         let quick = window(&app, "quick-search");
