@@ -2377,4 +2377,21 @@ mod tests {
         assert_eq!(calls, 1, "one rewrite pass");
         assert_eq!(answer.sentences.len(), 1);
     }
+
+    #[test]
+    fn a_follow_up_keeps_its_filters_and_phrases_whatever_the_rewrite_returns() {
+        let history = [Turn {
+            question: "refund window for monthly plans".into(),
+            answer: "Monthly plans refund within 14 days.".into(),
+        }];
+        // The fake rewrite drops everything but its own words, as a real model may.
+        let (_, searched, _) = turn_with(&history, "folder:Contracts \"net 30\" and annual?");
+        assert_eq!(
+            searched,
+            [(
+                "folder:Contracts \"net 30\" annual plan refund window".into(),
+                true
+            )]
+        );
+    }
 }
