@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0013_stale_vectors.sql"),
     include_str!("migrations/0014_references.sql"),
     include_str!("migrations/0015_embedding_dim.sql"),
+    include_str!("migrations/0016_chunk_ids.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.

@@ -63,9 +63,9 @@ pub(crate) fn insert_chunks(
         |r| r.get(0),
     )?;
     let mut insert = tx.prepare(
-        "INSERT INTO chunks(doc_id, chunk_index, page, section_path, start_offset,
+        "INSERT INTO chunks(id, doc_id, chunk_index, page, section_path, start_offset,
                             end_offset, bbox_json, text, sha256)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         VALUES ((SELECT next FROM chunk_ids), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
     for (ch, e) in chunks.iter().zip(embeddings) {
         let bbox = ch
@@ -1340,6 +1340,43 @@ mod tests {
             })
             .unwrap();
         assert_eq!(flags, (true, false));
+    }
+
+    #[test]
+    fn a_deleted_chunk_id_is_never_given_to_new_text() {
+        use crate::rag::vector_store::DIM;
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/root");
+        let id = doc(&db, f, 1, false, 1, &[]);
+        let chunk = |text: &str| Chunk {
+            doc_id: id,
+            chunk_index: 0,
+            page: None,
+            section_path: None,
+            start_offset: 0,
+            end_offset: text.chars().count() as u32,
+            bbox: None,
+            text: text.into(),
+            sha256: [0; 32],
+        };
+        // A reindex of the last file written: its rows go, and new text comes in their place.
+        let write = |text: &str| -> i64 {
+            db.write(|c| {
+                let tx = c.transaction()?;
+                tx.execute("DELETE FROM chunks WHERE doc_id = ?1", [id.0])?;
+                insert_chunks(&tx, id, &[chunk(text)], &[vec![0.0; DIM]])?;
+                let new = tx.last_insert_rowid();
+                tx.commit()?;
+                Ok(new)
+            })
+            .unwrap()
+        };
+        let old = write("old text");
+        let new = write("new text");
+        assert!(
+            new > old,
+            "the reindexed text took id {new}, the old text had {old}"
+        );
     }
 
     #[test]
