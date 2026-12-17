@@ -1,6 +1,6 @@
 # Quick search popup
 
-From anywhere in macOS, `Cmd+Shift+Space` shows a small always-on-top Locite popup with its search field focused. Escape clears the query and hides the popup, so the next open starts empty. Pressing the shortcut again, or clicking elsewhere, hides it but keeps the query, which comes back selected. Tab switches the field between Search and Ask (cited answers), and `/` opens a command palette.
+From anywhere in macOS, `Cmd+Shift+Space` shows a small always-on-top Locite popup with its search field focused. Escape clears the query and hides the popup, so the next open starts empty. Pressing the shortcut again, or clicking elsewhere, hides it but keeps the query (and Ask mode), which comes back selected. Tab switches the field between Search and Ask (cited answers), and `/` opens a command palette.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ From anywhere in macOS, `Cmd+Shift+Space` shows a small always-on-top Locite pop
 - `qs-reopen-empty` opens the popup again with an empty field after Escape.
 - `qs-toggle` hides the visible popup when the shortcut is pressed again. The query is kept and comes back on the next open.
 - `qs-ask` switches to Ask mode with Tab (placeholder "Ask about your documents"). Return asks. See search-results.md for the answer states.
-- `qs-palette` lists commands when the field starts with `/`: Add Folder, pause indexing, Air-Gap Settings… (or Turn Air-Gap On while it is off), Ask, Compare.
+- `qs-palette` lists commands when the field starts with `/`: "Add Folder…", "Pause or Resume Indexing", "Air-Gap Settings…" ("Turn Air-Gap On" while it is off; neither shows until the state loads), "Q&A Mode", and "Compare View". `/compare <question>` shows one item, "Compare “<question>”". Escape on the palette clears the field and keeps the popup open.
 
 ## How to get to it (user POV)
 
@@ -40,3 +40,5 @@ Preconditions:
 - If the shortcut does nothing, check the log for `quick-search shortcut not registered`, and check whether the user changed the shortcut, before blaming the frontend.
 - Keystrokes go to the frontmost app. If Locite is not frontmost, stop. Typing would land in the user's other apps. Parse `lsappinfo` the way the journey's `front()` does. Newer macOS prints `pid = N`, and a naive parse reads that as "not frontmost".
 - Labels follow the UI language (`검색` on a Korean Mac). Launch with `-- -AppleLanguages '(en)'`, or match roles, not labels.
+- The first Tab after the popup shows can land before the field has focus. Poll for "Ask about your documents" and press Tab again if it is missing.
+- The library window's Ask page uses the same "Ask about your documents" placeholder. With main open, check which window the match is in.

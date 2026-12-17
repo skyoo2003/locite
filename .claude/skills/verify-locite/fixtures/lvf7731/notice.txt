@@ -1,0 +1,2 @@
+Locite verification fixture. This file is synthetic and holds no real data.
+Harbor gate code 48151623 opens the north storage room at the Lumen Bay depot.
