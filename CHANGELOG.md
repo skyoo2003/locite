@@ -24,7 +24,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Locite saves the Air-Gap switch all the way to the drive, so after a sudden power loss it relaunches with Air-Gap still on if you had turned it on.
+- Locite saves the Air-Gap switch all the way to the drive, so after a sudden power loss it relaunches with Air-Gap still on if you had turned it on ([#269](https://github.com/skyoo2003/locite/pull/269)).
 - A follow-up question in the Ask tab keeps the filters and quoted phrases you typed, such as `folder:`, so it searches the same documents you named ([#267](https://github.com/skyoo2003/locite/pull/267)).
 - Adding, removing, or turning off a folder in Settings now updates the library window's sidebar at once, without reopening it ([#267](https://github.com/skyoo2003/locite/pull/267)).
 
