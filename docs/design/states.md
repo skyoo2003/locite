@@ -21,6 +21,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
 | Blocked by Air-Gap | No model and Air-Gap on. The line says to import the file instead, with ↵ to Settings › Models. | `quick.modelMissingAirGap`, `quick.openModels` | `quick-search/airgap-blocked` |
 | Model missing | Line with ↵ to Settings › Models. | `search.modelMissing`, `quick.openModels` | `quick-search/model-missing` |
+| Keyword matches only | No search model: the hits, under a line that says so, with **Open Settings › Models**. In Ask, the model-missing line shows instead and nothing is sent. | `search.keywordOnly`, `search.modelMissing` | `quick-search/keyword-only`, `quick-search/ask-keyword-only` |
 | Copy preview | ⌘C on a hit or answer with sensitive details: the text with each detail marked, a count by kind, one Mask checkbox per kind, ↵ to copy and Esc to cancel. The field keeps focus. ⇧⌘C copies masked with no preview. | `pii.summary`, `pii.kind.*`, `pii.mask`, `pii.count` | — |
 
 ## Main window
@@ -43,6 +44,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
 | Model missing | Banner after a query. | `search.modelMissing` | `main/search-model-missing` |
+| Keyword matches only | No search model: the hits, under a line that says so. | `search.keywordOnly` | `main/search-keyword-only` |
 | Copy preview | As quick search's, in a popover on the detail's **Copy Citation** button. | `pii.summary`, `pii.kind.*`, `pii.mask`, `pii.count` | — |
 
 The first-indexing states show only for a library with no indexed documents when the window first read it. A later rescan never brings them back. `src/lib/firstIndex.ts` holds the rule. The time left appears after 3 files and 5 seconds, measured from when indexing was first seen.
@@ -165,7 +167,7 @@ It opens at launch on a fresh install, until it is done. **Help › Getting Star
 | Get the search model | Integrity check failed | The hash mismatch message. Nothing is installed. | `models.error.hashMismatch` | `onboarding/model-hash-mismatch` |
 | Try it | Indexing | The shortcut with **Change…**, a search field, and "N of M documents indexed". | `onb.try.*` | `onboarding/try` |
 | Try it | Results | Up to 5 passages from what is indexed so far. | — | `onboarding/try-results` |
-| Try it | Model missing | "Search starts once the search model is installed. Go back a step to get it." | `onb.try.noModel` | `onboarding/try-no-model` |
+| Try it | Model missing | "Search finds keywords only until the search model is installed. Go back a step to get it." | `onb.try.noModel` | `onboarding/try-no-model` |
 | Try it | Shortcut in use | "No shortcut yet", with **Change…** to pick another. | `onb.try.noShortcut`, `shortcut.inUse` | `onboarding/try-shortcut-conflict` |
 
 `src/windows/onboarding/OnboardingWindow.test.tsx` runs a fresh profile from launch to a first result through these steps alone, on the harness mock.

@@ -376,6 +376,7 @@ export function searchFixtures(query: string): SearchResults {
 	return {
 		hits,
 		topScore: hits.length ? 0.82 : 0,
+		keywordOnly: false,
 		scores: hits.map((h) => h.score),
 		filters,
 	};

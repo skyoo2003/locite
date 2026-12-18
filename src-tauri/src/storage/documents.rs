@@ -72,7 +72,8 @@ fn index_grams(
     Ok(())
 }
 
-/// Inserts `chunks` for `doc` and their vectors inside the caller's transaction.
+/// Inserts `chunks` for `doc` and their vectors inside the caller's transaction. A chunk with an
+/// empty vector gets none and is marked stale.
 /// Callers check `shape_ok` first; `zip` would drop unmatched rows silently.
 pub(crate) fn insert_chunks(
     tx: &rusqlite::Transaction,
@@ -89,8 +90,8 @@ pub(crate) fn insert_chunks(
     )?;
     let mut insert = tx.prepare(
         "INSERT INTO chunks(id, doc_id, chunk_index, page, section_path, start_offset,
-                            end_offset, bbox_json, text, sha256)
-         VALUES ((SELECT next FROM chunk_ids), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                            end_offset, bbox_json, text, sha256, stale_vector)
+         VALUES ((SELECT next FROM chunk_ids), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     for (ch, e) in chunks.iter().zip(embeddings) {
         let bbox = ch
@@ -109,9 +110,13 @@ pub(crate) fn insert_chunks(
             bbox,
             ch.text,
             &ch.sha256[..],
+            // No model made a vector, so the queue embeds the chunk once there is one (ADR-092).
+            e.is_empty(),
         ])?;
         let id = tx.last_insert_rowid();
-        insert_vec.execute(params![id, to_blob(e)])?;
+        if !e.is_empty() {
+            insert_vec.execute(params![id, to_blob(e)])?;
+        }
         index_keywords(tx, id, &ch.title(&rel_path), &ch.text)?;
     }
     Ok(())
@@ -410,6 +415,8 @@ pub struct ChunkSource {
 
 /// Settings key for the model that produced the stored vectors.
 const EMBEDDING_MODEL_KEY: &str = "embedding_model_id";
+/// Its value while no model has made a vector.
+const NO_MODEL: &str = "none";
 /// Width of `vec_chunks`; migration 0015 records the 384 that 0001 created.
 const EMBEDDING_DIM_KEY: &str = "embedding_dim";
 /// Settings key for the layout algorithm version behind the stored table pages.
@@ -643,15 +650,31 @@ impl Db {
         })
     }
 
+    /// Records that the library is indexed without vectors, unless a model already made some, so
+    /// that the first model only adds its vectors and no document is read again.
+    pub fn start_without_model(&self) -> Result<(), StorageError> {
+        self.write(|c| {
+            c.execute(
+                "INSERT INTO settings(key, value) SELECT ?1, ?2
+                 WHERE NOT EXISTS (SELECT 1 FROM vec_chunks)
+                 ON CONFLICT(key) DO NOTHING",
+                [EMBEDDING_MODEL_KEY, NO_MODEL],
+            )
+        })?;
+        Ok(())
+    }
+
     /// Records `model_id`, whose vectors are `dim` wide, as the model behind the stored vectors.
     /// When either differs from the stored pair, the same transaction rebuilds `vec_chunks` at
     /// `dim` (ADR-077), drops the documents' mean vectors, and clears every document's sha256,
     /// so the next scan reindexes it with the new model. Until then a query vector meets only
-    /// vectors from the same model; keyword search still covers every chunk.
+    /// vectors from the same model; keyword search still covers every chunk. The first model of a
+    /// library indexed without one clears no sha256: every chunk is marked stale already.
     /// Returns whether anything changed.
     pub fn sync_embedding_model(&self, model_id: &str, dim: usize) -> Result<bool, StorageError> {
         let dim_text = dim.to_string();
-        if self.setting(EMBEDDING_MODEL_KEY)?.as_deref() == Some(model_id)
+        let stored = self.setting(EMBEDDING_MODEL_KEY)?;
+        if stored.as_deref() == Some(model_id)
             && self.setting(EMBEDDING_DIM_KEY)?.as_deref() == Some(dim_text.as_str())
         {
             return Ok(false);
@@ -665,9 +688,11 @@ impl Db {
             tx.execute_batch(&format!(
                 "DROP TABLE vec_chunks;
                  CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[{dim}]);
-                 UPDATE doc_terms SET embedding = NULL;
-                 UPDATE documents SET sha256 = NULL;"
+                 UPDATE doc_terms SET embedding = NULL;"
             ))?;
+            if stored.as_deref() != Some(NO_MODEL) {
+                tx.execute("UPDATE documents SET sha256 = NULL", [])?;
+            }
             let mut set = tx.prepare(
                 "INSERT INTO settings(key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -1149,6 +1174,8 @@ impl Db {
                 }
             }
             drop((fresh, delete, insert));
+            // The profile's mean vector is made again from the new ones (doc_terms.rs).
+            tx.execute("DELETE FROM doc_terms WHERE doc_id = ?1", [batch.doc_id.0])?;
             tx.commit()?;
             Ok(true)
         })

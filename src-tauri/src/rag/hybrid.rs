@@ -116,6 +116,8 @@ pub struct SearchResults {
     /// Cosine similarities of all KNN candidates, descending. The relevance signal for an
     /// insufficient-evidence check; fusion scores cannot serve it.
     pub scores: Vec<f32>,
+    /// No embedding model is installed, so only keyword search ran (ADR-092).
+    pub keyword_only: bool,
     /// Operators parsed from the query, for the read-only chips. Set by the `search` command.
     pub filters: Vec<QueryFilter>,
     /// The gate of the reranker whose relevance logit the top hit carries: a reranker ran, did
@@ -257,6 +259,11 @@ impl SearchService {
         Ok(results)
     }
 
+    /// Whether an embedding model is in. Without one, search is by keyword only.
+    pub fn has_model(&self) -> bool {
+        self.embedder.ready()
+    }
+
     /// Stops the reranking of every typed search so far; the shown order stays.
     pub fn stop_reranks(&self) {
         self.next_turn();
@@ -336,7 +343,11 @@ impl SearchService {
         }
         let needles = Needles::of(query);
         let qv = self.embedder.embed_query(query)?;
-        let knn = db.knn(&qv, POOL, filter)?;
+        let knn = if qv.is_empty() {
+            Vec::new()
+        } else {
+            db.knn(&qv, POOL, filter)?
+        };
         let mut scores: Vec<f32> = knn.iter().map(|&(_, d)| cosine(d)).collect();
         scores.sort_by(|a, b| b.total_cmp(a));
         let ranked = match mode {
@@ -400,6 +411,7 @@ impl SearchService {
             hits: hits(db, candidates, &needles, limit)?,
             top_score: scores.first().copied().unwrap_or(0.0),
             scores,
+            keyword_only: qv.is_empty(),
             filters: Vec::new(),
             gate: candidates
                 .first()

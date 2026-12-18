@@ -102,6 +102,11 @@ const firstRun = (f: Fixture) => {
 	};
 	f.schedule.current = null;
 };
+/** No embedding model: search finds keywords only. */
+const keywordOnly = (f: Fixture) => {
+	const search = f.search;
+	f.search = (q) => ({ ...search(q), keywordOnly: true });
+};
 const airGapOff = (f: Fixture) => {
 	f.settings.airGap = false;
 };
@@ -716,6 +721,25 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "quick-search",
+		state: "keyword-only",
+		note: "No embedding model: keyword matches, and a line that says so",
+		setup: keywordOnly,
+		steps: [...query(BUDGET), { wait: ".quick-body .banner" }],
+	},
+	{
+		screen: "quick-search",
+		state: "ask-keyword-only",
+		note: "Tab with no embedding model: answers still need it, and there is no send",
+		setup: keywordOnly,
+		steps: [
+			...query(BUDGET),
+			{ wait: ".quick-body .banner" },
+			{ key: "Tab" },
+			{ wait: ".quick-chat" },
+		],
+	},
+	{
+		screen: "quick-search",
 		state: "airgap-blocked",
 		note: "No model and Air-Gap on: the download is blocked, so import a file instead",
 		setup: (f) => {
@@ -809,6 +833,13 @@ export const SCENARIOS: Scenario[] = [
 			...query({ en: "zebra crossing", ko: "얼룩말" }),
 			{ wait: ".library-search .empty-state" },
 		],
+	},
+	{
+		screen: "main",
+		state: "search-keyword-only",
+		note: "No embedding model: keyword matches under a line that says so",
+		setup: keywordOnly,
+		steps: [...query(BUDGET), results],
 	},
 	{
 		screen: "main",

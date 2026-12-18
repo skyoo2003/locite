@@ -11,7 +11,8 @@ const en = {
   "search.firstRunNote":
     "Its documents are indexed on this Mac, and nothing leaves it.",
   "search.indexing": "Still indexing {count, plural, one {# file} other {# files}}. Results may be incomplete.",
-  "search.modelMissing": "Search is off until the search model is installed.",
+  "search.modelMissing": "This needs the search model. Install it in Settings › Models.",
+  "search.keywordOnly": "Showing keyword matches only. Install the search model to search by meaning too.",
   "search.sourceNotFound":
     "That file was moved or deleted. It is being removed from the results.",
   "search.clipboardFailed": "Could not copy the citation.",
@@ -49,7 +50,7 @@ const en = {
   "quick.top": "Top hits",
   "quick.more": "More documents",
   "quick.removeFilter": "Try again without a filter: {filters}.",
-  "quick.modelMissingAirGap": "Search is off until the search model is installed. Air-Gap is on, so import the model file instead of downloading it.",
+  "quick.modelMissingAirGap": "This needs the search model. Air-Gap is on, so import the model file instead of downloading it.",
   "quick.openModels": "Open Settings › Models",
   "quick.indexing": "Indexing {count, plural, one {# file} other {# files}}",
   "quick.preview": "Preview",
@@ -357,7 +358,7 @@ const en = {
   "models.importModelFile": "Import Model File or Kit…",
   "models.airGapOnNote":
     "Air-Gap is on. A download turns it off for that download only, then back on. Or import the files instead.",
-  "models.firstRun.legend": "No search model is installed, so search and indexing are off.",
+  "models.firstRun.legend": "No search model is installed, so search finds keywords only.",
   "models.firstRun.install": "Install {id} ({size}) one of two ways.",
   "models.firstRun.downloadAirGap": "Turn off Air-Gap for this download",
   "models.firstRun.airGapNote":
@@ -586,7 +587,7 @@ const en = {
   "onb.try.noShortcut": "No shortcut yet",
   "onb.try.placeholder": "Search what is indexed so far",
   "onb.try.indexing": "{done} of {total, plural, one {# document} other {# documents}} indexed. Results grow as indexing runs.",
-  "onb.try.noModel": "Search starts once the search model is installed. Go back a step to get it.",
+  "onb.try.noModel": "Search finds keywords only until the search model is installed. Go back a step to get it.",
   "onb.try.waiting": "The search model is loading. Search starts in a moment.",
   "folders.reasonHelp.encrypted": "Remove the password in Preview and save the file. It is then indexed on its own.",
   "folders.reasonHelp.corrupted": "The file is damaged. Replace it with a good copy, then retry.",
@@ -625,7 +626,8 @@ const ko: Record<MessageKey, string> = {
   "search.noResults": "폴더에서 일치하는 구절을 찾지 못했습니다.",
   "search.indexing":
     "파일 {count}개를 아직 색인하는 중입니다. 결과가 일부만 보일 수 있습니다.",
-  "search.modelMissing": "검색 모델을 설치해야 검색할 수 있습니다.",
+  "search.modelMissing": "검색 모델이 필요합니다. 설정 › 모델에서 설치하세요.",
+  "search.keywordOnly": "키워드가 일치하는 결과만 보여 줍니다. 의미로도 검색하려면 검색 모델을 설치하세요.",
   "search.sourceNotFound":
     "파일이 옮겨졌거나 삭제되었습니다. 결과에서 곧 빠집니다.",
   "search.clipboardFailed": "인용을 복사하지 못했습니다.",
@@ -661,7 +663,7 @@ const ko: Record<MessageKey, string> = {
   "quick.top": "주요 결과",
   "quick.more": "다른 문서",
   "quick.removeFilter": "필터를 빼고 다시 검색해 보세요: {filters}.",
-  "quick.modelMissingAirGap": "검색 모델을 설치해야 검색할 수 있습니다. 에어갭이 켜져 있으니 내려받는 대신 모델 파일을 가져오세요.",
+  "quick.modelMissingAirGap": "검색 모델이 필요합니다. 에어갭이 켜져 있으니 내려받는 대신 모델 파일을 가져오세요.",
   "quick.openModels": "설정 › 모델 열기",
   "quick.indexing": "파일 {count}개 색인 중",
   "quick.preview": "미리 보기",
@@ -975,7 +977,7 @@ const ko: Record<MessageKey, string> = {
   "models.importModelFile": "모델 파일 또는 키트 가져오기…",
   "models.airGapOnNote":
     "에어갭이 켜져 있습니다. 다운로드하는 동안에만 에어갭을 껐다가 다시 켭니다. 파일을 직접 가져와도 됩니다.",
-  "models.firstRun.legend": "검색 모델이 설치되지 않아 검색과 색인이 꺼져 있습니다.",
+  "models.firstRun.legend": "검색 모델이 설치되지 않아 키워드로만 검색합니다.",
   "models.firstRun.install":
     "{id} 모델({size})을 다음 두 가지 방법 중 하나로 설치합니다.",
   "models.firstRun.downloadAirGap": "이 다운로드에만 에어갭 끄기",
@@ -1206,7 +1208,7 @@ const ko: Record<MessageKey, string> = {
   "onb.try.noShortcut": "아직 단축키 없음",
   "onb.try.placeholder": "지금까지 색인한 문서에서 검색",
   "onb.try.indexing": "문서 {total}개 중 {done}개를 색인했습니다. 색인이 진행될수록 결과가 늘어납니다.",
-  "onb.try.noModel": "검색 모델을 설치하면 검색할 수 있습니다. 이전 단계로 돌아가 모델을 받으세요.",
+  "onb.try.noModel": "검색 모델을 설치하기 전에는 키워드로만 검색합니다. 이전 단계로 돌아가 모델을 받으세요.",
   "onb.try.waiting": "검색 모델을 불러오는 중입니다. 곧 검색할 수 있습니다.",
   "folders.reasonHelp.encrypted": "미리보기에서 암호를 없애고 저장하세요. 그러면 자동으로 색인합니다.",
   "folders.reasonHelp.corrupted": "파일이 손상되었습니다. 온전한 사본으로 바꾼 뒤 다시 시도하세요.",

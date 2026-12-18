@@ -3,6 +3,6 @@ import type { IndexProgress } from "./IndexProgress";
 
 export type IndexStatus = { 
 /**
- * False until the embedding model loads and the queue starts.
+ * False until the queue starts, after the embedding model loads if one is installed.
  */
 indexing: boolean, progress: IndexProgress, };

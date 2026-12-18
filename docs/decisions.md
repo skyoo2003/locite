@@ -3845,3 +3845,26 @@ The gain is small because the old index already found most of these words. In `k
 - A compound typed as one word does not match the same words spaced apart through bigrams; only its morphemes can.
 - The dictionary takes the end of a few nouns for a particle ("경력기술서" as 경력기술 + 서). Search then matches the shorter start of the word, which still finds it, and snippets also mark the word as typed.
 - Inflected verbs the analyzer drops, such as "들은", are still not found by keyword.
+
+## ADR-092. Search by keyword without an embedding model
+
+- Date: 2026-12-19
+- Status: Accepted
+
+### Context
+
+With no embedding model installed, or one that failed to load, the app indexed nothing and every search failed. Keyword search needs no model, so a new user, or one on a Mac with no network, could already have used it.
+
+### Decisions
+
+1. **Search and indexing always start.** Both share an `EmbedderSlot`, which is empty until a model is set. An empty slot returns empty vectors, and an empty vector means "no vector": search skips KNN and keeps the keyword list, and `insert_chunks` writes no `vec_chunks` row.
+2. **A chunk without a vector is marked `stale_vector`**, the flag of ADR-059. The index queue leaves such chunks alone while the slot is empty and embeds them from the stored text once a model is set. The app does not restart, and no file is read or OCR'd again.
+3. **`embedding_model_id` holds `none` while no model has made a vector.** The first model then clears no hashes. A library that had a model before keeps that model's ID, so another model still reindexes everything (ADR-077).
+4. **Ask and Compare still need the model.** The evidence gate reads vector scores when no reranker ran, so an answer from keyword matches alone would pass it unmeasured.
+5. **The UI says so.** `SearchResults.keyword_only` puts a line above the hits.
+6. **Without a model's tokenizer, chunk sizes are estimated**: one token per three ASCII characters and one per other character. The estimate runs high for most text, so chunks come out somewhat smaller than with a model. If a chunk is still too long, the model cuts its end off for the vector, and keyword search still has all of it.
+
+### Consequences
+
+- Files indexed before the first model keep their smaller chunks until they change.
+- Related documents rank by keywords alone until the vectors are in.
