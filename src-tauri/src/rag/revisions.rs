@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use unicode_normalization::UnicodeNormalization;
 
 use super::error::RagError;
 use super::hybrid::SearchHit;
@@ -45,7 +46,11 @@ pub fn normalized_name(file_name: &str) -> String {
         _ => file_name,
     };
     // `_` is a word character, so `report_v2` would hide `v2` from `\b`.
-    let lower = stem.to_lowercase().replace('_', " ");
+    let lower = stem
+        .nfc()
+        .collect::<String>()
+        .to_lowercase()
+        .replace('_', " ");
     let (Some(markers), Some(seps)) = (MARKERS.as_ref(), SEPARATORS.as_ref()) else {
         return lower;
     };
@@ -134,6 +139,8 @@ mod tests {
             assert_eq!(normalized_name(name), "report", "{name}");
         }
         assert_eq!(normalized_name("기획서_v3_최종.docx"), "기획서");
+        let nfd: String = "기획서_v3_최종.docx".nfd().collect();
+        assert_eq!(normalized_name(&nfd), "기획서");
         assert_eq!(normalized_name("Q3 plan_final.md"), "q3 plan");
     }
 

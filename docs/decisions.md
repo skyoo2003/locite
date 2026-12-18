@@ -3687,3 +3687,31 @@ q81 (trademark term, no answer in the corpus) ends "… This is not directly add
 
 - An old id that no longer exists fails the way a deleted file already does, instead of showing other text.
 - Ids grow without reuse. At one id per chunk, `i64` does not run out.
+
+## ADR-089. Index text and names in NFC
+
+- Date: 2026-12-19
+- Status: Accepted
+
+### Context
+
+macOS tools often write Hangul as separate jamo (NFD), in file names and in text. The app compared and indexed text as it came. On NFD "계약서를 해지" the Korean analyzer (ADR-036) returned unknown words and the index got no terms, so keyword search could not find the document by its text or its name. Quoted phrases, `folder:`, and file references compared the same unequal strings.
+
+### Decisions
+
+1. **`ParserRegistry` returns NFC text**, from `parse` and `ocr_page`, the two calls every parser and OCR engine goes through. Span offsets move with the characters; a span that covers part of a composed character covers all of it. The chunk offsets and the in-app viewer use the same text.
+2. **Names are put in NFC where they are compared**: `chunker::title`, `name_key`, `normalized_name`, and the folder and snapshot filters. `query_parser::parse` does the same for what the user types. Stored paths keep the file system's spelling, because a file must open under it.
+3. **Migration 0017 repairs the library in the background.** A document with jamo in its text or headings gets a NULL hash, so the next scan reads and embeds it again. A document with jamo only in its file name is not read again: its chunks go to the queue of ADR-059, and `refresh_vectors` now writes the keyword row with the vector.
+
+Normalizing inside the analyzer alone was rejected: phrase filters, embeddings, and the answer model would still see jamo.
+
+### New crate
+
+`unicode-normalization` 0.1 (MIT OR Apache-2.0), already in `Cargo.lock` as a transitive dependency but new to the shipped build, with `tinyvec` (Zlib OR Apache-2.0 OR MIT). Network use: none.
+
+### Consequences
+
+- Until its repair runs, an affected document stays as hard to find by keyword as before.
+- The viewer calls a document with jamo in its text changed until it is read again.
+- A citation shows the composed form of the source's text. The two are canonically equivalent and look the same.
+- Only Hangul is looked for in the existing library. Other decomposed text, such as "é" as two characters, is composed when its file is next indexed.

@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 use super::db::{Db, DocId};
 use super::doc_terms::CHUNKS_KEY;
@@ -51,7 +52,7 @@ impl RefKind {
 }
 
 /// A file name as references match it: the stem without a 1..=5 char extension, lowercased,
-/// runs of whitespace, `_`, and `-` folded to one space, trimmed.
+/// runs of whitespace, `_`, and `-` folded to one space, trimmed, in NFC.
 pub fn name_key(file_name: &str) -> String {
     let stem = match file_name.rsplit_once('.') {
         Some((stem, ext))
@@ -63,7 +64,9 @@ pub fn name_key(file_name: &str) -> String {
         }
         _ => file_name,
     };
-    stem.to_lowercase()
+    stem.nfc()
+        .collect::<String>()
+        .to_lowercase()
         .split(|c: char| c.is_whitespace() || c == '_' || c == '-')
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -712,6 +715,10 @@ pub(crate) mod tests {
     fn name_key_folds_case_separators_and_the_extension() {
         assert_eq!(name_key("Q3_Budget - Review.DOCX"), "q3 budget review");
         assert_eq!(name_key("근로기준법"), "근로기준법");
+        assert_eq!(
+            name_key(&"근로기준법.md".nfd().collect::<String>()),
+            "근로기준법"
+        );
         assert_eq!(name_key("Act No. 5"), "act no. 5");
         assert_eq!(name_key("archive.tar.gz"), "archive.tar");
         assert_eq!(name_key(".env"), ".env");

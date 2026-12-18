@@ -6,6 +6,7 @@
 //! then sentence, then word, then raw chars, and atoms are packed greedily up to the target.
 
 use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::parser::{Locator, ParsedDocument};
@@ -68,13 +69,14 @@ impl Chunk {
     }
 }
 
-/// See [`Chunk::title`]; for a chunk read back from the DB.
+/// See [`Chunk::title`]; for a chunk read back from the DB. In NFC, because a file name on macOS
+/// often is not.
 pub fn title(path: &str, section_path: Option<&str>) -> String {
     let file = path.rsplit('/').next().unwrap_or_default();
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     match section_path {
-        Some(section) => format!("{stem} {section}"),
-        None => stem.to_string(),
+        Some(section) => format!("{stem} {section}").nfc().collect(),
+        None => stem.nfc().collect(),
     }
 }
 

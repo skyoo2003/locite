@@ -1090,7 +1090,8 @@ impl Db {
         })
     }
 
-    /// Stores `embeddings` for the batch's chunks, the ones still stale with the same text.
+    /// Stores `embeddings` for the batch's chunks, the ones still stale with the same text, and
+    /// rewrites their keyword rows, which migration 0017 left with a title in NFD.
     /// False, writing nothing, when the document moved again since the batch was read.
     pub fn refresh_vectors(
         &self,
@@ -1121,13 +1122,24 @@ impl Db {
             let mut delete = tx.prepare("DELETE FROM vec_chunks WHERE chunk_id = ?1")?;
             let mut insert =
                 tx.prepare("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?1, ?2)")?;
+            let mut delete_terms = tx.prepare("DELETE FROM chunks_terms WHERE rowid = ?1")?;
+            let mut insert_terms =
+                tx.prepare("INSERT INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)")?;
             for (ch, e) in batch.chunks.iter().zip(embeddings) {
                 if fresh.execute(params![ch.id.0, batch.doc_id.0, ch.text])? == 1 {
                     delete.execute([ch.id.0])?;
                     insert.execute(params![ch.id.0, to_blob(e)])?;
+                    let title =
+                        crate::ingest::chunker::title(&batch.rel_path, ch.section_path.as_deref());
+                    delete_terms.execute([ch.id.0])?;
+                    insert_terms.execute(params![
+                        ch.id.0,
+                        index_text(&title),
+                        index_text(&ch.text)
+                    ])?;
                 }
             }
-            drop((fresh, delete, insert));
+            drop((fresh, delete, insert, delete_terms, insert_terms));
             tx.commit()?;
             Ok(true)
         })
