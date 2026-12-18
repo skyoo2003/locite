@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Search finds and highlights a Korean word inside a longer one and new words the dictionary does not know, such as "만족도조사" in "고객만족도조사결과", and libraries already indexed gain this in the background ([#PR](https://github.com/skyoo2003/locite/pull/PR)).
+- Search finds and highlights a Korean word inside a longer one and new words the dictionary does not know, such as "만족도조사" in "고객만족도조사결과", and libraries already indexed gain this in the background ([#275](https://github.com/skyoo2003/locite/pull/275)).
 - Search finds Korean files whose name or text is stored as separate letters (NFD), as macOS often does, and repairs the ones already indexed in the background ([#273](https://github.com/skyoo2003/locite/pull/273)).
 
 ## [0.1.11] - 2026-12-18
