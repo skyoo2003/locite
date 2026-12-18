@@ -80,6 +80,12 @@ enum Kind {
     Clause,
     Numeric,
     Concept,
+    /// A Korean compound typed as one word, or spaced unlike the document.
+    Compound,
+    /// A word newer than the Korean dictionary.
+    NewWord,
+    /// A Korean word whose prefix sets it apart from its stem.
+    Prefix,
     /// Needs two or more documents. Only `--answer` asks these, so the nDCG baselines stay
     /// comparable.
     MultiDoc,

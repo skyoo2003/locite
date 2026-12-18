@@ -363,8 +363,8 @@ fn start_indexing<R: Runtime>(
     };
     let queue = Arc::new(queue);
     let (bg_db, bg_queue) = (db.clone(), queue.clone());
-    // Writes the related-documents profiles (ADR-055) and reference edges that indexing did
-    // not, a few at a time.
+    // Writes the related-documents profiles (ADR-055), reference edges, and keyword bigrams that
+    // indexing did not, a few at a time.
     let backfill = std::thread::Builder::new()
         .name("doc-terms".into())
         .spawn(move || loop {
@@ -381,7 +381,12 @@ fn start_indexing<R: Runtime>(
                 tracing::warn!(error = %e, "reference backfill failed");
                 0
             });
-            if terms + refs == 0 {
+            // Bigrams for a library indexed before ADR-090. Small batches keep the writer lock short.
+            let grams = bg_db.backfill_grams(64).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "bigram backfill failed");
+                0
+            });
+            if terms + refs + grams == 0 {
                 std::thread::sleep(idle);
             }
         });

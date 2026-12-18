@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::analyzer::index_text;
+use super::analyzer::{grams, index_text};
 use super::db::{ChunkId, Db, DocId};
 use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
@@ -45,6 +45,33 @@ pub struct StaleChunk {
     pub text: String,
 }
 
+/// Writes a chunk's two keyword rows, replacing any it has.
+fn index_keywords(
+    tx: &rusqlite::Transaction,
+    chunk: i64,
+    title: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
+    tx.prepare_cached(
+        "INSERT OR REPLACE INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)",
+    )?
+    .execute(params![chunk, index_text(title), index_text(text)])?;
+    index_grams(tx, chunk, title, text)
+}
+
+fn index_grams(
+    tx: &rusqlite::Transaction,
+    chunk: i64,
+    title: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
+    tx.prepare_cached(
+        "INSERT OR REPLACE INTO chunks_grams(rowid, title, grams) VALUES (?1, ?2, ?3)",
+    )?
+    .execute(params![chunk, grams(title), grams(text)])?;
+    Ok(())
+}
+
 /// Inserts `chunks` for `doc` and their vectors inside the caller's transaction.
 /// Callers check `shape_ok` first; `zip` would drop unmatched rows silently.
 pub(crate) fn insert_chunks(
@@ -55,8 +82,6 @@ pub(crate) fn insert_chunks(
 ) -> rusqlite::Result<()> {
     let mut insert_vec =
         tx.prepare("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?1, ?2)")?;
-    let mut insert_terms =
-        tx.prepare("INSERT INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)")?;
     let rel_path: String = tx.query_row(
         "SELECT rel_path FROM documents WHERE id = ?1",
         [doc.0],
@@ -87,11 +112,7 @@ pub(crate) fn insert_chunks(
         ])?;
         let id = tx.last_insert_rowid();
         insert_vec.execute(params![id, to_blob(e)])?;
-        insert_terms.execute(params![
-            id,
-            index_text(&ch.title(&rel_path)),
-            index_text(&ch.text)
-        ])?;
+        index_keywords(tx, id, &ch.title(&rel_path), &ch.text)?;
     }
     Ok(())
 }
@@ -1028,20 +1049,16 @@ impl Db {
                 .prepare("SELECT id, section_path, text FROM chunks WHERE doc_id = ?1")?
                 .query_map([doc.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?;
-            let mut delete = tx.prepare("DELETE FROM chunks_terms WHERE rowid = ?1")?;
-            let mut insert =
-                tx.prepare("INSERT INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)")?;
             // A chunk whose title changed keeps old-name vectors until the queue embeds it again.
             let mut stale = tx.prepare("UPDATE chunks SET stale_vector = 1 WHERE id = ?1")?;
             for (chunk, section, text) in &chunks {
-                delete.execute([chunk])?;
                 let title = crate::ingest::chunker::title(rel_path, section.as_deref());
                 if title != crate::ingest::chunker::title(&from.rel_path, section.as_deref()) {
                     stale.execute([chunk])?;
                 }
-                insert.execute(params![chunk, index_text(&title), index_text(text)])?;
+                index_keywords(&tx, *chunk, &title, text)?;
             }
-            drop((delete, insert, stale));
+            drop(stale);
             tx.execute(
                 "INSERT INTO doc_versions(doc_id, sha256, size, mtime, seen_at, moved)
                  SELECT id, sha256, size, mtime, ?2, 1 FROM documents
@@ -1122,26 +1139,55 @@ impl Db {
             let mut delete = tx.prepare("DELETE FROM vec_chunks WHERE chunk_id = ?1")?;
             let mut insert =
                 tx.prepare("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?1, ?2)")?;
-            let mut delete_terms = tx.prepare("DELETE FROM chunks_terms WHERE rowid = ?1")?;
-            let mut insert_terms =
-                tx.prepare("INSERT INTO chunks_terms(rowid, title, terms) VALUES (?1, ?2, ?3)")?;
             for (ch, e) in batch.chunks.iter().zip(embeddings) {
                 if fresh.execute(params![ch.id.0, batch.doc_id.0, ch.text])? == 1 {
                     delete.execute([ch.id.0])?;
                     insert.execute(params![ch.id.0, to_blob(e)])?;
                     let title =
                         crate::ingest::chunker::title(&batch.rel_path, ch.section_path.as_deref());
-                    delete_terms.execute([ch.id.0])?;
-                    insert_terms.execute(params![
-                        ch.id.0,
-                        index_text(&title),
-                        index_text(&ch.text)
-                    ])?;
+                    index_keywords(&tx, ch.id.0, &title, &ch.text)?;
                 }
             }
-            drop((fresh, delete, insert, delete_terms, insert_terms));
+            drop((fresh, delete, insert));
             tx.commit()?;
             Ok(true)
+        })
+    }
+
+    /// Writes the bigrams of up to `limit` chunks indexed before migration 0018, newest first, and
+    /// returns how many. 0: none are left. An interrupted run goes on from its last commit.
+    pub fn backfill_grams(&self, limit: usize) -> Result<usize, StorageError> {
+        let upto = |c: &rusqlite::Connection| {
+            c.query_row("SELECT upto FROM grams_backfill", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        };
+        // The finished state, every launch but the first, takes no writer lock.
+        if self.read(upto)? == 0 {
+            return Ok(0);
+        }
+        self.write(|c| {
+            let tx = c.transaction()?;
+            let chunks: Vec<(i64, String, Option<String>, String)> = tx
+                .prepare(
+                    "SELECT c.id, d.rel_path, c.section_path, c.text FROM chunks c
+                     JOIN documents d ON d.id = c.doc_id
+                     WHERE c.id <= (SELECT upto FROM grams_backfill) ORDER BY c.id DESC LIMIT ?1",
+                )?
+                .query_map([sql_int(limit)], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            for (id, rel_path, section, text) in &chunks {
+                let title = crate::ingest::chunker::title(rel_path, section.as_deref());
+                index_grams(&tx, *id, &title, text)?;
+            }
+            tx.execute(
+                "UPDATE grams_backfill SET upto = ?1",
+                [chunks.last().map_or(0, |c| c.0 - 1)],
+            )?;
+            tx.commit()?;
+            Ok(chunks.len())
         })
     }
 

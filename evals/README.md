@@ -9,6 +9,15 @@ cargo run --release --example eval -- --model multilingual-e5-small \
   ../evals/ko/queries.jsonl ../evals/ko/corpus ../evals/corpus
 ```
 
+The Korean office set holds what statutes do not: compounds typed as one word, words newer than the dictionary, and prefixes that change a word (ADR-090). It indexes its own documents with the corpora above, so they compete:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ko-office/queries.jsonl ../evals/ko-office/corpus ../evals/ko/corpus ../evals/corpus
+```
+
+It has no `facts.jsonl`, so it does not run with `--answer`.
+
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
 ```sh
@@ -178,7 +187,7 @@ during the timed searches. No generated text is printed.
 One JSON object per line:
 
 ```json
-{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
+{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|compound|new_word|prefix|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
 ```
 
 A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066, ADR-068, ADR-069). Add fresh ones before you change the evidence gate, and fix the rule before you run them. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
@@ -197,7 +206,7 @@ Each entry of `facts` is one fact, given as the spellings that count for it. Cas
 
 ## Corpus sources
 
-All public texts, copied verbatim.
+All public texts, copied verbatim, except the Korean office set, which is synthetic.
 
 | File | Source | License |
 | --- | --- | --- |
@@ -218,6 +227,10 @@ Statutes are not protected works under Article 7 of the Korean Copyright Act. Th
 | `주택임대차보호법.md` | Act No. 21065, 2025-10-01 | 2026-01-02 |
 | `약관의 규제에 관한 법률.md` | Act No. 20240, 2024-02-06 | 2024-02-09 |
 | `전자서명법.md` | Act No. 18479, 2021-10-19 | 2022-10-20 |
+
+### Korean office set (`ko-office/corpus`)
+
+Twelve synthetic documents written for this repository, under its license. The company, rules, amounts, and events in them are made up.
 
 ### Japanese set (`ja/corpus`)
 

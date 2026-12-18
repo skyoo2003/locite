@@ -22,7 +22,7 @@ use super::synthesizer::{AnswerSentence, Gate};
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
-use crate::storage::analyzer::{analyze, query_terms};
+use crate::storage::analyzer::{analyze, hangul_stems, query_terms};
 use crate::storage::db::{ChunkId, Db};
 use crate::storage::references::RefKind;
 
@@ -301,7 +301,7 @@ impl SearchService {
             .rerank(&r.query, &mut r.candidates, DEEP_N, &stop)
         {
             Ok(()) if scored(&r.candidates) > before => {
-                hits(db, &r.candidates, &query_terms(&r.query), r.limit).map(Some)
+                hits(db, &r.candidates, &Needles::of(&r.query), r.limit).map(Some)
             }
             Ok(()) | Err(RagError::RerankStopped) => Ok(None),
             Err(e) => Err(e),
@@ -334,7 +334,7 @@ impl SearchService {
         if query.trim().is_empty() || limit == 0 {
             return Ok((SearchResults::default(), refinement));
         }
-        let terms = query_terms(query);
+        let needles = Needles::of(query);
         let qv = self.embedder.embed_query(query)?;
         let knn = db.knn(&qv, POOL, filter)?;
         let mut scores: Vec<f32> = knn.iter().map(|&(_, d)| cosine(d)).collect();
@@ -397,7 +397,7 @@ impl SearchService {
         }
         let candidates = &refinement.candidates;
         let results = SearchResults {
-            hits: hits(db, candidates, &terms, limit)?,
+            hits: hits(db, candidates, &needles, limit)?,
             top_score: scores.first().copied().unwrap_or(0.0),
             scores,
             filters: Vec::new(),
@@ -500,7 +500,7 @@ fn add_references(
 fn hits(
     db: &Db,
     candidates: &[Candidate],
-    terms: &[String],
+    needles: &Needles,
     limit: usize,
 ) -> Result<Vec<SearchHit>, RagError> {
     let mut per_doc: HashMap<i64, usize> = HashMap::new();
@@ -512,7 +512,7 @@ fn hits(
             *n <= PER_DOC
         })
         .take(limit)
-        .map(|c| hit(c, terms))
+        .map(|c| hit(c, needles))
         .collect();
     revisions::group(&mut hits, |d| db.doc_vector(d))?;
     Ok(hits)
@@ -596,9 +596,9 @@ fn dbsf(list: &[(ChunkId, f32)]) -> Vec<f32> {
         .collect()
 }
 
-fn hit(c: &Candidate, terms: &[String]) -> SearchHit {
+fn hit(c: &Candidate, needles: &Needles) -> SearchHit {
     let d = &c.detail;
-    let (snippet, highlights) = snippet(&d.text, terms);
+    let (snippet, highlights) = snippet(&d.text, needles);
     SearchHit {
         chunk_id: c.chunk_id.0,
         doc_id: d.doc_id.0,
@@ -756,24 +756,48 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Byte ranges in `s` of analyzer terms that are query terms, with the term.
-fn matches(s: &str, terms: &[String]) -> Vec<(usize, usize, String)> {
-    analyze(s)
+/// What a snippet looks for.
+struct Needles {
+    terms: Vec<String>,
+    /// Hangul words, found anywhere in a word, as keyword search finds them (ADR-090).
+    stems: Vec<String>,
+}
+
+impl Needles {
+    fn of(query: &str) -> Self {
+        Self {
+            terms: query_terms(query),
+            stems: hangul_stems(query),
+        }
+    }
+}
+
+/// Byte ranges in `s` of the query's terms and Hangul words, in order, with what matched.
+fn matches(s: &str, needles: &Needles) -> Vec<(usize, usize, String)> {
+    let mut found: Vec<_> = analyze(s)
         .into_iter()
-        .filter(|t| terms.contains(&t.text))
+        .filter(|t| needles.terms.contains(&t.text))
         .map(|t| (t.start, t.end, t.text))
-        .collect()
+        .collect();
+    for stem in &needles.stems {
+        found.extend(
+            s.match_indices(stem)
+                .map(|(i, _)| (i, i + stem.len(), stem.clone())),
+        );
+    }
+    found.sort_by_key(|m| m.0);
+    found
 }
 
 /// At most `SNIPPET_CHARS` chars centered on the sentence with the most distinct query terms
 /// (earliest on ties), plus UTF-16 ranges of the term matches inside it.
-fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
+fn snippet(text: &str, needles: &Needles) -> (String, Vec<(usize, usize)>) {
     let mut best: Option<(usize, std::ops::Range<usize>)> = None;
     let mut pos = 0;
     for s in text.split_sentence_bounds() {
         let range = pos..pos + s.len();
         pos += s.len();
-        let found: HashSet<String> = matches(s, terms).into_iter().map(|m| m.2).collect();
+        let found: HashSet<String> = matches(s, needles).into_iter().map(|m| m.2).collect();
         if best.as_ref().is_none_or(|(n, _)| found.len() > *n) {
             best = Some((found.len(), range));
         }
@@ -791,7 +815,7 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
     if fe - fs > SNIPPET_CHARS {
         // Too long to show whole, so center on its first term match instead.
         let s = &text[sentence.clone()];
-        if let Some((a, b, _)) = matches(s, terms).into_iter().next() {
+        if let Some((a, b, _)) = matches(s, needles).into_iter().next() {
             (fs, fe) = (char_at(sentence.start + a), char_at(sentence.start + b));
         } else {
             fe = fs;
@@ -804,12 +828,15 @@ fn snippet(text: &str, terms: &[String]) -> (String, Vec<(usize, usize)>) {
     let end = (start + SNIPPET_CHARS).min(total);
     let snippet = text[bounds[start]..bounds[end]].trim().to_string();
     let utf16 = |byte: usize| snippet[..byte].encode_utf16().count();
-    let mut highlights: Vec<(usize, usize)> = matches(&snippet, terms)
-        .into_iter()
-        .map(|(a, b, _)| (utf16(a), utf16(b)))
-        .collect();
-    // A compound and its parts share one span.
-    highlights.dedup();
+    let mut highlights: Vec<(usize, usize)> = Vec::new();
+    for (a, b, _) in matches(&snippet, needles) {
+        let (a, b) = (utf16(a), utf16(b));
+        match highlights.last_mut() {
+            // A word and its parts share one span.
+            Some(last) if a < last.1 => last.1 = last.1.max(b),
+            _ => highlights.push((a, b)),
+        }
+    }
     (snippet, highlights)
 }
 
@@ -1601,8 +1628,8 @@ pub(crate) mod tests {
 
     #[test]
     fn snippet_picks_the_best_sentence() {
-        let terms = query_terms("What is the apache license warranty?");
-        assert_eq!(terms, ["apach", "licens", "warranti"]);
+        let terms = Needles::of("What is the apache license warranty?");
+        assert_eq!(terms.terms, ["apach", "licens", "warranti"]);
         let text = "The license is short. Apache gives no warranty under this license. Bye.";
         let (s, h) = snippet(text, &terms);
         assert_eq!(s, text);
@@ -1629,14 +1656,28 @@ pub(crate) mod tests {
         assert!(!h.is_empty());
         // One huge sentence: the window centers on the first term.
         let huge = format!("{}needle{}", "x ".repeat(400), " y".repeat(400));
-        let (s, _) = snippet(&huge, &query_terms("needle"));
+        let (s, _) = snippet(&huge, &Needles::of("needle"));
         assert!(s.contains("needle") && s.chars().count() <= SNIPPET_CHARS);
+    }
+
+    #[test]
+    fn a_hangul_word_is_marked_whole_inside_a_longer_one() {
+        let (s, h) = snippet(
+            "새 저장소와 쿠버네티스는 다르다",
+            &Needles::of("저장소 버네티스"),
+        );
+        let units: Vec<u16> = s.encode_utf16().collect();
+        let marked: Vec<String> = h
+            .iter()
+            .map(|&(a, b)| String::from_utf16(&units[a..b]).unwrap())
+            .collect();
+        assert_eq!(marked, ["저장소", "버네티스"]);
     }
 
     #[test]
     fn highlights_are_utf16_offsets() {
         let text = "Über 😀 straße: the Café note.";
-        let (s, h) = snippet(text, &query_terms("straße café"));
+        let (s, h) = snippet(text, &Needles::of("straße café"));
         let units: Vec<u16> = s.encode_utf16().collect();
         let marked: Vec<String> = h
             .iter()
