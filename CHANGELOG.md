@@ -4,6 +4,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-18
+
 ### Added
 
 - Settings › Models can also read pages with Gemma 4 E2B or E4B, which share their language model file with the Gemma 4 answer models, so one already downloaded leaves only about 1 GB to fetch ([#263](https://github.com/skyoo2003/locite/pull/263)).
@@ -203,7 +205,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images are now indexed, because the app registers their parsers and the folder watcher no longer ignores them ([#56](https://github.com/skyoo2003/locite/pull/56)).
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/skyoo2003/locite/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/skyoo2003/locite/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/skyoo2003/locite/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/skyoo2003/locite/compare/v0.1.7...v0.1.8
