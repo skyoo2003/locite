@@ -3745,7 +3745,7 @@ A user dictionary was rejected: someone has to maintain it, and it never holds t
 | ko-office (60) | 0.957 → 0.994 | 0.924 → 0.941 | 0.925 → 0.935 | 0 |
 | ko (51 answerable) | 0.728 → 0.752 | 0.684 → 0.686 | 0.843 → 0.843 | 0 |
 
-The gain is small because the old index already found most of these words. In `ko-office` it comes from 3 of 60 queries. The evidence levels of both sets did not change.
+The gain is small because the old index already found most of these words. In `ko-office` it comes from 3 of 60 queries. The final order in the app, after the reranker has read the top 30, is the same for every query of both sets (0.926 and 0.915), so the gain shows in the first results, before that pass ends, and where no reranker is installed. The evidence levels of both sets did not change.
 
 50,000 synthetic Korean chunks of about 400 characters, with 384-wide vectors, on an M4 while another process used the GPU:
 
