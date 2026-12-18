@@ -68,6 +68,19 @@ The run with the change was faster, which is drift between runs, not the change.
 
 PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084.
 
+## Answer models (2026-12-19, ADR-090)
+
+`eval --answer --llm <id>` with the default reranker over the en, ko, ja, and zh sets, on an M4 with 16 GB (the commands are in [evals/README.md](../evals/README.md)). Quality is one seed summed over the four sets. Speed is 10 English questions with the model alone on the Mac, two runs. [ADR-090](decisions.md) has three seeds for Phi-4-mini and Gemma 4 E4B.
+
+| Model | Key facts stated (of 293) | No-answer questions answered (of 351) | Whole answer, p50 | Peak resident memory |
+| --- | --- | --- | --- | --- |
+| Phi-4-mini-instruct (default) | 105 | 26 | 7.9–9.2 s | 4.9 GB |
+| Qwen3-4B-Instruct-2507 | 97 | 5 | 9.2–9.3 s | 4.9 GB |
+| gemma-4-E2B-it | 220 | 80 | 5.4 s | 5.5 GB |
+| gemma-4-E4B-it | 227 | 14 | 9.7–9.8 s | 7.5 GB |
+
+An 8 GB Mac was not measured.
+
 ## EmbeddingGemma 2 (2026-12-17, ADR-081)
 
 The ko set with EmbeddingGemma 2 at 768 and the default reranker, Apple M4 (16 GB). nDCG@10: VectorOnly 0.774, KeywordOnly 0.723, Hybrid 0.809, reranked 0.905, against 0.848, 0.693, 0.792, and 0.866 for Qwen3-Embedding-0.6B at 1024. Latency was not compared, because other benchmarks shared the machine. ADR-081 has the command and the reading.
