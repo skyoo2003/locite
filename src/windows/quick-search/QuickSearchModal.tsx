@@ -763,22 +763,19 @@ export function QuickSearchModal() {
 							{t("search.indexing", { count: pending })}
 						</Banner>
 					)}
-					{keywordOnly &&
-						(chat ? (
-							<ModelMissing airGap={airGap === true} onOpenModels={openModels} />
-						) : (
-							<Banner
-								tone="info"
-								className="quick-banner"
-								action={
-									<Button size="small" tabIndex={-1} onClick={openModels}>
-										{t("quick.openModels")}
-									</Button>
-								}
-							>
-								{t("search.keywordOnly")}
-							</Banner>
-						))}
+					{keywordOnly && !chat && (
+						<Banner
+							tone="info"
+							className="quick-banner"
+							action={
+								<Button size="small" tabIndex={-1} onClick={openModels}>
+									{t("quick.openModels")}
+								</Button>
+							}
+						>
+							{t("search.keywordOnly")}
+						</Banner>
+					)}
 					{chat && (
 						<QuickAnswer
 							ask={ask}
@@ -812,6 +809,9 @@ export function QuickSearchModal() {
 									: undefined
 							}
 						/>
+					)}
+					{keywordOnly && chat && (
+						<ModelMissing airGap={airGap === true} onOpenModels={openModels} />
 					)}
 					{!sheet && !palette && !(chat && body.kind === "tips") && (
 						<PanelBody
