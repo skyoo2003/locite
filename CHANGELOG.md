@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Search finds Korean files whose name or text is stored as separate letters (NFD), as macOS often does, and repairs the ones already indexed in the background.
+- Search finds Korean files whose name or text is stored as separate letters (NFD), as macOS often does, and repairs the ones already indexed in the background ([#273](https://github.com/skyoo2003/locite/pull/273)).
 
 ## [0.1.11] - 2026-12-18
 
