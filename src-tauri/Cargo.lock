@@ -3038,6 +3038,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+ "unicode-normalization",
  "unicode-segmentation",
  "zeroize",
  "zip",

@@ -10,6 +10,8 @@ use encoding_rs::{Encoding, EUC_KR, UTF_16BE, UTF_16LE, WINDOWS_1252};
 use pulldown_cmark::{Event as MdEvent, HeadingLevel, Options, Tag, TagEnd};
 use quick_xml::events::{BytesStart, Event as XmlEvent};
 use quick_xml::{Reader, XmlVersion};
+use unicode_normalization::{is_nfc, UnicodeNormalization};
+use unicode_segmentation::UnicodeSegmentation;
 use zip::result::ZipError;
 use zip::ZipArchive;
 
@@ -117,6 +119,40 @@ impl PageImage {
     }
 }
 
+/// The unit in NFC. macOS tools often write Hangul as separate jamo (NFD), which no dictionary,
+/// phrase filter, or typed query matches. A span that starts or ends inside a character that
+/// composes covers the whole composed one.
+fn composed(mut unit: TextUnit) -> TextUnit {
+    if let Locator::Section { heading_path } = &mut unit.locator {
+        for h in heading_path {
+            *h = h.nfc().collect();
+        }
+    }
+    if is_nfc(&unit.text) {
+        return unit;
+    }
+    let mut text = String::with_capacity(unit.text.len());
+    // For each old char index, where a span that starts there and one that ends there now point.
+    let mut at: Vec<(u32, u32)> = Vec::new();
+    let mut len = 0u32;
+    for cluster in unit.text.graphemes(true) {
+        let start = len;
+        for c in cluster.nfc() {
+            text.push(c);
+            len += 1;
+        }
+        at.push((start, start));
+        at.extend(cluster.chars().skip(1).map(|_| (start, len)));
+    }
+    at.push((len, len));
+    let get = |i: u32| at.get(i as usize).copied().unwrap_or((len, len));
+    for s in &mut unit.spans {
+        (s.char_start, s.char_end) = (get(s.char_start).0, get(s.char_end).1);
+    }
+    unit.text = text;
+    unit
+}
+
 pub(crate) fn non_ws(s: &str) -> usize {
     s.chars().filter(|c| !c.is_whitespace()).count()
 }
@@ -201,12 +237,17 @@ impl ParserRegistry {
         self.parsers.iter().any(|(_, p)| p.supports(ext))
     }
 
+    /// The text is in NFC, whatever form the file uses.
     pub fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
-        self.parser_for(path)?.parse(path)
+        let mut doc = self.parser_for(path)?.parse(path)?;
+        doc.units = doc.units.into_iter().map(composed).collect();
+        Ok(doc)
     }
 
     pub fn ocr_page(&self, path: &ScopedPath, page: u32) -> Result<PageOcr, ParseError> {
-        self.parser_for(path)?.ocr_page(path, page)
+        let mut ocr = self.parser_for(path)?.ocr_page(path, page)?;
+        ocr.unit = ocr.unit.map(composed);
+        Ok(ocr)
     }
 
     /// The parser for the path's extension, once the file starts with its magic.
@@ -703,6 +744,36 @@ pub(crate) mod tests {
         std::fs::write(dir.path().join(name), bytes).unwrap();
         let p = ScopedPath::new(dir.path(), Path::new(name)).unwrap();
         (dir, p)
+    }
+
+    #[test]
+    fn text_is_composed_and_spans_follow_it() {
+        let span = |char_start, char_end| Span {
+            char_start,
+            char_end,
+            bbox: [0.0; 4],
+        };
+        // "계약 é" as jamo and a combining accent: 2 + 3 + 1 + 2 chars, 4 once composed.
+        let text: String = "계약 é".nfd().collect();
+        assert_eq!(text.chars().count(), 8);
+        let unit = composed(TextUnit {
+            locator: Locator::Section {
+                heading_path: vec!["제1장".nfd().collect()],
+            },
+            text,
+            // Both words, the first syllable, a lone jamo in the second, and the end.
+            spans: vec![span(0, 5), span(6, 8), span(0, 2), span(3, 4), span(8, 8)],
+        });
+        assert_eq!(unit.text, "계약 é");
+        let spans: Vec<_> = unit
+            .spans
+            .iter()
+            .map(|s| (s.char_start, s.char_end))
+            .collect();
+        assert_eq!(spans, [(0, 2), (3, 4), (0, 1), (1, 2), (4, 4)]);
+        assert!(
+            matches!(unit.locator, Locator::Section { heading_path } if heading_path == ["제1장"])
+        );
     }
 
     #[test]

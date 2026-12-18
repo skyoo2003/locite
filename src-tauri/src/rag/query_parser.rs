@@ -6,6 +6,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::{Serialize, Serializer};
+use unicode_normalization::UnicodeNormalization;
 
 use super::vector_store::{KindFilter, SearchFilter};
 use crate::storage::documents::FolderInfo;
@@ -86,7 +87,9 @@ pub struct ParsedQuery {
     pub filters: Vec<QueryFilter>,
 }
 
+/// The result is in NFC, as indexed text is.
 pub fn parse(input: &str) -> ParsedQuery {
+    let input: String = input.nfc().collect();
     let mut q = ParsedQuery::default();
     let mut text: Vec<&str> = Vec::new();
     let mut rest = input.trim_start();
@@ -332,7 +335,7 @@ impl ParsedQuery {
                 QueryFilter::Changed(ChangedSince::Snapshot(name)) => Some(
                     snapshots
                         .iter()
-                        .find(|s| s.name.to_lowercase() == name.to_lowercase())
+                        .find(|s| folded(&s.name) == folded(name))
                         .map_or(i64::MAX, |s| s.created_at),
                 ),
                 _ => None,
@@ -341,12 +344,17 @@ impl ParsedQuery {
     }
 }
 
+/// Lowercase NFC, so a name from the file system matches one from a query.
+fn folded(s: &str) -> String {
+    s.nfc().collect::<String>().to_lowercase()
+}
+
 fn folder_matches(info: &FolderInfo, term: &str) -> bool {
     let name = Path::new(&info.path)
         .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
+        .map(|n| folded(&n.to_string_lossy()))
         .unwrap_or_default();
-    info.label.to_lowercase() == term || name.contains(term)
+    folded(&info.label) == term || name.contains(term)
 }
 
 impl DatePrefix {
@@ -800,5 +808,19 @@ mod tests {
         assert_eq!(ids("folder:Users"), None);
         assert_eq!(ids("folder:Tax folder:old"), Some(vec![2, 3]));
         assert_eq!(ids("fee").map(|f| f.is_empty()), Some(true));
+    }
+
+    #[test]
+    fn decomposed_hangul_matches_in_queries_and_names() {
+        let nfd = |s: &str| s.nfd().collect::<String>();
+        let q = parse(&nfd("보증금 \"계약 해지\""));
+        assert_eq!(
+            (q.text.as_str(), &q.phrases[..]),
+            ("보증금 계약 해지", &["계약 해지".to_string()][..])
+        );
+        let path = nfd("/Users/u/계약서");
+        let folders = [folder(1, &path, &path)];
+        let f = parse("folder:계약").filter(&folders, 0).map(|f| f.folders);
+        assert_eq!(f, Some(vec![1]));
     }
 }

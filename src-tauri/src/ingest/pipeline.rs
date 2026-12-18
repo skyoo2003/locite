@@ -1194,4 +1194,66 @@ mod tests {
         assert!(matches!(commit, Commit::Gone(d) if d == doc));
         assert!(db.document_file(doc).unwrap().is_some());
     }
+
+    #[test]
+    fn decomposed_hangul_in_a_file_and_its_name_is_found_as_typed() {
+        use unicode_normalization::UnicodeNormalization;
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let name: String = "계약서.txt".nfd().collect();
+        let body: String = "임대인은 보증금을 반환한다.".nfd().collect();
+        std::fs::write(dir.path().join(&name), body).unwrap();
+        let (folder, root) = register_folder(&db, dir.path()).unwrap();
+        let doc = index(&db, folder, &root, &name, &FakeEmbedder).doc_id;
+        let found = |q: &str| {
+            let hits = db.keyword(q, 5, &Default::default()).unwrap();
+            hits.len()
+        };
+        assert_eq!((found("보증금"), found("계약서")), (1, 1));
+        // The path keeps the file system's spelling, so the file still opens.
+        assert_eq!(db.document_file(doc).unwrap().unwrap().rel_path, name);
+    }
+
+    #[test]
+    fn v17_repairs_names_in_the_queue_and_rereads_only_decomposed_text() {
+        use unicode_normalization::UnicodeNormalization;
+        let nfd = |s: &str| s.nfd().collect::<String>();
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let (named, inside) = (nfd("계약서.txt"), format!("{}/plain.txt", nfd("폴더")));
+        std::fs::create_dir(dir.path().join(nfd("폴더"))).unwrap();
+        for rel in [named.as_str(), inside.as_str(), "body.txt"] {
+            std::fs::write(dir.path().join(rel), format!("{BODY}{rel}")).unwrap();
+        }
+        let (folder, root) = register_folder(&db, dir.path()).unwrap();
+        let [by_name, _, by_text] = [named.as_str(), inside.as_str(), "body.txt"]
+            .map(|rel| index(&db, folder, &root, rel, &FakeEmbedder).doc_id);
+        // What v16 held: jamo in one document's text, and no title terms for an NFD name.
+        db.write(|c| {
+            c.execute(
+                "UPDATE chunks SET text = ?2 WHERE doc_id = ?1",
+                rusqlite::params![by_text.0, nfd("보증금")],
+            )?;
+            c.execute("DELETE FROM chunks_terms", [])?;
+            c.execute_batch(include_str!("../storage/migrations/0017_nfc_text.sql"))
+        })
+        .unwrap();
+
+        let reread: Vec<i64> = db
+            .read(|c| {
+                c.prepare("SELECT id FROM documents WHERE sha256 IS NULL")?
+                    .query_map([], |r| r.get(0))?
+                    .collect()
+            })
+            .unwrap();
+        assert_eq!(reread, [by_text.0]);
+
+        let batch = db.stale_vectors(usize::MAX).unwrap().unwrap();
+        assert_eq!(batch.doc_id, by_name);
+        let vectors = embed_stale(&batch, &FakeEmbedder).unwrap();
+        assert!(db.refresh_vectors(&batch, &vectors).unwrap());
+        assert_eq!(title_hits(&db, "계약서"), batch.chunks.len() as i64);
+        // A folder's name is not in the title, so its document was left alone.
+        assert!(db.stale_vectors(usize::MAX).unwrap().is_none());
+    }
 }

@@ -448,6 +448,7 @@ Used by:
   qrcode 0.15.0
   siphasher 1.0.4
   static_assertions 1.1.0
+  tinyvec 1.13.3
   utf8_iter 1.1.0
   utf_types 1.0.0
   zeroize 1.9.2
@@ -5786,6 +5787,7 @@ Used by:
   tray-icon 0.27.0
   unicase 2.10.0
   unicode-normalization-alignments 0.1.12
+  unicode-normalization 0.1.26
   unicode-segmentation 1.14.0
   url 2.5.9
   utf16string 0.2.0
@@ -11617,6 +11619,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 Unicode License v3 (Unicode-3.0)
 Used by:
   unicode-ident 1.0.27
+  unicode-normalization 0.1.26
 
 UNICODE LICENSE V3
 
