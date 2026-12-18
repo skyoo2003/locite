@@ -179,29 +179,35 @@ pub fn hangul_stems(query: &str) -> Vec<String> {
         .segmenter()
         .and_then(|s| s.segment(Cow::Borrowed(query)).ok())
         .unwrap_or_default();
-    // Byte range, whether it ends a word (particle, ending, 이다, 하다), whether it can be a noun.
-    let tokens: Vec<(usize, usize, bool, bool)> = tokens
+    let tokens: Vec<(usize, usize, String)> = tokens
         .iter_mut()
         .map(|t| {
-            let details = t.details();
-            let tags = details.first().copied().unwrap_or_default();
-            let suffix = tags
-                .split('+')
-                .all(|t| t.starts_with(['J', 'E']) || matches!(t, "VCP" | "XSV" | "XSA"));
-            let noun = !suffix && !tags.starts_with(['V', 'M', 'I']) && !tags.starts_with("NP");
-            (t.byte_start, t.byte_end, suffix, noun)
+            let tags = t.details().first().copied().unwrap_or_default().to_string();
+            (t.byte_start, t.byte_end, tags)
         })
         .collect();
+    let particle = |tag: &str| tag.starts_with('J') || matches!(tag, "VCP" | "XSV" | "XSA");
+    let ending = |tag: &str| tag.starts_with('E');
     let mut out: Vec<String> = Vec::new();
     for (start, end) in hangul_runs(query) {
-        let mut inside = tokens.iter().filter(|t| t.0 < end && t.1 > start);
-        if !inside.any(|t| t.3) {
+        let inside = || tokens.iter().filter(|t| t.0 >= start && t.1 <= end);
+        let noun = |tags: &str| {
+            !tags.starts_with(['J', 'E', 'V', 'M', 'I', 'X']) && !tags.starts_with("NP")
+        };
+        if !inside().any(|t| noun(&t.2)) {
             continue;
         }
-        let stem_end = tokens
-            .iter()
-            .rev()
-            .fold(end, |at, t| if t.2 && t.1 == at { t.0 } else { at });
+        // Endings go only with the 하다 or 이다 before them: "장애보고서" reads as 장애 + 보 + 고서,
+        // and cutting the ending 고서 would leave "장애보".
+        let mut stem_end = end;
+        for t in inside().collect::<Vec<_>>().into_iter().rev() {
+            if !t.2.split('+').all(|tag| particle(tag) || ending(tag)) {
+                break;
+            }
+            if !ending(&t.2) {
+                stem_end = t.0;
+            }
+        }
         let stem = query
             .get(start..stem_end)
             .filter(|s| s.chars().nth(1).is_some());
@@ -433,6 +439,10 @@ mod tests {
         assert_eq!(
             hangul_stems("쿠버네티스를 저장소에서 재계약은"),
             ["쿠버네티스", "저장소", "재계약"]
+        );
+        assert_eq!(
+            hangul_stems("장애보고서는 해지하고는 회의실이다"),
+            ["장애보고서", "해지", "회의실"]
         );
         // One syllable has no bigram.
         assert_eq!(hangul_stems("집을 GPL 계약, 계약"), ["계약"]);

@@ -22,7 +22,7 @@ use super::synthesizer::{AnswerSentence, Gate};
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
-use crate::storage::analyzer::{analyze, hangul_stems, query_terms};
+use crate::storage::analyzer::{analyze, hangul_stems, query_terms, words};
 use crate::storage::db::{ChunkId, Db};
 use crate::storage::references::RefKind;
 
@@ -765,9 +765,18 @@ struct Needles {
 
 impl Needles {
     fn of(query: &str) -> Self {
+        let mut stems = hangul_stems(query);
+        // As written too: the dictionary takes the end of some nouns for a particle, and the mark
+        // would stop short of it ("경력기술" in "경력기술서").
+        let written = words(query).into_iter().map(|(a, b)| &query[a..b]);
+        let written: Vec<String> = written
+            .filter(|w| stems.iter().any(|s| w.starts_with(s)))
+            .map(str::to_string)
+            .collect();
+        stems.extend(written);
         Self {
             terms: query_terms(query),
-            stems: hangul_stems(query),
+            stems,
         }
     }
 }
@@ -1663,15 +1672,15 @@ pub(crate) mod tests {
     #[test]
     fn a_hangul_word_is_marked_whole_inside_a_longer_one() {
         let (s, h) = snippet(
-            "새 저장소와 쿠버네티스는 다르다",
-            &Needles::of("저장소 버네티스"),
+            "새 저장소와 쿠버네티스는 경력기술서와 다르다",
+            &Needles::of("저장소 버네티스 경력기술서"),
         );
         let units: Vec<u16> = s.encode_utf16().collect();
         let marked: Vec<String> = h
             .iter()
             .map(|&(a, b)| String::from_utf16(&units[a..b]).unwrap())
             .collect();
-        assert_eq!(marked, ["저장소", "버네티스"]);
+        assert_eq!(marked, ["저장소", "버네티스", "경력기술서"]);
     }
 
     #[test]

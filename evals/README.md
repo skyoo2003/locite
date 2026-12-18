@@ -157,7 +157,7 @@ during the timed searches. No generated text is printed.
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 | Set | Model | Mode | nDCG@10 | Recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- | --- |
@@ -167,10 +167,15 @@ during the timed searches. No generated text is printed.
 | | | Hybrid + mMiniLM reranker, top 5 | 0.928 | 1.000 | 0.902 |
 | | | + refine to top 30 (final order in the app) | 0.928 | 1.000 | 0.902 |
 | ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
-| | | KeywordOnly | 0.728 | 0.794 | 0.708 |
-| | | Hybrid | 0.756 | 0.833 | 0.720 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.852 | 0.863 | 0.836 |
+| | | KeywordOnly | 0.752 | 0.814 | 0.732 |
+| | | Hybrid | 0.686 | 0.716 | 0.667 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.843 | 0.863 | 0.830 |
 | | | + refine to top 30 (final order in the app) | 0.915 | 0.961 | 0.893 |
+| ko-office (60 answerable) | multilingual-e5-small | VectorOnly | 0.885 | 0.900 | 0.865 |
+| | | KeywordOnly | 0.994 | 1.000 | 0.992 |
+| | | Hybrid | 0.941 | 0.983 | 0.923 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.935 | 0.967 | 0.915 |
+| | | + refine to top 30 (final order in the app) | 0.926 | 0.983 | 0.908 |
 | ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
 | | | KeywordOnly | 0.713 | 0.800 | 0.683 |
 | | | Hybrid | 0.782 | 0.850 | 0.758 |

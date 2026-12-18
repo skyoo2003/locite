@@ -3728,7 +3728,7 @@ The Korean analyzer (ADR-036) cuts words with ko-dic, and a word the dictionary 
 ### Decisions
 
 1. **A second keyword table, `chunks_grams`, holds the overlapping character pairs of every run of Hangul**, for the title and the text. A query word becomes the phrase of its pairs, which matches that word anywhere inside a longer one. `chunks_terms` does not change, and neither do the document profiles read from it.
-2. **Only words that the dictionary splits are searched this way** (`hangul_stems` in `storage/analyzer.rs`). Trailing particles and endings are cut off. Words of only verbs, adverbs, or pronouns ("어떻게") are left out. So is a word that is already a term as it stands: counted twice, it pushed down the other words of the query, and nDCG@10 on the Korean statutes with the reranker fell from 0.843 to 0.823.
+2. **Only words that the dictionary splits are searched this way** (`hangul_stems` in `storage/analyzer.rs`). Trailing particles are cut off, and endings only with the 하다 or 이다 before them: "보고서" also reads as a verb and an ending. Words of only verbs, adverbs, or pronouns ("어떻게") are left out. So is a word that is already a term as it stands: counted twice, it pushed down the other words of the query, and nDCG@10 on the Korean statutes with the reranker fell from 0.843 to 0.823.
 3. **The bm25 of the phrase is added to that of the terms with weight 1**, as if it were one more term. Weights of 0.25, 0.5, 1, and 2 were tried: 0.25 gained less, and 2 lowered the keyword-only score on the statutes below the old one.
 4. **Snippets mark the whole word**, also where it stands inside a longer one.
 5. **The evidence gate, the citation guard, and the support check keep reading the morphemes alone.** Ask can retrieve a passage through a bigram match, but what counts as evidence is unchanged.
@@ -3760,4 +3760,5 @@ The gain is small because the old index already found most of these words. In `k
 - A library of mostly Korean text grows by about a quarter. Text without Hangul adds nothing.
 - A query without Hangul runs the same SQL as before and does not load the Korean dictionary.
 - A compound typed as one word does not match the same words spaced apart through bigrams; only its morphemes can.
+- The dictionary takes the end of a few nouns for a particle ("경력기술서" as 경력기술 + 서). Search then matches the shorter start of the word, which still finds it, and snippets also mark the word as typed.
 - Inflected verbs the analyzer drops, such as "들은", are still not found by keyword.
