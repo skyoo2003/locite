@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- Without a search model, Locite now indexes your folders and finds keywords, and once you install one it adds search by meaning in the background without reading your files again ([#PR](https://github.com/skyoo2003/locite/pull/PR)).
+- Without a search model, Locite now indexes your folders and finds keywords, and once you install one it adds search by meaning in the background without reading your files again ([#276](https://github.com/skyoo2003/locite/pull/276)).
 
 ### Fixed
 
