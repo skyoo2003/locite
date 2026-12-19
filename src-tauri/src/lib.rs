@@ -381,7 +381,7 @@ fn start_indexing<R: Runtime>(
                 tracing::warn!(error = %e, "reference backfill failed");
                 0
             });
-            // Bigrams for a library indexed before ADR-090. Small batches keep the writer lock short.
+            // Bigrams for a library indexed before ADR-091. Small batches keep the writer lock short.
             let grams = bg_db.backfill_grams(64).unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "bigram backfill failed");
                 0

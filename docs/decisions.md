@@ -3289,7 +3289,7 @@ Qwen3-4B-Instruct-2507 is the non-thinking release, so it never writes a `<think
 
 Each new model answered 3 English eval queries through the app's search, gate, guard, and support check (`examples/eval.rs --answer --llm <id>`). Every model loaded, and the Gemma replies held no template tokens. Qwen3 answered 2 of 3, and both Gemma models answered 3 of 3, each citing a relevant file.
 
-The full answer eval was not run, at the lead maintainer's call. These models' answer rate, key facts, and refusals are not measured, and the prompts were tuned on Phi-4-mini (ADR-061, ADR-067). Absolute rule 7 does not depend on the model. The citation guard and the support check (ADR-074) still drop every sentence without a supporting citation, so a weaker model answers less, and shows no uncited sentence. The default stays Phi-4-mini-instruct.
+The full answer eval was not run, at the lead maintainer's call. These models' answer rate, key facts, and refusals are not measured (ADR-090 measures them), and the prompts were tuned on Phi-4-mini (ADR-061, ADR-067). Absolute rule 7 does not depend on the model. The citation guard and the support check (ADR-074) still drop every sentence without a supporting citation, so a weaker model answers less, and shows no uncited sentence. The default stays Phi-4-mini-instruct.
 
 ### Model files
 
@@ -3716,7 +3716,90 @@ Normalizing inside the analyzer alone was rejected: phrase filters, embeddings, 
 - A citation shows the composed form of the source's text. The two are canonically equivalent and look the same.
 - Only Hangul is looked for in the existing library. Other decomposed text, such as "é" as two characters, is composed when its file is next indexed.
 
-## ADR-090. Find a Korean word inside a longer one by character bigrams
+## ADR-090. The answer eval of Qwen3-4B, Gemma 4 E2B, and Gemma 4 E4B
+
+- Date: 2026-12-19
+- Status: Accepted
+- Concerns: ADR-079 (the three models shipped unmeasured), ADR-071 (the eval)
+
+### Context
+
+ADR-079 added three answer models without the full answer eval. Nobody could say which one to recommend, or whether one should replace Phi-4-mini-instruct as the default.
+
+### The rule, fixed before any run
+
+Each model runs once over the en, ko, ja, and zh sets with the default seed. A candidate stops there if it answers more than 10 more of the 351 no-answer questions than Phi-4-mini, or states fewer key facts. The rest run again with `--seed 1` and `--seed 2`, and so does Phi-4-mini. A candidate is recommended over Phi-4-mini only if all three hold:
+
+1. In no set is its mean count of answered no-answer questions above Phi-4-mini's highest seed.
+2. Over all sets, the share of fact-stating sentences whose cited passage holds the fact is not below Phi-4-mini's lowest seed.
+3. Its mean count of key facts stated is above Phi-4-mini's highest seed in at least two sets, and below its lowest seed in none.
+
+### Measurements
+
+M4 with 16 GB, reranker `mmarco-mMiniLMv2-L12-H384-v1:5:512`, app code of `main` at a310fa7, 2026-12-18 and 2026-12-19. The commands are in `evals/README.md`, with `--llm <id>`. No-answer questions are asked even when the evidence is Weak, as if the user pressed "Summarize Anyway".
+
+The first round, one seed, summed over the four sets:
+
+| Model | Answered (of 156) | Key facts stated (of 293) | Fact-stating sentences whose citation holds the fact | No-answer answered (of 351) | Screen |
+| --- | --- | --- | --- | --- | --- |
+| Phi-4-mini-instruct | 91 | 105 | 63 of 79 (80%) | 26 | control |
+| Qwen3-4B-Instruct-2507 | 81 | 97 | 60 of 63 (95%) | 5 | stopped, fewer facts |
+| gemma-4-E2B-it | 142 | 220 | 161 of 181 (89%) | 80 | stopped, no-answer |
+| gemma-4-E4B-it | 137 | 227 | 170 of 188 (90%) | 14 | passed |
+
+Three seeds, mean and range:
+
+| Set | Model | Answered | Key facts stated | No-answer answered |
+| --- | --- | --- | --- | --- |
+| en | Phi-4-mini | 24.7 [23–26] of 47 | 35.0 [31–38] of 87 | 1.0 [1–1] of 87 |
+| en | Gemma 4 E4B | 43.7 [43–44] | 72.7 [72–73] | 2.7 [2–3] |
+| ko | Phi-4-mini | 37.0 [36–38] of 57 | 39.0 [36–42] of 110 | 10.0 [9–11] of 84 |
+| ko | Gemma 4 E4B | 47.3 [47–48] | 82.0 [81–84] | 4.0 [4–4] |
+| ja | Phi-4-mini | 17.0 [17–17] of 26 | 13.0 [12–14] of 44 | 10.0 [9–11] of 90 |
+| ja | Gemma 4 E4B | 26.0 [26–26] | 36.7 [36–37] | 4.3 [4–5] |
+| zh | Phi-4-mini | 9.7 [7–11] of 26 | 14.3 [10–17] of 52 | 6.7 [5–10] of 90 |
+| zh | Gemma 4 E4B | 21.0 [21–21] | 37.3 [37–38] | 3.0 [3–3] |
+
+Summed over the sets, Phi-4-mini states 105, 97, and 102 key facts and answers 26, 25, and 32 no-answer questions. E4B states 227, 229, and 230, and answers 14 each time. On the questions that need several documents, Phi-4-mini states 8, 8, and 9 of 50 facts, and E4B 31, 33, and 32.
+
+### What the numbers say
+
+- **E4B fails condition 1, in English only.** It answers 2 or 3 of the 87 no-answer questions (q127, q64, and q129) where Phi-4-mini answers 1 (q127). It passes conditions 2 and 3, the third in all four sets. In the other three sets it answers fewer than half as many no-answer questions as Phi-4-mini. The rule was not changed after the fact, so E4B is not recommended by it.
+- **The gain is real answers.** 28 of the 51 answers that only E4B gave in the first round were read, and most answer the question. In English, 16 of its 43 answers are copied from a source, against 7 of 25 for Phi-4-mini.
+- **E4B's wrong answers come from a neighboring rule.** Asked about trade secrets, it answers with the copyright clause. One Chinese question got an answer in Japanese.
+- **E2B answers too much.** It states almost as many facts as E4B, and answers 80 no-answer questions, three times as many as Phi-4-mini.
+- **Qwen3-4B is the most careful.** It answers 5 no-answer questions and has the highest citation share. It stated 8 fewer facts than Phi-4-mini on one seed, which is also the spread between Phi-4-mini's own seeds, so the screen does not show that it is worse.
+
+### Speed and memory
+
+Each model ran alone on AC power over 10 English questions, twice, in the order Phi, E4B, Qwen3, E2B, E2B, Qwen3, E4B, Phi. Ranges are the two runs.
+
+| Model | First token, p50 | Whole answer, p50 | Whole answer, p95 | Decode, p50 | Peak resident memory |
+| --- | --- | --- | --- | --- | --- |
+| Phi-4-mini-instruct | 6.1–7.4 s | 7.9–9.2 s | 16.7–20.4 s | 29–31 tokens/s | 4.9 GB |
+| Qwen3-4B-Instruct-2507 | 8.6–8.7 s | 9.2–9.3 s | 17.2–17.5 s | 27 tokens/s | 4.9 GB |
+| gemma-4-E2B-it | 4.5 s | 5.4 s | 10.6–10.7 s | 48–49 tokens/s | 5.5 GB |
+| gemma-4-E4B-it | 8.9–9.1 s | 9.7–9.8 s | 22.7–23.9 s | 27–28 tokens/s | 7.5 GB |
+
+- The first token includes search and the prompt, and is most of the wait at the median.
+- Resident memory is that of the eval process, with the embedding model, the reranker, and the mapped model file. The app's own windows are not in it.
+- Two runs are a rough measure. Phi-4-mini alone moved by 1.3 s between its two.
+- No 8 GB Mac was measured. E4B's 7.5 GB leaves almost nothing there for macOS and other apps, so expect swapping (inferred).
+
+### Decision
+
+- **Phi-4-mini-instruct stays the default.** E4B misses condition 1, and ADR-018 sizes the default for an 8 GB Mac, where E4B probably does not fit.
+- **All three models stay in the catalog.** On a Mac with 16 GB, E4B is the one to try for answer quality. That is a reading of the numbers above, not a result of the rule.
+- **`scripts/fetch-models.sh <id>...`** fetches only the named catalog models, so anyone can repeat this. A download that stalls for 60 seconds is tried again.
+
+### Not checked
+
+- Seeds 1 and 2 for Qwen3-4B and E2B.
+- Any reranker but mmarco, and any Mac but an M4 with 16 GB.
+- Follow-up questions and Compare, which also use the answer model.
+- A prompt tuned for Gemma or Qwen. The prompt was tuned on Phi-4-mini (ADR-061, ADR-067).
+
+## ADR-091. Find a Korean word inside a longer one by character bigrams
 
 - Date: 2026-12-19
 - Status: Accepted

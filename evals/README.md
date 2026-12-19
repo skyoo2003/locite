@@ -9,7 +9,7 @@ cargo run --release --example eval -- --model multilingual-e5-small \
   ../evals/ko/queries.jsonl ../evals/ko/corpus ../evals/corpus
 ```
 
-The Korean office set holds what statutes do not: compounds typed as one word, words newer than the dictionary, and prefixes that change a word (ADR-090). It indexes its own documents with the corpora above, so they compete:
+The Korean office set holds what statutes do not: compounds typed as one word, words newer than the dictionary, and prefixes that change a word (ADR-091). It indexes its own documents with the corpora above, so they compete:
 
 ```sh
 cargo run --release --example eval -- --model multilingual-e5-small \
@@ -54,7 +54,7 @@ caffeinate -i cargo run --release --example eval -- --model bge-small-en-v1.5 \
   --save-answers ../evals/baselines/en-answers.jsonl ../evals/queries.jsonl ../evals/corpus
 ```
 
-For the other languages, use the model, queries, and corpora of their commands above. Run at most two answer evals at once on a 16 GB Mac.
+To measure another answer model, fetch it with `bash scripts/fetch-models.sh <id>` and add `--llm <id>` (ADR-090). For the other languages, use the model, queries, and corpora of their commands above. Run at most two answer evals at once on a 16 GB Mac.
 
 The `-- key facts --` block reports, for one language:
 
@@ -77,23 +77,23 @@ Know these limits before you act on a number:
 
 The block and `--save-answers` hold IDs and counts, with no query, reply, or file name, so you can paste them into an issue. `EVAL_ANSWERS=1`, `EVAL_REPLIES`, and `EVAL_CLAIMS` do print or save replies, and `EVAL_CLAIMS` saves source text too.
 
-Baseline on `main` at 5f9af7f, measured on 2026-12-15 (M4, default seed, the commands above). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
+Baseline on `main` at a310fa7, measured on 2026-12-18 (M4, default seed, the commands above). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
 
 | Set | Answered | Key facts stated | of answered questions | Sentences whose citation holds the stated fact | Refusal precision | Refusal recall |
 | --- | --- | --- | --- | --- | --- | --- |
-| en | 20 of 47 | 28 of 87 (32%) | 28 of 36 (78%) | 15 of 27 (56%) | 86 of 113 (76%) | 86 of 87 (99%) |
-| ko | 35 of 57 | 37 of 110 (34%) | 37 of 70 (53%) | 23 of 81 (28%) | 70 of 92 (76%) | 70 of 84 (83%) |
-| ja | 21 of 26 | 15 of 44 (34%) | 15 of 37 (41%) | 11 of 26 (42%) | 77 of 82 (94%) | 77 of 90 (86%) |
-| zh | 10 of 26 | 11 of 52 (21%) | 11 of 17 (65%) | 6 of 10 (60%) | 79 of 95 (83%) | 79 of 90 (88%) |
+| en | 25 of 47 | 36 of 87 (41%) | 36 of 48 (75%) | 20 of 30 (67%) | 86 of 108 (80%) | 86 of 87 (99%) |
+| ko | 38 of 57 | 39 of 110 (35%) | 39 of 77 (51%) | 22 of 71 (31%) | 75 of 94 (80%) | 75 of 84 (89%) |
+| ja | 17 of 26 | 13 of 44 (30%) | 13 of 29 (45%) | 11 of 19 (58%) | 79 of 88 (90%) | 79 of 90 (88%) |
+| zh | 11 of 26 | 17 of 52 (33%) | 17 of 19 (89%) | 10 of 11 (91%) | 85 of 100 (85%) | 85 of 90 (94%) |
 
 Questions that need several documents, also counted above:
 
 | Set | Answered | Key facts stated | Sentences whose citation holds the stated fact |
 | --- | --- | --- | --- |
-| en | 2 of 6 | 3 of 12 | 4 of 4 |
-| ko | 5 of 7 | 3 of 14 | 2 of 12 |
-| ja | 4 of 6 | 1 of 12 | 1 of 6 |
-| zh | 1 of 6 | 0 of 12 | 0 of 1 |
+| en | 3 of 6 | 4 of 12 | 5 of 6 |
+| ko | 5 of 7 | 2 of 14 | 1 of 8 |
+| ja | 3 of 6 | 2 of 12 | 2 of 4 |
+| zh | 0 of 6 | 0 of 12 | none |
 
 This is one seed. Compare a change over several.
 

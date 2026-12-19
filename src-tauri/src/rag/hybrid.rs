@@ -759,7 +759,7 @@ fn collapse(text: &str) -> String {
 /// What a snippet looks for.
 struct Needles {
     terms: Vec<String>,
-    /// Hangul words, found anywhere in a word, as keyword search finds them (ADR-090).
+    /// Hangul words, found anywhere in a word, as keyword search finds them (ADR-091).
     stems: Vec<String>,
 }
 

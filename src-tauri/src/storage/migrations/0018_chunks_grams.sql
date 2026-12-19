@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- v18. Character bigrams of the Hangul words, beside the morphemes of chunks_terms (ADR-090): a
+-- v18. Character bigrams of the Hangul words, beside the morphemes of chunks_terms (ADR-091): a
 -- phrase of a word's bigrams finds that word inside a longer one, however the dictionary split it.
 -- Contentless like chunks_terms; insert_chunks writes the rows and chunks_ad removes them.
 CREATE VIRTUAL TABLE chunks_grams USING fts5(
