@@ -1,0 +1,60 @@
+{"id": "o01", "query": "계약해지통보서", "kind": "compound", "relevant": [{"file": "임대차계약_관리지침.md", "anchor": "계약해지통보서를 내용증명으로"}]}
+{"id": "o02", "query": "원상복구비용 누가 내나", "kind": "compound", "relevant": [{"file": "임대차계약_관리지침.md", "anchor": "원상복구비용은 보증금에서"}]}
+{"id": "o03", "query": "해지통보서에 적을 내용", "kind": "compound", "relevant": [{"file": "임대차계약_관리지침.md", "anchor": "통보서에는 해지 사유와"}]}
+{"id": "o04", "query": "저장소 공개 전환", "kind": "compound", "relevant": [{"file": "소스코드_저장소_규칙.md", "anchor": "공개로 바꾸려면 보안팀의"}]}
+{"id": "o05", "query": "저장소", "kind": "compound", "relevant": [{"file": "소스코드_저장소_규칙.md", "anchor": "새 저장소는 플랫폼팀에"}]}
+{"id": "o06", "query": "장애보고서 언제까지", "kind": "compound", "relevant": [{"file": "소스코드_저장소_규칙.md", "anchor": "이튿날까지 장애보고서로"}]}
+{"id": "o07", "query": "화상회의장비 고장", "kind": "compound", "relevant": [{"file": "회의실_이용안내.md", "anchor": "화상회의장비가 있다"}]}
+{"id": "o08", "query": "국내출장여비", "kind": "compound", "relevant": [{"file": "출장비_정산기준.md", "anchor": "국내출장여비는 하루"}]}
+{"id": "o09", "query": "법인카드사용내역서 제출일", "kind": "compound", "relevant": [{"file": "출장비_정산기준.md", "anchor": "법인카드사용내역서는 매월"}]}
+{"id": "o10", "query": "사용내역서", "kind": "compound", "relevant": [{"file": "출장비_정산기준.md", "anchor": "법인카드사용내역서는 매월"}]}
+{"id": "o11", "query": "수습평가결과서", "kind": "compound", "relevant": [{"file": "채용절차.md", "anchor": "수습평가결과서는 팀장이"}]}
+{"id": "o12", "query": "경력기술서", "kind": "compound", "relevant": [{"file": "채용절차.md", "anchor": "경력직은 경력기술서를"}]}
+{"id": "o13", "query": "개인정보처리위탁계약서", "kind": "compound", "relevant": [{"file": "정보보안_수칙.md", "anchor": "개인정보처리위탁계약서가"}]}
+{"id": "o14", "query": "위탁계약서 없는 업체", "kind": "compound", "relevant": [{"file": "정보보안_수칙.md", "anchor": "개인정보처리위탁계약서가"}]}
+{"id": "o15", "query": "구매품의서 기준 금액", "kind": "compound", "relevant": [{"file": "구매_품의_안내.md", "anchor": "구매품의서를 올린다"}]}
+{"id": "o16", "query": "납품확인서", "kind": "compound", "relevant": [{"file": "구매_품의_안내.md", "anchor": "납품확인서에 서명하지"}]}
+{"id": "o17", "query": "하자보수보증금", "kind": "compound", "relevant": [{"file": "구매_품의_안내.md", "anchor": "하자보수보증금은 3%"}]}
+{"id": "o18", "query": "유연근무신청서", "kind": "compound", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "유연근무신청서는 전달"}]}
+{"id": "o19", "query": "미사용연차수당 지급", "kind": "compound", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "미사용연차수당은 4월"}]}
+{"id": "o20", "query": "복직신청서", "kind": "compound", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "복직신청서를 낸다"}]}
+{"id": "o21", "query": "재발방지대책", "kind": "compound", "relevant": [{"file": "장애대응_회고.md", "anchor": "재발방지대책으로 큰 표의"}]}
+{"id": "o22", "query": "고객만족도조사결과", "kind": "compound", "relevant": [{"file": "마케팅_캠페인_보고.md", "anchor": "고객만족도조사결과 배송"}]}
+{"id": "o23", "query": "만족도조사", "kind": "compound", "relevant": [{"file": "마케팅_캠페인_보고.md", "anchor": "고객만족도조사결과 배송"}]}
+{"id": "o24", "query": "연차 수당", "kind": "compound", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "미사용연차수당은 4월"}]}
+{"id": "o25", "query": "소스코드저장소 이름 규칙", "kind": "compound", "relevant": [{"file": "소스코드_저장소_규칙.md", "anchor": "이름은 소문자와 붙임표로"}]}
+{"id": "o26", "query": "쿠버네티스 업그레이드", "kind": "new_word", "relevant": [{"file": "쿠버네티스_운영안내.md", "anchor": "쿠버네티스를 업그레이드할 때에는"}]}
+{"id": "o27", "query": "쿠버네티스는 노드가 몇 대인가", "kind": "new_word", "relevant": [{"file": "쿠버네티스_운영안내.md", "anchor": "쿠버네티스는 노드 여섯"}]}
+{"id": "o28", "query": "컨테이너 이미지 삭제", "kind": "new_word", "relevant": [{"file": "쿠버네티스_운영안내.md", "anchor": "석 달 동안 쓰지 않은 이미지는"}]}
+{"id": "o29", "query": "오토스케일링", "kind": "new_word", "relevant": [{"file": "쿠버네티스_운영안내.md", "anchor": "오토스케일링이 파드를"}]}
+{"id": "o30", "query": "임베딩", "kind": "new_word", "relevant": [{"file": "검색모델_실험기록.md", "anchor": "임베딩은 384차원과"}]}
+{"id": "o31", "query": "임베딩을 몇 차원으로 쓰나", "kind": "new_word", "relevant": [{"file": "검색모델_실험기록.md", "anchor": "임베딩은 384차원과"}]}
+{"id": "o32", "query": "파인튜닝 데이터", "kind": "new_word", "relevant": [{"file": "검색모델_실험기록.md", "anchor": "파인튜닝에는 상담 기록"}]}
+{"id": "o33", "query": "프롬프트엔지니어링", "kind": "new_word", "relevant": [{"file": "검색모델_실험기록.md", "anchor": "프롬프트엔지니어링으로"}]}
+{"id": "o34", "query": "할루시네이션 비율", "kind": "new_word", "relevant": [{"file": "검색모델_실험기록.md", "anchor": "할루시네이션은 백 건"}]}
+{"id": "o35", "query": "온보딩", "kind": "new_word", "relevant": [{"file": "채용절차.md", "anchor": "온보딩은 입사하고"}]}
+{"id": "o36", "query": "랜섬웨어 대처", "kind": "new_word", "relevant": [{"file": "정보보안_수칙.md", "anchor": "랜섬웨어가 의심되면"}]}
+{"id": "o37", "query": "피싱", "kind": "new_word", "relevant": [{"file": "정보보안_수칙.md", "anchor": "피싱메일을 받으면"}]}
+{"id": "o38", "query": "데이터베이스마이그레이션", "kind": "new_word", "relevant": [{"file": "장애대응_회고.md", "anchor": "데이터베이스마이그레이션 중에"}]}
+{"id": "o39", "query": "마이그레이션 장애", "kind": "new_word", "relevant": [{"file": "장애대응_회고.md", "anchor": "데이터베이스마이그레이션 중에"}]}
+{"id": "o40", "query": "레플리카", "kind": "new_word", "relevant": [{"file": "장애대응_회고.md", "anchor": "레플리카를 하나 더"}]}
+{"id": "o41", "query": "롤백 기준", "kind": "new_word", "relevant": [{"file": "소스코드_저장소_규칙.md", "anchor": "곧바로 롤백한다"}]}
+{"id": "o42", "query": "커밋메시지", "kind": "new_word", "relevant": [{"file": "소스코드_저장소_규칙.md", "anchor": "커밋메시지의 첫 줄은"}]}
+{"id": "o43", "query": "인플루언서", "kind": "new_word", "relevant": [{"file": "마케팅_캠페인_보고.md", "anchor": "인플루언서 열두 명과"}]}
+{"id": "o44", "query": "뉴스레터 발송 요일", "kind": "new_word", "relevant": [{"file": "마케팅_캠페인_보고.md", "anchor": "뉴스레터는 격주"}]}
+{"id": "o45", "query": "리브랜딩 예산", "kind": "new_word", "relevant": [{"file": "마케팅_캠페인_보고.md", "anchor": "리브랜딩은 내년 봄에"}]}
+{"id": "o46", "query": "재계약", "kind": "prefix", "relevant": [{"file": "임대차계약_관리지침.md", "anchor": "재계약은 만료 석 달"}]}
+{"id": "o47", "query": "재계약 결재", "kind": "prefix", "relevant": [{"file": "임대차계약_관리지침.md", "anchor": "재계약은 만료 석 달"}]}
+{"id": "o48", "query": "재심사", "kind": "prefix", "relevant": [{"file": "구매_품의_안내.md", "anchor": "재심사는 한 번"}]}
+{"id": "o49", "query": "재발 방지", "kind": "prefix", "relevant": [{"file": "장애대응_회고.md", "anchor": "재발방지대책으로 큰 표의"}]}
+{"id": "o50", "query": "비접속", "kind": "prefix", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "비접속 시간이"}]}
+{"id": "o51", "query": "선급금", "kind": "prefix", "relevant": [{"file": "구매_품의_안내.md", "anchor": "선급금은 계약 금액의"}]}
+{"id": "o52", "query": "미사용 연차", "kind": "prefix", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "미사용연차수당은 4월"}]}
+{"id": "o53", "query": "회의 장소 예약", "kind": "concept", "relevant": [{"file": "회의실_이용안내.md", "anchor": "회의 장소는 사내 포털에서"}]}
+{"id": "o54", "query": "보증금과 월세", "kind": "concept", "relevant": [{"file": "임대차계약_관리지침.md", "anchor": "보증금과 월세를 확인하고"}]}
+{"id": "o55", "query": "비밀번호 변경 주기", "kind": "concept", "relevant": [{"file": "정보보안_수칙.md", "anchor": "반년마다 바꾼다"}]}
+{"id": "o56", "query": "해외 출장 환율", "kind": "concept", "relevant": [{"file": "출장비_정산기준.md", "anchor": "환율은 출발일의"}]}
+{"id": "o57", "query": "면접비", "kind": "concept", "relevant": [{"file": "채용절차.md", "anchor": "면접비는 교통비를"}]}
+{"id": "o58", "query": "재택근무는 며칠까지", "kind": "concept", "relevant": [{"file": "근태_휴가_규정.md", "anchor": "재택근무는 한 주에"}]}
+{"id": "o59", "query": "결제가 멈춘 원인", "kind": "concept", "relevant": [{"file": "장애대응_회고.md", "anchor": "색인을 새로 만드는 명령이"}]}
+{"id": "o60", "query": "거래 업체 평가", "kind": "concept", "relevant": [{"file": "구매_품의_안내.md", "anchor": "거래 업체는 해마다"}]}

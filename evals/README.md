@@ -9,6 +9,15 @@ cargo run --release --example eval -- --model multilingual-e5-small \
   ../evals/ko/queries.jsonl ../evals/ko/corpus ../evals/corpus
 ```
 
+The Korean office set holds what statutes do not: compounds typed as one word, words newer than the dictionary, and prefixes that change a word (ADR-091). It indexes its own documents with the corpora above, so they compete:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ko-office/queries.jsonl ../evals/ko-office/corpus ../evals/ko/corpus ../evals/corpus
+```
+
+It has no `facts.jsonl`, so it does not run with `--answer`.
+
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
 ```sh
@@ -148,7 +157,7 @@ during the timed searches. No generated text is printed.
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 | Set | Model | Mode | nDCG@10 | Recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- | --- |
@@ -158,10 +167,15 @@ during the timed searches. No generated text is printed.
 | | | Hybrid + mMiniLM reranker, top 5 | 0.928 | 1.000 | 0.902 |
 | | | + refine to top 30 (final order in the app) | 0.928 | 1.000 | 0.902 |
 | ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
-| | | KeywordOnly | 0.728 | 0.794 | 0.708 |
-| | | Hybrid | 0.756 | 0.833 | 0.720 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.852 | 0.863 | 0.836 |
+| | | KeywordOnly | 0.752 | 0.814 | 0.732 |
+| | | Hybrid | 0.686 | 0.716 | 0.667 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.843 | 0.863 | 0.830 |
 | | | + refine to top 30 (final order in the app) | 0.915 | 0.961 | 0.893 |
+| ko-office (60 answerable) | multilingual-e5-small | VectorOnly | 0.885 | 0.900 | 0.865 |
+| | | KeywordOnly | 0.994 | 1.000 | 0.992 |
+| | | Hybrid | 0.941 | 0.983 | 0.923 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.935 | 0.967 | 0.915 |
+| | | + refine to top 30 (final order in the app) | 0.926 | 0.983 | 0.908 |
 | ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
 | | | KeywordOnly | 0.713 | 0.800 | 0.683 |
 | | | Hybrid | 0.782 | 0.850 | 0.758 |
@@ -178,7 +192,7 @@ during the timed searches. No generated text is printed.
 One JSON object per line:
 
 ```json
-{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
+{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|compound|new_word|prefix|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
 ```
 
 A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066, ADR-068, ADR-069). Add fresh ones before you change the evidence gate, and fix the rule before you run them. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
@@ -197,7 +211,7 @@ Each entry of `facts` is one fact, given as the spellings that count for it. Cas
 
 ## Corpus sources
 
-All public texts, copied verbatim.
+All public texts, copied verbatim, except the Korean office set, which is synthetic.
 
 | File | Source | License |
 | --- | --- | --- |
@@ -218,6 +232,10 @@ Statutes are not protected works under Article 7 of the Korean Copyright Act. Th
 | `주택임대차보호법.md` | Act No. 21065, 2025-10-01 | 2026-01-02 |
 | `약관의 규제에 관한 법률.md` | Act No. 20240, 2024-02-06 | 2024-02-09 |
 | `전자서명법.md` | Act No. 18479, 2021-10-19 | 2022-10-20 |
+
+### Korean office set (`ko-office/corpus`)
+
+Twelve synthetic documents written for this repository, under its license. The company, rules, amounts, and events in them are made up.
 
 ### Japanese set (`ja/corpus`)
 

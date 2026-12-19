@@ -9,7 +9,7 @@ use rusqlite::types::ToSql;
 
 use super::error::RagError;
 use crate::ingest::chunker::Chunk;
-use crate::storage::analyzer::query_terms;
+use crate::storage::analyzer::{grams, hangul_stems, query_terms};
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::insert_chunks;
 use crate::storage::error::StorageError;
@@ -110,14 +110,25 @@ pub struct Reference {
 
 /// bm25 weight of a file-name or section-path match against one in the chunk text.
 const TITLE_WEIGHT: f64 = 5.0;
-const KEYWORD_SQL: &str = concat!(
-    "SELECT chunks_terms.rowid, bm25(chunks_terms, :title_weight, 1.0) AS s FROM chunks_terms
-     JOIN chunks c ON c.id = chunks_terms.rowid
-     JOIN documents d ON d.id = c.doc_id
-     WHERE chunks_terms MATCH :q AND ",
-    filter_sql!(),
-    " ORDER BY s LIMIT :k"
-);
+macro_rules! keyword_sql {
+    ($table:literal) => {
+        concat!(
+            "SELECT k.rowid, bm25(",
+            $table,
+            ", :title_weight, 1.0) AS s FROM ",
+            $table,
+            " k JOIN chunks c ON c.id = k.rowid
+             JOIN documents d ON d.id = c.doc_id
+             WHERE ",
+            $table,
+            " MATCH :q AND ",
+            filter_sql!()
+        )
+    };
+}
+const TERMS_SQL: &str = keyword_sql!("chunks_terms");
+const GRAMS_SQL: &str = keyword_sql!("chunks_grams");
+const TOP_TERMS_SQL: &str = concat!(keyword_sql!("chunks_terms"), " ORDER BY s LIMIT :k");
 
 /// What a search result shows about one chunk. Carries no absolute path.
 #[derive(Debug, Clone)]
@@ -226,6 +237,18 @@ fn fts_query(query: &str) -> String {
         .join(" OR ")
 }
 
+/// Each Hangul word that the dictionary splits as the phrase of its bigrams, ORed. A word that is
+/// a term as it stands would count twice and push the other words of the query down.
+fn gram_query(query: &str) -> String {
+    let terms = query_terms(query);
+    hangul_stems(query)
+        .iter()
+        .filter(|s| !terms.contains(s))
+        .map(|s| format!("\"{}\"", grams(s)))
+        .collect::<Vec<_>>()
+        .join(" OR ")
+}
+
 /// Each phrase as a quoted FTS5 string, ANDed. Phrases without an alphanumeric char are dropped.
 fn phrase_query(phrases: &[String]) -> Option<String> {
     let q = phrases
@@ -313,7 +336,8 @@ impl Db {
         })?)
     }
 
-    /// Up to `k` chunks matching any analyzer term of `query` (stopwords dropped), by bm25
+    /// Up to `k` chunks matching any analyzer term of `query` (stopwords dropped), or holding one
+    /// of its Hangul words inside a longer word, by bm25
     /// over the file name, section path, and text (lower is better). FTS syntax in `query` is
     /// never interpreted.
     pub fn keyword(
@@ -322,23 +346,37 @@ impl Db {
         k: usize,
         filter: &SearchFilter,
     ) -> Result<Vec<(ChunkId, f64)>, RagError> {
-        let q = fts_query(query);
-        if q.is_empty() || k == 0 {
+        let (terms, grams) = (fts_query(query), gram_query(query));
+        if k == 0 {
             return Ok(Vec::new());
         }
-        let k_sql = sql_int(k);
         Ok(self.read(|c| {
             let fp = FilterParams::new(filter)?;
-            let mut p = fp.named();
-            p.extend([
-                (":q", &q as &dyn ToSql),
-                (":k", &k_sql),
-                (":title_weight", &TITLE_WEIGHT),
-            ]);
-            let mut stmt = c.prepare_cached(KEYWORD_SQL)?;
-            let rows = stmt
-                .query_map(p.as_slice(), |r| Ok((ChunkId(r.get(0)?), r.get(1)?)))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let run = |sql: &str, q: &str, k: Option<i64>| -> rusqlite::Result<Vec<_>> {
+                if q.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let mut p = fp.named();
+                p.extend([(":q", &q as &dyn ToSql), (":title_weight", &TITLE_WEIGHT)]);
+                p.extend(k.as_ref().map(|k| (":k", k as &dyn ToSql)));
+                c.prepare_cached(sql)?
+                    .query_map(p.as_slice(), |r| Ok((ChunkId(r.get(0)?), r.get(1)?)))?
+                    .collect()
+            };
+            if grams.is_empty() {
+                return run(TOP_TERMS_SQL, &terms, Some(sql_int(k)));
+            }
+            // Added up here: grouping or sorting every match in SQL took p95 from 61 to about 180 ms
+            // over 50,000 chunks.
+            let mut scores: HashMap<ChunkId, f64> = HashMap::new();
+            for (sql, q) in [(TERMS_SQL, &terms), (GRAMS_SQL, &grams)] {
+                for (id, s) in run(sql, q, None)? {
+                    *scores.entry(id).or_default() += s;
+                }
+            }
+            let mut rows: Vec<_> = scores.into_iter().collect();
+            rows.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0 .0.cmp(&b.0 .0)));
+            rows.truncate(k);
             Ok(rows)
         })?)
     }
@@ -1053,6 +1091,66 @@ mod tests {
             ),
             0
         );
+    }
+
+    #[test]
+    fn keyword_finds_a_korean_word_inside_a_longer_one() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/f");
+        let inside = doc(&db, f, "a.md", "md", 1);
+        upsert(
+            &db,
+            inside,
+            &["고객만족도조사결과를 냈다", "쿠버네티스를 쓴다"],
+        );
+        let other = doc(&db, f, "출장비정산서.md", "md", 1);
+        upsert(&db, other, &["네 명이 쿠션 두 개를 샀다"]);
+        let all = SearchFilter::default();
+        let hits = |q: &str, f: &SearchFilter| -> Vec<DocId> {
+            let hits = db.keyword(q, 5, f).unwrap();
+            hits.into_iter().map(|(c, _)| doc_of(&db, c)).collect()
+        };
+        assert_eq!(hits("만족도조사", &all), [inside]);
+        assert_eq!(hits("버네티스", &all)[0], inside);
+        assert_eq!(hits("비정산서", &all)[0], other, "in a file name");
+        let elsewhere = SearchFilter {
+            docs: Some(vec![other.0]),
+            ..SearchFilter::default()
+        };
+        assert!(hits("만족도조사", &elsewhere).is_empty(), "filters apply");
+        db.write(|c| c.execute("DELETE FROM documents WHERE id = ?1", [inside.0]))
+            .unwrap();
+        assert!(hits("만족도조사", &all).is_empty());
+    }
+
+    #[test]
+    fn v18_backfills_bigrams_in_batches_under_the_current_name() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/f");
+        let old = doc(&db, f, "새이름보고서.md", "md", 1);
+        upsert(&db, old, &["만족도조사결과 하나", "둘", "셋"]);
+        // What v17 held: no bigrams, and every chunk there still to do.
+        db.write(|c| {
+            c.execute_batch(
+                "DELETE FROM chunks_grams; UPDATE grams_backfill SET upto = (SELECT MAX(id) FROM chunks)",
+            )
+        })
+        .unwrap();
+        // Indexed since, so already complete.
+        let new = doc(&db, f, "b.md", "md", 1);
+        upsert(&db, new, &["만족도조사결과 넷"]);
+        let all = SearchFilter::default();
+        let rows = || count(&db, "SELECT count(*) FROM chunks_grams");
+        assert_eq!(rows(), 1);
+
+        assert_eq!(db.backfill_grams(2).unwrap(), 2);
+        assert_eq!(rows(), 3, "a batch is committed on its own");
+        assert_eq!(db.backfill_grams(2).unwrap(), 1);
+        assert_eq!(db.backfill_grams(2).unwrap(), 0);
+        assert_eq!(rows(), 4);
+        assert_eq!(db.keyword("족도조사", 5, &all).unwrap().len(), 2);
+        assert_eq!(db.keyword("름보고", 5, &all).unwrap().len(), 3);
+        assert_eq!(count(&db, "SELECT upto FROM grams_backfill"), 0);
     }
 
     #[test]

@@ -150,6 +150,79 @@ pub fn index_text(text: &str) -> String {
         .join(" ")
 }
 
+/// The overlapping character pairs of each Hangul run, joined by spaces for an FTS5 column: a
+/// phrase of them matches a word anywhere inside a longer one.
+pub fn grams(text: &str) -> String {
+    let mut out = String::new();
+    for (a, b) in hangul_runs(text) {
+        let run: Vec<char> = text[a..b].chars().collect();
+        for pair in run.windows(2) {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.extend(pair);
+        }
+    }
+    out
+}
+
+/// The distinct nouns of a query in Hangul, two syllables or longer, as written but for their
+/// trailing particles and endings: "쿠버네티스를" is "쿠버네티스", whatever pieces the dictionary
+/// cuts it in. Words of only verbs, adverbs, pronouns, and the like ("어떻게", "하나") are left out,
+/// since nearly every text has them.
+pub fn hangul_stems(query: &str) -> Vec<String> {
+    // Before the segmenter, whose first use loads the dictionary.
+    if !query.chars().any(is_hangul) {
+        return Vec::new();
+    }
+    let mut tokens = Lang::Ko
+        .segmenter()
+        .and_then(|s| s.segment(Cow::Borrowed(query)).ok())
+        .unwrap_or_default();
+    let tokens: Vec<(usize, usize, String)> = tokens
+        .iter_mut()
+        .map(|t| {
+            let tags = t.details().first().copied().unwrap_or_default().to_string();
+            (t.byte_start, t.byte_end, tags)
+        })
+        .collect();
+    let particle = |tag: &str| tag.starts_with('J') || matches!(tag, "VCP" | "XSV" | "XSA");
+    let ending = |tag: &str| tag.starts_with('E');
+    let mut out: Vec<String> = Vec::new();
+    for (start, end) in hangul_runs(query) {
+        let inside = || tokens.iter().filter(|t| t.0 >= start && t.1 <= end);
+        let noun = |tags: &str| {
+            !tags.starts_with(['J', 'E', 'V', 'M', 'I', 'X']) && !tags.starts_with("NP")
+        };
+        if !inside().any(|t| noun(&t.2)) {
+            continue;
+        }
+        // Endings go only with the 하다 or 이다 before them: "장애보고서" reads as 장애 + 보 + 고서,
+        // and cutting the ending 고서 would leave "장애보".
+        let mut stem_end = end;
+        for t in inside().collect::<Vec<_>>().into_iter().rev() {
+            if !t.2.split('+').all(|tag| particle(tag) || ending(tag)) {
+                break;
+            }
+            if !ending(&t.2) {
+                stem_end = t.0;
+            }
+        }
+        let stem = query
+            .get(start..stem_end)
+            .filter(|s| s.chars().nth(1).is_some());
+        if let Some(stem) = stem.filter(|s| !out.iter().any(|o| o == s)) {
+            out.push(stem.to_string());
+        }
+    }
+    out
+}
+
+/// Byte ranges of the maximal runs of Hangul syllables.
+fn hangul_runs(s: &str) -> Vec<(usize, usize)> {
+    runs(s, |c| matches!(c, '\u{AC00}'..='\u{D7A3}'))
+}
+
 /// Distinct whole-word terms of a query without stopwords. Compound parts are left out so that
 /// "계약서" does not also match every "서". A query has little context, so each Hangul word is
 /// also analyzed alone ("계약서를 해지" reads "해지" as 하 + 지, but "해지" alone is the noun),
@@ -324,10 +397,15 @@ pub(crate) fn is_han(c: char) -> bool {
 
 /// Byte ranges of maximal alphanumeric runs.
 pub(crate) fn words(s: &str) -> Vec<(usize, usize)> {
+    runs(s, char::is_alphanumeric)
+}
+
+/// Byte ranges of the maximal runs of chars that `of` accepts.
+fn runs(s: &str, of: impl Fn(char) -> bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, ch) in s.char_indices() {
-        match (ch.is_alphanumeric(), start) {
+        match (of(ch), start) {
             (true, None) => start = Some(i),
             (false, Some(st)) => {
                 out.push((st, i));
@@ -354,6 +432,31 @@ mod tests {
     fn korean_drops_particles_and_endings() {
         assert_eq!(texts("계약서를 해지하고"), ["계약서", "계약", "서", "해지"]);
         assert_eq!(texts("정한 기간이"), ["정하", "정한", "기간"]);
+    }
+
+    #[test]
+    fn hangul_stems_keep_the_written_word_without_its_particles() {
+        assert_eq!(
+            hangul_stems("쿠버네티스를 저장소에서 재계약은"),
+            ["쿠버네티스", "저장소", "재계약"]
+        );
+        assert_eq!(
+            hangul_stems("장애보고서는 해지하고는 회의실이다"),
+            ["장애보고서", "해지", "회의실"]
+        );
+        // One syllable has no bigram.
+        assert_eq!(hangul_stems("집을 GPL 계약, 계약"), ["계약"]);
+        assert!(hangul_stems("the GPL 個人情報").is_empty());
+        assert_eq!(hangul_stems("가용성은 어떻게 계산하나"), ["가용성", "계산"]);
+    }
+
+    #[test]
+    fn grams_are_the_pairs_of_each_hangul_run() {
+        assert_eq!(
+            grams("저장소 v2 집 k8s클러스터"),
+            "저장 장소 클러 러스 스터"
+        );
+        assert_eq!(grams("GPL-3.0 제60조"), "");
     }
 
     #[test]
