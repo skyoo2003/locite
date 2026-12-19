@@ -470,6 +470,13 @@ impl IndexQueue {
         self.shared.changed(st);
     }
 
+    /// Embeds the chunks indexed while no model was installed. Call it once there is one.
+    pub fn embedder_ready(&self) {
+        let mut st = self.shared.lock();
+        st.stale_maybe = !self.shared.cancel.is_cancelled();
+        self.shared.changed(st);
+    }
+
     pub fn progress(&self) -> IndexProgress {
         self.shared.lock().progress()
     }
@@ -567,7 +574,9 @@ impl Shared {
                     continue;
                 }
                 if st.stale_maybe && !st.stale_running {
-                    match self.claim_stale() {
+                    // With no model the chunks wait for `embedder_ready`.
+                    let ready = self.svc.embedder.ready();
+                    match ready.then(|| self.claim_stale()).flatten() {
                         Some(batch) => {
                             st.stale_running = true;
                             st.running += 1;
@@ -784,6 +793,8 @@ impl Shared {
             st.ocr_blocked.insert(page.doc_id);
         }
         st.ocr_maybe = !self.cancel.is_cancelled();
+        // A model may have come in after the page was embedded without one.
+        st.stale_maybe = st.ocr_maybe;
         self.changed(st);
     }
 
@@ -1037,6 +1048,88 @@ mod tests {
             rel_path: rel.into(),
             reason,
         }
+    }
+
+    /// `FakeEmbedder` as a model that is installed later.
+    struct Installed;
+
+    impl Embedder for Installed {
+        fn dim(&self) -> usize {
+            FakeEmbedder.dim()
+        }
+        fn model_id(&self) -> &str {
+            "installed"
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
+            FakeEmbedder.embed_passages(texts)
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
+            FakeEmbedder.embed_query(text)
+        }
+    }
+
+    impl TokenCounter for Installed {
+        fn count(&self, text: &str) -> usize {
+            CharApprox.count(text)
+        }
+    }
+
+    #[test]
+    fn without_a_model_files_are_found_by_keyword_and_the_first_model_adds_the_vectors() {
+        use crate::rag::embedder::EmbedderSlot;
+        use crate::rag::hybrid::{NoopReranker, SearchMode, SearchService};
+        use crate::rag::vector_store::SearchFilter;
+        let f = fixture(&[("a.txt", "quarterly budget"), ("b.txt", "holiday plan")]);
+        f.db.start_without_model().unwrap();
+        let slot = Arc::new(EmbedderSlot::default());
+        let q = start(&f, slot.clone(), CancellationToken::new(), |_| {});
+        for n in ["a.txt", "b.txt"] {
+            q.submit(job(&f, n, Reason::New));
+        }
+        assert!(
+            q.wait_idle(WAIT),
+            "chunks without a vector are not work yet"
+        );
+        let vectors = || count(&f.db, "SELECT count(*) FROM vec_chunks");
+        assert_eq!(vectors(), 0);
+
+        let service = SearchService::new(slot.clone(), Box::new(NoopReranker));
+        let search = || {
+            let all = SearchFilter::default();
+            service
+                .search(&f.db, "budget", SearchMode::Hybrid, &all, 10)
+                .unwrap()
+        };
+        let r = search();
+        assert!(r.keyword_only && !service.has_model());
+        assert_eq!(r.hits.len(), 1);
+        assert_eq!(r.hits[0].rel_path, "a.txt");
+
+        f.db.sync_embedding_model("installed", FakeEmbedder.dim())
+            .unwrap();
+        slot.set(Installed);
+        q.embedder_ready();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(vectors(), count(&f.db, "SELECT count(*) FROM chunks"));
+        let reread = "SELECT count(*) FROM documents WHERE sha256 IS NULL";
+        assert_eq!(count(&f.db, reread), 0, "no file is read again");
+        let r = search();
+        assert!(!r.keyword_only && service.has_model());
+        assert_eq!(r.hits.len(), 2, "by meaning, every passage has a distance");
+    }
+
+    #[test]
+    fn a_model_removed_and_another_installed_reads_every_file_again() {
+        let f = fixture(&[("a.txt", "quarterly budget")]);
+        let q = start(&f, Arc::new(FakeEmbedder), CancellationToken::new(), |_| {});
+        f.db.sync_embedding_model("first", 384).unwrap();
+        q.submit(job(&f, "a.txt", Reason::New));
+        assert!(q.wait_idle(WAIT));
+        f.db.start_without_model().unwrap();
+        assert!(!f.db.sync_embedding_model("first", 384).unwrap());
+        assert!(f.db.sync_embedding_model("second", 384).unwrap());
+        let reread = "SELECT count(*) FROM documents WHERE sha256 IS NULL";
+        assert_eq!(count(&f.db, reread), 1);
     }
 
     #[test]

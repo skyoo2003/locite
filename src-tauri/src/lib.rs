@@ -128,8 +128,9 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
 }
 
 /// Loads the first installed embedding model off the main thread, then starts search and
-/// indexing. While it loads, `search` waits for it; with no model, or if loading fails, `search`
-/// returns `model_missing` and nothing is indexed. Called at startup and after a model install;
+/// indexing. While it loads, `search` waits for it. With no model, or if loading fails, both start
+/// without one: search is by keyword only, and indexing leaves the vectors for later (ADR-092).
+/// Called at startup and after a model install, which puts the model into the running services;
 /// only the first successful call loads.
 pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
     // Claimed here, before the thread starts, so no search in between mistakes the load for no model.
@@ -146,47 +147,94 @@ pub(crate) fn load_model<R: Runtime>(app: &AppHandle<R>) {
             models.release_embedder_load();
             return;
         };
-        let Some(spec) = active_embedding(&models, &db) else {
+        let spec = active_embedding(&models, &db);
+        let model = spec.and_then(|spec| load_embedder(&models, &db, spec));
+        let loaded = model.is_some();
+        if !loaded {
+            tracing::info!("no embedding model in use; search is by keyword only");
+            if let Err(e) = db.start_without_model() {
+                tracing::warn!(error = %e, "library not marked as having no vectors");
+            }
+        }
+        start_services(&app, &db, model);
+        if !loaded {
             models.release_embedder_load();
-            tracing::info!("no embedding model installed; search is off");
-            return;
-        };
-        // A panic in candle must release the claim too, or every search would wait out MODEL_LOAD_WAIT.
-        let loaded =
-            std::panic::catch_unwind(|| rag::embedder::CandleEmbedder::load(models.dir(), spec.id));
-        match loaded {
-            Ok(Ok(e)) => {
-                use rag::embedder::Embedder;
-                // Before search exists, so no query meets a table of another width. A changed
-                // model clears every hash, so the scan in start_indexing reindexes everything.
-                if let Err(err) = db.sync_embedding_model(e.model_id(), e.dim()) {
-                    models.release_embedder_load();
-                    tracing::warn!(error = %err, "embedding model check failed; search is off");
-                    return;
-                }
-                let e = Arc::new(e);
-                app.manage(rag::hybrid::SearchService::new(
-                    e.clone(),
-                    Box::new(rag::hybrid::NoopReranker),
-                ));
-                start_indexing(&app, db.inner().clone(), e);
-                // Search answers in fused order until the reranker is in; a failure keeps that order.
-                if let Err(e) = load_reranker(&app) {
-                    tracing::warn!(error = %e, "reranker not loaded; results keep the fused order");
-                }
-            }
-            Ok(Err(e)) => {
-                models.release_embedder_load();
-                // RagError messages carry no paths.
-                tracing::warn!(error = %e, "embedding model not loaded; search is off");
-            }
-            Err(_) => {
-                models.release_embedder_load();
-                // The panic hook already saved a crash report without the message.
-                tracing::warn!("embedding model load panicked; search is off");
+            // An install that finished meanwhile found the load claimed and left it to this one.
+            if spec.is_none() && active_embedding(&models, &db).is_some() {
+                load_model(&app);
             }
         }
     });
+}
+
+/// The model, with the stored vectors checked against it. None when it does not load.
+fn load_embedder(
+    models: &rag::models::ModelManager,
+    db: &storage::db::Db,
+    spec: &rag::embedder::ModelSpec,
+) -> Option<rag::embedder::CandleEmbedder> {
+    use rag::embedder::Embedder;
+    // A panic in candle must release the claim too, or every search would wait out MODEL_LOAD_WAIT.
+    let loaded =
+        std::panic::catch_unwind(|| rag::embedder::CandleEmbedder::load(models.dir(), spec.id));
+    let e = match loaded {
+        Ok(Ok(e)) => e,
+        Ok(Err(e)) => {
+            // RagError messages carry no paths.
+            tracing::warn!(error = %e, "embedding model not loaded");
+            return None;
+        }
+        Err(_) => {
+            // The panic hook already saved a crash report without the message.
+            tracing::warn!("embedding model load panicked");
+            return None;
+        }
+    };
+    // Before search has it, so no query meets a table of another width. A changed model clears
+    // every hash, so the next scan reindexes everything.
+    if let Err(err) = db.sync_embedding_model(e.model_id(), e.dim()) {
+        tracing::warn!(error = %err, "embedding model check failed");
+        return None;
+    }
+    Some(e)
+}
+
+/// Starts search and indexing, or puts a model just installed into the ones that run without.
+fn start_services<R: Runtime>(
+    app: &AppHandle<R>,
+    db: &Arc<storage::db::Db>,
+    model: Option<rag::embedder::CandleEmbedder>,
+) {
+    if let Some(slot) = app.try_state::<Arc<rag::embedder::EmbedderSlot>>() {
+        let Some(model) = model else { return };
+        slot.set(model);
+        if let Some(queue) = app.try_state::<Arc<ingest::queue::IndexQueue>>() {
+            queue.embedder_ready();
+        }
+        // Reads again what another model had indexed before it was removed; else finds no change.
+        let watcher = app.try_state::<ingest::watcher::FolderWatcher>();
+        for folder in db.folders().unwrap_or_default() {
+            if let Err(e) = ingest::watcher::rescan_folder(db, watcher.as_deref(), folder.id) {
+                tracing::warn!(error = %e, "folder not scanned for the new model");
+            }
+        }
+        tracing::info!("embedding model in use; search is by keyword and meaning");
+        return;
+    }
+    let slot = Arc::new(rag::embedder::EmbedderSlot::default());
+    if let Some(model) = model {
+        slot.set(model);
+    }
+    app.manage(slot.clone());
+    app.manage(rag::hybrid::SearchService::new(
+        slot.clone(),
+        Box::new(rag::hybrid::NoopReranker),
+    ));
+    start_indexing(app, db.clone(), slot);
+    // Search answers in fused order until the reranker is in; a failure keeps that order.
+    if let Err(e) = load_reranker(app) {
+        tracing::warn!(error = %e, "reranker not loaded; results keep the fused order");
+    }
 }
 
 /// Where `set_model` saves the user's pick for each role (ADR-079).
@@ -316,7 +364,7 @@ pub(crate) fn active_embedding(
 fn start_indexing<R: Runtime>(
     app: &AppHandle<R>,
     db: Arc<storage::db::Db>,
-    embedder: Arc<rag::embedder::CandleEmbedder>,
+    embedder: Arc<rag::embedder::EmbedderSlot>,
 ) {
     use ingest::queue::{IndexQueue, QueueConfig, Services, PROGRESS_EVENT};
     // A changed layout algorithm clears the hashes of documents with tables the same way.

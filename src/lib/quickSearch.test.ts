@@ -35,6 +35,7 @@ const hit = (n: number, snippet = "a budget line", highlights: Array<[number, nu
 const results = (hits: SearchHit[]): SearchResults => ({
 	hits,
 	topScore: 0,
+	keywordOnly: false,
 	scores: [],
 	filters: [],
 });

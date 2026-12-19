@@ -137,6 +137,9 @@ export function SearchPage({
 			{pending > 0 && (
 				<Banner tone="info">{t("search.indexing", { count: pending })}</Banner>
 			)}
+			{results?.keywordOnly && (
+				<Banner tone="info">{t("search.keywordOnly")}</Banner>
+			)}
 			{filters.length > 0 && (
 				<div className="library-filters">
 					<ul aria-label={t("search.filters")}>

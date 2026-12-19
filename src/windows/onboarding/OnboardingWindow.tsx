@@ -451,8 +451,9 @@ function TryIt({
 	};
 
 	const missing =
-		update.kind === "error" &&
-		(update.error as Partial<AppError>)?.code === "model_missing";
+		update.kind === "error"
+			? (update.error as Partial<AppError>)?.code === "model_missing"
+			: update.kind === "done" && update.result.keywordOnly;
 	const hits =
 		update.kind === "done" ? update.result.hits.slice(0, SHOWN_HITS) : [];
 	const progress = status?.indexing ? counts(status) : null;

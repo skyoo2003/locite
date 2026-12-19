@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,62 @@ pub trait Embedder: Send + Sync {
     fn model_id(&self) -> &str;
     fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError>;
     fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError>;
+    /// False while no model is installed: every vector is then empty, which search and storage
+    /// read as "no vector" (ADR-092).
+    fn ready(&self) -> bool {
+        true
+    }
+}
+
+/// The embedding model that search and indexing share. Empty until one is installed; then both go
+/// on with it, without a restart. A model once set stays until the app quits.
+#[derive(Default)]
+pub struct EmbedderSlot(OnceLock<Box<dyn EmbeddingModel>>);
+
+/// An embedder that also counts its own tokens.
+pub trait EmbeddingModel: Embedder + TokenCounter {}
+impl<T: Embedder + TokenCounter> EmbeddingModel for T {}
+
+impl EmbedderSlot {
+    /// Keeps the model there if it has one.
+    pub fn set(&self, model: impl EmbeddingModel + 'static) {
+        let _ = self.0.set(Box::new(model));
+    }
+}
+
+impl Embedder for EmbedderSlot {
+    fn dim(&self) -> usize {
+        self.0.get().map_or(0, |m| m.dim())
+    }
+    fn model_id(&self) -> &str {
+        self.0.get().map_or("", |m| m.model_id())
+    }
+    fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
+        match self.0.get() {
+            Some(m) => m.embed_passages(texts),
+            None => Ok(vec![Vec::new(); texts.len()]),
+        }
+    }
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
+        self.0.get().map_or(Ok(Vec::new()), |m| m.embed_query(text))
+    }
+    fn ready(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
+/// Without a model's tokenizer, an estimate meant to run high, so a chunk still fits the model
+/// that embeds it later: a token per three ASCII chars and per other char, and the special tokens.
+impl TokenCounter for EmbedderSlot {
+    fn count(&self, text: &str) -> usize {
+        self.0.get().map_or_else(
+            || {
+                let ascii = text.chars().filter(char::is_ascii).count();
+                ascii.div_ceil(3) + (text.chars().count() - ascii) + 2
+            },
+            |m| m.count(text),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

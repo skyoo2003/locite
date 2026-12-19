@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Without a search model, Locite now indexes your folders and finds keywords, and once you install one it adds search by meaning in the background without reading your files again ([#276](https://github.com/skyoo2003/locite/pull/276)).
+
 ### Fixed
 
 - Search finds and highlights a Korean word inside a longer one and new words the dictionary does not know, such as "만족도조사" in "고객만족도조사결과", and libraries already indexed gain this in the background ([#275](https://github.com/skyoo2003/locite/pull/275)).

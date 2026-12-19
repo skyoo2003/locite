@@ -221,6 +221,27 @@ it("Enter on a missing model opens Settings at Models", async () => {
 	expect(calls("open_settings")).toEqual([{ pane: "models" }]);
 });
 
+it("with no search model it shows keyword matches, says so, and sends no question", async () => {
+	const f = baseFixture();
+	const search = f.search;
+	f.search = (q) => ({ ...search(q), keywordOnly: true });
+	installMockIpc("quick-search", f);
+	invoke = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	await screen.findByText(/keyword matches only/, {}, { timeout: 2000 });
+	expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+	await user.keyboard("{Tab}");
+	await screen.findByText(/This needs the search model/);
+	await user.keyboard("{Enter}");
+	expect(calls("ask")).toEqual([]);
+});
+
 it("Tab on an empty field shows the chat at once, and Tab again goes back", async () => {
 	const user = userEvent.setup();
 	const { container } = render(<QuickSearchModal />);

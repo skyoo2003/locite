@@ -13,6 +13,10 @@ topScore: number,
  */
 scores: Array<number>, 
 /**
+ * No embedding model is installed, so only keyword search ran (ADR-092).
+ */
+keywordOnly: boolean, 
+/**
  * Operators parsed from the query, for the read-only chips. Set by the `search` command.
  */
 filters: Array<QueryFilter>, };

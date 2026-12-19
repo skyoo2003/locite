@@ -319,6 +319,11 @@ export function QuickSearchModal() {
 
 	const body = panelBody(fullQuery, update);
 	const hits = body.kind === "hits" ? body.shown.results.hits : [];
+	const keywordOnly =
+		(body.kind === "hits" || body.kind === "noResults") &&
+		body.shown.results.keywordOnly;
+	// Answers need the search model even where search does without it.
+	const noAnswers = body.kind === "modelMissing" || keywordOnly;
 	const current: SearchHit | undefined = hits[selected];
 	const showPreview = preview && current !== undefined;
 	const level = expansion.chunkId === current?.chunkId ? expansion.level : 1;
@@ -514,13 +519,7 @@ export function QuickSearchModal() {
 			setAsk(ask ? null : { kind: "idle" });
 			return;
 		}
-		if (
-			e.key === "Enter" &&
-			plain &&
-			!e.shiftKey &&
-			ask &&
-			body.kind !== "modelMissing"
-		) {
+		if (e.key === "Enter" && plain && !e.shiftKey && ask && !noAnswers) {
 			e.preventDefault();
 			send();
 			return;
@@ -613,9 +612,7 @@ export function QuickSearchModal() {
 					sendLabel={t("ask.send")}
 					onSend={chat ? send : undefined}
 					sendDisabled={
-						!fullQuery.trim() ||
-						ask?.kind === "running" ||
-						body.kind === "modelMissing"
+						!fullQuery.trim() || ask?.kind === "running" || noAnswers
 					}
 				>
 					<SearchField
@@ -766,11 +763,24 @@ export function QuickSearchModal() {
 							{t("search.indexing", { count: pending })}
 						</Banner>
 					)}
+					{keywordOnly && !chat && (
+						<Banner
+							tone="info"
+							className="quick-banner"
+							action={
+								<Button size="small" tabIndex={-1} onClick={openModels}>
+									{t("quick.openModels")}
+								</Button>
+							}
+						>
+							{t("search.keywordOnly")}
+						</Banner>
+					)}
 					{chat && (
 						<QuickAnswer
 							ask={ask}
 							// Without the search model the banner below says what to do instead.
-							hint={body.kind !== "modelMissing"}
+							hint={!noAnswers}
 							question={askedQuery.current}
 							hits={hits}
 							airGap={airGap}
@@ -799,6 +809,9 @@ export function QuickSearchModal() {
 									: undefined
 							}
 						/>
+					)}
+					{keywordOnly && chat && (
+						<ModelMissing airGap={airGap === true} onOpenModels={openModels} />
 					)}
 					{!sheet && !palette && !(chat && body.kind === "tips") && (
 						<PanelBody
@@ -913,6 +926,28 @@ function QuickOption({
 	);
 }
 
+function ModelMissing({
+	airGap,
+	onOpenModels,
+}: {
+	airGap: boolean;
+	onOpenModels(): void;
+}) {
+	return (
+		<Banner
+			tone="warning"
+			className="quick-banner"
+			action={
+				<Button size="small" tabIndex={-1} onClick={onOpenModels}>
+					{t("quick.openModels")}
+				</Button>
+			}
+		>
+			{airGap ? t("quick.modelMissingAirGap") : t("search.modelMissing")}
+		</Banner>
+	);
+}
+
 type BodyProps = {
 	body: Body;
 	airGap: boolean;
@@ -972,19 +1007,7 @@ function PanelBody({
 				</div>
 			);
 		case "modelMissing":
-			return (
-				<Banner
-					tone="warning"
-					className="quick-banner"
-					action={
-						<Button size="small" tabIndex={-1} onClick={onOpenModels}>
-							{t("quick.openModels")}
-						</Button>
-					}
-				>
-					{airGap ? t("quick.modelMissingAirGap") : t("search.modelMissing")}
-				</Banner>
-			);
+			return <ModelMissing airGap={airGap} onOpenModels={onOpenModels} />;
 		case "error":
 			return (
 				<Banner tone="error" className="quick-banner">

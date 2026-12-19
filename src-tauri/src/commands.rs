@@ -104,7 +104,7 @@ pub async fn search<R: Runtime>(
             db,
             query: parsed,
             filter,
-        } = parse_query(&task, &query, utc_offset_minutes)?;
+        } = parse_query(&task, &query, utc_offset_minutes, false)?;
         let (mut results, refinement) = match filter {
             Some(filter) => service
                 .search_typed(&db, &parsed.text, &filter, limit)
@@ -164,7 +164,7 @@ fn run_search<R: Runtime>(
         db,
         query: parsed,
         filter,
-    } = parse_query(app, query, utc_offset_minutes)?;
+    } = parse_query(app, query, utc_offset_minutes, true)?;
     let mut results = match filter {
         Some(filter) => service
             .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
@@ -184,11 +184,13 @@ struct Parsed<'a> {
     filter: Option<SearchFilter>,
 }
 
-/// Blocks: waits for an embedding model that is still loading.
+/// Blocks: waits for an embedding model that is still loading. `needs_model`: fail without one
+/// instead of searching by keyword only. Answers do, since the evidence gate reads vector scores.
 fn parse_query<'a, R: Runtime>(
     app: &'a AppHandle<R>,
     query: &str,
     utc_offset_minutes: Option<i32>,
+    needs_model: bool,
 ) -> Result<Parsed<'a>, AppError> {
     let loading = || {
         app.try_state::<ModelManager>()
@@ -196,6 +198,7 @@ fn parse_query<'a, R: Runtime>(
     };
     let service = wait_while(loading, MODEL_LOAD_WAIT, || {
         app.try_state::<SearchService>()
+            .filter(|s| !needs_model || s.has_model())
     })
     .ok_or_else(AppError::model_missing)?;
     let db = app
@@ -268,7 +271,7 @@ pub async fn compare<R: Runtime>(
             db,
             query: parsed,
             filter,
-        } = parse_query(&app, &full, utc_offset_minutes)?;
+        } = parse_query(&app, &full, utc_offset_minutes, true)?;
         // An operator that matches nothing leaves every document nothing to match.
         let filter = filter.unwrap_or(SearchFilter {
             docs: Some(Vec::new()),
@@ -1337,7 +1340,7 @@ pub fn retry_document<R: Runtime>(
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexStatus {
-    /// False until the embedding model loads and the queue starts.
+    /// False until the queue starts, after the embedding model loads if one is installed.
     pub indexing: bool,
     pub progress: IndexProgress,
 }

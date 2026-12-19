@@ -55,7 +55,7 @@ Keep the words that the user sees elsewhere on macOS: Finder, Low Power Mode, ke
 | Situation | en | ko |
 |---|---|---|
 | No folders yet | Add a folder to search | 검색할 폴더를 추가하세요 |
-| Search model missing | Search is off until the search model is installed. | 검색 모델을 설치해야 검색할 수 있습니다. |
+| Search model missing | This needs the search model. Install it in Settings › Models. | 검색 모델이 필요합니다. 설정 › 모델에서 설치하세요. |
 | Encrypted PDF | Protected by a password. Remove the password in Preview, and it is indexed on its own. | 암호로 보호되어 있습니다. 미리보기에서 암호를 없애면 자동으로 색인합니다. |
 | Blocked by Air-Gap | Air-Gap is on, so nothing can be downloaded. Turn it off for this download, or import the file instead. | 에어갭이 켜져 있어 내려받을 수 없습니다. 이 다운로드에만 에어갭을 끄거나, 파일을 직접 가져오세요. |
 | Copied | Citation copied | 인용을 복사했습니다 |
