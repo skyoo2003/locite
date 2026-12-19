@@ -130,8 +130,9 @@ impl VisionReader {
             )
             .map_err(llm_err)?;
         const N_BATCH: i32 = 512;
-        let n_ctx = u32::try_from(chunks.total_positions() as usize + MAX_PAGE_TOKENS + 8)
-            .map_err(llm_err)?;
+        // Not `total_positions`: Qwen3-VL gives a 1,000-token image about 100 positions, and the
+        // page then fails once the reply fills the context.
+        let n_ctx = u32::try_from(chunks.total_tokens() + MAX_PAGE_TOKENS + 8).map_err(llm_err)?;
         let params = LlamaContextParams::default()
             .with_n_ctx(std::num::NonZeroU32::new(n_ctx))
             .with_n_batch(N_BATCH as u32);
