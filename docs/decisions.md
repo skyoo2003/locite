@@ -1912,7 +1912,7 @@ OCR ran inside `PdfParser::parse`, so a 200-page scan held a parse worker for mi
 
 1. **The OCR queue is a table.** Migration 0009 adds `ocr_pages(doc_id, page)` and `documents.has_tables` and `documents.page_count`. `Db::replace_chunks` writes a row for each page that needs OCR, along with the text-layer chunks. Pages survive a restart, a document's pages go with its row, and `Db::next_ocr_pages` orders them in SQL. Documents modified in the last 7 days go first, then documents with tables, then documents with fewer pages.
 2. **OCR runs on the parse workers, after file jobs.** A worker with no file job due takes the next page, under the same `i < budget` check, pause, and cancel. The scheduler's concurrency budget therefore covers OCR without a second knob. The page goes to the embed thread like a file, and `Db::finish_ocr_page` replaces only that page's chunks. It places them between the neighbouring pages' offsets and renumbers `chunk_index`, so context previews read in page order. A page whose document changed since it was taken writes nothing. A page whose OCR fails leaves the queue and keeps its text layer, as before. A page under a missing root waits for the next rescan.
-3. **Layout from projection gaps and row alignment** (`ingest/layout.rs`). Lines group into rows. Each run of rows with two or more boxes is tested as a table: gutters are empty bands, at least 1.5% of the width, in the run's x projection, and a run is a table when its cells fill under 65% of their column pitch (45% for two columns, because two ragged text columns are the usual false table). Other rows are text. Their gutters come from lines narrower than half the page, with up to a tenth of the lines allowed to cross them (a centered title), and each column needs 3 lines. Text is written band by band between lines that cross a gutter, one column after another. A table writes its header row, then one `header: value; header: value` line per row.
+3. **Layout from projection gaps and row alignment** (`ingest/layout.rs`). Lines group into rows. Each run of rows with two or more boxes is tested as a table: gutters are empty bands, at least 1.5% of the width, in the run's x projection, and a run is a table when its cells fill under 65% of their column pitch (45% for two columns, because two ragged text columns are the usual false table). Other rows are text. Their gutters come from lines narrower than half the page, with up to a tenth of the lines allowed to cross them (a centered title), and each column needs 3 lines. Text is written band by band between lines that cross a gutter, one column after another. A table writes its header row, then one `header: value; header: value` line per row. (ADR-094 changes how the header and a table's columns are found.)
 4. **Text PDFs use the same code on ruled pages.** Pages with `has_grid` group their word spans into lines with `layout::words_to_lines` (a gap under 0.8 line heights joins words) and go through `layout::arrange`. Other text pages keep their word spans unchanged.
 5. **`LAYOUT_VERSION` reindexes documents with tables.** `Db::sync_layout_version` runs at startup next to `sync_embedding_model`. When the stored version differs, it clears the hash of every document with `has_tables = 1`, and the next scan parses them again. Migration 0009 clears the hash of every PDF and image once, because their stored text predates the layout code and the new columns.
 
@@ -3927,4 +3927,40 @@ Exact phrases, in percent:
 ### Consequences
 
 - A user who picked a vision model for Korean documents gets better text by going back to Apple Vision.
-- Apple Vision's characters are good on tables, but `layout.rs` takes the first row of a run as its header. A table whose header spans several lines can get a data row's values as column names.
+- Apple Vision's characters are good on tables, but `layout.rs` takes the first row of a run as its header. A table whose header spans several lines can get a data row's values as column names. ADR-094 changes this.
+
+## ADR-094. Find a scanned table's header above its first row of numbers
+
+- Date: 2026-12-19
+- Status: Accepted
+- Amends: ADR-053 (page layout)
+
+### Context
+
+`layout.rs` used the first row of a run as the header. One row with a single cell, such as the second line of a wrapped header, ended the run, and a merged header cell closed the gaps between the columns below it. The run then started at a data row, and every later row carried that row's values as column names (#277).
+
+### Decisions
+
+1. **The header is every row above the first row of numbers,** up to 4. In a row of numbers, at least half the cells have digits and no letters, and a bare year does not count. A table that starts with numbers gets no names. A table without such a row keeps its first row as the header.
+2. **Columns come from the rows below the header.** Up to a tenth of those rows may cross a gap, and a gap may be 0.75% of the page wide instead of 1.5%, because table columns sit closer together than text columns.
+3. **A name joins the labels above the column, top to bottom.** A label in an upper row also names the nearest columns that have their own label below, as a merged cell does. A column under two labels of one row, or a cell across two columns, gets no name.
+4. **A single narrow cell stays in the table,** so a wrapped cell no longer splits it.
+5. `LAYOUT_VERSION` is 2, so documents with tables are read again once in the background.
+
+### Verification
+
+Pages of `ONTHEIT/KDoc-OCRBench-V2` (CC BY 4.0, ADR-093) as simulated scans, read once with Apple Vision and laid out by the old and the new code. Each labeled cell with a column heading counts as right (its name holds the heading), wrong (it has another name), or unnamed (no name, or the cell was not found). A name that strings three or more other headings together counts as wrong.
+
+| Set | Cells | Right | Wrong | Unnamed |
+| --- | --- | --- | --- | --- |
+| 59 pages used while writing it | 2,002 | 13.6% → 31.8% | 41.6% → 11.9% | 44.8% → 56.3% |
+| 35 pages whose text was never looked at | 2,084 | 6.0% → 19.0% | 36.6% → 10.1% | 57.4% → 70.9% |
+| The same 94 PDFs through their text layer | 4,086 | 5.1% → 9.2% | 31.4% → 7.3% | 63.5% → 83.5% |
+
+Cells on the same line as their row heading did not change by more than 1.3 points, and reference phrases read exactly changed by at most 0.8 points on scans and rose 3.4 points on text layers.
+
+### Consequences
+
+- Most cells still have no name. A cell without one can still be found by its value and its row.
+- Retrieval and answers were not measured.
+- A table whose data cells carry letters, such as "10 units", is read as a table of words, with its first row as the header.

@@ -8,10 +8,12 @@ use super::parser::Span;
 
 /// Bump when `arrange` or `words_to_lines` changes output; `Db::sync_layout_version` then
 /// reindexes the documents with tables.
-pub const LAYOUT_VERSION: u32 = 1;
+pub const LAYOUT_VERSION: u32 = 2;
 
 /// The narrowest empty x band that separates two columns, as a fraction of the page width.
 const MIN_GUTTER: f32 = 0.015;
+/// The same inside a table, whose columns sit closer together than text columns do.
+const MIN_TABLE_GUTTER: f32 = 0.0075;
 /// A text column holds at least this many lines; fewer is a stray label, not a column.
 const MIN_COLUMN_LINES: usize = 3;
 /// Lines wider than this cross the columns of a multi-column page (titles, full-width notes).
@@ -21,6 +23,10 @@ const MAX_COLUMN_LINE_WIDTH: f32 = 0.5;
 const MAX_TABLE_FILL: f32 = 0.65;
 /// Two columns of ragged text are the usual false table, so two columns need emptier cells.
 const MAX_TWO_COLUMN_TABLE_FILL: f32 = 0.45;
+/// A row with one line wider than this ends a table; a narrower one is a wrapped cell.
+const MAX_LONE_CELL_WIDTH: f32 = 0.2;
+/// More rows than this above the first row of numbers are not all a header.
+const MAX_HEADER_ROWS: usize = 4;
 /// Words closer than this many line heights belong to one cell or line.
 const WORD_GAP_HEIGHTS: f32 = 0.8;
 
@@ -40,10 +46,14 @@ pub fn arrange(mut lines: Vec<OcrLine>) -> Arranged {
     let mut text_rows: Vec<Vec<OcrLine>> = Vec::new();
     let mut i = 0;
     while i < rows.len() {
-        let run = rows[i..].iter().take_while(|r| r.len() >= 2).count();
-        if let Some(table) = (run >= 2).then(|| table(&rows[i..i + run])).flatten() {
+        let run = run_len(&rows[i..]);
+        let head = header_rows(&rows[i..i + run]);
+        if let Some(table) = (run >= 2)
+            .then(|| table(&rows[i + head..i + run]))
+            .flatten()
+        {
             write_text(&mut out, std::mem::take(&mut text_rows));
-            write_table(&mut out, &rows[i..i + run], &table);
+            write_table(&mut out, &rows[i..i + run], head, &table);
             out.has_table = true;
             i += run;
         } else {
@@ -122,10 +132,14 @@ fn rows(mut lines: Vec<OcrLine>) -> Vec<Vec<OcrLine>> {
     rows
 }
 
-/// Empty bands of the x projection of `lines`, at least `MIN_GUTTER` wide, between the
+/// Empty bands of the x projection of `lines`, at least `min` wide, between the
 /// leftmost and rightmost ink. Ink covered by at most `noise` lines counts as empty, so one
 /// centered title does not close a gutter. Returns `(x0, x1)` per gutter, left to right.
-fn gutters<'a>(lines: impl Iterator<Item = &'a OcrLine>, noise: usize) -> Vec<(f32, f32)> {
+fn gutters<'a>(
+    lines: impl Iterator<Item = &'a OcrLine>,
+    noise: usize,
+    min: f32,
+) -> Vec<(f32, f32)> {
     const BINS: usize = 400;
     let mut cover = [0usize; BINS];
     let bin = |x: f32| ((x * BINS as f32) as usize).min(BINS - 1);
@@ -148,7 +162,7 @@ fn gutters<'a>(lines: impl Iterator<Item = &'a OcrLine>, noise: usize) -> Vec<(f
             (false, None) => start = Some(i),
             (true, Some(s)) => {
                 let (x0, x1) = (s as f32 / BINS as f32, i as f32 / BINS as f32);
-                if x1 - x0 >= MIN_GUTTER {
+                if x1 - x0 >= min {
                     out.push((x0, x1));
                 }
                 start = None;
@@ -169,10 +183,44 @@ fn crosses(l: &OcrLine, gutters: &[(f32, f32)]) -> bool {
     gutters.iter().any(|g| l.bbox[0] < g.0 && l.bbox[2] > g.1)
 }
 
-/// The run's column gutters, if its rows read as a table: at least two columns, no cell
-/// across a gutter, and cells that leave most of their column's pitch empty.
+/// How many of `rows` can be one table: rows of two or more cells, and between them single
+/// narrow cells, such as the second line of a wrapped cell.
+fn run_len(rows: &[Vec<OcrLine>]) -> usize {
+    let mut len = 0;
+    for (i, row) in rows.iter().enumerate() {
+        match row.as_slice() {
+            [l] if l.bbox[2] - l.bbox[0] > MAX_LONE_CELL_WIDTH => break,
+            [_] if i == 0 || i > len + 1 => break,
+            [_] => {}
+            _ => len = i + 1,
+        }
+    }
+    len
+}
+
+/// A value, not a name: digits without letters. A bare year names a column more often.
+fn is_number(text: &str) -> bool {
+    let t = text.trim();
+    t.chars().any(|c| c.is_ascii_digit())
+        && !t.chars().any(char::is_alphabetic)
+        && !t.parse().is_ok_and(|y: u32| (1900..2100).contains(&y))
+}
+
+/// Rows of `run` above its first row of numbers: 0 when it starts with one, and 1 when no such
+/// row follows closely, as in a table of words.
+fn header_rows(run: &[Vec<OcrLine>]) -> usize {
+    run.iter()
+        .position(|r| {
+            r.len() >= 2 && r.iter().filter(|l| is_number(&l.text)).count() * 2 >= r.len()
+        })
+        .filter(|&n| n <= MAX_HEADER_ROWS)
+        .unwrap_or(1)
+}
+
+/// The column gutters of a table's rows below its header, if they read as a table: at least two
+/// columns, and cells that leave most of their column's pitch empty.
 fn table(run: &[Vec<OcrLine>]) -> Option<Vec<(f32, f32)>> {
-    let gutters = gutters(run.iter().flatten(), 0);
+    let gutters = gutters(run.iter().flatten(), run.len() / 10, MIN_TABLE_GUTTER);
     if gutters.is_empty() {
         return None;
     }
@@ -242,27 +290,65 @@ impl Out {
     }
 }
 
-/// Header row first, as is; then each row as `header: value` pairs joined by `; `. A cell
-/// under an empty header keeps its value alone.
-fn write_table(out: &mut Out, run: &[Vec<OcrLine>], gutters: &[(f32, f32)]) {
-    let mut header = vec![String::new(); gutters.len() + 1];
-    for l in &run[0] {
-        let h = &mut header[column_of(l, gutters)];
-        if !h.is_empty() {
-            h.push(' ');
+/// Names each column from the `head` rows: the labels above it, top to bottom. A label in an upper
+/// row also names the nearest columns that have a label of their own below it, as a merged cell
+/// does. A column under two labels of one row gets no name, since a wrong one is worse.
+fn column_names(head: &[Vec<OcrLine>], gutters: &[(f32, f32)]) -> Vec<String> {
+    let cols = gutters.len() + 1;
+    let mut names = vec![Some(String::new()); cols];
+    let middle = |c: usize| {
+        let x0 = c.checked_sub(1).map_or(0.0, |g| gutters[g].1);
+        (x0 + gutters.get(c).map_or(1.0, |g| g.0)) / 2.0
+    };
+    for row in head.iter().rev() {
+        let below: Vec<bool> = names
+            .iter()
+            .map(|n| n.as_ref().is_none_or(|n| !n.is_empty()))
+            .collect();
+        for (c, name) in names.iter_mut().enumerate() {
+            let own: Vec<&OcrLine> = row.iter().filter(|l| column_of(l, gutters) == c).collect();
+            let label = match own.as_slice() {
+                [] if below[c] => {
+                    row.iter()
+                        .filter(|l| below[column_of(l, gutters)])
+                        .min_by(|a, b| {
+                            let far =
+                                |l: &OcrLine| ((l.bbox[0] + l.bbox[2]) / 2.0 - middle(c)).abs();
+                            far(a).total_cmp(&far(b))
+                        })
+                }
+                [] => None,
+                [l] => Some(*l),
+                _ => {
+                    *name = None;
+                    continue;
+                }
+            };
+            if let (Some(name), Some(l)) = (name.as_mut(), label) {
+                *name = [l.text.trim(), name].join(" ").trim().to_owned();
+            }
         }
-        h.push_str(l.text.trim());
     }
-    out.row(&run[0]);
-    for row in &run[1..] {
+    names.into_iter().map(Option::unwrap_or_default).collect()
+}
+
+/// Header rows first, as they are; then each row as `name: value` pairs joined by `; `. A cell
+/// in a column without a name, or across two columns, keeps its value alone.
+fn write_table(out: &mut Out, run: &[Vec<OcrLine>], head: usize, gutters: &[(f32, f32)]) {
+    let (head, body) = run.split_at(head);
+    let names = column_names(head, gutters);
+    for row in head {
+        out.row(row);
+    }
+    for row in body {
         out.newline();
         for (i, l) in row.iter().enumerate() {
             if i > 0 {
                 out.push("; ", None);
             }
-            let h = &header[column_of(l, gutters)];
-            if !h.is_empty() {
-                out.push(h, None);
+            let name = &names[column_of(l, gutters)];
+            if !name.is_empty() && !crosses(l, gutters) {
+                out.push(name, None);
                 out.push(": ", None);
             }
             out.push(l.text.trim(), Some(l.bbox));
@@ -277,7 +363,7 @@ fn write_text(out: &mut Out, rows: Vec<Vec<OcrLine>>) {
     let narrow = lines
         .iter()
         .filter(|l| l.bbox[2] - l.bbox[0] <= MAX_COLUMN_LINE_WIDTH);
-    let gutters = gutters(narrow, lines.len() / 10);
+    let gutters = gutters(narrow, lines.len() / 10, MIN_GUTTER);
     let mut per_column = vec![0; gutters.len() + 1];
     for l in lines.iter().filter(|l| !crosses(l, &gutters)) {
         per_column[column_of(l, &gutters)] += 1;
@@ -348,7 +434,10 @@ pub(crate) mod tests {
             line("a", [0.1, 0.1, 0.5, 0.12]),
             line("b", [0.7, 0.1, 0.9, 0.12]),
         ];
-        assert_eq!(gutters(reversed.iter(), 0), gutters(normal.iter(), 0));
+        assert_eq!(
+            gutters(reversed.iter(), 0, MIN_GUTTER),
+            gutters(normal.iter(), 0, MIN_GUTTER)
+        );
     }
 
     #[test]
@@ -451,6 +540,84 @@ pub(crate) mod tests {
         lines.retain(|l| l.text != "135");
         let a = arrange(lines);
         assert!(a.text.contains("Region: North; Spring: 120; Total: 255"));
+    }
+
+    /// Rows of `(text, column)` cells, 0.05 apart, in five columns.
+    fn grid(rows: &[&[(&str, f32)]]) -> Vec<OcrLine> {
+        let mut lines = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            let y = 0.2 + 0.05 * r as f32;
+            for &(text, c) in *row {
+                let x = 0.1 + 0.16 * c;
+                lines.push(line(text, [x, y, x + 0.07, y + 0.03]));
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn a_header_of_two_rows_names_each_column_with_both() {
+        let a = arrange(grid(&[
+            &[("Item", 0.0), ("Output", 1.5), ("Value", 3.5)],
+            &[("2023", 1.0), ("2024", 2.0), ("2023", 3.0), ("2024", 4.0)],
+            &[
+                ("Pine", 0.0),
+                ("10", 1.0),
+                ("11", 2.0),
+                ("500", 3.0),
+                ("550", 4.0),
+            ],
+            &[
+                ("Oak", 0.0),
+                ("20", 1.0),
+                ("21", 2.0),
+                ("700", 3.0),
+                ("750", 4.0),
+            ],
+        ]));
+        assert_eq!(
+            a.text,
+            "Item Output Value\n2023 2024 2023 2024\n\
+             Item: Pine; Output 2023: 10; Output 2024: 11; Value 2023: 500; Value 2024: 550\n\
+             Item: Oak; Output 2023: 20; Output 2024: 21; Value 2023: 700; Value 2024: 750"
+        );
+    }
+
+    #[test]
+    fn a_row_of_numbers_is_never_the_header() {
+        let a = arrange(grid(&[
+            &[("Pine", 0.0), ("10", 1.0), ("11", 2.0)],
+            &[("Oak", 0.0), ("20", 1.0), ("21", 2.0)],
+        ]));
+        assert_eq!(a.text, "Pine; 10; 11\nOak; 20; 21");
+        assert!(a.has_table);
+    }
+
+    #[test]
+    fn a_wrapped_cell_does_not_end_the_table() {
+        let a = arrange(grid(&[
+            &[("Item", 0.0), ("Count", 1.0), ("Price", 2.0)],
+            &[("Pine", 0.0), ("10", 1.0), ("11", 2.0)],
+            &[("(young)", 0.0)],
+            &[("Oak", 0.0), ("20", 1.0), ("21", 2.0)],
+        ]));
+        assert!(
+            a.text
+                .ends_with("Item: (young)\nItem: Oak; Count: 20; Price: 21"),
+            "{}",
+            a.text
+        );
+    }
+
+    #[test]
+    fn a_column_under_two_labels_gets_no_name() {
+        let gutter = [(0.3, 0.4)];
+        let head = vec![vec![
+            line("Item", [0.1, 0.1, 0.2, 0.12]),
+            line("Count", [0.5, 0.1, 0.6, 0.12]),
+            line("Price", [0.7, 0.1, 0.8, 0.12]),
+        ]];
+        assert_eq!(column_names(&head, &gutter), ["Item", ""]);
     }
 
     #[test]
