@@ -10,7 +10,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
-- Search results in every language are now ordered by meaning, keyword match, and how close together your words stand, so a passage with the exact word you typed stays nearer the top, and so does the answer to a Korean question built on a verb.
+- Search results in every language are now ordered by meaning, keyword match, and how close together your words stand, so a passage with the exact word you typed stays nearer the top, and so does the answer to a Korean question built on a verb ([#280](https://github.com/skyoo2003/locite/pull/280)).
 
 ### Fixed
 
