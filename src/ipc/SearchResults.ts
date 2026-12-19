@@ -9,7 +9,7 @@ export type SearchResults = { hits: Array<SearchHit>,
 topScore: number, 
 /**
  * Cosine similarities of all KNN candidates, descending. The relevance signal for an
- * insufficient-evidence check; fusion scores cannot serve it.
+ * insufficient-evidence check; the weighted sum cannot serve it.
  */
 scores: Array<number>, 
 /**

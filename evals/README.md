@@ -43,7 +43,7 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 `ms-marco-MiniLM-L6-v2` and `jina-reranker-v1-tiny-en` also load for `--rerank` and `rerank_bench`, from `models/{id}/` without catalog pins (`examples/shared/bert_reranker.rs`). They are English-only and not in the app. ADR-051 holds their numbers.
 
-`--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf` adds Hybrid runs with that fusion over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. Without it, each query gets the fusion of its profile, as in the app (ADR-065): convex with α = 0.4 for Latin script, RRF with k = 60 for the rest and for quoted phrases. `EVAL_SIGNALS=1` prints each profile.
+`--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>` adds Hybrid runs with those ranking weights over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. Without it, every query is ordered by the app's weights, `1,0.2,0.1,0.05,0.1,0.05,0.01` (ADR-095).
 
 The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
@@ -173,39 +173,39 @@ during the timed searches. No generated text is printed.
 | --- | --- | --- | --- | --- | --- |
 | en (41 answerable) | bge-small-en-v1.5 | VectorOnly | 0.824 | 0.890 | 0.809 |
 | | | KeywordOnly | 0.896 | 0.951 | 0.873 |
-| | | Hybrid | 0.925 | 0.976 | 0.911 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.928 | 1.000 | 0.902 |
-| | | + refine to top 30 (final order in the app) | 0.928 | 1.000 | 0.902 |
+| | | Hybrid | 0.909 | 0.963 | 0.898 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.940 | 0.976 | 0.927 |
+| | | + refine to top 30 (final order in the app) | 0.940 | 0.976 | 0.927 |
 | ko (51 answerable) | multilingual-e5-small | VectorOnly | 0.680 | 0.775 | 0.654 |
-| | | KeywordOnly | 0.752 | 0.814 | 0.732 |
-| | | Hybrid | 0.686 | 0.716 | 0.667 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.843 | 0.863 | 0.830 |
-| | | + refine to top 30 (final order in the app) | 0.915 | 0.961 | 0.893 |
+| | | KeywordOnly | 0.749 | 0.814 | 0.729 |
+| | | Hybrid | 0.660 | 0.676 | 0.639 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.815 | 0.843 | 0.793 |
+| | | + refine to top 30 (final order in the app) | 0.930 | 1.000 | 0.907 |
 | ko-office (60 answerable) | multilingual-e5-small | VectorOnly | 0.885 | 0.900 | 0.865 |
 | | | KeywordOnly | 0.994 | 1.000 | 0.992 |
-| | | Hybrid | 0.941 | 0.983 | 0.923 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.935 | 0.967 | 0.915 |
-| | | + refine to top 30 (final order in the app) | 0.926 | 0.983 | 0.908 |
+| | | Hybrid | 0.958 | 0.983 | 0.944 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.966 | 0.983 | 0.956 |
+| | | + refine to top 30 (final order in the app) | 0.977 | 1.000 | 0.969 |
 | ko-predicate, tune (26 answerable) | multilingual-e5-small | VectorOnly | 0.852 | 0.846 | 0.839 |
 | | | KeywordOnly | 0.898 | 0.942 | 0.879 |
-| | | Hybrid | 0.933 | 0.936 | 0.929 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.966 | 0.949 | 0.967 |
-| | | + refine to top 30 (final order in the app) | 0.926 | 0.942 | 0.917 |
+| | | Hybrid | 0.912 | 0.923 | 0.902 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.935 | 0.923 | 0.928 |
+| | | + refine to top 30 (final order in the app) | 0.975 | 0.981 | 0.981 |
 | ko-predicate, held out (26 answerable) | multilingual-e5-small | VectorOnly | 0.882 | 0.936 | 0.883 |
 | | | KeywordOnly | 0.913 | 0.955 | 0.910 |
-| | | Hybrid | 0.953 | 0.974 | 0.962 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.966 | 0.974 | 0.981 |
-| | | + refine to top 30 (final order in the app) | 0.925 | 0.968 | 0.931 |
+| | | Hybrid | 0.962 | 0.974 | 0.981 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.980 | 0.974 | 1.000 |
+| | | + refine to top 30 (final order in the app) | 0.985 | 0.974 | 1.000 |
 | ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
 | | | KeywordOnly | 0.713 | 0.800 | 0.683 |
-| | | Hybrid | 0.782 | 0.850 | 0.758 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.863 | 0.900 | 0.850 |
-| | | + refine to top 30 (final order in the app) | 0.908 | 1.000 | 0.875 |
+| | | Hybrid | 0.757 | 0.850 | 0.725 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.920 | 1.000 | 0.892 |
+| | | + refine to top 30 (final order in the app) | 0.913 | 1.000 | 0.883 |
 | zh (20 answerable) | multilingual-e5-small | VectorOnly | 0.801 | 0.900 | 0.767 |
 | | | KeywordOnly | 0.897 | 0.950 | 0.879 |
-| | | Hybrid | 0.907 | 0.950 | 0.892 |
+| | | Hybrid | 0.938 | 1.000 | 0.917 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.932 | 0.950 | 0.925 |
-| | | + refine to top 30 (final order in the app) | 0.907 | 0.950 | 0.892 |
+| | | + refine to top 30 (final order in the app) | 0.932 | 0.950 | 0.925 |
 
 ## queries.jsonl
 

@@ -184,7 +184,7 @@ Reading the file makes macOS download it. In tests, `scanner::scan_with` takes a
 - Command: `cargo run --release --example sched_bench -- 60` (needs `scripts/fetch-models.sh`).
 - Model: bge-small-en-v1.5 on candle CPU (Accelerate). Hybrid search, limit 10, no reranker.
 - Corpus: synthetic `.txt` files of about 3 KB, shuffled sentences from the license texts in `evals/corpus`. A 1,000-document seed folder is indexed first (181 s, 5.5 documents/s at full speed). Then each run indexes a fresh 1,000-document folder while one thread searches every 150 ms for 60 s, cycling 10 queries. Three warm-up searches per run are not counted.
-- Latency is the `SearchService::search` call (query embedding, vector KNN, FTS, fusion). It does not include IPC or rendering.
+- Latency is the `SearchService::search` call (query embedding, vector KNN, FTS, ranking). It does not include IPC or rendering.
 
 | Run | Plan | Searches | p50 ms | p95 ms | p99 ms | max ms | Documents indexed in the 60 s |
 |---|---|---|---|---|---|---|---|

@@ -2409,7 +2409,7 @@ another on-device backend before deciding #213.
 ## ADR-065. Pick the fusion from a query profile: a convex mix for Latin script, RRF for the rest
 
 - Date: 2026-12-13
-- Status: Accepted
+- Status: Superseded by ADR-095
 - Amends: ADR-041 (RRF with k = 60 for every query)
 
 ### Context
@@ -3964,3 +3964,68 @@ Cells on the same line as their row heading did not change by more than 1.3 poin
 - Most cells still have no name. A cell without one can still be found by its value and its row.
 - Retrieval and answers were not measured.
 - A table whose data cells carry letters, such as "10 units", is read as a table of words, with its first row as the header.
+
+## ADR-095. Order Hybrid results by one weighted sum for every language
+
+- Date: 2026-12-19
+- Status: Accepted
+- Supersedes: ADR-065 (fusion by query profile), and with it ADR-041 (RRF)
+- Amends: ADR-063 (the final order is no longer the reranker's alone)
+
+### Context
+
+Two steps lost what keyword search knew. RRF kept only ranks, so a far better keyword match counted no more than a slightly better one. Then the reranker sorted its candidates by its logit alone. On ko-office, keyword search alone scored 0.994 nDCG@10, Hybrid 0.941, and the final order 0.926. Queries built on a verb ("차를 빌리려면 어떻게 하나요") lost in the same way: Hybrid 0.943, final order 0.926.
+
+### Decisions
+
+1. **One formula orders Hybrid results in every language** (`rag::ranking`). Every signal is from 0 to 1.
+
+   | Signal | Weight | What it is |
+   | --- | --- | --- |
+   | relevance | 1 | Sigmoid of the reranker's logit. 0 until it has read the passage |
+   | similarity | 0.2 | Cosine similarity, min-max over the candidates. 0 once the reranker has read the passage |
+   | bm25 | 0.1 | bm25 of the query's terms over the best candidate's |
+   | gram | 0.05 | The same for Hangul words found inside longer ones (ADR-091), so a whole word counts for more |
+   | proximity | 0.1 | Share of the query's terms that stand close together, 0 for a query of one term |
+   | quality | 0.05 | Low for a heading alone and for garbled text |
+   | recency | 0.01 | Halves per year behind the newest candidate |
+
+2. **The same formula runs before and after the rerank.** The typed search still shows the top 5 first and refines to 30 (ADR-063). It only reorders; nothing is hidden.
+3. **Similarity has its own weight**, because it judges the same thing as the reranker but less well. With one weight for both, the statutes fell to 0.874.
+4. **Quality reads the text, not its origin.** The index does not keep whether a page was read by OCR, and a page read well should lose nothing. No migration or new index is needed.
+5. **The weights are constants, not settings.**
+6. **The evidence gate still reads raw logits** (ADR-066): the best one among the hits and its lead over the next, wherever those hits stand.
+7. **Common Korean verbs (하다, 되다, 있다, 같다, 그렇다, 이렇다, 어떻다) are not query terms** unless nothing else is left. "없다" stays a term: it says something is missing, and leaving it out did not change a final order.
+8. **No new inflection rules.** ko-dic already gives 들어서/듣다, 구워/굽다, 지은/짓다, and 눌러/누르다 one stem on both sides. "들은" is still missed.
+
+### How the weights were fitted
+
+Queries alternate between two halves within each set and kind, and the predicate set has its own held-out file. The first weights, fitted on one half, failed on the other: the statutes fell from 0.900 to 0.813 and Japanese from 0.889 to 0.789. That led to the separate similarity weight, so the held-out half had been seen by then. The final weights saw every query. The table below is therefore a fit, and the cross-fitted numbers are the fairer estimate: with the weights picked on one half and scored on the other, the final order averages 0.936 over the six sets against 0.918 before, but Japanese loses 0.013 on each half, the statutes lose 0.030 on one, and English loses 0.012 on one.
+
+The weights stand on a narrow ridge for the statutes: bm25 at 0.075 or similarity at 0.25 keeps every set at or above the old order, while bm25 at 0.125 costs the statutes 0.022. One query moves that set by 0.02.
+
+Quality changed no score at any weight up to 0.2: no relevant passage in the sets is short or garbled. No set has files of different ages either. Both weights are therefore judgment, small enough to settle only near ties.
+
+### Results
+
+nDCG@10 of the final order in the app (mMiniLM, refined to the top 30), and queries that got worse or better:
+
+| Set | Before | After | Worse / better |
+| --- | --- | --- | --- |
+| en (41) | 0.928 | 0.940 | 1 / 3 |
+| ko (51) | 0.915 | 0.930 | 3 / 5 |
+| ko-office (60) | 0.926 | 0.977 | 0 / 7 |
+| ko-predicate, tune (26) | 0.926 | 0.975 | 0 / 3 |
+| ko-predicate, held out (26) | 0.925 | 0.985 | 1 / 3 |
+| ja (20) | 0.908 | 0.913 | 2 / 2 |
+| zh (20) | 0.907 | 0.932 | 0 / 1 |
+
+- Precision@5 on the held-out predicates did not move (0.215). It rose on the tuning file from 0.192 to 0.215.
+- With embeddinggemma-2 and bge-reranker-v2-m3, ko-office and the predicates together went from 0.983 to 0.986, 1 query worse and 3 better. Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B were not run.
+- Evidence levels moved by at most 3 queries in a set. In Korean, 3 of 84 questions without an answer went from None to Weak.
+- Hybrid search without a reranker took 67 ms at p95 against 61 ms, both running at the same time on a busy Mac: proximity reads the text of up to 100 candidates.
+
+### Consequences
+
+- Without a reranker, or before the refine, some sets got worse: Hybrid on the statutes from 0.686 to 0.660 and on Japanese from 0.813 to 0.757, though ko-office, Chinese, and English rose. No weights in the search fixed this without lowering the final order.
+- A change to the analyzer, the reranker, or the embedding model can move the best weights. `eval --weights` compares others over one index.

@@ -196,8 +196,9 @@ const NEAR_CHARS: usize = 60;
 /// The signals EvidenceGuard reads, for a search with at least one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Evidence {
-    /// The top hit's reranker logit, its lead over the second (infinite with one hit), and the
-    /// reranker's gate. None without a reranker, whose fusion scores say nothing about relevance.
+    /// The best reranker logit among the hits, its lead over the next (infinite with one hit), and
+    /// the reranker's gate. The order of the hits weighs more than the logit, so the best may not be
+    /// the first. None without a reranker, whose scores say nothing about relevance.
     pub rerank: Option<(f32, f32, Gate)>,
     /// The best [`near_share`] of the top `EVIDENCE_TEXTS` sources, in the reading
     /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).
@@ -213,18 +214,30 @@ impl Evidence {
         gate: Option<Gate>,
         sources: &[Source],
     ) -> Option<Self> {
-        let top = hits.first()?.score;
+        hits.first()?;
+        let mut logits: Vec<f32> = hits
+            .iter()
+            .filter(|h| h.reranked)
+            .map(|h| h.score)
+            .collect();
+        logits.sort_by(|a, b| b.total_cmp(a));
         let readings = query_readings(query);
         let term_ratio = sources
             .iter()
             .take(EVIDENCE_TEXTS)
-            .map(|s| near_share(&readings, s))
+            .map(|s| {
+                near_share(
+                    &readings,
+                    &title(&s.file_name, s.section.as_deref()),
+                    &s.text,
+                )
+            })
             .fold(0.0, f32::max);
-        let gap = hits.get(1).map_or(f32::INFINITY, |h| top - h.score);
-        Some(Self {
-            rerank: gate.map(|g| (top, gap, g)),
-            term_ratio,
-        })
+        let rerank = gate.zip(logits.first()).map(|(g, &top)| {
+            let gap = logits.get(1).map_or(f32::INFINITY, |next| top - next);
+            (top, gap, g)
+        });
+        Some(Self { rerank, term_ratio })
     }
 
     pub fn level(&self) -> EvidenceLevel {
@@ -242,19 +255,19 @@ impl Evidence {
     }
 }
 
-/// The share of a reading's terms that `source` has together: in its title, or in its text near
+/// The share of a reading's terms that a source has together: in its title, or in its text near
 /// another of the terms. Words of an unrelated question also occur in a text, but far apart.
-fn near_share(readings: &[Vec<String>], source: &Source) -> f32 {
-    let about: HashSet<String> = analyze(&title(&source.file_name, source.section.as_deref()))
-        .into_iter()
-        .map(|t| t.text)
-        .collect();
-    let text = analyze(&source.text);
+pub(super) fn near_share(readings: &[Vec<String>], title: &str, text: &str) -> f32 {
+    let about: HashSet<String> = analyze(title).into_iter().map(|t| t.text).collect();
+    let found_terms = analyze(text);
     let share = |terms: &Vec<String>| {
         if terms.is_empty() {
             return 1.0;
         }
-        let found: Vec<&Term> = text.iter().filter(|t| terms.contains(&t.text)).collect();
+        let found: Vec<&Term> = found_terms
+            .iter()
+            .filter(|t| terms.contains(&t.text))
+            .collect();
         let mut together: HashSet<&str> = terms
             .iter()
             .map(String::as_str)
@@ -266,7 +279,7 @@ fn near_share(readings: &[Vec<String>], source: &Source) -> f32 {
         }
         for pair in found.windows(2) {
             let (a, b) = (pair[0], pair[1]);
-            let between = source.text.get(a.end..b.start).unwrap_or_default();
+            let between = text.get(a.end..b.start).unwrap_or_default();
             if a.text != b.text && between.chars().count() <= NEAR_CHARS {
                 together.extend([a.text.as_str(), b.text.as_str()]);
             }
@@ -2503,12 +2516,17 @@ mod tests {
         }
     }
 
+    fn scored(scores: &[f32], reranked: bool) -> Vec<SearchHit> {
+        let hit = |&x| SearchHit { reranked, ..hit(x) };
+        scores.iter().map(hit).collect()
+    }
+
     fn evidence_sources(texts: &[&str]) -> Vec<Source> {
         texts.iter().map(|t| source(1, t)).collect()
     }
 
     fn level(query: &str, scores: &[f32], reranked: bool, texts: &[&str]) -> EvidenceLevel {
-        let hits: Vec<SearchHit> = scores.iter().map(|&x| hit(x)).collect();
+        let hits = scored(scores, reranked);
         let gate = reranked.then_some(Gate::DEFAULT);
         EvidenceLevel::of(query, &hits, gate, &evidence_sources(texts))
     }
@@ -2548,8 +2566,12 @@ mod tests {
     }
 
     fn level_of(id: &str, query: &str, scores: &[f32], texts: &[&str]) -> EvidenceLevel {
-        let hits: Vec<SearchHit> = scores.iter().map(|&x| hit(x)).collect();
-        EvidenceLevel::of(query, &hits, Some(Gate::of(id)), &evidence_sources(texts))
+        EvidenceLevel::of(
+            query,
+            &scored(scores, true),
+            Some(Gate::of(id)),
+            &evidence_sources(texts),
+        )
     }
 
     #[test]

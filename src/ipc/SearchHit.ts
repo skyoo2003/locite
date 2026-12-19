@@ -11,13 +11,14 @@ export type SearchHit = { chunkId: number, docId: number, fileName: string, relP
  */
 highlights: Array<[number, number]>, 
 /**
- * Fusion score in Hybrid mode (not comparable across queries); cosine
+ * The weighted sum of `ranking` in Hybrid mode (not comparable across queries); cosine
  * similarity in VectorOnly mode; negated bm25 in KeywordOnly mode. With a reranker on,
- * the reranked top candidates carry its relevance logit instead.
+ * the reranked top candidates carry its relevance logit instead, which is one part of what
+ * orders them, so the first hit need not have the highest.
  */
 score: number, matchKind: MatchKind, 
 /**
- * `score` is a reranker's relevance logit, not a fusion value.
+ * `score` is a reranker's relevance logit, not the weighted sum.
  */
 reranked: boolean, 
 /**

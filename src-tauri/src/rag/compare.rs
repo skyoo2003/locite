@@ -127,9 +127,20 @@ pub fn compare(
             HITS_PER_DOC,
         )?;
         let sources = synthesizer::sources(db, &r.hits)?;
-        // Only the top hit: the guard's gap is calibrated between candidates from the whole
-        // library, and a second strong chunk of the same document is agreement, not doubt.
-        let evidence = EvidenceLevel::of(query, &r.hits[..r.hits.len().min(1)], r.gate, &sources);
+        // Only the hit the reranker believes most, or the first without one: the guard's gap is
+        // calibrated between candidates from the whole library, and a second strong chunk of the same document is agreement, not doubt.
+        let best = r
+            .hits
+            .iter()
+            .filter(|h| h.reranked)
+            .max_by(|a, b| a.score.total_cmp(&b.score))
+            .or(r.hits.first());
+        let evidence = EvidenceLevel::of(
+            query,
+            best.map_or(&[], std::slice::from_ref),
+            r.gate,
+            &sources,
+        );
         let doc_info = match r.hits.first() {
             Some(h) => CompareDoc {
                 doc_id: doc,
