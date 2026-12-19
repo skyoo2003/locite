@@ -81,6 +81,20 @@ PDFs and images are parsed and OCR'd in helper processes. On the beta set, index
 
 An 8 GB Mac was not measured.
 
+## Page readers on Korean pages (2026-12-19, ADR-093)
+
+`cargo run --release --example read_pages -- <apple | vision model id> <out dir> <file>...` over 38 files: 10 scanned prose pages, 14 ruled tables, 9 handwriting photos (2 of them also turned upright), and 3 form photos, on an M4 with 16 GB. Quality is the share of reference phrases read exactly, in percent. Seconds are two form photos with the Mac otherwise idle.
+
+| Reader | Prose | Tables | Handwriting | Forms | Files stuck repeating | Seconds per photo | Peak resident memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Apple Vision (default) | 87.9 | 84.9 | 51.7 | 82.6 | 0 | 0.3 | not measured |
+| Qwen3-VL-2B-Instruct | 53.5 | 53.8 | 8.3 | 56.5 | 20 | 9–11 | 2.7 GB |
+| Qwen3-VL-4B-Instruct | 51.6 | 72.6 | 11.7 | 71.7 | 3 | 17–22 | 4.2 GB |
+| gemma-4-E2B-it-vision | 40.1 | 55.7 | 13.3 | 50.0 | 5 | 15–16 | 4.9 GB |
+| gemma-4-E4B-it-vision | 31.8 | 46.2 | 13.3 | 56.5 | 4 | 24–27 | 6.9 GB |
+
+[ADR-093](decisions.md) has the sources, the rule, and the limits.
+
 ## EmbeddingGemma 2 (2026-12-17, ADR-081)
 
 The ko set with EmbeddingGemma 2 at 768 and the default reranker, Apple M4 (16 GB). nDCG@10: VectorOnly 0.774, KeywordOnly 0.723, Hybrid 0.809, reranked 0.905, against 0.848, 0.693, 0.792, and 0.866 for Qwen3-Embedding-0.6B at 1024. Latency was not compared, because other benchmarks shared the machine. ADR-081 has the command and the reading.

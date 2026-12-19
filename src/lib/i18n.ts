@@ -334,7 +334,7 @@ const en = {
   "models.groupNote.llm":
     "Writes answers and Compare summaries from your documents. A change takes effect from the next question.",
   "models.groupNote.vision":
-    "Reads images and scanned PDF pages. A vision model reads tables and small print better but takes seconds per page, may write text that is not on the page, and points a citation at the whole page instead of the line. Changing it restarts the app and reads every PDF and image again.",
+    "Reads images and scanned PDF pages. On Korean scans, tables, and handwriting, Apple Vision read more text correctly than every vision model here. A vision model also takes far longer per page, may write text that is not on the page or repeat a line, and points a citation at the whole page instead of the line. Changing it restarts the app and reads every PDF and image again.",
   "models.systemOcr": "Apple Vision (built in)",
   "models.systemOcrNote": "Fast, and points a citation at the line it came from.",
   "models.useVisionTitle": "Read pages with {id}?",
@@ -953,7 +953,7 @@ const ko: Record<MessageKey, string> = {
   "models.groupNote.llm":
     "문서를 근거로 답변과 비교 요약을 씁니다. 다음 질문부터 적용됩니다.",
   "models.groupNote.vision":
-    "이미지와 스캔한 PDF 페이지를 읽습니다. 비전 모델은 표와 작은 글씨를 더 잘 읽지만 페이지마다 몇 초가 걸리고, 페이지에 없는 글자를 쓸 수 있으며, 인용이 해당 줄이 아니라 페이지 전체를 가리킵니다. 바꾸면 앱을 다시 시작하고 모든 PDF와 이미지를 다시 읽습니다.",
+    "이미지와 스캔한 PDF 페이지를 읽습니다. 한국어 스캔, 표, 손글씨에서는 Apple Vision이 여기 있는 모든 비전 모델보다 글자를 더 정확히 읽었습니다. 비전 모델은 페이지마다 훨씬 오래 걸리고, 페이지에 없는 글자를 쓰거나 같은 줄을 반복할 수 있으며, 인용이 해당 줄이 아니라 페이지 전체를 가리킵니다. 바꾸면 앱을 다시 시작하고 모든 PDF와 이미지를 다시 읽습니다.",
   "models.systemOcr": "Apple Vision (내장)",
   "models.systemOcrNote": "빠르고, 인용이 해당 줄을 가리킵니다.",
   "models.useVisionTitle": "{id} 모델로 페이지를 읽을까요?",

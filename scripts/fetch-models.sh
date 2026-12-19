@@ -25,10 +25,15 @@ elif sys.argv[2:]:
     ids = set(sys.argv[2:])
     if unknown := ids - {m["id"] for m in models}:
         sys.exit(f"fetch-models: not in the catalog: {sorted(unknown)}")
+# A file that two models list is kept once, under the first of them (ADR-083).
+home = {}
+for m in models:
+    for f in m["files"]:
+        home.setdefault(f["sha256"], m["id"])
 for m in models:
     if m["id"] in ids:
         for f in m["files"]:
-            print(m["id"], f["name"], f["url"], f["sha256"])
+            print(home[f["sha256"]], f["name"], f["url"], f["sha256"])
 ' "$root/catalog.json" "$@")"
 printf '%s\n' "$files" | while read -r id name url sha; do
   out="$root/$id/$name"

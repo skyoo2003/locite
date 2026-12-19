@@ -3422,7 +3422,7 @@ Gemma 4's projectors (`gemma-4-E2B-it-mmproj.gguf`) sit in the same repositories
 | Qwen3-VL-2B-Instruct | 3.1 s | 5.0 s |
 | Qwen3-VL-4B-Instruct | 5.3 s | 8.9 s |
 
-The 2B model kept the grid's columns on one line per row; the 4B model wrote one cell per line. Apple Vision was not timed against them, and no scanned document, Korean page, handwriting, or ruled table was tried. Retrieval and answer evals were not run.
+The 2B model kept the grid's columns on one line per row; the 4B model wrote one cell per line. Apple Vision was not timed against them, and no scanned document, Korean page, handwriting, or ruled table was tried. Retrieval and answer evals were not run. ADR-093 tries them.
 
 ### Consequences
 
@@ -3463,7 +3463,7 @@ ADR-082 held back Gemma 4's projectors because each sits in the repository of a 
 | gemma-4-E2B-it-vision | 4.2 s | 7.4 s |
 | gemma-4-E4B-it-vision | 9.4 s | 11.6 s |
 
-E2B kept the grid's columns on one line per row. E4B wrote the borderless grid as a Markdown table. No scanned document, Korean page, handwriting, or ruled table was tried, and retrieval and answer evals were not run.
+E2B kept the grid's columns on one line per row. E4B wrote the borderless grid as a Markdown table. No scanned document, Korean page, handwriting, or ruled table was tried, and retrieval and answer evals were not run. ADR-093 tries them.
 
 ### Consequences
 
@@ -3868,3 +3868,63 @@ With no embedding model installed, or one that failed to load, the app indexed n
 
 - Files indexed before the first model keep their smaller chunks until they change.
 - Related documents rank by keywords alone until the vectors are in.
+
+## ADR-093. Apple Vision reads Korean pages better than the four vision models
+
+- Date: 2026-12-19
+- Status: Accepted
+- Amends: ADR-082 (vision models), ADR-083 (Gemma 4 vision models)
+
+### Context
+
+Settings said a vision model "reads tables and small print better" than Apple Vision. ADR-082 and ADR-083 had checked only rendered English pages. The lead maintainer asked for a comparison on Korean scans, ruled tables, and handwriting, so that Locite can say when to pick which model.
+
+### Method
+
+`read_pages` (`src-tauri/examples/`) reads each file through the same parsers as indexing. 38 files:
+
+| Kind | Files | Source | Reference |
+| --- | --- | --- | --- |
+| Scanned prose | 10 pages, 157 phrases | `ONTHEIT/KDoc-OCRBench-V2` @ e94ba5b (CC BY 4.0), Korean public-sector PDFs | the dataset's reviewed tests, and the PDF's text layer for words and numbers |
+| Ruled tables | 14 pages, 857 phrases | the same | the same |
+| Handwriting | 9 photos, 60 phrases, plus 2 of them turned upright | `HumynLabs/Korean_Handwritten_Notes_Dataset` @ 425a7a3 (CC BY 4.0) | typed from the photos before any reader ran, without unclear words |
+| Printed forms | 3 photos, 46 phrases | `HumynLabs/Korean-Documents-Dataset` (CC BY 4.0) | the same |
+
+The PDF pages became gray 200 dpi images with scan-like wear and no text layer. A phrase counts when all its letters and digits appear in order, ignoring spaces and punctuation.
+
+The rule was written down before any model ran. A model is recommended for a kind of page only if it beats Apple Vision by 10 points on that kind's main measure (exact phrases, or for tables a cell on the same line as its row heading) with a 95% paired bootstrap interval over pages above 0, writes at most 2 points more numbers that are not on the page, and gets stuck repeating itself on at most one page.
+
+### Results
+
+Exact phrases, in percent:
+
+| Reader | Prose | Tables | Table cell with its row heading | Handwriting | Forms | Files stuck repeating (of 38) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Apple Vision | 87.9 | 84.9 | 58.7 | 51.7 | 82.6 | 0 |
+| Qwen3-VL-2B-Instruct | 53.5 | 53.8 | 20.9 | 8.3 | 56.5 | 20 |
+| Qwen3-VL-4B-Instruct | 51.6 | 72.6 | 28.1 | 11.7 | 71.7 | 3 |
+| gemma-4-E2B-it-vision | 40.1 | 55.7 | 37.1 | 13.3 | 50.0 | 5 |
+| gemma-4-E4B-it-vision | 31.8 | 46.2 | 27.9 | 13.3 | 56.5 | 4 |
+
+- No model passes the rule for any kind of page. On prose and handwriting the whole interval is below Apple Vision for all four.
+- The models' mistakes are real words: one wrote "pollution" as "therapy", another "cleaner" as "teenager". Such a word looks right in a search result and can be cited.
+- On the same two form photos with the Mac otherwise idle, Apple Vision took about 0.3 s each once loaded, Qwen3-VL-2B 9 and 11 s, Qwen3-VL-4B 17 and 22 s, Gemma 4 E2B 15 and 16 s, and Gemma 4 E4B 24 and 27 s. A page that repeats usually runs to the 3072-token limit, 67 to 142 s with Gemma 4. Full Qwen3-VL runs shared the Mac with another job, so they are not timed.
+- The image limit explains part of the gap. With 2048 image tokens instead of 1024, Qwen3-VL-4B went from 48.5 to 66.2 on four prose pages, where Apple Vision has 91.2, and from 65.6 to 78.1 on four table pages, where it has 68.8. Its table cells matched to a row heading stayed below Apple Vision (43.6 against 48.7). Gemma 4 takes at most 1120.
+
+### Decisions
+
+1. **Recommend no vision model for Korean pages.** Apple Vision stays the default, and Settings › Models says what was measured instead of "reads tables and small print better". The models stay, since other languages were not measured.
+2. **The context is sized by tokens, not positions.** `VisionReader` used `total_positions`. Qwen3-VL gives a 1,045-token image 109 positions, so the context filled after 2,283 tokens of reply instead of 3,072, and the page failed with no text at all. The first run stopped there with both Qwen3-VL models. With `total_tokens` every page finishes.
+3. **`fetch-models.sh` saves a shared file where the app reads it,** under the first model that lists it (ADR-083). It used to download Gemma 4's language model again into a folder the app does not use.
+
+### Limits
+
+- 9 handwriting photos and 3 forms are few. Their references were typed by one reader.
+- The scans are made from digital PDFs, not from a scanner.
+- The dataset's tests were drafted by a model and reviewed by people.
+- Retrieval and answers over the read text were not measured.
+
+### Consequences
+
+- A user who picked a vision model for Korean documents gets better text by going back to Apple Vision.
+- Apple Vision's characters are good on tables, but `layout.rs` takes the first row of a run as its header. A table whose header spans several lines can get a data row's values as column names.
