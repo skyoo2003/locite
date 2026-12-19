@@ -28,6 +28,10 @@ pub(crate) const STOPWORDS: &[&str] = &[
 /// tokens. Particles, endings, affixes, and symbols are dropped.
 const KO_TAGS: &[&str] = &["NNG", "NNP", "NR", "VV", "VA", "XR", "SL", "SH", "SN"];
 
+/// Korean verb and adjective stems that nearly every text has, so a query does not search by them:
+/// do, become, be there, be like, be so, be how.
+const KO_LIGHT: &[&str] = &["하", "되", "있", "같", "그렇", "이렇", "어떻"];
+
 /// Jieba (ICTCLAS) tag initials dropped: particles, prepositions, conjunctions, pronouns,
 /// adverbs, modal words, interjections, onomatopoeia, and punctuation.
 const ZH_SKIP: &[char] = &['u', 'p', 'c', 'r', 'd', 'y', 'e', 'o', 'w'];
@@ -96,6 +100,8 @@ pub struct Term {
     pub text: String,
     /// One part of a dictionary compound, indexed beside the whole word.
     pub part: bool,
+    /// A form of a `KO_LIGHT` verb.
+    pub light: bool,
 }
 
 pub fn analyze(text: &str) -> Vec<Term> {
@@ -260,13 +266,19 @@ pub fn query_readings(query: &str) -> Vec<Vec<String>> {
         .into()
 }
 
-/// The texts of whole-word terms of `query`, once each, without stopwords.
+/// The texts of whole-word terms of `query`, once each, without stopwords, and without light verbs
+/// unless it has nothing else.
 fn distinct_terms(query: &str, terms: impl IntoIterator<Item = Term>) -> Vec<String> {
     let mut seen = HashSet::new();
-    terms
+    let terms: Vec<Term> = terms
         .into_iter()
         // Stopwords are checked as written: "does" stems to "doe".
         .filter(|t| !t.part && !STOPWORDS.contains(&query[t.start..t.end].to_lowercase().as_str()))
+        .collect();
+    let only_light = terms.iter().all(|t| t.light);
+    terms
+        .into_iter()
+        .filter(|t| only_light || !t.light)
         .map(|t| t.text)
         .filter(|t| seen.insert(t.clone()))
         .collect()
@@ -292,7 +304,13 @@ fn segment(
         }
         let surface = tok.surface.to_string();
         let d: Vec<String> = tok.details().into_iter().map(str::to_string).collect();
-        let mut push = |text: &str, part: bool| out.push(term(start, end, text, part));
+        let light = lang == Lang::Ko && is_light(&d, &surface);
+        let mut push = |text: &str, part: bool| {
+            out.push(Term {
+                light,
+                ..term(start, end, text, part)
+            })
+        };
         match lang {
             Lang::Ko => korean(&d, &surface, &mut push),
             Lang::Ja => japanese(&d, &surface, &mut push),
@@ -305,6 +323,18 @@ fn segment(
         }
     }
     true
+}
+
+/// Whether a ko-dic token is a form of a `KO_LIGHT` verb or adjective.
+fn is_light(d: &[String], surface: &str) -> bool {
+    let verb = d
+        .first()
+        .is_some_and(|t| t.starts_with("VV") || t.starts_with("VA"));
+    let stem = match d.get(7) {
+        Some(e) if e != "*" => e.split('/').next().unwrap_or(surface),
+        _ => surface,
+    };
+    verb && KO_LIGHT.contains(&stem)
 }
 
 /// ko-dic details: tag, meaning, final consonant, reading, type, first tag, last tag,
@@ -378,6 +408,7 @@ fn term(start: usize, end: usize, text: &str, part: bool) -> Term {
         end,
         text: text.to_lowercase(),
         part,
+        light: false,
     }
 }
 
@@ -467,6 +498,30 @@ mod tests {
         assert_eq!(query_terms("What is the GPL"), ["gpl"]);
         // A word's own analysis keeps its place in the query.
         assert!(query_terms("가 해지").contains(&"해지".to_string()));
+    }
+
+    #[test]
+    fn query_terms_skip_light_verbs_unless_nothing_else_is_left() {
+        assert_eq!(query_terms("자료가 있는지"), ["자료"]);
+        assert_eq!(query_terms("무엇을 해야 되나"), ["하", "해야", "되"]);
+        // The index keeps them, so a query of only those still finds something.
+        assert!(texts("자료가 있는지").contains(&"있".to_string()));
+    }
+
+    #[test]
+    fn an_irregular_verb_shares_a_term_with_its_other_forms() {
+        for (a, b, stem) in [
+            ("소리를 들어서", "소리를 듣다", "듣"),
+            ("고기를 구워", "고기를 굽다", "굽"),
+            ("새로 지은 건물", "건물을 짓다", "짓"),
+            ("버튼을 눌러", "버튼을 누르다", "누르"),
+            ("빌린 책", "책을 빌리다", "빌리"),
+        ] {
+            for (index, query) in [(a, b), (b, a)] {
+                assert!(texts(index).contains(&stem.to_string()), "{index}");
+                assert!(query_terms(query).contains(&stem.to_string()), "{query}");
+            }
+        }
     }
 
     #[test]
