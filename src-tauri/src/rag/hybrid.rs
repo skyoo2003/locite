@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Turns a query into ranked, cited hits. Vector KNN and keyword search are fused (as the query's
-//! profile says), then reranked, capped per document, and given snippets. Calls block; run them in
+//! Turns a query into ranked, cited hits. The candidates of vector KNN and keyword search
+//! are ordered by one weighted sum of signals (`ranking`), reranked, ordered again with the
+//! reranker's word, capped per document, and given snippets. Calls block; run them in
 //! `spawn_blocking` or a worker.
 
 use std::collections::{HashMap, HashSet};
@@ -15,14 +16,15 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::embedder::Embedder;
 use super::error::RagError;
 use super::query_parser::QueryFilter;
-use super::query_profile::QueryProfile;
+use super::ranking::{min_max, over_max, quality, recency, sigmoid, Signals, Weights};
 use super::reranker::{DEEP_N, TOP_N};
 use super::revisions;
-use super::synthesizer::{AnswerSentence, Gate};
+use super::synthesizer::{near_share, AnswerSentence, Gate};
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
+use crate::ingest::chunker::title;
 use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
-use crate::storage::analyzer::{analyze, hangul_stems, query_terms, words};
+use crate::storage::analyzer::{analyze, hangul_stems, query_readings, query_terms, words};
 use crate::storage::db::{ChunkId, Db};
 use crate::storage::references::RefKind;
 
@@ -88,12 +90,13 @@ pub struct SearchHit {
     pub snippet: String,
     /// `[start, end)` of query-term matches in `snippet`, in UTF-16 code units.
     pub highlights: Vec<(usize, usize)>,
-    /// Fusion score in Hybrid mode (not comparable across queries); cosine
+    /// The weighted sum of `ranking` in Hybrid mode (not comparable across queries); cosine
     /// similarity in VectorOnly mode; negated bm25 in KeywordOnly mode. With a reranker on,
-    /// the reranked top candidates carry its relevance logit instead.
+    /// the reranked top candidates carry its relevance logit instead, which is one part of what
+    /// orders them, so the first hit need not have the highest.
     pub score: f32,
     pub match_kind: MatchKind,
-    /// `score` is a reranker's relevance logit, not a fusion value.
+    /// `score` is a reranker's relevance logit, not the weighted sum.
     pub reranked: bool,
     /// File mtime in milliseconds since the Unix epoch.
     #[cfg_attr(test, ts(type = "number | null"))]
@@ -114,44 +117,24 @@ pub struct SearchResults {
     /// Best cosine similarity among the KNN candidates; 0.0 when there are none.
     pub top_score: f32,
     /// Cosine similarities of all KNN candidates, descending. The relevance signal for an
-    /// insufficient-evidence check; fusion scores cannot serve it.
+    /// insufficient-evidence check; the weighted sum cannot serve it.
     pub scores: Vec<f32>,
     /// No embedding model is installed, so only keyword search ran (ADR-092).
     pub keyword_only: bool,
     /// Operators parsed from the query, for the read-only chips. Set by the `search` command.
     pub filters: Vec<QueryFilter>,
     /// The gate of the reranker whose relevance logit the top hit carries: a reranker ran, did
-    /// not fail, and was not stopped. None when the top scores are fusion values.
+    /// not fail, and was not stopped. None when the top scores are weighted sums.
     #[serde(skip)]
     pub gate: Option<Gate>,
-}
-
-/// How Hybrid mode merges the vector and keyword lists (ADR-041); `QueryProfile::fusion` picks one
-/// per query (ADR-065). Each list is best first.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Fusion {
-    /// Sum of `weight / (k + rank)` per list, rank 1-based; the keyword weight is 1.
-    Rrf { k: f32, vector_weight: f32 },
-    /// `alpha * vector + (1 - alpha) * keyword`, each min-max normalized within its list.
-    Convex { alpha: f32 },
-    /// Qdrant's distribution-based score fusion: each list scaled from mean - 3σ to mean + 3σ,
-    /// then summed.
-    Dbsf,
-}
-
-impl Default for Fusion {
-    fn default() -> Self {
-        Fusion::Rrf {
-            k: 60.0,
-            vector_weight: 1.0,
-        }
-    }
 }
 
 pub struct Candidate {
     pub chunk_id: ChunkId,
     pub score: f32,
     pub match_kind: MatchKind,
+    /// What Hybrid mode orders by.
+    pub signals: Signals,
     pub detail: ChunkDetail,
     /// Set by a reranker that gave `score` a relevance logit, comparable across queries.
     pub reranked: bool,
@@ -207,8 +190,7 @@ pub struct SearchService {
     embedder: Arc<dyn Embedder>,
     /// Swapped by the Settings switch without a relaunch.
     reranker: RwLock<Arc<dyn Reranker>>,
-    /// Overrides the fusion of each query's profile.
-    fusion: Option<Fusion>,
+    weights: Weights,
     top_n: usize,
     /// Bumped by each search and `stop_reranks`, so an older typed one still reranking stops.
     turn: AtomicU64,
@@ -219,15 +201,15 @@ impl SearchService {
         Self {
             embedder,
             reranker: RwLock::new(Arc::from(reranker)),
-            fusion: None,
+            weights: Weights::DEFAULT,
             top_n: TOP_N,
             turn: AtomicU64::new(0),
         }
     }
 
-    /// One fusion for every query, for the eval's comparisons.
-    pub fn with_fusion(mut self, fusion: Fusion) -> Self {
-        self.fusion = Some(fusion);
+    /// For the eval's comparisons.
+    pub fn with_weights(mut self, weights: Weights) -> Self {
+        self.weights = weights;
         self
     }
 
@@ -308,6 +290,7 @@ impl SearchService {
             .rerank(&r.query, &mut r.candidates, DEEP_N, &stop)
         {
             Ok(()) if scored(&r.candidates) > before => {
+                order_reranked(&self.weights, &mut r.candidates);
                 hits(db, &r.candidates, &Needles::of(&r.query), r.limit).map(Some)
             }
             Ok(()) | Err(RagError::RerankStopped) => Ok(None),
@@ -350,44 +333,100 @@ impl SearchService {
         };
         let mut scores: Vec<f32> = knn.iter().map(|&(_, d)| cosine(d)).collect();
         scores.sort_by(|a, b| b.total_cmp(a));
-        let ranked = match mode {
-            SearchMode::VectorOnly => knn
-                .iter()
-                .map(|&(id, d)| (id, cosine(d), MatchKind::Vector))
-                .collect(),
-            SearchMode::KeywordOnly => db
-                .keyword(query, POOL, filter)?
+        let candidate = |chunk_id, score, match_kind, detail| Candidate {
+            chunk_id,
+            score,
+            match_kind,
+            signals: Signals::default(),
+            detail,
+            reranked: false,
+            referenced_by: None,
+        };
+        let one_list = |list: Vec<(ChunkId, f32)>, kind| -> Result<Vec<Candidate>, RagError> {
+            let mut details = db.chunk_details(&list.iter().map(|r| r.0).collect::<Vec<_>>())?;
+            Ok(list
                 .into_iter()
-                .map(|(id, bm25)| (id, -bm25 as f32, MatchKind::Keyword))
-                .collect(),
-            SearchMode::Hybrid => {
-                let vector: Vec<_> = knn.iter().map(|&(id, d)| (id, cosine(d))).collect();
-                let keyword: Vec<_> = db
-                    .keyword(query, POOL, filter)?
+                .filter_map(|(id, s)| Some(candidate(id, s, kind, details.remove(&id)?)))
+                .collect())
+        };
+        refinement.candidates = match mode {
+            SearchMode::VectorOnly => one_list(
+                knn.iter().map(|&(id, d)| (id, cosine(d))).collect(),
+                MatchKind::Vector,
+            )?,
+            SearchMode::KeywordOnly => one_list(
+                db.keyword(query, POOL, filter)?
                     .into_iter()
                     .map(|(id, bm25)| (id, -bm25 as f32))
+                    .collect(),
+                MatchKind::Keyword,
+            )?,
+            SearchMode::Hybrid => {
+                let keyword = db.keyword_parts(query, POOL, filter)?;
+                let ids: Vec<ChunkId> = knn
+                    .iter()
+                    .map(|r| r.0)
+                    .chain(keyword.iter().map(|r| r.0))
                     .collect();
-                let fusion = self.fusion.unwrap_or_else(|| {
-                    QueryProfile::of(query, !filter.phrases.is_empty()).fusion()
-                });
-                fuse(fusion, &vector, &keyword)
+                let mut details = db.chunk_details(&ids)?;
+                // (cosine, terms, grams), 0 in a list that does not have the candidate.
+                let mut found: HashMap<ChunkId, (f32, f32, f32, MatchKind)> = HashMap::new();
+                let cosines: Vec<f32> = knn.iter().map(|&(_, d)| cosine(d)).collect();
+                for (&(id, _), s) in knn.iter().zip(min_max(&cosines)) {
+                    found.insert(id, (s, 0.0, 0.0, MatchKind::Vector));
+                }
+                let part = |of: fn(&(ChunkId, f64, f64)) -> f64| {
+                    over_max(&keyword.iter().map(|r| -of(r) as f32).collect::<Vec<_>>())
+                };
+                for ((&(id, ..), t), g) in keyword.iter().zip(part(|r| r.1)).zip(part(|r| r.2)) {
+                    let kind = match found.get(&id) {
+                        Some(_) => MatchKind::Both,
+                        None => MatchKind::Keyword,
+                    };
+                    let e = found.entry(id).or_insert((0.0, 0.0, 0.0, kind));
+                    *e = (e.0, t, g, kind);
+                }
+                let mut rows: Vec<_> = found
+                    .into_iter()
+                    .filter_map(|(id, f)| Some((id, f, details.remove(&id)?)))
+                    .collect();
+                rows.sort_by_key(|r| r.0 .0);
+                let recent = recency(&rows.iter().map(|r| r.2.mtime).collect::<Vec<_>>());
+                // Only several terms can stand together.
+                let readings: Vec<Vec<String>> = query_readings(query)
+                    .into_iter()
+                    .filter(|r| r.len() > 1)
+                    .collect();
+                let mut out: Vec<Candidate> = rows
+                    .into_iter()
+                    .zip(recent)
+                    .map(|((id, (similarity, bm25, gram, kind), detail), recency)| {
+                        let about = title(&detail.rel_path, detail.section_path.as_deref());
+                        // No term in it, so nothing to read the text for.
+                        let proximity = if bm25 > 0.0 {
+                            near_share(&readings, &about, &detail.text)
+                        } else {
+                            0.0
+                        };
+                        let signals = Signals {
+                            relevance: 0.0,
+                            similarity,
+                            bm25,
+                            gram,
+                            proximity,
+                            quality: quality(&detail.text),
+                            recency,
+                        };
+                        Candidate {
+                            signals,
+                            ..candidate(id, self.weights.score(&signals), kind, detail)
+                        }
+                    })
+                    .collect();
+                out.sort_by(|a, b| b.score.total_cmp(&a.score));
+                out
             }
         };
-        let ids: Vec<ChunkId> = ranked.iter().map(|r| r.0).collect();
-        let mut details = db.chunk_details(&ids)?;
-        refinement.candidates = ranked
-            .into_iter()
-            .filter_map(|(chunk_id, score, match_kind)| {
-                Some(Candidate {
-                    chunk_id,
-                    score,
-                    match_kind,
-                    detail: details.remove(&chunk_id)?,
-                    reranked: false,
-                    referenced_by: None,
-                })
-            })
-            .collect();
         let added = if follow {
             add_references(db, &qv, filter, &mut refinement.candidates, self.top_n)?
         } else {
@@ -399,6 +438,9 @@ impl SearchService {
             self.top_n + added,
             stop,
         ) {
+            Ok(()) if mode == SearchMode::Hybrid => {
+                order_reranked(&self.weights, &mut refinement.candidates)
+            }
             Ok(()) => {}
             Err(RagError::RerankStopped) => {
                 tracing::debug!("rerank stopped; keeping the fused order")
@@ -472,6 +514,7 @@ fn add_references(
                     chunk_id: target,
                     score: 0.0,
                     match_kind: MatchKind::Vector,
+                    signals: Signals::default(),
                     detail,
                     reranked: false,
                     referenced_by: None,
@@ -535,77 +578,21 @@ fn cosine(l2: f32) -> f32 {
     1.0 - l2 * l2 / 2.0
 }
 
-/// Merges two best-first `(id, score)` lists, higher score better. A candidate missing from
-/// one list scores 0 there. Best first; ties by id.
-fn fuse(
-    fusion: Fusion,
-    vector: &[(ChunkId, f32)],
-    keyword: &[(ChunkId, f32)],
-) -> Vec<(ChunkId, f32, MatchKind)> {
-    let (v, k) = match fusion {
-        Fusion::Rrf { k, vector_weight } => (rrf(vector, k, vector_weight), rrf(keyword, k, 1.0)),
-        Fusion::Convex { alpha } => (
-            min_max(vector).map(|s| alpha * s).collect(),
-            min_max(keyword).map(|s| (1.0 - alpha) * s).collect(),
-        ),
-        Fusion::Dbsf => (dbsf(vector), dbsf(keyword)),
-    };
-    let mut fused: HashMap<ChunkId, (f32, bool, bool)> = HashMap::new();
-    for (id, s) in vector.iter().map(|c| c.0).zip(v) {
-        let e = fused.entry(id).or_default();
-        e.0 += s;
-        e.1 = true;
+/// Orders the reranked candidates, which come first, by the weighted sum with the reranker's
+/// probability as the relevance. `score` keeps the logit, which the evidence gate reads.
+fn order_reranked(weights: &Weights, candidates: &mut [Candidate]) {
+    let n = candidates.iter().take_while(|c| c.reranked).count();
+    let top = &mut candidates[..n];
+    for c in top.iter_mut() {
+        c.signals.relevance = sigmoid(c.score);
+        c.signals.similarity = 0.0;
     }
-    for (id, s) in keyword.iter().map(|c| c.0).zip(k) {
-        let e = fused.entry(id).or_default();
-        e.0 += s;
-        e.2 = true;
-    }
-    let mut out: Vec<_> = fused
-        .into_iter()
-        .map(|(id, (score, v, k))| {
-            let kind = match (v, k) {
-                (true, true) => MatchKind::Both,
-                (true, false) => MatchKind::Vector,
-                _ => MatchKind::Keyword,
-            };
-            (id, score, kind)
-        })
-        .collect();
-    out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0 .0.cmp(&b.0 .0)));
-    out
-}
-
-fn rrf(list: &[(ChunkId, f32)], k: f32, weight: f32) -> Vec<f32> {
-    (0..list.len())
-        .map(|rank| weight / (k + rank as f32 + 1.0))
-        .collect()
-}
-
-/// 1 for the best, 0 for the worst; all 1 when every score is equal.
-fn min_max(list: &[(ChunkId, f32)]) -> impl Iterator<Item = f32> + '_ {
-    let (lo, hi) = list
-        .iter()
-        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| {
-            (lo.min(c.1), hi.max(c.1))
-        });
-    list.iter()
-        .map(move |c| if hi > lo { (c.1 - lo) / (hi - lo) } else { 1.0 })
-}
-
-fn dbsf(list: &[(ChunkId, f32)]) -> Vec<f32> {
-    let n = list.len().max(1) as f32;
-    let mean = list.iter().map(|c| c.1).sum::<f32>() / n;
-    let sd = (list.iter().map(|c| (c.1 - mean).powi(2)).sum::<f32>() / n).sqrt();
-    list.iter()
-        .map(|c| {
-            if sd > 0.0 {
-                ((c.1 - mean + 3.0 * sd) / (6.0 * sd)).clamp(0.0, 1.0)
-            } else {
-                0.5
-            }
-        })
-        .collect()
+    // Stable, so equal sums keep the reranker's order.
+    top.sort_by(|a, b| {
+        weights
+            .score(&b.signals)
+            .total_cmp(&weights.score(&a.signals))
+    });
 }
 
 fn hit(c: &Candidate, needles: &Needles) -> SearchHit {
@@ -1140,40 +1127,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rrf_orders_by_fused_rank_and_tags_match_kind() {
-        let ids = |v: &[i64]| v.iter().map(|&i| (ChunkId(i), 0.0)).collect::<Vec<_>>();
-        let fused = fuse(Fusion::default(), &ids(&[1, 2, 3]), &ids(&[3, 4]));
-        let order: Vec<(i64, MatchKind)> = fused.iter().map(|f| (f.0 .0, f.2)).collect();
-        assert_eq!(
-            order,
-            [
-                (3, MatchKind::Both),
-                (1, MatchKind::Vector),
-                (2, MatchKind::Vector),
-                (4, MatchKind::Keyword),
-            ]
-        );
-        assert!((fused[0].1 - (1.0 / 63.0 + 1.0 / 61.0)).abs() < 1e-6);
-        assert!((fused[1].1 - 1.0 / 61.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn score_fusions_weigh_how_far_ahead_a_hit_is_not_only_its_rank() {
-        let vector = [(ChunkId(1), 0.90), (ChunkId(2), 0.89), (ChunkId(3), 0.10)];
-        let keyword = [(ChunkId(3), 10.0), (ChunkId(4), 1.0)];
-        let order = |f| -> Vec<i64> { fuse(f, &vector, &keyword).iter().map(|c| c.0 .0).collect() };
-        assert_eq!(order(Fusion::default()), [3, 1, 2, 4]);
-        // Chunk 3 is far behind on vector similarity, so a vector-heavy mix drops it.
-        assert_eq!(order(Fusion::Convex { alpha: 0.7 }), [1, 2, 3, 4]);
-        assert_eq!(order(Fusion::Dbsf), [3, 1, 2, 4]);
-        let top = fuse(Fusion::Convex { alpha: 0.7 }, &vector, &keyword)[0].1;
-        assert!((top - 0.7).abs() < 1e-6);
-        // One candidate per list: every normalization still gives a finite score.
-        let one = fuse(Fusion::Dbsf, &vector[..1], &[]);
-        assert_eq!(one[0].1, 0.5);
-    }
-
-    #[test]
     fn hybrid_marks_both_and_reports_cosine_scores() {
         let (_dir, db) = temp_db();
         let f = db.upsert_folder("/f", "f").unwrap();
@@ -1194,31 +1147,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_query_profile_picks_the_fusion_unless_one_is_set() {
-        let (_dir, db) = temp_db();
-        let f = db.upsert_folder("/f", "f").unwrap();
-        add_doc(&db, f, "a.txt", &["apple 사과 banana"], &FakeEmbedder);
-        let top = |s: &SearchService, q: &str, filter: &SearchFilter| {
-            s.search(&db, q, SearchMode::Hybrid, filter, 10)
-                .unwrap()
-                .hits[0]
-                .score
+    fn a_strong_keyword_match_outweighs_a_small_lead_in_relevance() {
+        let candidate = |id, logit, bm25| Candidate {
+            chunk_id: ChunkId(id),
+            score: logit,
+            match_kind: MatchKind::Both,
+            signals: Signals {
+                bm25,
+                ..Signals::default()
+            },
+            detail: detail(None, None, "x"),
+            reranked: true,
+            referenced_by: None,
         };
-        let (any, rrf) = (SearchFilter::default(), 2.0 / 61.0);
-        let s = service(FakeEmbedder);
-        // The only candidate tops both lists: 1 in a convex mix, 1/61 from each list in RRF.
-        assert!((top(&s, "apple", &any) - 1.0).abs() < 1e-6);
-        assert!((top(&s, "사과", &any) - rrf).abs() < 1e-6);
-        let quoted = SearchFilter {
-            phrases: vec!["apple".into()],
-            ..SearchFilter::default()
+        let order = |mut c: Vec<Candidate>| -> Vec<i64> {
+            order_reranked(&Weights::DEFAULT, &mut c);
+            c.iter().map(|c| c.chunk_id.0).collect()
         };
-        assert!((top(&s, "apple", &quoted) - rrf).abs() < 1e-6);
-        let fixed = service(FakeEmbedder).with_fusion(Fusion::default());
-        assert!((top(&fixed, "apple", &any) - rrf).abs() < 1e-6);
+        assert_eq!(
+            order(vec![candidate(1, 2.0, 0.0), candidate(2, 1.8, 1.0)]),
+            [2, 1]
+        );
+        // A passage the reranker rules out stays below one it is sure of.
+        assert_eq!(
+            order(vec![candidate(1, 6.0, 0.5), candidate(2, -6.0, 1.0)]),
+            [1, 2]
+        );
+        // Candidates the reranker did not read stay behind those it did.
+        let mut unread = candidate(3, 0.0, 1.0);
+        unread.reranked = false;
+        assert_eq!(order(vec![candidate(1, -6.0, 0.0), unread]), [1, 3]);
     }
 
-    /// Reverses the order of the top n, or fails.
+    /// Reverses the order of the top n with logits far enough apart to decide it, or fails.
     struct Reverse(bool);
 
     impl Reranker for Reverse {
@@ -1237,7 +1198,10 @@ pub(crate) mod tests {
             }
             let n = n.min(c.len());
             c[..n].reverse();
-            c[..n].iter_mut().for_each(|c| c.reranked = true);
+            for (i, c) in c[..n].iter_mut().enumerate() {
+                c.score = if i == 0 { 8.0 } else { -8.0 - i as f32 };
+                c.reranked = true;
+            }
             Ok(())
         }
     }
@@ -1370,7 +1334,11 @@ pub(crate) mod tests {
             let n = n.min(c.len());
             for c in c[..n].iter_mut().filter(|c| !c.reranked) {
                 self.pairs.fetch_add(1, Ordering::Relaxed);
-                c.score = f32::from(c.detail.rel_path == self.best);
+                c.score = if c.detail.rel_path == self.best {
+                    8.0
+                } else {
+                    -8.0
+                };
                 c.reranked = true;
             }
             c[..n].sort_by(|a, b| b.score.total_cmp(&a.score));

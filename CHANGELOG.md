@@ -8,6 +8,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - Without a search model, Locite now indexes your folders and finds keywords, and once you install one it adds search by meaning in the background without reading your files again ([#276](https://github.com/skyoo2003/locite/pull/276)).
 
+### Changed
+
+- Search results in every language are now ordered by meaning, keyword match, and how close together your words stand, so a passage with the exact word you typed stays nearer the top, and so does the answer to a Korean question built on a verb ([#280](https://github.com/skyoo2003/locite/pull/280)).
+
 ### Fixed
 
 - Values in scanned and ruled tables far less often carry another row's values as their column name, and documents with tables are read again once in the background ([#279](https://github.com/skyoo2003/locite/pull/279), [#277](https://github.com/skyoo2003/locite/issues/277)).

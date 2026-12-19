@@ -2,18 +2,19 @@
 //! Retrieval eval:
 //! `cargo run --example eval -- [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]...
 //! [--trial cpu:<batch>|metal:<batch>] [--during-generation]
-//! [--fusion <spec>]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
+//! [--weights <spec>]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
 //! Defaults to `evals/queries.jsonl` over `evals/corpus` and the first catalog embedding model
 //! (run `scripts/fetch-models.sh` first). Indexes every corpus dir into a throwaway encrypted
-//! DB, then prints nDCG@10, Recall@5, MRR@10 and p50/p95 latency per search mode and the
+//! DB, then prints nDCG@10, Recall@5, Precision@5, MRR@10 and p50/p95 latency per search mode and the
 //! top_score split and EvidenceGuard levels for no-answer queries (`EVAL_SIGNALS=1` lists each
 //! query's signals). `--save` writes per-query nDCG@10; `--baseline`
 //! compares against such a file and prints the Loss Rate (share of queries that got worse).
 //! Each `--rerank` adds a Hybrid run through that cross-encoder over the same index, compared
-//! against the baseline's Hybrid run. Each `--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf`
-//! adds Hybrid runs with that fusion, without and with each `--rerank`, named `Hybrid@<spec>`
-//! and compared against the baseline's run of the same name without `@<spec>`. Every other Hybrid
-//! run uses the fusion of each query's profile, as the app does (ADR-065).
+//! against the baseline's Hybrid run. Each
+//! `--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>` adds Hybrid
+//! runs with those ranking weights, without and with each `--rerank`, named `Hybrid@<spec>` and
+//! compared against the baseline's run of the same name without `@<spec>`. Every other Hybrid run
+//! uses the app's weights (ADR-095).
 //! `--renamed` indexes a copy of each corpus under names like `doc_0001.txt`, then renames every
 //! file back and rescans: the files keep their vectors, embedded with the neutral names, and only
 //! the keyword title follows the real name (ADR-059). Compare it against a run without it.
@@ -56,9 +57,9 @@ use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{
-    Fusion, NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
+    NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
 };
-use locite_lib::rag::query_profile::QueryProfile;
+use locite_lib::rag::ranking::Weights;
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Gate, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
@@ -86,6 +87,8 @@ enum Kind {
     NewWord,
     /// A Korean word whose prefix sets it apart from its stem.
     Prefix,
+    /// A Korean verb or adjective in another form than the document's.
+    Predicate,
     /// Needs two or more documents. Only `--answer` asks these, so the nDCG baselines stay
     /// comparable.
     MultiDoc,
@@ -119,8 +122,8 @@ struct Saved {
 struct Run<'a> {
     name: String,
     mode: SearchMode,
-    /// None for the fusion of each query's profile, as in the app.
-    fusion: Option<Fusion>,
+    /// None for the app's.
+    weights: Option<Weights>,
     rerank: Option<&'a Rerank>,
     typed: bool,
 }
@@ -137,7 +140,7 @@ struct Args {
     rerank: Vec<Rerank>,
     trial: Option<Trial>,
     during_generation: bool,
-    fusion: Vec<(String, Fusion)>,
+    weights: Vec<(String, Weights)>,
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
     answer: bool,
@@ -178,13 +181,13 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--fusion rrf:<k>:<vector weight>|convex:<alpha>|dbsf]... [--save <out.json>] [--baseline <in.json>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
         trial: None,
         during_generation: false,
-        fusion: Vec::new(),
+        weights: Vec::new(),
         save: None,
         baseline: None,
         answer: false,
@@ -217,21 +220,25 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
                     max_tokens,
                 });
             }
-            "--fusion" => {
+            "--weights" => {
                 let v = value()?;
-                let parts: Vec<&str> = v.split(':').collect();
-                let f = match parts[..] {
-                    ["rrf", k, w] => Fusion::Rrf {
-                        k: k.parse()?,
-                        vector_weight: w.parse()?,
-                    },
-                    ["convex", alpha] => Fusion::Convex {
-                        alpha: alpha.parse()?,
-                    },
-                    ["dbsf"] => Fusion::Dbsf,
-                    _ => return Err(USAGE.into()),
+                let w = v
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<Vec<f32>, _>>()?;
+                let [relevance, similarity, bm25, gram, proximity, quality, recency] = w[..] else {
+                    return Err(USAGE.into());
                 };
-                a.fusion.push((v, f));
+                let w = Weights {
+                    relevance,
+                    similarity,
+                    bm25,
+                    gram,
+                    proximity,
+                    quality,
+                    recency,
+                };
+                a.weights.push((v, w));
             }
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
@@ -256,8 +263,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
     if a.trial.is_some() && a.typed {
         return Err("--trial cannot be combined with --typed".into());
     }
-    if a.trial.is_some() && (a.rerank.is_empty() || a.answer || !a.fusion.is_empty()) {
-        return Err("--trial requires --rerank without --answer or --fusion".into());
+    if a.trial.is_some() && (a.rerank.is_empty() || a.answer || !a.weights.is_empty()) {
+        return Err("--trial requires --rerank without --answer or --weights".into());
     }
     match rest.len() {
         0 => {}
@@ -312,6 +319,9 @@ fn load_queries(path: &Path, corpora: &[PathBuf]) -> Result<Vec<Query>, Box<dyn 
 struct Scores {
     /// Share of `relevant` found in the top 5.
     recall5: f64,
+    /// Share of the top 5 hits that hold a relevant entry. At most `relevant.len() / 5` unless
+    /// chunks overlap, so compare it only between runs of one set.
+    precision5: f64,
     /// 1/rank of the first relevant hit within the top 10.
     rr: f64,
     /// Binary-gain nDCG@10: a hit gains 1 when it covers a relevant entry no earlier hit
@@ -322,7 +332,7 @@ struct Scores {
 fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>> {
     let mut covered = vec![false; q.relevant.len()];
     let mut in5 = vec![false; q.relevant.len()];
-    let (mut rr, mut dcg) = (0.0, 0.0);
+    let (mut rr, mut dcg, mut relevant5) = (0.0, 0.0, 0);
     for (rank, hit) in r.hits.iter().take(LIMIT).enumerate() {
         let text: String = db.read(|c| {
             c.query_row(
@@ -333,6 +343,7 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
         })?;
         let text = norm(&text);
         let mut gained = false;
+        let mut relevant = false;
         for (i, rel) in q.relevant.iter().enumerate() {
             if hit.rel_path != rel.file || !text.contains(&norm(&rel.anchor)) {
                 continue;
@@ -340,6 +351,7 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
             if rr == 0.0 {
                 rr = 1.0 / (rank + 1) as f64;
             }
+            relevant = true;
             in5[i] |= rank < 5;
             if !covered[i] && !gained {
                 covered[i] = true;
@@ -347,12 +359,14 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
                 dcg += 1.0 / (rank as f64 + 2.0).log2();
             }
         }
+        relevant5 += usize::from(relevant && rank < 5);
     }
     let ideal: f64 = (0..q.relevant.len().min(LIMIT))
         .map(|i| 1.0 / (i as f64 + 2.0).log2())
         .sum();
     Ok(Scores {
         recall5: in5.iter().filter(|f| **f).count() as f64 / in5.len() as f64,
+        precision5: relevant5 as f64 / 5.0,
         rr,
         ndcg10: dcg / ideal,
     })
@@ -547,17 +561,17 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         .map(|m| Run {
             name: format!("{m:?}"),
             mode: *m,
-            fusion: None,
+            weights: None,
             rerank: None,
             typed: false,
         })
         .collect();
-    let fusions = std::iter::once((String::new(), None)).chain(
-        args.fusion
+    let weights = std::iter::once((String::new(), None)).chain(
+        args.weights
             .iter()
-            .map(|(spec, f)| (format!("@{spec}"), Some(*f))),
+            .map(|(spec, w)| (format!("@{spec}"), Some(*w))),
     );
-    for (i, (suffix, fusion)) in fusions.enumerate() {
+    for (i, (suffix, weights)) in weights.enumerate() {
         let reranks = args.rerank.iter().map(Some);
         let reranks: Vec<Option<&Rerank>> = if i == 0 {
             reranks.collect()
@@ -571,7 +585,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             runs.push(Run {
                 name: format!("Hybrid{suffix}{tail}"),
                 mode: SearchMode::Hybrid,
-                fusion,
+                weights,
                 rerank,
                 typed: false,
             });
@@ -581,7 +595,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         runs.push(Run {
             name: format!("Typed+{}:{}:{}", r.id, r.top_n, r.max_tokens),
             mode: SearchMode::Hybrid,
-            fusion: None,
+            weights: None,
             rerank: Some(r),
             typed: true,
         });
@@ -599,15 +613,15 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     for Run {
         name,
         mode,
-        fusion,
+        weights,
         rerank,
         typed,
     } in runs
     {
         let mut service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
             .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
-        if let Some(f) = fusion {
-            service = service.with_fusion(f);
+        if let Some(w) = weights {
+            service = service.with_weights(w);
         }
         if let Some(r) = rerank {
             match args.trial {
@@ -620,7 +634,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 None => service.set_reranker(load_reranker(r)?),
             }
         }
-        let (mut recall, mut mrr, mut ndcg) = (0.0, 0.0, 0.0);
+        let (mut recall, mut precision, mut mrr, mut ndcg) = (0.0, 0.0, 0.0, 0.0);
         let mut by_kind: BTreeMap<Kind, (f64, f64, f64, usize)> = BTreeMap::new();
         let (mut top_none, mut top_ans) = (Vec::new(), Vec::new());
         let mut misses = Vec::new();
@@ -655,9 +669,14 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             if args.trial.is_some() && rerank.is_some() && r.gate.is_none() && !r.hits.is_empty() {
                 return Err("trial failed and fell back to fusion".into());
             }
-            // A reranked run shows the cross-encoder's top logit: the candidate no-answer signal.
+            // A reranked run shows the cross-encoder's best logit: the candidate no-answer signal.
             let top = match rerank {
-                Some(_) => r.hits.first().map_or(f32::NEG_INFINITY, |h| h.score),
+                Some(_) => r
+                    .hits
+                    .iter()
+                    .filter(|h| h.reranked)
+                    .map(|h| h.score)
+                    .fold(f32::NEG_INFINITY, f32::max),
                 None => r.top_score,
             };
             if mode == SearchMode::Hybrid {
@@ -668,13 +687,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 *levels.entry((none, format!("{level:?}"))).or_default() += 1;
                 let rerank = e.and_then(|e| e.rerank);
                 signals.push(format!(
-                    "  {} {:<10} top {:>6} gap {:>6} terms {:.2} {level:?} {:?}",
+                    "  {} {:<10} top {:>6} gap {:>6} terms {:.2} {level:?}",
                     q.id,
                     if none { "no_answer" } else { "answerable" },
                     rerank.map_or("-".into(), |(t, ..)| format!("{t:.2}")),
                     rerank.map_or("-".into(), |(_, g, _)| format!("{g:.2}")),
                     e.map_or(0.0, |e| e.term_ratio),
-                    QueryProfile::of(&q.query, false),
                 ));
             }
             if q.kind == Kind::NoAnswer {
@@ -684,6 +702,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             top_ans.push(top);
             let s = score(&db, q, &r)?;
             recall += s.recall5;
+            precision += s.precision5;
             mrr += s.rr;
             ndcg += s.ndcg10;
             per_query.insert(q.id.clone(), s.ndcg10);
@@ -707,9 +726,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         let n = answerable.max(1) as f64;
         println!("\n== {name} ==");
         println!(
-            "nDCG@10 {:.3}  Recall@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
+            "nDCG@10 {:.3}  Recall@5 {:.3}  Precision@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
             ndcg / n,
             recall / n,
+            precision / n,
             mrr / n
         );
         println!(

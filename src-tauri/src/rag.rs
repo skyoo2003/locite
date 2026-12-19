@@ -8,7 +8,7 @@ pub mod hybrid;
 pub mod models;
 pub mod pack;
 pub mod query_parser;
-pub mod query_profile;
+pub mod ranking;
 pub mod related;
 pub mod reranker;
 pub mod revisions;

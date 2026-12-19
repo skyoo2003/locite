@@ -346,6 +346,17 @@ impl Db {
         k: usize,
         filter: &SearchFilter,
     ) -> Result<Vec<(ChunkId, f64)>, RagError> {
+        let rows = self.keyword_parts(query, k, filter)?;
+        Ok(rows.into_iter().map(|(id, t, g)| (id, t + g)).collect())
+    }
+
+    /// `keyword` with its two bm25 parts apart: the terms, and the words inside longer ones.
+    pub fn keyword_parts(
+        &self,
+        query: &str,
+        k: usize,
+        filter: &SearchFilter,
+    ) -> Result<Vec<(ChunkId, f64, f64)>, RagError> {
         let (terms, grams) = (fts_query(query), gram_query(query));
         if k == 0 {
             return Ok(Vec::new());
@@ -364,18 +375,24 @@ impl Db {
                     .collect()
             };
             if grams.is_empty() {
-                return run(TOP_TERMS_SQL, &terms, Some(sql_int(k)));
+                let rows: Vec<(ChunkId, f64)> = run(TOP_TERMS_SQL, &terms, Some(sql_int(k)))?;
+                return Ok(rows.into_iter().map(|(id, s)| (id, s, 0.0)).collect());
             }
             // Added up here: grouping or sorting every match in SQL took p95 from 61 to about 180 ms
             // over 50,000 chunks.
-            let mut scores: HashMap<ChunkId, f64> = HashMap::new();
-            for (sql, q) in [(TERMS_SQL, &terms), (GRAMS_SQL, &grams)] {
-                for (id, s) in run(sql, q, None)? {
-                    *scores.entry(id).or_default() += s;
-                }
+            let mut scores: HashMap<ChunkId, (f64, f64)> = HashMap::new();
+            for (id, s) in run(TERMS_SQL, &terms, None)? {
+                scores.entry(id).or_default().0 = s;
             }
-            let mut rows: Vec<_> = scores.into_iter().collect();
-            rows.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0 .0.cmp(&b.0 .0)));
+            for (id, s) in run(GRAMS_SQL, &grams, None)? {
+                scores.entry(id).or_default().1 = s;
+            }
+            let mut rows: Vec<_> = scores.into_iter().map(|(id, (t, g))| (id, t, g)).collect();
+            rows.sort_by(|a, b| {
+                (a.1 + a.2)
+                    .total_cmp(&(b.1 + b.2))
+                    .then(a.0 .0.cmp(&b.0 .0))
+            });
             rows.truncate(k);
             Ok(rows)
         })?)
