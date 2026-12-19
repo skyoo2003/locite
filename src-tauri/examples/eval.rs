@@ -47,9 +47,12 @@ mod answer_score;
 mod bert_reranker;
 #[path = "shared/during_generation.rs"]
 mod during_generation;
+#[path = "shared/eval_report.rs"]
+mod eval_report;
 #[path = "shared/rerank_trial.rs"]
 mod rerank_trial;
 use answer_score::{Fact, Need, Outcome};
+use eval_report::Latency;
 use rerank_trial::{Trial, TrialReranker};
 
 use locite_lib::ingest::chunker::ChunkerConfig;
@@ -473,13 +476,6 @@ fn dist(name: &str, v: &mut [f32]) {
     );
 }
 
-/// Nearest-rank percentile of an unsorted sample.
-fn percentile(v: &mut [f64], p: f64) -> f64 {
-    v.sort_by(f64::total_cmp);
-    let rank = ((p * v.len() as f64).ceil() as usize).clamp(1, v.len());
-    v[rank - 1]
-}
-
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args = parse_args(std::env::args().skip(1))?;
     let (multi_doc, queries): (Vec<Query>, Vec<Query>) =
@@ -723,39 +719,34 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 ));
             }
         }
-        let n = answerable.max(1) as f64;
         println!("\n== {name} ==");
-        println!(
-            "nDCG@10 {:.3}  Recall@5 {:.3}  Precision@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
-            ndcg / n,
-            recall / n,
-            precision / n,
-            mrr / n
-        );
-        println!(
-            "latency ms: p50 {:.1}  p95 {:.1}  (n={})",
-            percentile(&mut ms, 0.5),
-            percentile(&mut ms, 0.95),
-            ms.len()
-        );
-        if typed {
+        if answerable > 0 {
+            let n = answerable as f64;
             println!(
-                "refine ms: p50 {:.1}  p95 {:.1}  (n={}, {reordered} changed the shown hits)",
-                percentile(&mut refine_ms, 0.5),
-                percentile(&mut refine_ms, 0.95),
-                refine_ms.len()
+                "nDCG@10 {:.3}  Recall@5 {:.3}  Precision@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
+                ndcg / n,
+                recall / n,
+                precision / n,
+                mrr / n
             );
+        }
+        if let Some(Latency { p50, p95, n }) = Latency::of(&mut ms) {
+            println!("latency ms: p50 {p50:.1}  p95 {p95:.1}  (n={n})");
+        }
+        if typed {
+            if let Some(Latency { p50, p95, n }) = Latency::of(&mut refine_ms) {
+                println!(
+                    "refine ms: p50 {p50:.1}  p95 {p95:.1}  (n={n}, {reordered} changed the shown hits)"
+                );
+            }
             let (mut idle, mut after_refine) = typing_on_ms(&db, &service, &queries)?;
             for (name, ms) in [
                 ("after a pause", &mut idle),
                 ("after a pause that stopped a refine", &mut after_refine),
             ] {
-                println!(
-                    "latency ms, {name}: p50 {:.1}  p95 {:.1}  (n={})",
-                    percentile(ms, 0.5),
-                    percentile(ms, 0.95),
-                    ms.len()
-                );
+                if let Some(Latency { p50, p95, n }) = Latency::of(ms) {
+                    println!("latency ms, {name}: p50 {p50:.1}  p95 {p95:.1}  (n={n})");
+                }
             }
         }
         for (kind, (nd, rc, rr, count)) in &by_kind {
@@ -908,12 +899,10 @@ fn typed_latency(
             ms.push(elapsed);
         }
         let label = if busy { "during generation" } else { "idle" };
-        println!(
-            "typed {label}: p50 {:.1} ms p95 {:.1} ms reranked {reranked}/{}",
-            percentile(&mut ms, 0.5),
-            percentile(&mut ms, 0.95),
-            ms.len()
-        );
+        let Some(Latency { p50, p95, n }) = Latency::of(&mut ms) else {
+            continue;
+        };
+        println!("typed {label}: p50 {p50:.1} ms p95 {p95:.1} ms reranked {reranked}/{n}");
         if busy {
             println!(
                 "approximate overlapping decode tokens/s: {:.1}",
@@ -1372,39 +1361,23 @@ fn answer_eval(
         }
         std::fs::write(p, rows)?;
     }
-    println!(
-        "whole answer ms: p50 {:.0}  p95 {:.0}  (n={})",
-        percentile(&mut total_ms, 0.5),
-        percentile(&mut total_ms, 0.95),
-        total_ms.len()
-    );
-    if !check_ms.is_empty() {
-        println!(
-            "support check ms: p50 {:.0}  p95 {:.0}  (n={})",
-            percentile(&mut check_ms, 0.5),
-            percentile(&mut check_ms, 0.95),
-            check_ms.len()
-        );
+    if let Some(Latency { p50, p95, n }) = Latency::of(&mut total_ms) {
+        println!("whole answer ms: p50 {p50:.0}  p95 {p95:.0}  (n={n})");
     }
-    if !token_ms.is_empty() {
-        println!(
-            "first token ms (search + prompt): p50 {:.0}  p95 {:.0}; decode tokens/s p50 {:.1}",
-            percentile(&mut token_ms, 0.5),
-            percentile(&mut token_ms, 0.95),
-            percentile(&mut decode_tok_s, 0.5)
-        );
-        println!(
-            "user message tokens: p50 {:.0}  p95 {:.0}",
-            percentile(&mut prompt_tokens, 0.5),
-            percentile(&mut prompt_tokens, 0.95)
-        );
+    if let Some(Latency { p50, p95, n }) = Latency::of(&mut check_ms) {
+        println!("support check ms: p50 {p50:.0}  p95 {p95:.0}  (n={n})");
     }
-    if !tok_s.is_empty() {
-        println!(
-            "answer tokens/s incl. prompt: p50 {:.1}  (n={})",
-            percentile(&mut tok_s, 0.5),
-            tok_s.len()
-        );
+    if let Some(Latency { p50, p95, .. }) = Latency::of(&mut token_ms) {
+        let decode = Latency::of(&mut decode_tok_s).map_or_else(String::new, |d| {
+            format!("; decode tokens/s p50 {:.1}", d.p50)
+        });
+        println!("first token ms (search + prompt): p50 {p50:.0}  p95 {p95:.0}{decode}");
+        if let Some(Latency { p50, p95, .. }) = Latency::of(&mut prompt_tokens) {
+            println!("user message tokens: p50 {p50:.0}  p95 {p95:.0}");
+        }
+    }
+    if let Some(Latency { p50, n, .. }) = Latency::of(&mut tok_s) {
+        println!("answer tokens/s incl. prompt: p50 {p50:.1}  (n={n})");
     }
     Ok(())
 }
