@@ -2,13 +2,16 @@
 //! Retrieval eval:
 //! `cargo run --example eval -- [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]...
 //! [--trial cpu:<batch>|metal:<batch>] [--during-generation]
-//! [--weights <spec>]... [--save <out.json>] [--baseline <in.json>] [<queries.jsonl> <corpus_dir>...]`.
+//! [--weights <spec>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>]
+//! [<queries.jsonl> <corpus_dir>...]`.
 //! Defaults to `evals/queries.jsonl` over `evals/corpus` and the first catalog embedding model
 //! (run `scripts/fetch-models.sh` first). Indexes every corpus dir into a throwaway encrypted
 //! DB, then prints nDCG@10, Recall@5, Precision@5, MRR@10 and p50/p95 latency per search mode and the
 //! top_score split and EvidenceGuard levels for no-answer queries (`EVAL_SIGNALS=1` lists each
-//! query's signals). `--save` writes per-query nDCG@10; `--baseline`
-//! compares against such a file and prints the Loss Rate (share of queries that got worse).
+//! query's signals). `--save` writes the per-query scores, the latency, and where they were
+//! measured; `--baseline` compares against such a file and prints the Loss Rate (share of queries
+//! that got worse). `--report` writes the run and that comparison as Markdown for a pull request,
+//! with no query, reply, file name, or path in it.
 //! Each `--rerank` adds a Hybrid run through that cross-encoder over the same index, compared
 //! against the baseline's Hybrid run. Each
 //! `--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>` adds Hybrid
@@ -51,8 +54,11 @@ mod during_generation;
 mod eval_report;
 #[path = "shared/rerank_trial.rs"]
 mod rerank_trial;
-use answer_score::{Fact, Need, Outcome};
-use eval_report::Latency;
+use answer_score::{Fact, KeyFacts, Need, Outcome, Share};
+use eval_report::{
+    AnswerReport, BaselineInfo, Changes, Comparison, KindReport, Latency, ModeReport, Origin,
+    Report, Saved, Scores, TopScores, TypedReport,
+};
 use rerank_trial::{Trial, TrialReranker};
 
 use locite_lib::ingest::chunker::ChunkerConfig;
@@ -114,14 +120,6 @@ struct Query {
     relevant: Vec<Relevant>,
 }
 
-/// Per-query nDCG@10 by mode name, as `--save` writes and `--baseline` reads.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Saved {
-    model: String,
-    modes: BTreeMap<String, BTreeMap<String, f64>>,
-}
-
 struct Run<'a> {
     name: String,
     mode: SearchMode,
@@ -146,6 +144,7 @@ struct Args {
     weights: Vec<(String, Weights)>,
     save: Option<PathBuf>,
     baseline: Option<PathBuf>,
+    report: Option<PathBuf>,
     answer: bool,
     save_answers: Option<PathBuf>,
     seed: Option<u32>,
@@ -184,7 +183,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -193,6 +192,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         weights: Vec::new(),
         save: None,
         baseline: None,
+        report: None,
         answer: false,
         save_answers: None,
         seed: None,
@@ -245,6 +245,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             }
             "--save" => a.save = Some(value()?.into()),
             "--baseline" => a.baseline = Some(value()?.into()),
+            "--report" => a.report = Some(value()?.into()),
             "--answer" => a.answer = true,
             "--save-answers" => a.save_answers = Some(value()?.into()),
             "--seed" => a.seed = Some(value()?.parse()?),
@@ -265,6 +266,9 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
     }
     if a.trial.is_some() && a.typed {
         return Err("--trial cannot be combined with --typed".into());
+    }
+    if a.trial.is_some() && a.report.is_some() {
+        return Err("--trial cannot be combined with --report".into());
     }
     if a.trial.is_some() && (a.rerank.is_empty() || a.answer || !a.weights.is_empty()) {
         return Err("--trial requires --rerank without --answer or --weights".into());
@@ -317,19 +321,6 @@ fn load_queries(path: &Path, corpora: &[PathBuf]) -> Result<Vec<Query>, Box<dyn 
         return Err("no queries".into());
     }
     Ok(out)
-}
-
-struct Scores {
-    /// Share of `relevant` found in the top 5.
-    recall5: f64,
-    /// Share of the top 5 hits that hold a relevant entry. At most `relevant.len() / 5` unless
-    /// chunks overlap, so compare it only between runs of one set.
-    precision5: f64,
-    /// 1/rank of the first relevant hit within the top 10.
-    rr: f64,
-    /// Binary-gain nDCG@10: a hit gains 1 when it covers a relevant entry no earlier hit
-    /// covered, so one entry never counts twice.
-    ndcg10: f64,
 }
 
 fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>> {
@@ -459,25 +450,24 @@ fn load_facts(
     }
 }
 
-fn dist(name: &str, v: &mut [f32]) {
-    if v.is_empty() {
-        println!("  {name}: none");
-        return;
+/// The answer baseline beside `x/ko.json` is `x/ko-answers.jsonl`. None when there is none.
+fn load_answer_baseline(baseline: &Path) -> Result<Option<KeyFacts>, Box<dyn Error>> {
+    let mut name = baseline.file_stem().unwrap_or_default().to_owned();
+    name.push("-answers.jsonl");
+    match std::fs::read_to_string(baseline.with_file_name(name)) {
+        Ok(jsonl) => Ok(Some(KeyFacts::of(&answer_score::parse_outcomes(&jsonl)?))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
     }
-    v.sort_by(f32::total_cmp);
-    let list: Vec<String> = v.iter().map(|s| format!("{s:.3}")).collect();
-    println!(
-        "  {name} (n={}): min {:.3}  p50 {:.3}  max {:.3}\n    [{}]",
-        v.len(),
-        v[0],
-        v[v.len() / 2],
-        v[v.len() - 1],
-        list.join(", ")
-    );
 }
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args = parse_args(std::env::args().skip(1))?;
+    if let Some(dir) = args.report.as_deref().and_then(Path::parent) {
+        if !dir.as_os_str().is_empty() && !dir.is_dir() {
+            return Err("the folder of --report does not exist".into());
+        }
+    }
     let (multi_doc, queries): (Vec<Query>, Vec<Query>) =
         load_queries(&args.queries, &args.corpora)?
             .into_iter()
@@ -487,6 +477,11 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         Some(p) => Some(serde_json::from_str(&std::fs::read_to_string(p)?)?),
         None => None,
     };
+    let answer_baseline = match &args.baseline {
+        Some(p) if args.answer && args.report.is_some() => load_answer_baseline(p)?,
+        _ => None,
+    };
+    let origin = Origin::here(Path::new(ROOT));
 
     if let Some(trial) = args.trial {
         println!("reranker trial: {trial:?}");
@@ -603,8 +598,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let answerable = queries.iter().filter(|q| q.kind != Kind::NoAnswer).count();
     let mut saved = Saved {
         model: args.model.clone(),
-        modes: BTreeMap::new(),
+        origin: Some(origin.clone()),
+        ..Saved::default()
     };
+    let mut modes = Vec::new();
     let mut changes = 0;
     for Run {
         name,
@@ -630,13 +627,14 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 None => service.set_reranker(load_reranker(r)?),
             }
         }
-        let (mut recall, mut precision, mut mrr, mut ndcg) = (0.0, 0.0, 0.0, 0.0);
-        let mut by_kind: BTreeMap<Kind, (f64, f64, f64, usize)> = BTreeMap::new();
+        let mut total = Scores::default();
+        let mut by_kind: BTreeMap<Kind, (Scores, usize)> = BTreeMap::new();
         let (mut top_none, mut top_ans) = (Vec::new(), Vec::new());
         let mut misses = Vec::new();
         let mut levels: BTreeMap<(bool, String), usize> = BTreeMap::new();
         let mut signals = Vec::new();
-        let mut per_query = BTreeMap::new();
+        let (mut per_query, mut recall5, mut rr) =
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         let mut ms = Vec::new();
         let mut refine_ms = Vec::new();
         let mut reordered = 0;
@@ -697,16 +695,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
             top_ans.push(top);
             let s = score(&db, q, &r)?;
-            recall += s.recall5;
-            precision += s.precision5;
-            mrr += s.rr;
-            ndcg += s.ndcg10;
+            total.add(&s);
             per_query.insert(q.id.clone(), s.ndcg10);
-            let k = by_kind.entry(q.kind).or_default();
-            k.0 += s.ndcg10;
-            k.1 += s.recall5;
-            k.2 += s.rr;
-            k.3 += 1;
+            recall5.insert(q.id.clone(), s.recall5);
+            rr.insert(q.id.clone(), s.rr);
+            let (sum, count) = by_kind.entry(q.kind).or_default();
+            sum.add(&s);
+            *count += 1;
             if s.recall5 < 1.0 {
                 let first = if s.rr > 0.0 {
                     format!("first relevant at rank {}", (1.0 / s.rr).round())
@@ -719,99 +714,107 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 ));
             }
         }
-        println!("\n== {name} ==");
-        if answerable > 0 {
-            let n = answerable as f64;
-            println!(
-                "nDCG@10 {:.3}  Recall@5 {:.3}  Precision@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
-                ndcg / n,
-                recall / n,
-                precision / n,
-                mrr / n
-            );
-        }
-        if let Some(Latency { p50, p95, n }) = Latency::of(&mut ms) {
-            println!("latency ms: p50 {p50:.1}  p95 {p95:.1}  (n={n})");
-        }
-        if typed {
-            if let Some(Latency { p50, p95, n }) = Latency::of(&mut refine_ms) {
-                println!(
-                    "refine ms: p50 {p50:.1}  p95 {p95:.1}  (n={n}, {reordered} changed the shown hits)"
-                );
-            }
+        let typed = if typed {
             let (mut idle, mut after_refine) = typing_on_ms(&db, &service, &queries)?;
-            for (name, ms) in [
-                ("after a pause", &mut idle),
-                ("after a pause that stopped a refine", &mut after_refine),
-            ] {
-                if let Some(Latency { p50, p95, n }) = Latency::of(ms) {
-                    println!("latency ms, {name}: p50 {p50:.1}  p95 {p95:.1}  (n={n})");
-                }
-            }
-        }
-        for (kind, (nd, rc, rr, count)) in &by_kind {
-            let c = *count as f64;
-            println!(
-                "  {kind:?}: nDCG@10 {:.3}  Recall@5 {:.3}  MRR@10 {:.3} (n={count})",
-                nd / c,
-                rc / c,
-                rr / c
-            );
-        }
-        if misses.is_empty() {
-            println!("misses: none");
+            Some(TypedReport {
+                refine: Latency::of(&mut refine_ms),
+                reordered,
+                idle: Latency::of(&mut idle),
+                after_refine: Latency::of(&mut after_refine),
+            })
         } else {
-            println!("misses:\n{}", misses.join("\n"));
-        }
-        if mode == SearchMode::Hybrid {
-            println!(
-                "{}:",
-                if rerank.is_some() {
-                    "top hit score"
-                } else {
-                    "top_score"
-                }
-            );
-            dist("no_answer", &mut top_none);
-            dist("answerable", &mut top_ans);
-            println!("evidence levels (EvidenceGuard):");
-            for ((none, level), n) in &levels {
-                let set = if *none { "no_answer" } else { "answerable" };
-                println!("  {set} {level}: {n}");
-            }
-            if std::env::var_os("EVAL_SIGNALS").is_some() {
-                println!("{}", signals.join("\n"));
-            }
+            None
+        };
+        top_none.sort_by(f32::total_cmp);
+        top_ans.sort_by(f32::total_cmp);
+        let mut report = ModeReport {
+            name: name.clone(),
+            answerable,
+            mean: total.mean(answerable),
+            latency: Latency::of(&mut ms),
+            typed,
+            kinds: by_kind
+                .iter()
+                .filter_map(|(kind, (sum, n))| {
+                    Some(KindReport {
+                        kind: format!("{kind:?}"),
+                        mean: sum.mean(*n)?,
+                        n: *n,
+                    })
+                })
+                .collect(),
+            misses,
+            top_scores: (mode == SearchMode::Hybrid).then_some(TopScores {
+                reranked: rerank.is_some(),
+                no_answer: top_none,
+                answerable: top_ans,
+                levels,
+            }),
+            comparison: None,
+        };
+        println!("{}", report.console());
+        if mode == SearchMode::Hybrid && std::env::var_os("EVAL_SIGNALS").is_some() {
+            println!("{}", signals.join("\n"));
         }
         // `Hybrid@spec+rerank` falls back to `Hybrid+rerank`, then to `Hybrid`.
         let plain = match name.split_once('@') {
             Some((head, rest)) => format!("{head}{}", rest.find('+').map_or("", |i| &rest[i..])),
             None => name.clone(),
         };
-        let base = baseline.as_ref().and_then(|b| {
-            b.modes
-                .get(&name)
-                .or_else(|| b.modes.get(&plain))
-                .or_else(|| b.modes.get("Hybrid").filter(|_| rerank.is_some()))
-        });
-        if args.trial.is_some() && rerank.is_some() {
+        let trial = args.trial.is_some() && rerank.is_some();
+        if trial {
             if let Some(b) = &baseline {
                 changes += check_trial(b, &name, &per_query)?;
             }
             if args.during_generation {
                 typed_latency(&service, &db, &queries)?;
             }
-        } else if let Some(old) = base {
-            compare(old, &per_query, false);
         }
-        saved.modes.insert(name, per_query);
+        saved.modes.insert(name.clone(), per_query);
+        saved.recall5.insert(name.clone(), recall5);
+        saved.rr.insert(name.clone(), rr);
+        if let Some(latency) = report.latency {
+            saved.latency.insert(name.clone(), latency);
+        }
+        if let Some(b) = baseline.as_ref().filter(|_| !trial) {
+            let old = [name.as_str(), plain.as_str()]
+                .into_iter()
+                .chain(rerank.map(|_| "Hybrid"))
+                .find(|m| b.modes.contains_key(*m));
+            report.comparison = old.and_then(|old| Comparison::of(b, old, &saved, &name));
+        }
+        if let Some(c) = &report.comparison {
+            println!("{}", c.console());
+        }
+        modes.push(report);
     }
-    if args.answer {
-        answer_eval(&db, &embedder, args.rerank.first(), &asked, &facts, &args)?;
-    }
+    let answers = if args.answer {
+        let rerank = args.rerank.first();
+        let mut answers = answer_eval(&db, &embedder, rerank, &asked, &facts, &args)?;
+        answers.baseline = answer_baseline;
+        Some(answers)
+    } else {
+        None
+    };
     if let Some(p) = &args.save {
         std::fs::write(p, serde_json::to_string_pretty(&saved)? + "\n")?;
         println!("\nsaved per-query nDCG@10 to {}", p.display());
+    }
+    if let Some(p) = &args.report {
+        let report = Report {
+            set: eval_report::set_name(&Path::new(ROOT).join("evals"), &args.queries),
+            model: args.model,
+            origin,
+            baseline: baseline.map(|b| BaselineInfo {
+                model: b.model,
+                origin: b.origin,
+            }),
+            answerable,
+            modes,
+            answers,
+        };
+        std::fs::write(p, report.markdown())?;
+        println!("\nwrote the report to {}", p.display());
     }
     // bench-rerank.sh continues with other languages only for completed measurements.
     if changes > 0 {
@@ -871,7 +874,13 @@ fn check_trial(
     if old.is_empty() || !old.keys().eq(scores.keys()) {
         return Err("trial changed query coverage");
     }
-    Ok(compare(old, scores, true))
+    let changes = Changes::of(old, scores);
+    println!("{}", changes.console());
+    let changed = changes.dropped.iter().chain(&changes.rose);
+    for (id, o, n) in changed.clone() {
+        println!("  {id}: {o:.10} -> {n:.10} ({:+.10})", n - o);
+    }
+    Ok(changed.count())
 }
 
 /// The production deadline can keep the fused order. Report those separately so a
@@ -911,32 +920,6 @@ fn typed_latency(
         }
     }
     Ok(())
-}
-
-/// Print Loss Rate and return the number of changed scores. Trials list gains as well.
-fn compare(old: &BTreeMap<String, f64>, new: &BTreeMap<String, f64>, trial: bool) -> usize {
-    const EPS: f64 = 1e-9;
-    let mut changes: Vec<(&String, f64, f64)> = new
-        .iter()
-        .filter_map(|(id, &n)| old.get(id).map(|&o| (id, o, n)))
-        .collect();
-    let shared = changes.len();
-    changes.retain(|(_, o, n)| (n - o).abs() > EPS);
-    changes.sort_by(|a, b| (a.2 - a.1).total_cmp(&(b.2 - b.1)));
-    let drops = changes.partition_point(|(_, o, n)| n < o);
-    let gains = changes.len() - drops;
-    println!(
-        "vs baseline: Loss Rate {:.3} ({drops} of {shared} worse, {gains} better)",
-        drops as f64 / shared.max(1) as f64
-    );
-    for (id, o, n) in &changes {
-        if trial {
-            println!("  {id}: {o:.10} -> {n:.10} ({:+.10})", n - o);
-        } else if n < o {
-            println!("  {id}: {o:.3} -> {n:.3} ({:+.3})", n - o);
-        }
-    }
-    changes.len()
 }
 
 /// `Llama` plus what the app does not keep: when the first token came and the raw reply. With
@@ -1106,7 +1089,7 @@ fn answer_eval(
     queries: &[&Query],
     facts: &BTreeMap<String, Vec<Fact>>,
     args: &Args,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<AnswerReport, Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
     let service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
         .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
@@ -1135,7 +1118,7 @@ fn answer_eval(
     let (mut wrong_number, mut wrong_number_lost, mut wrong_number_none) =
         (Vec::new(), Vec::new(), Vec::new());
     let mut outcomes = Vec::new();
-    let mut forms: BTreeMap<Form, Vec<&str>> = BTreeMap::new();
+    let mut forms: BTreeMap<Form, Vec<String>> = BTreeMap::new();
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
     let mut check_ms = Vec::new();
@@ -1186,7 +1169,7 @@ fn answer_eval(
             &mut |_| {},
         )?;
         if evidence == EvidenceLevel::Weak {
-            weak.push(q.id.as_str());
+            weak.push(q.id.clone());
         }
         let total = t.elapsed();
         let raw = rec.raw.into_inner().unwrap();
@@ -1267,28 +1250,28 @@ fn answer_eval(
         sentences += a.sentences.len();
         if q.kind == Kind::NoAnswer {
             if other > 0 {
-                wrong_number_none.push(q.id.as_str());
+                wrong_number_none.push(q.id.clone());
             }
             if a.status != AnswerStatus::Ok {
                 refused_none += 1;
             } else if evidence == EvidenceLevel::Weak {
-                answered_weak_none.push(q.id.as_str());
+                answered_weak_none.push(q.id.clone());
             } else {
-                answered_none.push(q.id.as_str());
+                answered_none.push(q.id.clone());
             }
             continue;
         }
         if other > 0 {
             wrong_number.push(other);
             if a.status == AnswerStatus::NotFound {
-                wrong_number_lost.push(q.id.as_str());
+                wrong_number_lost.push(q.id.clone());
             }
         }
         match a.status {
             AnswerStatus::Ok => {
                 ok += 1;
                 let f = form(&raw, &a.sentences, &sources);
-                forms.entry(f).or_default().push(&q.id);
+                forms.entry(f).or_default().push(q.id.clone());
             }
             AnswerStatus::NotFound => not_found += 1,
             AnswerStatus::InsufficientEvidence | AnswerStatus::WeakEvidence => gated += 1,
@@ -1320,40 +1303,41 @@ fn answer_eval(
         let lines: String = claims.iter().map(|c| format!("{c}\n")).collect();
         std::fs::write(p, lines)?;
     }
-    let none = queries.len() - answerable;
-    println!(
-        "answerable (n={answerable}): answered {ok}, cites a relevant file {relevant_cited}, \
-         NotFound {not_found}, gated {gated}"
-    );
-    let of = |f| forms.get(&f).map_or(&[][..], Vec::as_slice);
-    println!(
-        "answered in its own words {}, copied from a source {:?}, source listing {:?}",
-        of(Form::OwnWords).len(),
-        of(Form::Copied),
-        of(Form::Listing)
-    );
-    // Absolute rule 7 drops every uncited sentence, so this caps what an answer can keep.
-    println!(
-        "reply sentences with a citation: {raw_cited} of {raw_sentences} ({:.0}%)",
-        100.0 * raw_cited as f64 / raw_sentences.max(1) as f64
-    );
-    println!(
-        "citations: {relevant_citations} of {citations} point to a relevant file; \
-         sentences kept {sentences}, dropped {dropped}"
-    );
-    println!(
-        "dropped, but another source supports it: {} sentences in {} answerable queries, \
-         which left {wrong_number_lost:?} with no answer; in no_answer {wrong_number_none:?}",
-        wrong_number.iter().sum::<usize>(),
-        wrong_number.len()
-    );
-    // Only a Strong one is a gate leak: the app asks a Weak one only after "Summarize anyway".
-    println!(
-        "no_answer (n={none}): refused {refused_none}, answered past the gate {answered_none:?}, \
-         answered when asked anyway {answered_weak_none:?}"
-    );
-    println!("Weak evidence, asked anyway: {weak:?}");
-    println!("-- key facts --\n{}", answer_score::report(&outcomes));
+    let report = AnswerReport {
+        llm: llm.id(),
+        seed: args.seed,
+        answerable,
+        answered: ok,
+        relevant_cited,
+        not_found,
+        gated,
+        own_words: forms.get(&Form::OwnWords).map_or(0, Vec::len),
+        copied: forms.remove(&Form::Copied).unwrap_or_default(),
+        listing: forms.remove(&Form::Listing).unwrap_or_default(),
+        raw_cited: Share(raw_cited, raw_sentences),
+        relevant_citations,
+        citations,
+        sentences,
+        dropped,
+        wrong_number_sentences: wrong_number.iter().sum(),
+        wrong_number_queries: wrong_number.len(),
+        wrong_number_lost,
+        wrong_number_none,
+        no_answer: queries.len() - answerable,
+        refused_none,
+        answered_none,
+        answered_weak_none,
+        weak,
+        key_facts: KeyFacts::of(&outcomes),
+        baseline: None,
+        total_ms: Latency::of(&mut total_ms),
+        check_ms: Latency::of(&mut check_ms),
+        token_ms: Latency::of(&mut token_ms),
+        decode_tok_s: Latency::of(&mut decode_tok_s),
+        prompt_tokens: Latency::of(&mut prompt_tokens),
+        tok_s: Latency::of(&mut tok_s),
+    };
+    println!("{}", report.console());
     if let Some(p) = &args.save_answers {
         let mut rows = String::new();
         for o in &outcomes {
@@ -1361,25 +1345,7 @@ fn answer_eval(
         }
         std::fs::write(p, rows)?;
     }
-    if let Some(Latency { p50, p95, n }) = Latency::of(&mut total_ms) {
-        println!("whole answer ms: p50 {p50:.0}  p95 {p95:.0}  (n={n})");
-    }
-    if let Some(Latency { p50, p95, n }) = Latency::of(&mut check_ms) {
-        println!("support check ms: p50 {p50:.0}  p95 {p95:.0}  (n={n})");
-    }
-    if let Some(Latency { p50, p95, .. }) = Latency::of(&mut token_ms) {
-        let decode = Latency::of(&mut decode_tok_s).map_or_else(String::new, |d| {
-            format!("; decode tokens/s p50 {:.1}", d.p50)
-        });
-        println!("first token ms (search + prompt): p50 {p50:.0}  p95 {p95:.0}{decode}");
-        if let Some(Latency { p50, p95, .. }) = Latency::of(&mut prompt_tokens) {
-            println!("user message tokens: p50 {p50:.0}  p95 {p95:.0}");
-        }
-    }
-    if let Some(Latency { p50, n, .. }) = Latency::of(&mut tok_s) {
-        println!("answer tokens/s incl. prompt: p50 {p50:.1}  (n={n})");
-    }
-    Ok(())
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -1404,6 +1370,40 @@ mod trial_tests {
         ] {
             assert!(parse(&flags).is_err());
         }
+    }
+
+    #[test]
+    fn a_trial_has_no_report() {
+        let parse = |flags: &str| parse_args(flags.split(' ').map(String::from));
+        assert!(parse("--rerank model:30 --report out.md").is_ok());
+        assert_eq!(
+            parse("--rerank model:30 --trial cpu:1 --report out.md")
+                .err()
+                .map(|e| e.to_string()),
+            Some("--trial cannot be combined with --report".into())
+        );
+    }
+
+    #[test]
+    fn old_and_checked_in_baselines_load() {
+        let old: Saved =
+            serde_json::from_str(r#"{"model":"m","modes":{"Hybrid":{"q01":0.5}}}"#).unwrap();
+        assert_eq!(old.modes["Hybrid"]["q01"], 0.5);
+        assert!(old.recall5.is_empty() && old.latency.is_empty() && old.origin.is_none());
+        let (mut scores, mut answers) = (0, 0);
+        for entry in std::fs::read_dir(Path::new(ROOT).join("evals/baselines")).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            if path.extension().is_some_and(|e| e == "json") {
+                let saved: Saved = serde_json::from_str(&text).unwrap();
+                assert!(saved.modes.contains_key("Hybrid"), "{path:?}");
+                scores += 1;
+            } else {
+                assert!(!answer_score::parse_outcomes(&text).unwrap().is_empty());
+                answers += 1;
+            }
+        }
+        assert!(scores > 0 && answers > 0);
     }
 
     #[test]
@@ -1499,8 +1499,8 @@ mod trial_tests {
     fn require_the_same_mode_query_ids_and_scores_even_if_the_mean_matches() {
         let scores = BTreeMap::from([("a".into(), 0.5), ("b".into(), 1.)]);
         let baseline = Saved {
-            model: String::new(),
             modes: BTreeMap::from([("Hybrid".into(), scores.clone())]),
+            ..Saved::default()
         };
         assert_eq!(check_trial(&baseline, "Hybrid", &scores), Ok(0));
         assert!(check_trial(&baseline, "Hybrid+rerank", &scores).is_err());
