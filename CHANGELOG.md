@@ -10,6 +10,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Values in scanned and ruled tables far less often carry another row's values as their column name, and documents with tables are read again once in the background ([#279](https://github.com/skyoo2003/locite/pull/279), [#277](https://github.com/skyoo2003/locite/issues/277)).
 - Reading a page with Qwen3-VL no longer fails and loses the page's text when the model writes a long reply ([#278](https://github.com/skyoo2003/locite/pull/278)).
 - Settings › Models no longer says vision models read tables and small print better, since Apple Vision read Korean scans, tables, and handwriting more correctly than all four ([#278](https://github.com/skyoo2003/locite/pull/278)).
 - Search finds and highlights a Korean word inside a longer one and new words the dictionary does not know, such as "만족도조사" in "고객만족도조사결과", and libraries already indexed gain this in the background ([#275](https://github.com/skyoo2003/locite/pull/275)).
