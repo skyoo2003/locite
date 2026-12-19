@@ -1,6 +1,6 @@
 # Retrieval eval
 
-`cargo run --example eval` (from `src-tauri/`) indexes `corpus/` into a temporary DB and runs `queries.jsonl` in VectorOnly, KeywordOnly, and Hybrid mode. It needs the embedding models (`scripts/fetch-models.sh`). It prints nDCG@10, Recall@5, MRR@10, and p50/p95 search latency per mode and per query kind.
+`cargo run --example eval` (from `src-tauri/`) indexes `corpus/` into a temporary DB and runs `queries.jsonl` in VectorOnly, KeywordOnly, and Hybrid mode. It needs the embedding models (`scripts/fetch-models.sh`). It prints nDCG@10, Recall@5, Precision@5, MRR@10, and p50/p95 search latency per mode and per query kind.
 
 The Korean set indexes the Korean statutes and the English corpus together, because its mixed Korean-English queries ("GPL 3조") target English documents:
 
@@ -17,6 +17,16 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 ```
 
 It has no `facts.jsonl`, so it does not run with `--answer`.
+
+The Korean predicate set asks with verbs and adjectives in other forms than the documents use ("차를 빌리려면 어떻게 하나요" for "배차표에 적고 빌린다"). Its 52 queries are in two files. Tune on `tune.jsonl`, and run `held-out.jsonl` only to check a finished change:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ko-predicate/tune.jsonl ../evals/ko-predicate/corpus \
+  ../evals/ko-office/corpus ../evals/ko/corpus ../evals/corpus
+```
+
+It has no `facts.jsonl` either. Precision@5 is the share of the top 5 hits that hold an answer. Most queries have one or two answers, so it cannot pass 0.2 to 0.4; compare it only between runs of one set.
 
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
@@ -157,7 +167,7 @@ during the timed searches. No generated text is printed.
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ko-office,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 | Set | Model | Mode | nDCG@10 | Recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- | --- |
@@ -176,6 +186,16 @@ during the timed searches. No generated text is printed.
 | | | Hybrid | 0.941 | 0.983 | 0.923 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.935 | 0.967 | 0.915 |
 | | | + refine to top 30 (final order in the app) | 0.926 | 0.983 | 0.908 |
+| ko-predicate, tune (26 answerable) | multilingual-e5-small | VectorOnly | 0.852 | 0.846 | 0.839 |
+| | | KeywordOnly | 0.898 | 0.942 | 0.879 |
+| | | Hybrid | 0.933 | 0.936 | 0.929 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.966 | 0.949 | 0.967 |
+| | | + refine to top 30 (final order in the app) | 0.926 | 0.942 | 0.917 |
+| ko-predicate, held out (26 answerable) | multilingual-e5-small | VectorOnly | 0.882 | 0.936 | 0.883 |
+| | | KeywordOnly | 0.913 | 0.955 | 0.910 |
+| | | Hybrid | 0.953 | 0.974 | 0.962 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.966 | 0.974 | 0.981 |
+| | | + refine to top 30 (final order in the app) | 0.925 | 0.968 | 0.931 |
 | ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
 | | | KeywordOnly | 0.713 | 0.800 | 0.683 |
 | | | Hybrid | 0.782 | 0.850 | 0.758 |
@@ -192,7 +212,7 @@ during the timed searches. No generated text is printed.
 One JSON object per line:
 
 ```json
-{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|compound|new_word|prefix|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
+{"id":"q01","query":"...","kind":"proper_noun|clause|numeric|concept|compound|new_word|prefix|predicate|multi_doc|no_answer","relevant":[{"file":"gpl-3.0.txt","anchor":"exact phrase"}]}
 ```
 
 A hit is relevant when its file matches and its chunk contains the anchor (case-insensitive, whitespace-normalized). `no_answer` queries have no relevant chunk and feed the top_score distribution and the evidence level counts (ADR-066, ADR-068, ADR-069). Add fresh ones before you change the evidence gate, and fix the rule before you run them. The eval fails when an anchor is in no chunk of its file, since that query would miss in every mode. nDCG@10 uses binary gain, and one relevant entry counts once.
@@ -211,7 +231,7 @@ Each entry of `facts` is one fact, given as the spellings that count for it. Cas
 
 ## Corpus sources
 
-All public texts, copied verbatim, except the Korean office set, which is synthetic.
+All public texts, copied verbatim, except the Korean office and predicate sets, which are synthetic.
 
 | File | Source | License |
 | --- | --- | --- |
@@ -236,6 +256,10 @@ Statutes are not protected works under Article 7 of the Korean Copyright Act. Th
 ### Korean office set (`ko-office/corpus`)
 
 Twelve synthetic documents written for this repository, under its license. The company, rules, amounts, and events in them are made up.
+
+### Korean predicate set (`ko-predicate/corpus`)
+
+Eight synthetic documents written for this repository, under its license, on topics close to each other, so that several passages share the nouns of a query.
 
 ### Japanese set (`ja/corpus`)
 

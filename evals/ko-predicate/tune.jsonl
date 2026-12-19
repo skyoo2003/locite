@@ -1,0 +1,26 @@
+{"id": "p01", "query": "차를 빌리려면 어떻게 하나요", "kind": "predicate", "relevant": [{"file": "차량_운행_수칙.md", "anchor": "배차표에 적고 빌린다"}]}
+{"id": "p03", "query": "책을 늦게 돌려주면", "kind": "predicate", "relevant": [{"file": "사내도서관_이용.md", "anchor": "늦게 돌려주면 늦은 날만큼"}]}
+{"id": "p05", "query": "열쇠를 잃어버렸어요", "kind": "predicate", "relevant": [{"file": "사무용품_안내.md", "anchor": "열쇠를 잃어버리면"}]}
+{"id": "p07", "query": "파일을 지웠는데 되살리려면", "kind": "predicate", "relevant": [{"file": "전산장비_사용법.md", "anchor": "지운 파일은 한 달"}]}
+{"id": "p09", "query": "추울 때 어떻게 하나요", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "추운 자리는"}]}
+{"id": "p11", "query": "손님 이야기를 들을 때", "kind": "predicate", "relevant": [{"file": "고객응대_지침.md", "anchor": "손님의 말은 끝까지 듣는다"}]}
+{"id": "p13", "query": "손님이 물어본 것을 정리하는 법", "kind": "predicate", "relevant": [{"file": "고객응대_지침.md", "anchor": "새로 물은 내용은"}]}
+{"id": "p15", "query": "상자를 차에 실을 때", "kind": "predicate", "relevant": [{"file": "차량_운행_수칙.md", "anchor": "상자를 네 개까지 싣는다"}]}
+{"id": "p17", "query": "무대를 언제 지어요", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "전날 저녁에 짓는다"}]}
+{"id": "p19", "query": "행사 장소를 고르는 시기", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "두 달 전에 고른다"}]}
+{"id": "p21", "query": "남은 명함은 자르나요", "kind": "predicate", "relevant": [{"file": "사무용품_안내.md", "anchor": "남은 명함을 잘라서"}]}
+{"id": "p23", "query": "승강기가 멈췄어요", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "승강기가 멈추면"}]}
+{"id": "p25", "query": "에어컨은 누가 꺼야 하나", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "에어컨을 끈다"}]}
+{"id": "p27", "query": "정문을 잠그는 시간", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "밤 열 시에 잠근다"}]}
+{"id": "p29", "query": "물이 새는데 누구를 부르나", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "천장에서 물이 새면"}]}
+{"id": "p31", "query": "종이가 걸렸을 때", "kind": "predicate", "relevant": [{"file": "사무용품_안내.md", "anchor": "종이가 걸리면"}]}
+{"id": "p33", "query": "깨지는 물건을 싸는 방법", "kind": "predicate", "relevant": [{"file": "물류창고_작업요령.md", "anchor": "깨지는 물건은 완충재로"}]}
+{"id": "p35", "query": "무거운 물건을 드는 법", "kind": "predicate", "relevant": [{"file": "물류창고_작업요령.md", "anchor": "무릎을 굽혀 든다"}]}
+{"id": "p37", "query": "크기가 안 맞아서 바꾸고 싶어요", "kind": "predicate", "relevant": [{"file": "고객응대_지침.md", "anchor": "크기가 안 맞으면"}]}
+{"id": "p39", "query": "선물을 받았을 때", "kind": "predicate", "relevant": [{"file": "고객응대_지침.md", "anchor": "이미 받았으면 감사팀에"}]}
+{"id": "p41", "query": "안 팔리는 물건은 어떻게 하나", "kind": "predicate", "relevant": [{"file": "물류창고_작업요령.md", "anchor": "안 팔린 물건은"}]}
+{"id": "p43", "query": "초대장을 부치는 때", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "초대장은 삼 주 전에 부친다"}]}
+{"id": "p45", "query": "무선망이 끊겼을 때", "kind": "predicate", "relevant": [{"file": "전산장비_사용법.md", "anchor": "자꾸 끊기면"}]}
+{"id": "p47", "query": "남은 것을 버려야 하나", "kind": "predicate", "relevant": [{"file": "사무용품_안내.md", "anchor": "남은 명함을 잘라서"}, {"file": "물류창고_작업요령.md", "anchor": "녹은 식품은 팔지 않고 버린다"}]}
+{"id": "p49", "query": "장부에 적어야 하는 것", "kind": "predicate", "relevant": [{"file": "전산장비_사용법.md", "anchor": "장부에 적는다"}, {"file": "고객응대_지침.md", "anchor": "장부에 옮겨 적는다"}, {"file": "사무용품_안내.md", "anchor": "장부에 이름을 써 두면"}]}
+{"id": "p51", "query": "미리 물어봐야 하는 것", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "미리 물어본다"}]}

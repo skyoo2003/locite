@@ -86,6 +86,8 @@ enum Kind {
     NewWord,
     /// A Korean word whose prefix sets it apart from its stem.
     Prefix,
+    /// A Korean verb or adjective in another form than the document's.
+    Predicate,
     /// Needs two or more documents. Only `--answer` asks these, so the nDCG baselines stay
     /// comparable.
     MultiDoc,
@@ -312,6 +314,7 @@ fn load_queries(path: &Path, corpora: &[PathBuf]) -> Result<Vec<Query>, Box<dyn 
 struct Scores {
     /// Share of `relevant` found in the top 5.
     recall5: f64,
+    precision5: f64,
     /// 1/rank of the first relevant hit within the top 10.
     rr: f64,
     /// Binary-gain nDCG@10: a hit gains 1 when it covers a relevant entry no earlier hit
@@ -322,7 +325,7 @@ struct Scores {
 fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>> {
     let mut covered = vec![false; q.relevant.len()];
     let mut in5 = vec![false; q.relevant.len()];
-    let (mut rr, mut dcg) = (0.0, 0.0);
+    let (mut rr, mut dcg, mut relevant5) = (0.0, 0.0, 0);
     for (rank, hit) in r.hits.iter().take(LIMIT).enumerate() {
         let text: String = db.read(|c| {
             c.query_row(
@@ -333,6 +336,7 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
         })?;
         let text = norm(&text);
         let mut gained = false;
+        let mut relevant = false;
         for (i, rel) in q.relevant.iter().enumerate() {
             if hit.rel_path != rel.file || !text.contains(&norm(&rel.anchor)) {
                 continue;
@@ -340,6 +344,7 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
             if rr == 0.0 {
                 rr = 1.0 / (rank + 1) as f64;
             }
+            relevant = true;
             in5[i] |= rank < 5;
             if !covered[i] && !gained {
                 covered[i] = true;
@@ -347,12 +352,14 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
                 dcg += 1.0 / (rank as f64 + 2.0).log2();
             }
         }
+        relevant5 += usize::from(relevant && rank < 5);
     }
     let ideal: f64 = (0..q.relevant.len().min(LIMIT))
         .map(|i| 1.0 / (i as f64 + 2.0).log2())
         .sum();
     Ok(Scores {
         recall5: in5.iter().filter(|f| **f).count() as f64 / in5.len() as f64,
+        precision5: relevant5 as f64 / 5.0,
         rr,
         ndcg10: dcg / ideal,
     })
@@ -620,7 +627,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 None => service.set_reranker(load_reranker(r)?),
             }
         }
-        let (mut recall, mut mrr, mut ndcg) = (0.0, 0.0, 0.0);
+        let (mut recall, mut precision, mut mrr, mut ndcg) = (0.0, 0.0, 0.0, 0.0);
         let mut by_kind: BTreeMap<Kind, (f64, f64, f64, usize)> = BTreeMap::new();
         let (mut top_none, mut top_ans) = (Vec::new(), Vec::new());
         let mut misses = Vec::new();
@@ -684,6 +691,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             top_ans.push(top);
             let s = score(&db, q, &r)?;
             recall += s.recall5;
+            precision += s.precision5;
             mrr += s.rr;
             ndcg += s.ndcg10;
             per_query.insert(q.id.clone(), s.ndcg10);
@@ -707,9 +715,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         let n = answerable.max(1) as f64;
         println!("\n== {name} ==");
         println!(
-            "nDCG@10 {:.3}  Recall@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
+            "nDCG@10 {:.3}  Recall@5 {:.3}  Precision@5 {:.3}  MRR@10 {:.3}  (answerable n={answerable})",
             ndcg / n,
             recall / n,
+            precision / n,
             mrr / n
         );
         println!(

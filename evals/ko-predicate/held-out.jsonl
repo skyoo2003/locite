@@ -1,0 +1,26 @@
+{"id": "p02", "query": "책을 빌릴 수 있는 기간", "kind": "predicate", "relevant": [{"file": "사내도서관_이용.md", "anchor": "이 주 동안 빌린다"}]}
+{"id": "p04", "query": "돈을 돌려받으려면", "kind": "predicate", "relevant": [{"file": "고객응대_지침.md", "anchor": "돈을 모두 돌려준다"}]}
+{"id": "p06", "query": "책을 잃어버렸을 때", "kind": "predicate", "relevant": [{"file": "사내도서관_이용.md", "anchor": "책을 잃어버렸으면"}]}
+{"id": "p08", "query": "명단을 언제 지우나", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "명단은 행사 다음 날 지운다"}]}
+{"id": "p10", "query": "더운데 선풍기 있나요", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "더우면 선풍기를"}]}
+{"id": "p12", "query": "음악을 들어도 되나", "kind": "predicate", "relevant": [{"file": "사내도서관_이용.md", "anchor": "음악은 이어폰으로 듣는다"}]}
+{"id": "p14", "query": "못 먹는 음식을 묻는 때", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "미리 물어본다"}]}
+{"id": "p16", "query": "상자를 높이 쌓아도 되나", "kind": "predicate", "relevant": [{"file": "물류창고_작업요령.md", "anchor": "무거운 것부터 아래에 쌓는다"}]}
+{"id": "p18", "query": "음식물을 부어도 되는 곳", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "지하 통에 붓는다"}]}
+{"id": "p20", "query": "새 의자를 골라도 되나", "kind": "predicate", "relevant": [{"file": "사무용품_안내.md", "anchor": "입사할 때 한 번 고른다"}]}
+{"id": "p22", "query": "구급차를 불러야 할 때", "kind": "predicate", "relevant": [{"file": "차량_운행_수칙.md", "anchor": "구급차를 부른다"}]}
+{"id": "p24", "query": "컴퓨터가 느려졌을 때", "kind": "predicate", "relevant": [{"file": "전산장비_사용법.md", "anchor": "컴퓨터가 느려지면"}]}
+{"id": "p26", "query": "마이크를 켜는 시간", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "한 시간 전에 켜 본다"}]}
+{"id": "p28", "query": "차 문을 잠가야 하나요", "kind": "predicate", "relevant": [{"file": "차량_운행_수칙.md", "anchor": "문을 잠갔는지 확인한다"}]}
+{"id": "p30", "query": "노트북에 물을 쏟았어요", "kind": "predicate", "relevant": [{"file": "전산장비_사용법.md", "anchor": "물을 쏟았으면"}]}
+{"id": "p32", "query": "모니터를 벽에 걸고 싶어요", "kind": "predicate", "relevant": [{"file": "전산장비_사용법.md", "anchor": "벽에 걸려면"}]}
+{"id": "p34", "query": "유리가 깨졌을 때 버리는 법", "kind": "predicate", "relevant": [{"file": "시설_관리_안내.md", "anchor": "깨진 유리는"}]}
+{"id": "p36", "query": "허리를 다쳤을 때", "kind": "predicate", "relevant": [{"file": "물류창고_작업요령.md", "anchor": "허리를 다쳤으면"}]}
+{"id": "p38", "query": "지게차를 몰려면", "kind": "predicate", "relevant": [{"file": "물류창고_작업요령.md", "anchor": "자격증을 딴 사람만 몬다"}]}
+{"id": "p40", "query": "전화를 받는 방법", "kind": "predicate", "relevant": [{"file": "고객응대_지침.md", "anchor": "세 번 울리기 전에 받는다"}]}
+{"id": "p42", "query": "읽고 싶은 책을 사 주나요", "kind": "predicate", "relevant": [{"file": "사내도서관_이용.md", "anchor": "읽고 싶은 책은 쪽지에"}]}
+{"id": "p44", "query": "기념품을 나눠 주는 때", "kind": "predicate", "relevant": [{"file": "행사_진행_안내.md", "anchor": "나갈 때 하나씩 나눠 준다"}]}
+{"id": "p46", "query": "사람이 다쳤을 때", "kind": "predicate", "relevant": [{"file": "차량_운행_수칙.md", "anchor": "다친 사람이 있으면"}, {"file": "물류창고_작업요령.md", "anchor": "허리를 다쳤으면"}]}
+{"id": "p48", "query": "잃어버렸을 때 사거나 바꾸는 것", "kind": "predicate", "relevant": [{"file": "사무용품_안내.md", "anchor": "열쇠를 잃어버리면"}, {"file": "사내도서관_이용.md", "anchor": "책을 잃어버렸으면"}]}
+{"id": "p50", "query": "빌려 쓰고 돌려줄 때", "kind": "predicate", "relevant": [{"file": "차량_운행_수칙.md", "anchor": "채워서 돌려놓는다"}, {"file": "전산장비_사용법.md", "anchor": "출입 카드를 돌려준다"}, {"file": "사내도서관_이용.md", "anchor": "늦게 돌려주면"}]}
+{"id": "p52", "query": "자리를 비웠을 때", "kind": "predicate", "relevant": [{"file": "사내도서관_이용.md", "anchor": "자리를 한 시간 넘게 비우면"}]}
