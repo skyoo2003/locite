@@ -14,7 +14,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- A long section path or folder name in a search result no longer covers the file name.
+- A long section path or folder name in a search result no longer covers the file name ([#283](https://github.com/skyoo2003/locite/pull/283)).
 - Values in scanned and ruled tables far less often carry another row's values as their column name, and documents with tables are read again once in the background ([#279](https://github.com/skyoo2003/locite/pull/279), [#277](https://github.com/skyoo2003/locite/issues/277)).
 - Reading a page with Qwen3-VL no longer fails and loses the page's text when the model writes a long reply ([#278](https://github.com/skyoo2003/locite/pull/278)).
 - Settings › Models no longer says vision models read tables and small print better, since Apple Vision read Korean scans, tables, and handwriting more correctly than all four ([#278](https://github.com/skyoo2003/locite/pull/278)).
