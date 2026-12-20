@@ -68,6 +68,19 @@ The run with the change was faster, which is drift between runs, not the change.
 
 PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084.
 
+## Typed search latency (2026-12-20, ADR-096)
+
+- Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power, with no other eval or build running.
+- Command, from `src-tauri/`: `eval --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --typed`, with bge-small-en-v1.5 for en and multilingual-e5-small for ko, and the query and corpus arguments in [evals/README.md](../evals/README.md).
+- `main` (461f2d8) and a branch that changes only the eval alternated, A-B-B-A-A-B-B-A, 4 runs each per set. Median p95 of `search_typed` (range):
+
+| Set | `main` | Branch |
+|---|---|---|
+| en (128 searches) | 312.3 ms (311.4–330.1) | 312.4 ms (311.1–314.1) |
+| ko (135 searches) | 272.4 ms (268.2–329.8) | 272.2 ms (270.3–275.5) |
+
+The two sides do not differ. en is over the 300 ms target on both when searches run back to back. After a pause in typing, its p95 stays at 269 to 282 ms. Reranking the top 5 takes most of the time: Hybrid search without it has a p95 of 15 ms on en. Why en is slower than the 288.6 ms recorded in ADR-076 is not known ([#284](https://github.com/skyoo2003/locite/issues/284)).
+
 ## Answer models (2026-12-19, ADR-090)
 
 `eval --answer --llm <id>` with the default reranker over the en, ko, ja, and zh sets, on an M4 with 16 GB (the commands are in [evals/README.md](../evals/README.md)). Quality is one seed summed over the four sets. Speed is 10 English questions with the model alone on the Mac, two runs. [ADR-090](decisions.md) has three seeds for Phi-4-mini and Gemma 4 E4B.

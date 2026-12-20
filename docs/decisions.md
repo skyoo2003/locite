@@ -4029,3 +4029,47 @@ nDCG@10 of the final order in the app (mMiniLM, refined to the top 30), and quer
 
 - Without a reranker, or before the refine, some sets got worse: Hybrid on the statutes from 0.686 to 0.660 and on Japanese from 0.813 to 0.757, though ko-office, Chinese, and English rose. No weights in the search fixed this without lowering the final order.
 - A change to the analyzer, the reranker, or the embedding model can move the best weights. `eval --weights` compares others over one index.
+
+## ADR-096. One eval command writes the report that a pull request compares
+
+- Date: 2026-12-20
+- Status: Accepted
+
+### Context
+
+A ranking, parsing, or answer change is judged by numbers typed by hand from the console of `examples/eval.rs`. A checked-in baseline held only nDCG@10 per query, so nothing compared Recall@5, MRR@10, latency, or the key facts (ADR-071) of two runs. `percentile` also panicked on an empty sample ([#246](https://github.com/skyoo2003/locite/issues/246)), so `--answer` could not run on a file that holds only questions that need several documents.
+
+### Decisions
+
+1. **The console and the report print the same values.** A run fills one set of structs (`examples/shared/eval_report.rs`), and both outputs read it.
+2. **`--report <out.md>` holds question IDs, numbers, the models, and where the run was measured.** It has no query, reply, file name, or path, so it can go into an issue. A query file outside `evals/` is called `custom`, because its name could be private.
+3. **`--save` also writes Recall@5 and the reciprocal rank per query, p50 and p95, and the commit, machine, and date.** The new fields are optional, so an older file still loads and the report shows `–` for what it lacks.
+4. **Each score difference is over the queries that both runs share.**
+5. **A latency difference shows only when both runs name the same machine**: chip, cores, memory, macOS version, and power source. The same name does not make two runs comparable: a latency claim still needs runs that alternate on an idle Mac.
+6. **An empty sample has no number.** Its console line is left out, and the report shows `–`.
+7. **One report is one seed.** An answer claim still needs several seeds.
+8. **No new crate.** The commit comes from `git`, and the machine from `sysctl`, `sw_vers`, and `pmset`, all at run time.
+
+### Results
+
+The change had to be dropped if one query's nDCG@10 moved, one console line other than a timing differed, or one number in the report disagreed with the console. `main` (461f2d8) and the branch alternated, A-B-B-A-A-B-B-A, 4 runs each per set, with `--typed` and mmarco at 5:512, on an Apple M4 (10 cores, 16 GB, macOS 27.2.1, AC power):
+
+| Check | en | ko |
+| --- | --- | --- |
+| Console without timings, 8 runs | same | same |
+| nDCG@10 per query and mode, 8 runs and the checked-in file | same | same |
+| Report against its console, 4 runs | same | same |
+| `search_typed` p95 on `main`, median (range) | 312.3 ms (311.4–330.1) | 272.4 ms (268.2–329.8) |
+| `search_typed` p95 on the branch, median (range) | 312.4 ms (311.1–314.1) | 272.2 ms (270.3–275.5) |
+
+- The latency difference is inside the spread, so it is no change. The change does not touch `src-tauri/src/`.
+- **en is over the 300 ms budget on both sides.** Earlier ADRs recorded 288.6 ms for `main`. The cause is not known, and [#284](https://github.com/skyoo2003/locite/issues/284) tracks it.
+- `--answer` on the 6 English questions that need several documents panicked on `main` and finishes on the branch.
+- On a file of 9 questions with the same replies replayed, the answer lines other than timings and the saved outcomes were the same on both sides.
+
+### Consequences
+
+- The seven retrieval baselines were written again with the new fields. Every nDCG@10 in them is the same as before.
+- An eval built before this change cannot read the new baselines, because it rejects a field it does not know.
+- `*-answers.jsonl` did not change. They predate ADR-095, so a difference from them mixes that change with the one under review until they are measured again.
+- The report does not name `--neighbors`, `--source-tokens`, `--renamed`, or the reranker behind the answers. A pull request that uses one says so.
