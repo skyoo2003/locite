@@ -37,6 +37,17 @@ cargo run --release --example eval -- --model multilingual-e5-small \
   ../evals/zh/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
 ```
 
+Two more Japanese files ask about the same five statutes in everyday words, as someone who has not read them would ("会社を辞めたのに最後の給料がまだ" for 「労働者の死亡又は退職の場合」). Each holds 20 answerable queries, with the same number per statute and per kind. Tune on `tune.jsonl`, and run `held-out.jsonl` only to check a finished change:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ja/tune.jsonl ../evals/ja/corpus ../evals/zh/corpus
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ja/held-out.jsonl ../evals/ja/corpus ../evals/zh/corpus
+```
+
+The queries were fixed before any search ran on them. Do not reword, drop, or swap one because of its rank. Fix only an anchor that does not mark the answer, and measure both baselines again when you do. `ja/facts.jsonl` does not cover these queries, so they do not run with `--answer`.
+
 `--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Reranker weights go in `models/{id}/` like the embedding models.
 
 `--typed` adds a run per `--rerank` along the path of a search as the user types: `search_typed`, which shows results after the top 5, then `refine`, which scores the rest of the top 30 (ADR-063). Its scores are those of the final order. It prints the latency of both steps, and of a typed search after a pause, without and with a `refine` that a keystroke stopped. Compare latencies only between runs that alternate on an idle Mac on AC power: one binary's p95 drifted from 260 to 379 ms over three rounds on battery.
@@ -45,7 +56,7 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 `--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>` adds Hybrid runs with those ranking weights over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. Without it, every query is ordered by the app's weights, `1,0.2,0.1,0.05,0.1,0.05,0.01` (ADR-095).
 
-The ja and zh queries were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
+The queries in `ja/queries.jsonl` and `zh/queries.jsonl` were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
 `--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. `--seed <n>` samples the answers from another seed. It also prints the share of reply sentences that carry a citation, before the guard: absolute rule 7 drops every other sentence, so a prompt that lowers this share loses answers. It splits the answered queries into own words, copied (every sentence shown is word for word in a source it cites, or one echoes a `<source>` tag), and source listings, because a prompt can raise answered by pasting sources (ADR-067). It also counts the dropped sentences that would pass if they cited one other source, and lists the answerable queries left with no answer that way, because the model often cites the wrong number (ADR-072). The guard moves such a sentence to the source that holds most of its words when that source passes and names every word of the question (ADR-078), so the count holds the sentences it does not move and the moved ones that the support check drops. The guard compares only terms and numbers, so that count is an upper bound. A copied clause can still be the right answer, so read the replies before judging a change. `EVAL_REPLIES=<file>` saves the raw replies, or replays them through the guard and the counts when the file exists. The replay still loads the model for the support check (ADR-074), so the time it reports is search and that check. `EVAL_CLAIMS=<file>` writes each shown answer with the sources it cites, and `cargo run --release --example check_bench -- <file>` runs the support check alone over them and prints each verdict and its time. `--neighbors` widens each answer source with the chunks before and after it in its document, the wider sources of ADR-060. A run repeats exactly, so one run is one sample: compare a change over several seeds (ADR-060). `--source-tokens <n>` trims the sources to `n` tokens instead of the app's budget (ADR-062). Each answer takes about 9 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
 
@@ -184,7 +195,7 @@ To measure both sides yourself, use one git worktree per side, because the repor
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 `--save` also writes Recall@5 and the reciprocal rank per query, the p50 and p95 latency of each mode, and where the run was measured (commit, machine, date). A baseline without them still loads, and the report shows `–` for what it lacks.
 
@@ -220,11 +231,23 @@ To measure both sides yourself, use one git worktree per side, because the repor
 | | | Hybrid | 0.757 | 0.850 | 0.725 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.920 | 1.000 | 0.892 |
 | | | + refine to top 30 (final order in the app) | 0.913 | 1.000 | 0.883 |
+| ja, everyday words, tune (20 answerable) | multilingual-e5-small | VectorOnly | 0.203 | 0.300 | 0.171 |
+| | | KeywordOnly | 0.036 | 0.050 | 0.017 |
+| | | Hybrid | 0.149 | 0.150 | 0.133 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.174 | 0.200 | 0.150 |
+| | | + refine to top 30 (final order in the app) | 0.222 | 0.250 | 0.212 |
+| ja, everyday words, held out (20 answerable) | multilingual-e5-small | VectorOnly | 0.219 | 0.300 | 0.193 |
+| | | KeywordOnly | 0.000 | 0.000 | 0.000 |
+| | | Hybrid | 0.182 | 0.200 | 0.175 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.325 | 0.350 | 0.317 |
+| | | + refine to top 30 (final order in the app) | 0.222 | 0.200 | 0.185 |
 | zh (20 answerable) | multilingual-e5-small | VectorOnly | 0.801 | 0.900 | 0.767 |
 | | | KeywordOnly | 0.897 | 0.950 | 0.879 |
 | | | Hybrid | 0.938 | 1.000 | 0.917 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.932 | 0.950 | 0.925 |
 | | | + refine to top 30 (final order in the app) | 0.932 | 0.950 | 0.925 |
+
+The everyday Japanese sets score low because their words are not in the statutes. Asked with the words of its anchor, each of the 40 answers but one is in the top 10 of KeywordOnly (nDCG@10 0.947, 2026-12-20). One query moves the mean of a set by up to 0.05, and KeywordOnly has no room to drop, so read the queries that moved and not only the mean.
 
 ## queries.jsonl
 
