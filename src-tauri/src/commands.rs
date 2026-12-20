@@ -28,7 +28,7 @@ use crate::net;
 use crate::rag::compare::{self, CompareResult};
 use crate::rag::conversation::{self, Sessions, Turn};
 use crate::rag::error::{ModelError, PackError, RagError};
-use crate::rag::hybrid::{self, CopyText, SearchHit, SearchMode, SearchResults, SearchService};
+use crate::rag::hybrid::{self, CopyText, Grounding, SearchHit, SearchResults, SearchService};
 use crate::rag::models::{self, ImportedFile, ModelInfo, ModelKind, ModelManager};
 use crate::rag::pack::{self, Pack, PackItem};
 use crate::rag::query_parser;
@@ -151,28 +151,43 @@ pub fn cancel_rerank<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
-/// Hybrid search for a question, with the query's operators applied; also returns the query
-/// without them. Blocks: waits for the reranker and for an embedding model still loading.
-fn run_search<R: Runtime>(
+/// `SearchService::ground` with the query's operators applied; also returns the query without
+/// them. Blocks: waits for the reranker and for an embedding model still loading.
+fn ground<R: Runtime>(
     app: &AppHandle<R>,
     query: &str,
-    limit: usize,
     utc_offset_minutes: Option<i32>,
-) -> Result<(SearchResults, String), AppError> {
+    anyway: bool,
+    cancel: &CancellationToken,
+) -> Result<(Grounding, String), AppError> {
     let Parsed {
         service,
         db,
         query: parsed,
         filter,
     } = parse_query(app, query, utc_offset_minutes, true)?;
-    let mut results = match filter {
+    let mut g = match filter {
         Some(filter) => service
-            .search(&db, &parsed.text, SearchMode::Hybrid, &filter, limit)
-            .map_err(search_error)?,
-        None => SearchResults::default(),
+            .ground(
+                &db,
+                &parsed.text,
+                &filter,
+                DEFAULT_LIMIT as usize,
+                anyway,
+                cancel,
+            )
+            .map_err(|e| match e {
+                RagError::Cancelled => answer_error(e),
+                e => search_error(e),
+            })?,
+        None => Grounding {
+            results: SearchResults::default(),
+            sources: Vec::new(),
+            evidence: EvidenceLevel::None,
+        },
     };
-    results.filters = parsed.filters;
-    Ok((results, parsed.text))
+    g.results.filters = parsed.filters;
+    Ok((g, parsed.text))
 }
 
 /// What a search needs: the service, the DB, the parsed query, and its filter (None when an
@@ -501,24 +516,27 @@ pub async fn ask<R: Runtime>(
             summarize_anyway,
             &cancel,
             |searched, rewritten| {
-                let (results, text) =
-                    run_search(&app, searched, DEFAULT_LIMIT as usize, utc_offset_minutes)?;
-                let sources = synthesizer::sources(&db, &results.hits).map_err(answer_error)?;
-                let evidence = EvidenceLevel::of(&text, &results.hits, results.gate, &sources);
+                let (g, text) = ground(
+                    &app,
+                    searched,
+                    utc_offset_minutes,
+                    summarize_anyway,
+                    &cancel,
+                )?;
                 let searched = rewritten.then(|| searched.to_owned());
                 let _ = app.emit_to(
                     label.as_str(),
                     synthesizer::RESULTS_EVENT,
                     AnswerResultsEvent {
                         ask_id,
-                        results,
+                        results: g.results,
                         searched,
                     },
                 );
                 Ok(Searched {
                     text,
-                    sources,
-                    evidence,
+                    sources: g.sources,
+                    evidence: g.evidence,
                 })
             },
             &mut |sentence| {

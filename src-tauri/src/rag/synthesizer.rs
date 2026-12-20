@@ -135,6 +135,15 @@ impl EvidenceLevel {
     pub fn of(query: &str, hits: &[SearchHit], gate: Option<Gate>, sources: &[Source]) -> Self {
         Evidence::of(query, hits, gate, sources).map_or(Self::None, |e| e.level())
     }
+
+    /// Whether the answer model is asked; `anyway` is the user's "Summarize anyway".
+    pub fn asks(self, anyway: bool) -> bool {
+        match self {
+            Self::Strong => true,
+            Self::Weak => anyway,
+            Self::None => false,
+        }
+    }
 }
 
 /// Sources, best first, that the matched-term ratio reads.
@@ -392,10 +401,11 @@ pub fn answer(
     cancel: &CancellationToken,
     on_sentence: &mut dyn FnMut(&AnswerSentence),
 ) -> Result<Answer, RagError> {
-    match (evidence, anyway) {
-        (EvidenceLevel::None, _) => return Ok(Answer::empty(AnswerStatus::InsufficientEvidence)),
-        (EvidenceLevel::Weak, false) => return Ok(Answer::empty(AnswerStatus::WeakEvidence)),
-        _ => {}
+    if !evidence.asks(anyway) {
+        return Ok(Answer::empty(match evidence {
+            EvidenceLevel::Weak => AnswerStatus::WeakEvidence,
+            _ => AnswerStatus::InsufficientEvidence,
+        }));
     }
     let sources = trim(query, sources, budget, |t| llm.count_tokens(t))?;
     checked_with(llm, query, query, &sources, cancel, on_sentence)

@@ -4073,3 +4073,79 @@ The change had to be dropped if one query's nDCG@10 moved, one console line othe
 - An eval built before this change cannot read the new baselines, because it rejects a field it does not know.
 - `*-answers.jsonl` did not change. They predate ADR-095, so a difference from them mixes that change with the one under review until they are measured again.
 - The report does not name `--neighbors`, `--source-tokens`, `--renamed`, or the reranker behind the answers. A pull request that uses one says so.
+
+## ADR-097. Ask keeps its sources from the top 5 rerank
+
+- Date: 2026-12-20
+- Status: Accepted (the deeper rerank was measured and not adopted)
+
+### Context
+
+Ask reranks 5 candidates, and a typed search goes on to 30 (ADR-063). So a passage that the fused order ranks below 5 can miss the answer model's sources though the result list would show it ([#282](https://github.com/skyoo2003/locite/issues/282)). The question was whether reranking 30 before an answer makes the answers better.
+
+### What was tried
+
+1. The evidence level stays the one of the top 5 search, which the gates are calibrated for (ADR-085).
+2. Only when the answer model will be asked, the rest is scored down to 30, and the sources come from that order. No evidence, or weak evidence without "Summarize anyway", costs no extra rerank.
+3. The result cards are sent once, after that, in the final order (ADR-063, item 6).
+4. A failed deeper rerank answers from the top 5 sources. Cancelling the question stops it, and typing in another window does not.
+5. Only `mmarco-mMiniLMv2-L12-H384-v1` would go to 30. The other two rerankers are too slow.
+
+The rule was fixed before the runs, over 3 seeds and 4 languages: the mean of Korean key facts stated (ADR-071) rises, any drop in another language stays within its spread over the seeds, and the no-answer questions that get an answer, summed over the languages, do not rise. Korean and the no-answer questions ran first, and a failure ended the comparison.
+
+### Decisions
+
+1. **Not adopted: the app still answers from the top 5 rerank.** Korean failed the first rule.
+2. **`ask` and `eval --answer` now call one function, `SearchService::ground`.** It holds the behavior above, and its depth is 5 unless `eval --ask-depth <n>` sets another. So the next attempt measures what the app would do. Its tests cover the failure and both kinds of stop.
+3. **`eval --answer` prints how many expected passages reached the model**, and how long the search took. This separates a search miss from an answer miss.
+
+### Results
+
+Apple M4 (10 cores, 16 GB, AC power), Phi-4-mini, mmarco at 512 tokens.
+
+**Sources got better in Korean only.** Expected passages in the trimmed sources, and questions whose first source is one:
+
+| Set | In the sources, 5 | 30 | First source, 5 | 30 |
+| --- | --- | --- | --- | --- |
+| ko | 53 of 65 | 59 | 40 of 57 | 45 |
+| ja | 30 of 32 | 29 | 19 of 26 | 18 |
+| zh | 30 of 32 | 30 | 24 of 26 | 24 |
+| en | 52 of 54 | 52 | 39 of 47 | 38 |
+
+The issue's 60 for Korean also took the passages that the top 30 name. Here they are those that the top 5 name, as in the app.
+
+**Korean answers did not.** 57 answerable questions with 110 key facts, and 84 no-answer questions:
+
+| Seed | Key facts stated, 5 | 30 | No-answer questions answered, 5 | 30 |
+| --- | --- | --- | --- | --- |
+| 0 | 42 | 39 | 14 | 7 |
+| 1 | 39 | 38 | 12 | 6 |
+| 2 | 37 | 39 | 15 | 7 |
+| Mean | 39.3 | 38.7 | 13.7 | 6.7 |
+
+- The difference in key facts is inside the spread of the seeds (37 to 42), so it shows no gain, not a loss.
+- Over the 3 seeds, 30 gained 25 facts and lost 27. k13, k31, k35, and k45 stated facts in every seed at 30 and in none at 5. k12, k47, and k131 stated none at 30, and some at 5 in at least two seeds.
+- For k12 and k131 the loss was in the answer, not the search. For k12 the model copied the right clause but cited nothing. For k131 it gave both facts in one sentence with two citations. The guard dropped every sentence of both replies.
+- Half as many no-answer questions got an answer. In seed 0, most of the replies that went away had pasted an unrelated clause with a citation. This rule was set for four languages, and only Korean ran on all seeds, so it is not a result for the others.
+
+**Added time to the first token.** 8 of the Korean answerable questions, one run at a time on an idle Mac, in the order 5-30-30-5. Each cell is the mean of two runs' p50, search and prompt included:
+
+| Reranker | Search, 5 | 30 | First token, 5 | 30 | Added to the first token |
+| --- | --- | --- | --- | --- | --- |
+| `mmarco-mMiniLMv2-L12-H384-v1` | 0.26 s | 0.89 s | 7.7 s | 8.1 s | 0.5 s |
+| `bge-reranker-v2-m3` | 2.0 s | 6.4 s | 9.0 s | 13.4 s | 4.4 s |
+| `Qwen3-Reranker-0.6B` | 4.7 s | 18.7 s | 12.1 s | 25.6 s | 13.5 s |
+
+- The added time is the extra search time. The prompt stays about as long, because the sources are trimmed to the same budget.
+- For mmarco the two runs at 5 differ by 0.4 s in the first token, so the 0.6 s added to the search is the steadier number. The Qwen3 runs at 5 differ by 1.2 s.
+- The result cards would wait as long as the search does.
+
+### Not measured
+
+- Answers in English, Japanese, and Chinese, because the comparison ended at the Korean failure.
+- The deeper rerank in the running app.
+
+### Revisit when
+
+- The answer model cites more of what it copies, or another model replaces it. Better sources help only if their sentences survive the guard.
+- Fewer answers to no-answer questions becomes a goal of its own. Then run the other languages with `--ask-depth 30`.
