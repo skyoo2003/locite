@@ -34,6 +34,8 @@
 //! `--neighbors` widens each answer source with the chunks before and after it in its document,
 //! to test how the model cites longer sources (ADR-060).
 //! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
+//! `--ask-depth <n>` scores that many candidates before an answer instead of the app's 5
+//! (ADR-097).
 //! `--answer` scores the shown answers against the key facts in `facts.jsonl`, the file beside
 //! the queries (ADR-071). `--save-answers <out.jsonl>` writes each question's score.
 
@@ -66,7 +68,7 @@ use locite_lib::ingest::parser::ParserRegistry;
 use locite_lib::ingest::pipeline::index_folder_once;
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{
-    NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
+    Grounding, NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
 };
 use locite_lib::rag::ranking::Weights;
 use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
@@ -151,6 +153,7 @@ struct Args {
     llm: String,
     neighbors: bool,
     source_tokens: usize,
+    ask_depth: usize,
     renamed: bool,
     typed: bool,
     queries: PathBuf,
@@ -183,7 +186,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--ask-depth <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -199,6 +202,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         llm: synthesizer::DEFAULT_LLM.to_owned(),
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
+        ask_depth: TOP_N,
         renamed: false,
         typed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
@@ -252,6 +256,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--llm" => a.llm = value()?,
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
+            "--ask-depth" => a.ask_depth = value()?.parse()?,
             "--renamed" => a.renamed = true,
             "--typed" => a.typed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
@@ -1092,7 +1097,8 @@ fn answer_eval(
 ) -> Result<AnswerReport, Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
     let service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
-        .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
+        .with_top_n(rerank.map_or(TOP_N, |r| r.top_n))
+        .with_ask_depth(args.ask_depth);
     if let Some(r) = rerank {
         service.set_reranker(load_reranker(r)?);
     }
@@ -1121,7 +1127,8 @@ fn answer_eval(
     let mut forms: BTreeMap<Form, Vec<String>> = BTreeMap::new();
     let (mut total_ms, mut tok_s) = (Vec::new(), Vec::new());
     let (mut token_ms, mut decode_tok_s, mut prompt_tokens) = (Vec::new(), Vec::new(), Vec::new());
-    let mut check_ms = Vec::new();
+    let (mut check_ms, mut ground_ms) = (Vec::new(), Vec::new());
+    let (mut expected_given, mut expected_first) = (0, 0);
     let verbose = std::env::var_os("EVAL_ANSWERS").is_some();
     // EVAL_REPLIES=<file>: replay the replies saved there, or save this run's replies to it.
     let replies_path = std::env::var_os("EVAL_REPLIES").map(PathBuf::from);
@@ -1134,18 +1141,24 @@ fn answer_eval(
     let answerable = queries.iter().filter(|q| q.kind != Kind::NoAnswer).count();
     for q in queries {
         let t = Instant::now();
-        let r = service.search(
+        // Weak is answered as if the user pressed "Summarize anyway"; `weak` counts how often.
+        let anyway = true;
+        let Grounding {
+            results: r,
+            mut sources,
+            evidence,
+        } = service.ground(
             db,
             &q.query,
-            SearchMode::Hybrid,
             &SearchFilter::default(),
             LIMIT,
+            anyway,
+            &cancel,
         )?;
-        let mut sources = synthesizer::sources(db, &r.hits)?;
+        ground_ms.push(t.elapsed().as_secs_f64() * 1000.0);
         if args.neighbors {
             widen(db, &mut sources)?;
         }
-        let evidence = EvidenceLevel::of(&q.query, &r.hits, r.gate, &sources);
         let rec = Recorded {
             llm: &llm,
             replay: replayed
@@ -1157,13 +1170,12 @@ fn answer_eval(
             prompt_tokens: Default::default(),
             check_ms: Default::default(),
         };
-        // Weak is answered as if the user pressed "Summarize anyway"; `weak` counts how often.
         let a = synthesizer::answer(
             &rec,
             &q.query,
             &sources,
             evidence,
-            true,
+            anyway,
             args.source_tokens,
             &cancel,
             &mut |_| {},
@@ -1185,6 +1197,18 @@ fn answer_eval(
         let read = synthesizer::trim(&q.query, &sources, args.source_tokens, |t| {
             llm.count_tokens(t)
         })?;
+        if evidence.asks(anyway) {
+            let holds = |s: &synthesizer::Source, rel: &Relevant| {
+                let hit = r.hits.iter().find(|h| h.chunk_id == s.chunk_id.0);
+                hit.is_some_and(|h| h.rel_path == rel.file)
+                    && norm(&s.text).contains(&norm(&rel.anchor))
+            };
+            let given = |rel: &&Relevant| read.iter().any(|s| holds(s, rel));
+            expected_given += q.relevant.iter().filter(given).count();
+            let first = read.first();
+            expected_first +=
+                usize::from(first.is_some_and(|s| q.relevant.iter().any(|rel| holds(s, rel))));
+        }
         let other = miscited(&q.query, &raw, &a.sentences, &read)?.len();
         replies.insert(q.id.clone(), raw.clone());
         if !a.sentences.is_empty() {
@@ -1314,6 +1338,11 @@ fn answer_eval(
         own_words: forms.get(&Form::OwnWords).map_or(0, Vec::len),
         copied: forms.remove(&Form::Copied).unwrap_or_default(),
         listing: forms.remove(&Form::Listing).unwrap_or_default(),
+        expected_given: Share(
+            expected_given,
+            queries.iter().map(|q| q.relevant.len()).sum(),
+        ),
+        expected_first: Share(expected_first, answerable),
         raw_cited: Share(raw_cited, raw_sentences),
         relevant_citations,
         citations,
@@ -1332,6 +1361,7 @@ fn answer_eval(
         baseline: None,
         total_ms: Latency::of(&mut total_ms),
         check_ms: Latency::of(&mut check_ms),
+        ground_ms: Latency::of(&mut ground_ms),
         token_ms: Latency::of(&mut token_ms),
         decode_tok_s: Latency::of(&mut decode_tok_s),
         prompt_tokens: Latency::of(&mut prompt_tokens),

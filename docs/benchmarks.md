@@ -81,6 +81,19 @@ PDFs and images are parsed and OCR'd in helper processes. On the beta set, index
 
 The two sides do not differ. en is over the 300 ms target on both when searches run back to back. After a pause in typing, its p95 stays at 269 to 282 ms. Reranking the top 5 takes most of the time: Hybrid search without it has a p95 of 15 ms on en. Why en is slower than the 288.6 ms recorded in ADR-076 is not known ([#284](https://github.com/skyoo2003/locite/issues/284)).
 
+## Reranking 30 candidates before an answer (2026-12-20, ADR-097)
+
+- Machine: Apple M4, 10 cores, 16 GB, on AC power.
+- Command, from `src-tauri/`: `eval --model multilingual-e5-small --rerank <id>:5:512 --answer --ask-depth 5` (or `30`), with the Korean query and corpus arguments in [evals/README.md](../evals/README.md), and `--seed 0`, `1`, and `2` for the answers.
+
+With the default reranker, Korean key facts stated went from a mean of 39.3 of 110 to 38.7 over three seeds, so the app stays at 5. Time to the first token on 8 Korean questions, one run at a time, mean of two runs' p50:
+
+| Reranker | 5 candidates | 30 candidates |
+| --- | --- | --- |
+| mmarco-mMiniLMv2-L12-H384-v1 (default) | 7.7 s | 8.1 s |
+| bge-reranker-v2-m3 | 9.0 s | 13.4 s |
+| Qwen3-Reranker-0.6B | 12.1 s | 25.6 s |
+
 ## Answer models (2026-12-19, ADR-090)
 
 `eval --answer --llm <id>` with the default reranker over the en, ko, ja, and zh sets, on an M4 with 16 GB (the commands are in [evals/README.md](../evals/README.md)). Quality is one seed summed over the four sets. Speed is 10 English questions with the model alone on the Mac, two runs. [ADR-090](decisions.md) has three seeds for Phi-4-mini and Gemma 4 E4B.

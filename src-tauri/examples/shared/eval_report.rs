@@ -393,6 +393,10 @@ pub struct AnswerReport {
     pub own_words: usize,
     pub copied: Vec<String>,
     pub listing: Vec<String>,
+    /// Expected passages whose anchor is in the trimmed sources, when the model is asked.
+    pub expected_given: Share,
+    /// Questions whose first source holds one.
+    pub expected_first: Share,
     /// Reply sentences with a citation.
     pub raw_cited: Share,
     pub relevant_citations: usize,
@@ -412,6 +416,8 @@ pub struct AnswerReport {
     pub baseline: Option<KeyFacts>,
     pub total_ms: Option<Latency>,
     pub check_ms: Option<Latency>,
+    /// Search, with the deeper rerank when the model is asked.
+    pub ground_ms: Option<Latency>,
     pub token_ms: Option<Latency>,
     pub decode_tok_s: Option<Latency>,
     pub prompt_tokens: Option<Latency>,
@@ -430,6 +436,12 @@ impl AnswerReport {
                 self.own_words, self.copied, self.listing
             ),
         ];
+        if let (Some(given), Some(first)) = (self.expected_given.text(), self.expected_first.text())
+        {
+            lines.push(format!(
+                "expected passages in the sources: {given}; first source is one: {first}"
+            ));
+        }
         // Absolute rule 7 drops every uncited sentence, so this caps what an answer can keep.
         if let Some(share) = self.raw_cited.text() {
             lines.push(format!("reply sentences with a citation: {share}"));
@@ -463,6 +475,9 @@ impl AnswerReport {
             lines.push(format!(
                 "support check ms: p50 {p50:.0}  p95 {p95:.0}  (n={n})"
             ));
+        }
+        if let Some(Latency { p50, p95, n }) = self.ground_ms {
+            lines.push(format!("search ms: p50 {p50:.0}  p95 {p95:.0}  (n={n})"));
         }
         if let Some(Latency { p50, p95, .. }) = self.token_ms {
             let decode = self.decode_tok_s.map_or_else(String::new, |d| {
@@ -730,6 +745,8 @@ mod tests {
             own_words: 0,
             copied: Vec::new(),
             listing: Vec::new(),
+            expected_given: Share(0, 0),
+            expected_first: Share(0, 0),
             raw_cited: Share(0, 0),
             relevant_citations: 0,
             citations: 0,
@@ -748,6 +765,7 @@ mod tests {
             baseline,
             total_ms: None,
             check_ms: None,
+            ground_ms: None,
             token_ms: None,
             decode_tok_s: None,
             prompt_tokens: None,

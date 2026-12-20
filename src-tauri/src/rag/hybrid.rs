@@ -11,6 +11,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tokio_util::sync::CancellationToken;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::embedder::Embedder;
@@ -19,7 +20,7 @@ use super::query_parser::QueryFilter;
 use super::ranking::{min_max, over_max, quality, recency, sigmoid, Signals, Weights};
 use super::reranker::{DEEP_N, TOP_N};
 use super::revisions;
-use super::synthesizer::{near_share, AnswerSentence, Gate};
+use super::synthesizer::{self, near_share, AnswerSentence, EvidenceLevel, Gate, Source};
 use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::ingest::chunker::title;
 use crate::security::error::SecurityError;
@@ -186,12 +187,24 @@ pub struct Refinement {
     turn: u64,
 }
 
+/// What a question is answered from (`SearchService::ground`).
+pub struct Grounding {
+    /// The hits in their final order. The rest is that of the top `TOP_N` search.
+    pub results: SearchResults,
+    /// The hits' sources, untrimmed, best first.
+    pub sources: Vec<Source>,
+    /// Judged on the top `TOP_N` search, which the gates are calibrated for (ADR-085).
+    pub evidence: EvidenceLevel,
+}
+
 pub struct SearchService {
     embedder: Arc<dyn Embedder>,
     /// Swapped by the Settings switch without a relaunch.
     reranker: RwLock<Arc<dyn Reranker>>,
     weights: Weights,
     top_n: usize,
+    /// Candidates to score before the answer model reads the sources (ADR-097).
+    ask_depth: usize,
     /// Bumped by each search and `stop_reranks`, so an older typed one still reranking stops.
     turn: AtomicU64,
 }
@@ -203,6 +216,7 @@ impl SearchService {
             reranker: RwLock::new(Arc::from(reranker)),
             weights: Weights::DEFAULT,
             top_n: TOP_N,
+            ask_depth: TOP_N,
             turn: AtomicU64::new(0),
         }
     }
@@ -216,6 +230,12 @@ impl SearchService {
     /// For the eval's comparisons.
     pub fn with_top_n(mut self, top_n: usize) -> Self {
         self.top_n = top_n;
+        self
+    }
+
+    /// For the eval's comparisons.
+    pub fn with_ask_depth(mut self, depth: usize) -> Self {
+        self.ask_depth = depth;
         self
     }
 
@@ -239,6 +259,45 @@ impl SearchService {
         let follow = mode == SearchMode::Hybrid;
         let (results, _) = self.search_until(db, query, mode, filter, limit, follow, &|| false)?;
         Ok(results)
+    }
+
+    /// Searches for a question. With an `ask_depth` deeper than that search's, which only the eval
+    /// sets, and evidence that lets the answer model be asked, candidates down to it are scored
+    /// too, and the sources come from that order. Only `cancel` stops this, not a typed search in
+    /// another window. A failed deeper rerank leaves the order it had.
+    pub fn ground(
+        &self,
+        db: &Db,
+        query: &str,
+        filter: &SearchFilter,
+        limit: usize,
+        anyway: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Grounding, RagError> {
+        self.next_turn();
+        let mode = SearchMode::Hybrid;
+        let (mut results, rest) =
+            self.search_until(db, query, mode, filter, limit, true, &|| false)?;
+        let mut sources = synthesizer::sources(db, &results.hits)?;
+        let evidence = EvidenceLevel::of(query, &results.hits, results.gate, &sources);
+        if self.ask_depth > self.top_n && evidence.asks(anyway) {
+            match self.refine_until(db, rest, self.ask_depth, &|| cancel.is_cancelled()) {
+                Ok(Some(hits)) => {
+                    sources = synthesizer::sources(db, &hits)?;
+                    results.hits = hits;
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "deep rerank failed; keeping the top sources"),
+            }
+            if cancel.is_cancelled() {
+                return Err(RagError::Cancelled);
+            }
+        }
+        Ok(Grounding {
+            results,
+            sources,
+            evidence,
+        })
     }
 
     /// Whether an embedding model is in. Without one, search is by keyword only.
@@ -281,14 +340,22 @@ impl SearchService {
     /// The hits of a typed search after reranking its top `DEEP_N`, however long that takes.
     /// None when a newer search or `stop_reranks` stopped it, no reranker is on, or no candidate
     /// was left to score.
-    pub fn refine(&self, db: &Db, mut r: Refinement) -> Result<Option<Vec<SearchHit>>, RagError> {
+    pub fn refine(&self, db: &Db, r: Refinement) -> Result<Option<Vec<SearchHit>>, RagError> {
+        let turn = r.turn;
+        let stop = || self.turn.load(Ordering::Relaxed) != turn;
+        self.refine_until(db, r, DEEP_N, &stop)
+    }
+
+    fn refine_until(
+        &self,
+        db: &Db,
+        mut r: Refinement,
+        depth: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Option<Vec<SearchHit>>, RagError> {
         let scored = |c: &[Candidate]| c.iter().filter(|c| c.reranked).count();
         let before = scored(&r.candidates);
-        let stop = || self.turn.load(Ordering::Relaxed) != r.turn;
-        match r
-            .reranker
-            .rerank(&r.query, &mut r.candidates, DEEP_N, &stop)
-        {
+        match r.reranker.rerank(&r.query, &mut r.candidates, depth, stop) {
             Ok(()) if scored(&r.candidates) > before => {
                 order_reranked(&self.weights, &mut r.candidates);
                 hits(db, &r.candidates, &Needles::of(&r.query), r.limit).map(Some)
@@ -1412,6 +1479,132 @@ pub(crate) mod tests {
         let old = typed();
         s.stop_reranks();
         assert!(s.refine(&db, old).unwrap().is_none());
+    }
+
+    /// Gives the file `best` a logit of 8 and the rest `rest`. `on_deep` runs when the pass to
+    /// `DEEP_N` starts and says what it returns.
+    struct Deep {
+        best: String,
+        rest: f32,
+        pairs: Arc<std::sync::atomic::AtomicUsize>,
+        on_deep: Box<dyn Fn() -> Result<(), RagError> + Send + Sync>,
+    }
+
+    impl Reranker for Deep {
+        fn rerank(
+            &self,
+            q: &str,
+            c: &mut Vec<Candidate>,
+            n: usize,
+            stop: &dyn Fn() -> bool,
+        ) -> Result<(), RagError> {
+            if n == DEEP_N {
+                (self.on_deep)()?;
+            }
+            let scorer = Prefers {
+                best: self.best.clone(),
+                pairs: self.pairs.clone(),
+            };
+            scorer.rerank(q, c, n, stop)?;
+            for c in c.iter_mut().filter(|c| c.reranked && c.score < 0.0) {
+                c.score = self.rest;
+            }
+            Ok(())
+        }
+    }
+
+    /// What `ground` gives for "apple banana" over `eight_docs`, whose last file only the deeper
+    /// pass scores, and the pairs scored. `rest` is every other file's logit.
+    fn grounded(
+        depth: usize,
+        rest: f32,
+        anyway: bool,
+        cancel: &CancellationToken,
+        on_deep: impl Fn(&SearchService) -> Result<(), RagError> + Send + Sync + 'static,
+    ) -> (Result<Grounding, RagError>, usize) {
+        let (_dir, db) = eight_docs();
+        let s = Arc::new(service(FakeEmbedder).with_ask_depth(depth));
+        let fused = search(&s, &db, "apple banana", SearchMode::Hybrid, 10);
+        let pairs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let weak = Arc::downgrade(&s);
+        s.set_reranker(Box::new(Deep {
+            best: fused.hits[7].rel_path.clone(),
+            rest,
+            pairs: pairs.clone(),
+            on_deep: Box::new(move || on_deep(&weak.upgrade().unwrap())),
+        }));
+        let filter = SearchFilter::default();
+        let g = s.ground(&db, "apple banana", &filter, 10, anyway, cancel);
+        (g, pairs.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn a_question_takes_its_sources_from_the_deeper_order_and_its_evidence_from_the_first() {
+        // Equal logits leave no lead, so the first pass is Weak. The best file's 8 would be Strong.
+        let (g, pairs) = grounded(DEEP_N, 1.0, true, &CancellationToken::new(), |_| Ok(()));
+        let g = g.unwrap();
+        assert_eq!(pairs, 8, "each pair once");
+        assert_eq!(g.evidence, EvidenceLevel::Weak);
+        assert_eq!(g.results.hits[0].score, 8.0);
+        let cards: Vec<i64> = g.results.hits.iter().map(|h| h.chunk_id).collect();
+        let sources: Vec<i64> = g.sources.iter().map(|s| s.chunk_id.0).collect();
+        assert_eq!(sources, cards[..sources.len()], "one order for both");
+    }
+
+    #[test]
+    fn a_question_the_model_is_not_asked_gets_no_deeper_rerank() {
+        for (rest, anyway, level) in [
+            (1.0, false, EvidenceLevel::Weak),
+            (-8.0, false, EvidenceLevel::None),
+            (-8.0, true, EvidenceLevel::None),
+        ] {
+            let (g, pairs) = grounded(DEEP_N, rest, anyway, &CancellationToken::new(), |_| {
+                panic!("a deeper rerank ran")
+            });
+            let g = g.unwrap();
+            assert_eq!((g.evidence, pairs), (level, TOP_N));
+            assert!(!g.results.hits.is_empty() && !g.sources.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_app_asks_from_the_top_search() {
+        let depth = service(FakeEmbedder).ask_depth;
+        let (g, pairs) = grounded(depth, 1.0, true, &CancellationToken::new(), |_| {
+            panic!("a deeper rerank ran")
+        });
+        assert_eq!((g.unwrap().results.hits[0].score, pairs), (1.0, TOP_N));
+    }
+
+    #[test]
+    fn a_failed_deeper_rerank_answers_from_the_first_sources() {
+        let (g, pairs) = grounded(DEEP_N, 1.0, true, &CancellationToken::new(), |_| {
+            Err(RagError::Tokenizer)
+        });
+        let g = g.unwrap();
+        assert_eq!(pairs, TOP_N);
+        assert_eq!(g.results.hits[0].score, 1.0);
+        assert_eq!(g.sources[0].chunk_id.0, g.results.hits[0].chunk_id);
+    }
+
+    #[test]
+    fn cancelling_the_question_stops_its_deeper_rerank_and_a_typed_search_does_not() {
+        let cancel = CancellationToken::new();
+        let c = cancel.clone();
+        let (g, pairs) = grounded(DEEP_N, 1.0, true, &cancel, move |_| {
+            c.cancel();
+            Ok(())
+        });
+        assert!(matches!(g, Err(RagError::Cancelled)));
+        assert_eq!(pairs, TOP_N);
+
+        // What a keystroke and the search after it do to `turn`.
+        let (g, pairs) = grounded(DEEP_N, 1.0, true, &CancellationToken::new(), |s| {
+            s.stop_reranks();
+            Ok(())
+        });
+        assert_eq!(g.unwrap().results.hits[0].score, 8.0);
+        assert_eq!(pairs, 8);
     }
 
     #[test]
