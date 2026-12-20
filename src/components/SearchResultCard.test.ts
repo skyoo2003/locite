@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ReferencedBy } from "../ipc/ReferencedBy";
 import type { SearchHit } from "../ipc/SearchHit";
-import { hitLocation, referenceReason, splitExtension } from "./SearchResultCard";
+import {
+	hitLocation,
+	referenceReason,
+	SearchResultCard,
+	splitExtension,
+} from "./SearchResultCard";
 
 describe("splitExtension", () => {
 	it("keeps the last extension whole and leaves dotfiles and bare names alone", () => {
@@ -36,5 +43,33 @@ describe("referenceReason", () => {
 		expect(hitLocation(hit)).toBe("p.5");
 		expect(hitLocation({ ...hit, referencedBy: by(1, 3, null) })).toBe("p.5 · Referenced in p.3");
 		expect(hitLocation({ ...hit, page: null })).toBeUndefined();
+	});
+});
+
+describe("SearchResultCard", () => {
+	const hit = {
+		docId: 1,
+		fileName: "Act.md",
+		folderLabel: "Docs",
+		page: null,
+		sectionPath: "Chapter 1 > Section 7",
+		modified: null,
+		snippet: "",
+		highlights: [],
+		referencedBy: null,
+	} as unknown as SearchHit;
+	const html = (h: SearchHit) =>
+		renderToStaticMarkup(
+			createElement(SearchResultCard, { hit: h, id: "h", selected: false, onOpen() {} }),
+		);
+
+	it("keeps only a page whole, so a long section path cannot push out the file name", () => {
+		expect(html(hit)).not.toContain("hit-page");
+		expect(html(hit)).toContain(
+			'<span class="hit-folder">Chapter 1 &gt; Section 7 · Docs</span>',
+		);
+		expect(html({ ...hit, page: 12 })).toContain(
+			'<span class="hit-page">p.12 · </span><span class="hit-folder">Docs</span>',
+		);
 	});
 });

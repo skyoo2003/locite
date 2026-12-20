@@ -51,14 +51,17 @@ export const hitLocation = (hit: SearchHit) =>
 		.filter(Boolean)
 		.join(" · ") || undefined;
 
-/** "p.12 · Contracts": the folder name, or the reference reason in its place, gives way to an
- * ellipsis; the page never does. */
+/** "p.12 · Contracts": the section path and the folder name, or the reference reason in its
+ * place, give way to an ellipsis; the page never does. */
 function HitLocation({ hit }: { hit: SearchHit }) {
 	const where = hitPlace(hit);
+	const place = where && `${where} · `;
+	const paged = hit.page !== null;
 	return (
 		<span className="hit-where">
-			{where && <span className="hit-place">{`${where} · `}</span>}
+			{paged && <span className="hit-page">{place}</span>}
 			<span className="hit-folder">
+				{!paged && place}
 				{referenceReason(hit.referencedBy, hit.docId) ?? hit.folderLabel}
 			</span>
 		</span>

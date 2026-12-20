@@ -47,13 +47,23 @@
 	text-overflow: ellipsis;
 }
 
-/* The location gives way first, so the file name keeps its room. */
+/* The location takes only the room the file name leaves. */
 .hit-where {
 	display: flex;
-	flex: 0 100 auto;
+	flex: 1 1 0;
 	white-space: pre;
 	color: var(--fg-secondary);
 	font-size: var(--text-callout-size);
+}
+
+.hit-page {
+	flex: none;
+}
+
+/* No width of its own, so a long section path cannot push the file name out. */
+.hit-folder {
+	flex: 1;
+	width: 0;
 }
 
 .hit-date {
