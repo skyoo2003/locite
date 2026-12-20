@@ -57,8 +57,9 @@ impl TrialReranker {
         trial: Trial,
         max_tokens: usize,
     ) -> Result<Self, Box<dyn Error>> {
-        if id != RERANKERS[0] || !(8..=MAX_TOKENS).contains(&max_tokens) {
-            return Err("trials require mmarco and 8..=512 tokens".into());
+        // mmarco and bge, the two XLM-R classifiers.
+        if !RERANKERS[..2].contains(&id) || !(8..=MAX_TOKENS).contains(&max_tokens) {
+            return Err("trials require mmarco or bge and 8..=512 tokens".into());
         }
         let device = if trial.metal {
             if !cfg!(feature = "bench-metal") {
