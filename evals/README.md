@@ -165,9 +165,28 @@ Check the reranked count alongside p95. A fast fused fallback does not mean
 the top 30 fit. Decode rate is approximate, from retokenizing text emitted
 during the timed searches. No generated text is printed.
 
+## Report for a pull request
+
+`--report <out.md>` writes the run as Markdown. With `--baseline`, it puts the baseline beside it: the mean change of each score over the queries both runs share, the Loss Rate, and the queries that dropped or rose. Paste it into the pull request of a ranking, parsing, or answer change. From `src-tauri/`:
+
+```sh
+caffeinate -i cargo run --release --example eval -- --model multilingual-e5-small \
+  --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --typed --answer \
+  --baseline ../evals/baselines/ko.json --report /tmp/ko.md \
+  ../evals/ko/queries.jsonl ../evals/ko/corpus ../evals/corpus
+```
+
+With `--answer`, it also reads the key facts beside the baseline, `ko-answers.jsonl` for `ko.json`. Without that file it shows those of this run alone. `–` means that a run does not have the number. `--report` does not run with `--trial`.
+
+The report names the set only when the queries are in this checkout's `evals/`, and calls any other file `custom`. It holds question IDs, numbers, the models, the commit, the date, and the machine (chip, cores, memory, macOS version, power source), with no query, reply, file name, or path.
+
+To measure both sides yourself, use one git worktree per side, because the report takes the commit from the checkout that built the eval. Both worktrees need `models/` and need a commit that has `--report`. Run the old side with `--save /tmp/old.json` and `--save-answers /tmp/old-answers.jsonl`, and the new side with `--baseline /tmp/old.json --report /tmp/ko.md`. A latency difference shows only when both runs name the same machine, and even then it supports a claim only when the two sides alternate on an idle Mac on AC power. The answers come from one seed, which is one sample.
+
 ## Baselines and Loss Rate
 
 `baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+
+`--save` also writes Recall@5 and the reciprocal rank per query, the p50 and p95 latency of each mode, and where the run was measured (commit, machine, date). A baseline without them still loads, and the report shows `–` for what it lacks.
 
 | Set | Model | Mode | nDCG@10 | Recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- | --- |

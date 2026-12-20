@@ -88,7 +88,7 @@ pub fn parse_facts(jsonl: &str) -> Result<BTreeMap<String, Vec<Fact>>, String> {
 }
 
 /// What a correct reply to the question takes.
-#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Need {
     OneDocument,
@@ -121,7 +121,8 @@ pub fn support(sentence: &str, cited: &[&str], facts: &[Fact]) -> Support {
 }
 
 /// One question's score, a line of `baselines/*-answers.jsonl`.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Outcome {
     id: String,
     need: Need,
@@ -164,72 +165,150 @@ impl Outcome {
     }
 }
 
-/// The metrics over one set, and the IDs that fail each of them.
-pub fn report(outcomes: &[Outcome]) -> String {
-    let share = |n: usize, of: usize| match of {
-        0 => "none".to_owned(),
-        _ => format!("{n} of {of} ({:.0}%)", 100.0 * n as f64 / of as f64),
-    };
-    let sum = |set: &[&Outcome], f: fn(&Outcome) -> usize| set.iter().map(|o| f(o)).sum::<usize>();
-    let pick = |keep: &dyn Fn(&Outcome) -> bool| -> Vec<&Outcome> {
-        outcomes.iter().filter(|o| keep(o)).collect()
-    };
-    let ids = |keep: &dyn Fn(&Outcome) -> bool| -> String {
-        let ids: Vec<&str> = pick(keep).iter().map(|o| o.id.as_str()).collect();
-        format!("{} [{}]", ids.len(), ids.join(", "))
-    };
-    let answers = |set: &[&Outcome]| {
+/// The lines that `--save-answers` writes. An error names the line and never quotes it.
+pub fn parse_outcomes(jsonl: &str) -> Result<Vec<Outcome>, String> {
+    let lines = jsonl.lines().enumerate();
+    lines
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(i, line)| {
+            serde_json::from_str::<Outcome>(line)
+                .map_err(|_| format!("answer baseline line {} is not a question's score", i + 1))
+        })
+        .collect()
+}
+
+/// The first number of the second. An empty set has no share.
+#[derive(Clone, Copy)]
+pub struct Share(pub usize, pub usize);
+
+impl Share {
+    pub fn text(self) -> Option<String> {
+        let Self(n, of) = self;
+        (of > 0).then(|| format!("{n} of {of} ({:.0}%)", 100.0 * n as f64 / of as f64))
+    }
+}
+
+impl std::fmt::Display for Share {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.text().as_deref().unwrap_or("none"))
+    }
+}
+
+/// The answer metrics over one set of questions.
+pub struct Answers {
+    pub answered: Share,
+    pub stated: Share,
+    pub stated_when_answered: Share,
+    /// Shown sentences whose citation holds the fact they state, of all shown sentences.
+    pub supported: Share,
+    /// The same, of those that state a fact.
+    pub supported_of_stating: Share,
+}
+
+fn sum(set: &[&Outcome], f: fn(&Outcome) -> usize) -> usize {
+    set.iter().map(|o| f(o)).sum()
+}
+
+impl Answers {
+    fn of(set: &[&Outcome]) -> Self {
         let answered: Vec<&Outcome> = set.iter().copied().filter(|o| o.answered).collect();
+        let supported = sum(set, |o| o.in_citation);
+        Self {
+            answered: Share(answered.len(), set.len()),
+            stated: Share(sum(set, |o| o.stated), sum(set, |o| o.facts)),
+            stated_when_answered: Share(sum(&answered, |o| o.stated), sum(&answered, |o| o.facts)),
+            supported: Share(supported, sum(set, Outcome::sentences)),
+            supported_of_stating: Share(supported, sum(set, |o| o.in_citation + o.not_in_citation)),
+        }
+    }
+
+    fn console(&self) -> String {
         format!(
             "answered {}; key facts stated {}, {} when answered; \
              sentences whose citation holds the stated fact {}, {} of those that state one",
-            share(answered.len(), set.len()),
-            share(sum(set, |o| o.stated), sum(set, |o| o.facts)),
-            share(sum(&answered, |o| o.stated), sum(&answered, |o| o.facts)),
-            share(sum(set, |o| o.in_citation), sum(set, Outcome::sentences)),
-            share(
-                sum(set, |o| o.in_citation),
-                sum(set, |o| o.in_citation + o.not_in_citation)
-            ),
+            self.answered,
+            self.stated,
+            self.stated_when_answered,
+            self.supported,
+            self.supported_of_stating,
         )
-    };
-    let unanswerable = |o: &Outcome| o.need == Need::NoAnswer;
-    let refused = pick(&|o| !o.answered).len();
-    let right = pick(&|o| !o.answered && unanswerable(o)).len();
-    let all = pick(&|_| true);
-    [
-        format!("answerable: {}", answers(&pick(&|o| !unanswerable(o)))),
-        format!(
-            "needs several documents: {}",
-            answers(&pick(&|o| o.need == Need::SeveralDocuments))
-        ),
-        format!(
-            "refusals: precision {}, recall {}",
-            share(right, refused),
-            share(right, pick(&unanswerable).len())
-        ),
-        format!(
-            "every shown sentence, no-answer questions included: citation holds the stated fact {}",
-            share(sum(&all, |o| o.in_citation), sum(&all, Outcome::sentences))
-        ),
-        format!(
-            "failed, answered a no-answer question: {}",
-            ids(&|o| unanswerable(o) && o.answered)
-        ),
-        format!(
-            "failed, refused an answerable question: {}",
-            ids(&|o| !unanswerable(o) && !o.answered)
-        ),
-        format!(
-            "failed, answered without a key fact: {}",
-            ids(&|o| !unanswerable(o) && o.answered && o.stated == 0)
-        ),
-        format!(
-            "failed, a stated fact is not in its citation: {}",
-            ids(&|o| o.not_in_citation > 0)
-        ),
-    ]
-    .join("\n")
+    }
+}
+
+/// The metrics over one set, and the IDs that fail each of them.
+pub struct KeyFacts {
+    pub answerable: Answers,
+    pub several_documents: Answers,
+    pub precision: Share,
+    pub recall: Share,
+    every_sentence: Share,
+    pub failed: [(&'static str, Vec<String>); 4],
+}
+
+impl KeyFacts {
+    pub fn of(outcomes: &[Outcome]) -> Self {
+        let pick = |keep: &dyn Fn(&Outcome) -> bool| -> Vec<&Outcome> {
+            outcomes.iter().filter(|o| keep(o)).collect()
+        };
+        let ids = |keep: &dyn Fn(&Outcome) -> bool| -> Vec<String> {
+            pick(keep).iter().map(|o| o.id.clone()).collect()
+        };
+        let unanswerable = |o: &Outcome| o.need == Need::NoAnswer;
+        let refused = pick(&|o| !o.answered).len();
+        let right = pick(&|o| !o.answered && unanswerable(o)).len();
+        let all = pick(&|_| true);
+        Self {
+            answerable: Answers::of(&pick(&|o| !unanswerable(o))),
+            several_documents: Answers::of(&pick(&|o| o.need == Need::SeveralDocuments)),
+            precision: Share(right, refused),
+            recall: Share(right, pick(&unanswerable).len()),
+            every_sentence: Share(sum(&all, |o| o.in_citation), sum(&all, Outcome::sentences)),
+            failed: [
+                (
+                    "answered a no-answer question",
+                    ids(&|o| unanswerable(o) && o.answered),
+                ),
+                (
+                    "refused an answerable question",
+                    ids(&|o| !unanswerable(o) && !o.answered),
+                ),
+                (
+                    "answered without a key fact",
+                    ids(&|o| !unanswerable(o) && o.answered && o.stated == 0),
+                ),
+                (
+                    "a stated fact is not in its citation",
+                    ids(&|o| o.not_in_citation > 0),
+                ),
+            ],
+        }
+    }
+
+    pub fn console(&self) -> String {
+        let mut lines = vec![
+            format!("answerable: {}", self.answerable.console()),
+            format!(
+                "needs several documents: {}",
+                self.several_documents.console()
+            ),
+            format!(
+                "refusals: precision {}, recall {}",
+                self.precision, self.recall
+            ),
+            format!(
+                "every shown sentence, no-answer questions included: citation holds the stated fact {}",
+                self.every_sentence
+            ),
+        ];
+        for (what, ids) in &self.failed {
+            lines.push(format!(
+                "failed, {what}: {} [{}]",
+                ids.len(),
+                ids.join(", ")
+            ));
+        }
+        lines.join("\n")
+    }
 }
 
 #[cfg(test)]
@@ -274,6 +353,24 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_baseline_line_is_named_and_not_quoted() {
+        let good = Outcome::of("q1", Need::OneDocument, &[fact(&["a"])], &[]);
+        let good = serde_json::to_string(&good).unwrap();
+        assert_eq!(
+            parse_outcomes(&format!("{good}\n\n{good}\n"))
+                .unwrap()
+                .len(),
+            2
+        );
+        let bad = good.replace("one_document", "위약금은 300만원");
+        let error = parse_outcomes(&format!("{good}\n{bad}")).err();
+        assert_eq!(
+            error.as_deref(),
+            Some("answer baseline line 2 is not a question's score")
+        );
+    }
+
+    #[test]
     fn a_sentence_needs_each_fact_it_states_in_a_chunk_it_cites() {
         let facts = [fact(&["60 days"]), fact(&["destroy"])];
         let (delete, destroy) = ("deleted within 60 days", "will destroy all of it");
@@ -312,7 +409,7 @@ mod tests {
             ),
             Outcome::of("j22", Need::NoAnswer, &[], &[]),
         ];
-        let report = report(&outcomes);
+        let report = KeyFacts::of(&outcomes).console();
         for line in [
             "precision 1 of 2 (50%), recall 1 of 2 (50%)",
             "no-answer questions included: citation holds the stated fact 1 of 2 (50%)",
