@@ -897,26 +897,38 @@ fn typed_latency(
 ) -> Result<(), Box<dyn Error>> {
     let llm = Llama::new(&Path::new(ROOT).join("models"), synthesizer::DEFAULT_LLM)?;
     llm.count_tokens("warm up")?;
-    for busy in [false, true] {
+    // The ordinary Hybrid run already times a full search with no deadline on an idle Mac.
+    for (label, busy, deadline) in [
+        ("typed idle", false, true),
+        ("typed during generation", true, true),
+        ("full search during generation", true, false),
+    ] {
         let mut ms = Vec::new();
         let (mut reranked, mut tokens) = (0, 0);
         for q in queries {
-            let search = || service.search_typed(db, &q.query, &SearchFilter::default(), LIMIT);
+            let filter = SearchFilter::default();
+            let search = || {
+                if deadline {
+                    let typed = service.search_typed(db, &q.query, &filter, LIMIT);
+                    typed.map(|(r, _)| r)
+                } else {
+                    service.search(db, &q.query, SearchMode::Hybrid, &filter, LIMIT)
+                }
+            };
             let (result, elapsed, generated) = if busy {
                 during_generation::measure(&llm, search)?
             } else {
                 let start = Instant::now();
                 (search(), start.elapsed().as_secs_f64() * 1000.0, 0)
             };
-            reranked += usize::from(result?.0.gate.is_some());
+            reranked += usize::from(result?.gate.is_some());
             tokens += generated;
             ms.push(elapsed);
         }
-        let label = if busy { "during generation" } else { "idle" };
         let Some(Latency { p50, p95, n }) = Latency::of(&mut ms) else {
             continue;
         };
-        println!("typed {label}: p50 {p50:.1} ms p95 {p95:.1} ms reranked {reranked}/{n}");
+        println!("{label}: p50 {p50:.1} ms p95 {p95:.1} ms reranked {reranked}/{n}");
         if busy {
             println!(
                 "approximate overlapping decode tokens/s: {:.1}",

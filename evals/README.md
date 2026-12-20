@@ -122,17 +122,19 @@ This is one seed. Compare a change over several.
 
 On Apple Silicon, follow the build setup in [CONTRIBUTING.md](../CONTRIBUTING.md).
 Install the three files listed for `mmarco-mMiniLMv2-L12-H384-v1` in
-`models/catalog.json` under `models/mmarco-mMiniLMv2-L12-H384-v1/`. The scripts do
-not fetch weights. Use AC power and an idle machine. From the repository root, run
+`models/catalog.json` under `models/mmarco-mMiniLMv2-L12-H384-v1/`. For `bge`, do the
+same with `bge-reranker-v2-m3`. The scripts do not fetch weights. Use AC power and an
+idle machine. From the repository root, run
 
 ```sh
 caffeinate -i bash scripts/bench-rerank.sh timing
+caffeinate -i bash scripts/bench-rerank.sh timing bge
 ```
 
 This compares F32 on CPU and Metal at 5 and 30 pairs, serially and in a single
 batch. Each pair fills 512 tokens including the query and special tokens. Each
 case reports load time (device creation, file reads, hashes, parsing and weight
-upload), then nearest-rank p50 and p95 over 30 calls after one warm-up. Scoring
+upload), then nearest-rank p50 and p95 over 30 calls (20 for `bge`) after one warm-up. Scoring
 includes tokenization, padding, transfers and reading the logits back. Record
 the maximum resident set size from macOS `/usr/bin/time -l` in bytes for each
 process. This includes load and host allocations and is not a GPU allocation
@@ -158,20 +160,25 @@ batch sizes under consideration
 ```sh
 caffeinate -i bash scripts/bench-rerank.sh eval cpu:1
 caffeinate -i bash scripts/bench-rerank.sh eval metal:8
+caffeinate -i bash scripts/bench-rerank.sh eval metal:1 bge ja ja-tune ja-held-out
 ```
 
-For each language, `eval --trial` with `--baseline` requires the exact reranked
+Set names after the model limit the run to those sets, for a slow model.
+
+For each set in `baselines/`, `eval --trial` with `--baseline` requires the exact reranked
 mode, embedding model, query IDs and per-query nDCG@10 (tolerance 1e-9).
-The script uses the checked-in top-5 scores and a fresh CPU top-30 reference.
+The reference is a fresh CPU run at both depths, which also compares its top 5 with
+the checked-in scores. Those hold mmarco only, so ignore that comparison for `bge`.
 Trials list both gains and drops by query ID. If any score changes beyond the
 tolerance, the script finishes both depths, the generation measurements and
-all four languages before exiting with status 3. Missing references, mismatched
+all the sets before exiting with status 3. Missing references, mismatched
 query sets and execution errors still stop the run immediately. Run `--typed`
 separately from `--trial`.
 
 The ordinary Hybrid run measures complete search without a deadline. The
-additional `--during-generation` run times `search_typed` with its actual
-deadline, first idle and then during local decode of a fixed synthetic prompt.
+additional `--during-generation` run, on en, ko, ja and zh, times `search_typed` with
+its actual deadline, first idle and then during local decode of a fixed synthetic
+prompt, and then the complete search without a deadline during the same decode.
 Check the reranked count alongside p95. A fast fused fallback does not mean
 the top 30 fit. Decode rate is approximate, from retokenizing text emitted
 during the timed searches. No generated text is printed.

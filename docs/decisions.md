@@ -2361,13 +2361,13 @@ ja and zh were not paired. On battery, five runs on `main` gave a median p95 of 
 
 ### Revisit when
 
-- The reranker can run on the GPU (measure first; candle's Metal backend failed on this model in ADR-040). A fast enough top 30 would make the second phase unnecessary.
+- The reranker can run on the GPU (measured in ADR-064: it runs, but slower than the CPU). A fast enough top 30 would make the second phase unnecessary.
 - The zh set grows enough to show whether the loss is real.
 
 ## ADR-064. Measure the reranker on Metal before changing search
 
 - Date: 2026-12-13
-- Status: Experiment in progress (#213)
+- Status: Accepted (the GPU reranker was measured on 2026-12-20 and 2026-12-21 and not adopted, #213)
 
 ### Scope and dependencies
 
@@ -2397,14 +2397,104 @@ The isolated benchmark passed Clippy targeting `aarch64-apple-darwin` with
 Accelerate and Metal enabled. No Metal execution, live decode or full-corpus
 ranking results were available on this host.
 
-Leave the search path unchanged. On an Apple Silicon Mac, run the
-[device trials](../evals/README.md#reranker-device-trials-adr-064) and record the
-chip, memory, OS, power state, per-case latency, load time and peak RSS. Require
-per-query nDCG@10 agreement separately at each depth. Check complete top-30
-search p95 against 300 ms and count deadline fallbacks during generation. A low
-p95 for scoring alone or for searches that fell back would not justify changing
-the UI. If Metal cannot run this model, record the failing operation and try
-another on-device backend before deciding #213.
+The rule was fixed before the Mac runs. Propose an adoption issue only if every
+query keeps the CPU's nDCG@10, nothing fails while an answer is generated, and
+either a complete mmarco top-30 search takes at most 300 ms at p95 or a bge top-30
+rerank at most 1.5 s.
+
+**Not adopted: the reranker stays on the CPU, and the search path is unchanged.**
+Metal gave the same rankings and never failed, but both models missed the time
+limit by a wide margin. On an idle Mac, Metal was also slower than the CPU at 512
+tokens and on every set of real passages at p95.
+
+| Condition | mmarco | bge |
+| --- | --- | --- |
+| Same nDCG@10 per query as the CPU | Yes, 9 sets, top 5 and 30 | Yes, 4 sets, top 5 and 30 |
+| No failure during generation | Yes, 483 of 483 searches reranked at each depth | Yes, 20 of 20 at each depth |
+| Top-30 p95 within the limit | No, 1,480 to 2,174 ms against 300 ms | No, 13.4 s against 1.5 s |
+
+### Results on a Mac
+
+Apple M4 (10 cores, 16 GB), macOS 27.2.1, candle 0.11.1, F32 weights, 512 tokens.
+See [device trials](../evals/README.md#reranker-device-trials-adr-064) for the commands.
+
+**candle runs both models on Metal.** The missing LayerNorm kernel of ADR-013 and
+ADR-040 does not occur with `candle-nn`'s `metal` feature on. No operation failed, so
+llama.cpp was not tried.
+
+**Scoring alone, p50 / p95 in ms.** AC power, every pair at 512 tokens, 30 calls for
+mmarco and 20 for bge. "Batch" scores all pairs in one pass:
+
+| Model | Pairs | CPU, one at a time | CPU, batch | Metal, one at a time | Metal, batch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| mmarco | 5 | 327 / 348 | 273 / 275 | 393 / 394 | 475 / 476 |
+| mmarco | 30 | 2,054 / 2,218 | 2,045 / 2,057 | 2,612 / 2,672 | 3,716 / 3,737 |
+| bge | 5 | 2,012 / 2,029 | 1,811 / 1,911 | 2,194 / 2,238 | 2,544 / 2,583 |
+| bge | 30 | 12,004 / 12,050 | 10,651 / 10,694 | 13,017 / 13,357 | 17,334 / 17,630 |
+
+- Each cell is one process. Shorter repeats of mmarco with 30 pairs, one at a time,
+  had a p50 of 1,798 ms on the CPU and 2,399 to 2,624 ms on Metal, so differences under
+  about 15% mean little.
+- Metal batches of 2, 4 and 8 took 2,640, 3,012 and 3,215 ms at p50 for mmarco with 30 pairs.
+- The GPU is the limit, not the transfers: it was 98% busy while the process used 7% of
+  one CPU core. Changing how many operations go into a command buffer did not help.
+- At 128 tokens, Metal was faster: 368 against 473 ms at p95 for mmarco with 30 pairs.
+  That is still over the limit for scoring alone.
+
+**Load time, peak memory and logits.** The range covers the batch sizes and pair counts:
+
+| Model | Device | Load | Maximum resident set | Peak memory footprint | Largest logit difference |
+| --- | --- | ---: | ---: | ---: | ---: |
+| mmarco | CPU | 0.45 to 0.51 s | 1.8 to 2.2 GB | 1.7 to 2.1 GB | 0.0000043 |
+| mmarco | Metal | 0.46 to 0.55 s | 1.8 GB | 1.8 to 3.4 GB | 0.0000081 |
+| bge | CPU | 1.4 s | 5.0 to 6.1 GB | 4.9 to 7.0 GB | 0.0000153 |
+| bge | Metal | 1.4 s | 5.0 GB | 5.0 to 6.8 GB | 0.0000162 |
+
+The order matched the CPU's in every case. The peak includes the file read and
+hashed at load.
+
+**Ranking.** Metal, one pair at a time, changed no nDCG@10: mmarco on all 9 sets in
+`evals/baselines/`, whose top-5 scores the CPU run also reproduced, and bge on
+ko-predicate (both files), ja-tune and ja-held-out.
+
+**Complete search on real passages, p95 in ms.** The Mac changed to battery power
+during the mmarco runs, first logged 14 minutes after they began, so only the last row
+is known to be on AC power:
+
+| Model | Set | Queries | CPU, 5 | Metal, 5 | CPU, 30 | Metal, 30 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| mmarco | en | 128 | 506 | 621 | 1,792 | 2,174 |
+| mmarco | ko | 135 | 420 | 496 | 1,382 | 1,667 |
+| mmarco | ja | 110 | 408 | 482 | 1,366 | 1,624 |
+| mmarco | zh | 110 | 440 | 517 | 1,486 | 1,785 |
+| bge | ja-tune | 20 | 2,717 | 2,962 | 9,133 | 9,753 |
+| bge | ja-tune, AC power | 20 | not run | 3,151 | not run | 10,276 |
+
+**During an answer.** ja-tune, 20 queries, Phi-4-mini generating. The mmarco rows
+alternated (CPU, Metal, CPU, Metal) on battery and hold both runs. The bge row is one
+run on AC power. A typed search has the 300 ms deadline, and a miss shows the fused order:
+
+| Reranker | Complete search p95, 5 | 30 | Typed top 5 reranked in time | Generation speed |
+| --- | ---: | ---: | ---: | ---: |
+| mmarco, CPU | 1,421 to 1,482 ms | 5,696 to 5,725 ms | 8 of 20 | 24 tokens/s |
+| mmarco, Metal | 1,050 to 1,072 ms | 3,511 to 3,603 ms | 2 of 20 | 14 to 15 tokens/s |
+| bge, Metal | 4,760 ms | 15,487 ms | 0 of 20 | 9 to 10 tokens/s |
+
+During generation, Metal finishes a complete search sooner, but the answer is written
+about 40% slower and fewer typed searches are reranked in time. No typed top-30 search
+was reranked in time on either device, idle or not.
+
+### Not measured
+
+- Other Macs, half precision, and llama.cpp.
+- bge on en, ko, ko-office, ja and zh. Its speed had already failed the rule.
+- The mmarco search latencies again on AC power. The scoring times above are on AC
+  power and already exceed the limit.
+
+### Revisit when
+
+- candle's Metal kernels get several times faster on this model, or another on-device
+  backend shows mmarco scoring 30 real passages in under 300 ms.
 
 ## ADR-065. Pick the fusion from a query profile: a convex mix for Latin script, RRF for the rest
 
