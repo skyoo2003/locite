@@ -4371,3 +4371,61 @@ Whole Hybrid search on 20 Korean answerable queries, M4 on AC power with no othe
 - With Qwen3 picked, 87 of 351 no-answer questions are refused outright instead of 14, and 25 of 132 answerable ones need "Summarize Anyway" instead of 38.
 - With Qwen3 picked, a Korean search takes about twice as long to rerank.
 - The default reranker and search without one do not change.
+
+## ADR-100. The example citation stays `[2]`, retried with the key-fact metrics
+
+- Date: 2026-12-22
+- Status: Rejected
+- Concerns: ADR-072 (the first try), ADR-071 (the metrics), ADR-078 (the guard moves miscited sentences)
+
+### Context
+
+ADR-072 kept `[2]` as the example citation in `SYSTEM_PROMPT`, though `[1]` in both prompts recovered miscited answers. It could not tell a right answer from a pasted one, and it named `[1]` as the first prompt to try once the eval could. ADR-071 added key facts and near-miss questions, so [#236](https://github.com/skyoo2003/locite/issues/236) tried it again.
+
+### The rule
+
+Fixed before any run, over seeds 0, 1, and 2 and the four sets. The changed prompt is read as its mean over the seeds. It passes only if all three hold:
+
+1. The mean of key facts stated rises in en and in zh.
+2. In no set do refusal recall or the share of sentences whose citation holds the stated fact fall below the current prompt's lowest seed.
+3. No-answer questions answered, summed over the four sets, do not rise.
+
+The no-answer questions ran first, en and ja before ko and zh, and a failure ended the comparison.
+
+### Results
+
+Apple M4 (16 GB, AC power), Phi-4-mini, mmarco at 512 tokens, `main` at ccb17ed. No-answer questions refused, per seed:
+
+| Set | Questions | `[2]` (current) | Lowest | `[1]` | Mean |
+| --- | --- | --- | --- | --- | --- |
+| en | 87 | 87, 86, 87 | 86 | 86, 87, 86 | 86.3 |
+| ja | 90 | 83, 81, 80 | 80 | 84, 81, 83 | 82.7 |
+| ko | 84 | 70, 72, 69 | 69 | 72, 73, 72 | 72.3 |
+| zh | 90 | 80, 80, 79 | 79 | 75, 80, 78 | 77.7 |
+
+- **zh fails the second rule.** Its mean recall, 77.7 of 90, is below the current prompt's lowest seed, 79.
+- The third rule would pass. No-answer questions answered, summed over the four sets, are 31, 32, and 36 with `[2]` (mean 33.0) and 34, 30, and 32 with `[1]` (mean 32.0).
+- Near-miss questions answered, of 8 per set: en 0, 1, 0 with `[2]` and none with `[1]`; ko 2, 2, 3 and 2, 2, 2; ja 2, 2, 4 and 1, 2, 2; zh 4, 3, 3 and 6, 5, 4. zh lost most of its recall on the near-miss questions.
+
+**The replies that `[1]` newly answered** paste a clause that does not answer the question and cite it:
+
+- z44 (2 seeds) gives the copyright term as the term of a patent, the mistake ADR-071 names.
+- z52 (2 seeds) pastes clauses on penalties in employment contracts for a question about sales contracts.
+- z111 (2 seeds), a near-miss, quotes the return period for distance sales.
+- z115 (3 seeds, 1 with `[2]`), a near-miss, states an amount and cites five sources.
+- j34 (3 seeds) answers a question on design rights with clauses on copyright registration.
+- k88 (3 seeds) pastes clauses on reporting a data breach.
+- q30 (2 seeds) gets the clause on objecting to a subprocessor, as in ADR-072.
+
+### Decision
+
+- The example stays `[2]`. The user message already gives `[1]` and does not change.
+
+### Not measured
+
+- Answerable questions: key facts, the supported share, and the several-document questions. The comparison ended at the zh failure, so the first rule has no result.
+
+### Revisit when
+
+- Another model replaces Phi-4-mini.
+- The guard rejects a cited clause that does not answer the question ([#240](https://github.com/skyoo2003/locite/issues/240)). The new answers here are of that kind.
