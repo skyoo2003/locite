@@ -28,7 +28,7 @@ jobs:
           # The base commit of a pull request is checked out next to it.
           fetch-depth: 0
       # cargo-deny matches the version in ci.yml's cargo-deny-action, so both read deny.toml the same way.
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny@0.22.2,cargo-audit
       - run: rustup toolchain install
