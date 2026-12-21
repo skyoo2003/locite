@@ -14,7 +14,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- With Qwen3-Reranker-0.6B picked in Settings › Models, Korean and Japanese results come in a better order than with no ranking model, because the model now reads each passage whole, though their reranked order takes about twice as long, and more questions with no answer in your documents are refused outright ([#264](https://github.com/skyoo2003/locite/issues/264)).
+- With Qwen3-Reranker-0.6B picked in Settings › Models, Korean and Japanese results come in a better order than with no ranking model, because the model now reads each passage whole, though their reranked order takes about twice as long, and more questions with no answer in your documents are refused outright ([#295](https://github.com/skyoo2003/locite/pull/295), [#264](https://github.com/skyoo2003/locite/issues/264)).
 - A long section path or folder name in a search result no longer covers the file name ([#283](https://github.com/skyoo2003/locite/pull/283)).
 - Values in scanned and ruled tables far less often carry another row's values as their column name, and documents with tables are read again once in the background ([#279](https://github.com/skyoo2003/locite/pull/279), [#277](https://github.com/skyoo2003/locite/issues/277)).
 - Reading a page with Qwen3-VL no longer fails and loses the page's text when the model writes a long reply ([#278](https://github.com/skyoo2003/locite/pull/278)).
