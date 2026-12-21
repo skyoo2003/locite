@@ -7951,16 +7951,16 @@ Used by:
   syn 2.0.119
   syn 3.0.10
   sync_wrapper 1.0.2
-  tauri-codegen 2.8.0
-  tauri-macros 2.8.0
+  tauri-codegen 2.8.1
+  tauri-macros 2.8.1
   tauri-plugin-dialog 2.9.0
   tauri-plugin-fs 2.8.0
   tauri-plugin-global-shortcut 2.4.1
   tauri-plugin-updater 2.14.1
-  tauri-runtime-wry 2.13.0
-  tauri-runtime 2.13.0
-  tauri-utils 2.11.0
-  tauri 2.13.0
+  tauri-runtime-wry 2.14.0
+  tauri-runtime 2.13.1
+  tauri-utils 2.11.1
+  tauri 2.13.1
   thiserror-impl 1.0.69
   thiserror-impl 2.0.21
   thiserror 1.0.69
@@ -9070,11 +9070,11 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 MIT License (MIT)
 Used by:
-  tracing-attributes 0.1.31
+  tracing-attributes 0.1.32
   tracing-core 0.1.36
   tracing-log 0.2.0
-  tracing-subscriber 0.3.23
-  tracing 0.1.44
+  tracing-subscriber 0.3.24
+  tracing 0.1.45
 
 Copyright (c) 2019 Tokio Contributors
 
@@ -9839,7 +9839,7 @@ Used by:
   lindera-jieba 7.4.2
   lindera-ko-dic 7.4.2
   lindera-segmenter 7.4.2
-  lindera 7.4.1
+  lindera 7.4.2
   minisign-verify 0.3.0
   objc2-encode 4.1.0
   objc2-foundation 0.3.2
@@ -9870,7 +9870,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 Used by:
   tokio-util 0.7.20
-  tokio 1.54.1
+  tokio 1.54.2
 
 MIT License
 
@@ -10069,7 +10069,7 @@ THE SOFTWARE.
 MIT License (MIT)
 Used by:
   tracing-core 0.1.36
-  zip 9.9.0
+  zip 9.10.0
 
 The MIT License (MIT)
 
