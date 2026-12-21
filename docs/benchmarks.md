@@ -94,6 +94,20 @@ With the default reranker, Korean key facts stated went from a mean of 39.3 of 1
 | bge-reranker-v2-m3 | 9.0 s | 13.4 s |
 | Qwen3-Reranker-0.6B | 12.1 s | 25.6 s |
 
+## Qwen3-Reranker with whole passages (2026-12-21, ADR-099)
+
+- Machine: Apple M4, 10 cores, 16 GB, on AC power, with no other eval or build running.
+- Command, from `src-tauri/`: `eval --model multilingual-e5-small --rerank mmarco-mMiniLMv2-L12-H384-v1:5 --rerank Qwen3-Reranker-0.6B:5:512 --rerank Qwen3-Reranker-0.6B:5:1024 --rerank Qwen3-Reranker-0.6B:30:1024` over the first 20 answerable Korean queries and the Korean corpus arguments in [evals/README.md](../evals/README.md), then again with the `--rerank` options in reverse order.
+
+Whole Hybrid search, the two runs' p50 and p95:
+
+| Reranker | p50 | p95 |
+| --- | --- | --- |
+| mmarco, top 5 | 0.30 / 0.30 s | 0.38 / 0.40 s |
+| Qwen3, top 5, 512 tokens (before) | 4.2 / 4.2 s | 9.3 / 8.2 s |
+| Qwen3, top 5, 1024 tokens (now) | 8.5 / 8.6 s | 11.2 / 10.5 s |
+| Qwen3, top 30, 1024 tokens | 33.4 / 34.4 s | 40.8 / 41.5 s |
+
 ## Answer models (2026-12-19, ADR-090)
 
 `eval --answer --llm <id>` with the default reranker over the en, ko, ja, and zh sets, on an M4 with 16 GB (the commands are in [evals/README.md](../evals/README.md)). Quality is one seed summed over the four sets. Speed is 10 English questions with the model alone on the Mac, two runs. [ADR-090](decisions.md) has three seeds for Phi-4-mini and Gemma 4 E4B.
