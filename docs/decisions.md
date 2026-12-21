@@ -4239,3 +4239,54 @@ The issue's 60 for Korean also took the passages that the top 30 name. Here they
 
 - The answer model cites more of what it copies, or another model replaces it. Better sources help only if their sentences survive the guard.
 - Fewer answers to no-answer questions becomes a goal of its own. Then run the other languages with `--ask-depth 30`.
+
+## ADR-098. Search without a reranker keeps the weights of ADR-095
+
+- Date: 2026-12-21
+- Status: Accepted (separate weights were measured and not adopted)
+- Context of: ADR-095
+
+### Context
+
+Since ADR-095, Hybrid search without a reranker ranks the Korean statutes and the original Japanese set lower than at 57d93fa ([#281](https://github.com/skyoo2003/locite/issues/281)). This is the order a user sees when no reranker is installed. The idea was a second set of weights, used only when there is no reranker. The search with a reranker would keep the ADR-095 weights.
+
+The pass rule was fixed before the sweep:
+
+- Korean statutes back to 0.686, and the original Japanese set back to its value at 57d93fa.
+- The Japanese held-out file no lower than with the current weights. It runs once, on the chosen weights.
+- English, ko-office, and Chinese each lose at most 0.01.
+- If no weights pass, the current weights stay.
+
+### The drop is still there
+
+nDCG@10 of Hybrid without a reranker, measured again on 2026-12-21 on both commits with the same query files and the baseline embedding model of each set:
+
+| Set | 57d93fa | main (58ca95b) |
+| --- | --- | --- |
+| ko (51) | 0.686 | 0.660 |
+| ja (20) | 0.813 | 0.757 |
+| ja, tune (20) | 0.141 | 0.149 |
+| en (41) | 0.906 | 0.909 |
+| ko-office (60) | 0.941 | 0.958 |
+| zh (20) | 0.882 | 0.938 |
+
+### No weights passed
+
+`eval --weights` ran 208 distinct sets of weights over ko, ja, and zh in two rounds, and the 84 of the first round also over the Japanese tune file, en, and ko-office. Relevance is 0 without a reranker, so only the ratios of the other weights change the order. Quality stayed at 0.05 and recency at 0.01.
+
+1. Similarity 0.1 to 0.8, gram 0.025 to 0.1, and proximity 0 to 0.2, with bm25 at 0.1.
+2. Around the best of the first round: similarity 0.08 to 0.15, bm25 0.075 to 0.15, gram 0.1 to 0.15, and proximity 0 to 0.075.
+
+83 sets brought Japanese to 0.813 or more, and every one of them left Chinese between 0.801 and 0.907, below its limit of 0.928. They lie in two regions: proximity at 0.05 or less with similarity at 0.2 or less, and similarity at 0.3 or more, which also drops the statutes to 0.648 or less. The nearest weights, `0,0.1,0.1,0.1,0,0.05,0.01`, met every other limit (ko 0.686, ja 0.813, en 0.906, ko-office 0.975).
+
+The trade is one query on each side. Japanese gained from j11 (0 to 1.0) and j03, and Chinese lost z19 (0.63 to 0). Each of those moves its set by 0.05. The Japanese queries that #280 made worse, j03 and j04, are not the ones that came back: j04 stayed at 0. Weights that passed would have traded j11 for z19, which is the fit to small sets that #281 warned about.
+
+### Decisions
+
+1. **The app keeps one set of weights, `Weights::DEFAULT`, with and without a reranker.** No code or baseline changed.
+2. **The Japanese held-out file was not run**, because no weights reached that step.
+
+### Revisit when
+
+- The Japanese and Chinese sets have more queries that compete over the shared Han words, so one query no longer moves a set by 0.05.
+- A signal separates j11 and z19, the queries behind the conflict, other than the proximity of query terms.
