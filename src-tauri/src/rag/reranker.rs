@@ -35,6 +35,16 @@ pub const DEEP_N: usize = 30;
 pub const MAX_TOKENS: usize = 512;
 const WEIGHTS: &str = "model.safetensors";
 
+/// The pair limit of reranker `id`. Qwen3's tokenizer splits Korean and Japanese into about 1.2
+/// times the tokens of the embedder's, so a whole chunk and the prompt need 1024 (ADR-099).
+pub fn max_tokens(id: &str) -> usize {
+    if id == "Qwen3-Reranker-0.6B" {
+        1024
+    } else {
+        MAX_TOKENS
+    }
+}
+
 /// The prompt of the Qwen3-Reranker model card, with its default instruction. The passage goes
 /// last in the user turn, so a cut passage keeps the rest.
 const QWEN3_HEAD: &str = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: ";
@@ -110,7 +120,7 @@ impl CrossEncoderReranker {
             if c.hidden_act == Activation::Gelu {
                 c.hidden_act = Activation::NewGelu;
             }
-            truncate(&mut tokenizer, MAX_TOKENS)?;
+            truncate(&mut tokenizer, max_tokens(id))?;
             Config::XlmRoberta(c)
         };
         let weights = verified(WEIGHTS)?;
@@ -121,7 +131,7 @@ impl CrossEncoderReranker {
             id,
             config,
             tokenizer,
-            max_tokens: MAX_TOKENS,
+            max_tokens: max_tokens(id),
             models_dir: models_dir.to_owned(),
             weights_sha256,
             model,
@@ -323,7 +333,7 @@ mod tests {
                     "이 소프트웨어는 어떠한 보증도 없이 있는 그대로 제공된다.",
                 ),
             ] {
-                // A passage far past MAX_TOKENS is cut, not rejected.
+                // A passage far past the limit is cut, not rejected.
                 let long = format!("{other} {}", "filler ".repeat(2000));
                 let s = r
                     .score(
@@ -336,10 +346,26 @@ mod tests {
                     // The cut passage leaves the prompt's end, where the score is read.
                     let ids = r.qwen3_ids(query, &long).unwrap();
                     let tail = r.tokenizer.encode_fast(QWEN3_TAIL, false).unwrap();
-                    assert!(ids.len() <= MAX_TOKENS + 2, "{}", ids.len());
+                    assert!(ids.len() <= r.max_tokens + 2, "{}", ids.len());
                     assert!(ids.ends_with(tail.get_ids()));
                 }
             }
         }
+    }
+
+    #[test]
+    #[ignore = "needs reranker weights in models/"]
+    fn qwen3_reads_a_whole_korean_chunk() {
+        let r = real("Qwen3-Reranker-0.6B");
+        // About 400 tokens for the embedder, the chunker's target, and past 512 in this prompt.
+        let chunk =
+            ["어느 당사자든 30일 전에 서면으로 통지하여 계약을 해지할 수 있다."; 18].join(" ");
+        let ids = r.qwen3_ids("계약 해지 통지 기간은?", &chunk).unwrap();
+        assert!(ids.len() > MAX_TOKENS + 2, "{}", ids.len());
+        // A cut drops the passage's end, so its last tokens sit right before the prompt's tail.
+        let alone = r.tokenizer.encode_fast(chunk.as_str(), false).unwrap();
+        let tail = r.tokenizer.encode_fast(QWEN3_TAIL, false).unwrap();
+        let end = &alone.get_ids()[alone.len() - 50..];
+        assert!(ids[..ids.len() - tail.len()].ends_with(end));
     }
 }

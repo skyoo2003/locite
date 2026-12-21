@@ -4290,3 +4290,84 @@ The trade is one query on each side. Japanese gained from j11 (0 to 1.0) and j03
 
 - The Japanese and Chinese sets have more queries that compete over the shared Han words, so one query no longer moves a set by 0.05.
 - A signal separates j11 and z19, the queries behind the conflict, other than the proximity of query terms.
+
+## ADR-099. Qwen3-Reranker reads a whole chunk in Korean and Japanese
+
+- Date: 2026-12-21
+- Status: Accepted
+- Amends: ADR-080 (the pair limit of Qwen3-Reranker), ADR-085 (its evidence gate)
+
+### Context
+
+ADR-085 measured Qwen3-Reranker-0.6B ranking Korean and Japanese below Hybrid search with no reranker ([#264](https://github.com/skyoo2003/locite/issues/264)). ADR-095 changed the order of Hybrid search since, so the sets ran again before any change. nDCG@10 on the answerable queries, top 5 reranked, with each set's baseline embedding model:
+
+| Set | No reranker | mmarco | Qwen3, 512 tokens | Qwen3, 1024 tokens |
+| --- | --- | --- | --- | --- |
+| en (41) | 0.909 | 0.940 | 0.964 | 0.961 |
+| ko (51) | 0.660 | 0.815 | 0.608 | 0.771 |
+| ja (20) | 0.757 | 0.920 | 0.720 | 0.795 |
+| ja, everyday words, tune (20) | 0.149 | 0.174 | 0.099 | 0.131 |
+| ja, everyday words, held out (20) | 0.182 | 0.325 | not run | 0.400 |
+| zh (20) | 0.938 | 0.932 | 0.975 | 0.975 |
+
+The held-out file ran once, on the finished change.
+
+### Cause
+
+- **Not the port.** On 95 Korean and Japanese pairs built from the eval corpora, the app's candle scorer and the official transformers model gave the same yes-minus-no logit within 0.0001. The whole-prompt tokenization of the app and the model card's prefix, body, and suffix gave the same token ids for all 190 prompts.
+- **The pair limit.** Chunks are cut at 400 tokens of the embedding model's tokenizer, at most 512. Qwen3's tokenizer needs 1.24 times as many tokens for the Korean corpus and 1.19 times for the Japanese one, against 0.88 for English and 0.94 for Chinese. A 400-token Korean chunk is about 497 Qwen3 tokens, and the prompt, title, and query add about 100, so the end of most Korean and Japanese passages was cut at 512. English and Chinese chunks fit, and only Korean and Japanese ranked worse.
+- 2048 tokens gave the same scores as 1024 on ko, ja, and the tune file, so 1024 holds every chunk.
+
+The other two suspects were tried one at a time at 1024, on the answerable queries of ko, ja, and the tune file:
+
+| Change | ko | ja | ja, tune |
+| --- | --- | --- | --- |
+| None (1024 tokens) | 0.771 | 0.795 | 0.131 |
+| Instruction in the query's language | 0.746 | 0.845 | 0.149 |
+| No file and section line before the passage | not run | 0.795 | 0.149 |
+
+Neither was adopted. The instruction helps Japanese and hurts Korean, and the model card recommends English. Without the title line, the tune file moved by one query and ja did not change.
+
+### Decisions
+
+1. **Qwen3-Reranker-0.6B scores pairs of up to 1024 tokens** (`reranker::max_tokens`). mmarco and bge keep 512, which fits the chunks of their own tokenizer. `eval --rerank <id>` takes the same limit when no max tokens is given.
+2. **Its gate is fitted again by the rule of ADR-085**, because the longer passages change the logits. At 1024 the gate of ADR-085 rated 25 no-answer queries Strong. The budget is mmarco's count under ADR-095, 24 (ADR-085 had 23). The fit: None below −6.5, Strong from 5.0, or from −1.0 when the query's words sit together, with no lead. A lead of 0.5 gives 91 answerable Strong at the same 23 no-answer.
+3. **No warning in Settings.** Korean and Japanese both rank above no reranker. The tune file is the exception, by d21 and d01. Over all 60 Japanese answerable queries, the mean nDCG@10 is 0.442 with Qwen3 and 0.363 without.
+
+### Gate
+
+`EVAL_SIGNALS=1 eval --rerank Qwen3-Reranker-0.6B:5` over the en, ko, ja, and zh sets:
+
+| Reranker | Answerable Strong / Weak / None (of 132) | No-answer Strong / Weak / None (of 351) |
+| --- | --- | --- |
+| mmarco (unchanged) | 105 / 27 / 0 | 24 / 212 / 115 |
+| Qwen3, ADR-085 gate, 512 tokens | 93 / 38 / 1 | 22 / 315 / 14 |
+| Qwen3, new gate, 1024 tokens | 107 / 25 / 0 | 23 / 241 / 87 |
+
+Per set, answerable and no-answer Strong with the new gate: en 31 / 0, ko 39 / 7, ja 17 / 11, zh 20 / 5.
+
+Each language was left out in turn, the gate fitted on the other three and counted on it. Summed: 109 answerable and 38 no-answer Strong. The held-out gates range from Strong at 3.0 to 5.0 and None from −6.5 to −2.5. As in ADR-085, Qwen3's logits separate answerable from no-answer queries less well than mmarco's, and a gate fitted without Japanese rates 18 of the 90 Japanese no-answer queries Strong.
+
+`none` rests on one query, k29 (−6.01). The everyday Japanese files are not in the fit. Of their 40 answerable queries, the new gate rates 4 None, and mmarco's gate 27.
+
+### Speed
+
+Whole Hybrid search on 20 Korean answerable queries, M4 on AC power with no other eval or build running. Two runs in opposite order, each over one index:
+
+| Reranker | p50, run 1 / run 2 | p95, run 1 / run 2 |
+| --- | --- | --- |
+| mmarco, top 5 | 0.30 / 0.30 s | 0.38 / 0.40 s |
+| Qwen3, top 5, 512 tokens | 4.2 / 4.2 s | 9.3 / 8.2 s |
+| Qwen3, top 5, 1024 tokens | 8.5 / 8.6 s | 11.2 / 10.5 s |
+| Qwen3, top 30, 1024 tokens | 33.4 / 34.4 s | 40.8 / 41.5 s |
+
+- Reading whole Korean passages doubles the median time of the top 5. Why it doubles for about 1.3 times the tokens was not measured.
+- A typed search still shows the fused order after 300 ms (`RERANK_DEADLINE`). Its reranked order comes about 4 s later than before, and the refine to the top 30 after about 34 s.
+- Ask waits for the top 5 rerank, so with Qwen3 the first token of a Korean answer comes about 4 s later than in ADR-097.
+
+### Consequences
+
+- With Qwen3 picked, Korean and Japanese results come in a better order than with no reranker, and English and Chinese stay as they were.
+- With Qwen3 picked, 87 of 351 no-answer questions are refused outright instead of 14, and 25 of 132 answerable ones need "Summarize Anyway" instead of 38.
+- With Qwen3 picked, a Korean search takes about twice as long to rerank.
+- The default reranker and search without one do not change.

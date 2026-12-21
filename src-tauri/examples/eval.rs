@@ -71,7 +71,7 @@ use locite_lib::rag::hybrid::{
     Grounding, NoopReranker, Reranker, SearchHit, SearchMode, SearchResults, SearchService,
 };
 use locite_lib::rag::ranking::Weights;
-use locite_lib::rag::reranker::{CrossEncoderReranker, MAX_TOKENS, TOP_N};
+use locite_lib::rag::reranker::{max_tokens, CrossEncoderReranker, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Gate, Llama, Llm};
 use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::{ChunkId, Db};
@@ -220,7 +220,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
                 let mut parts = v.split(':');
                 let id = parts.next().unwrap_or_default().to_string();
                 let top_n = parts.next().map_or(Ok(TOP_N), str::parse)?;
-                let max_tokens = parts.next().map_or(Ok(MAX_TOKENS), str::parse)?;
+                let max_tokens = parts.next().map_or(Ok(max_tokens(&id)), str::parse)?;
                 a.rerank.push(Rerank {
                     id,
                     top_n,

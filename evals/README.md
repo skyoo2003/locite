@@ -48,7 +48,7 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 The queries were fixed before any search ran on them. Do not reword, drop, or swap one because of its rank. Fix only an anchor that does not mark the answer, and measure both baselines again when you do. `ja/facts.jsonl` does not cover these queries, so they do not run with `--answer`.
 
-`--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Reranker weights go in `models/{id}/` like the embedding models.
+`--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Without a max tokens, each reranker gets the app's limit: 512, or 1024 for `Qwen3-Reranker-0.6B`, whose tokenizer needs more tokens for a Korean or Japanese chunk (ADR-099). Reranker weights go in `models/{id}/` like the embedding models.
 
 `--typed` adds a run per `--rerank` along the path of a search as the user types: `search_typed`, which shows results after the top 5, then `refine`, which scores the rest of the top 30 (ADR-063). Its scores are those of the final order. It prints the latency of both steps, and of a typed search after a pause, without and with a `refine` that a keystroke stopped. Compare latencies only between runs that alternate on an idle Mac on AC power: one binary's p95 drifted from 260 to 379 ms over three rounds on battery.
 

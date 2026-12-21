@@ -174,9 +174,10 @@ impl Gate {
         gap: 0.5,
     };
 
-    /// The gate calibrated for a catalog reranker; `DEFAULT` for any other (ADR-085). bge's
-    /// lowest answerable logit is −6.88 (k39) and Qwen3's −9.71 (k24). Their words-together band
-    /// gained nothing on bge, and Qwen3 gives no-answer queries up to 7.79, so its `strong` is high.
+    /// The gate calibrated for a catalog reranker; `DEFAULT` for any other (ADR-085, ADR-099).
+    /// bge's lowest answerable logit is −6.88 (k39) and Qwen3's −6.01 (k29). The words-together
+    /// band gained nothing on bge, and Qwen3 gives no-answer queries up to 7.79, so its `strong` is
+    /// high. A lead of 0.5 cost Qwen3 16 answerable Strong queries and no no-answer one.
     pub fn of(reranker: &str) -> Self {
         match reranker {
             "bge-reranker-v2-m3" => Self {
@@ -186,10 +187,10 @@ impl Gate {
                 gap: 0.5,
             },
             "Qwen3-Reranker-0.6B" => Self {
-                none: -10.0,
-                plausible: 0.0,
-                strong: 4.5,
-                gap: 0.5,
+                none: -6.5,
+                plausible: -1.0,
+                strong: 5.0,
+                gap: 0.0,
             },
             _ => Self::DEFAULT,
         }
@@ -2552,7 +2553,8 @@ mod tests {
         assert_eq!(Gate::of(mmarco), Gate::DEFAULT);
         // The lowest answerable logit of each reranker still lets the user ask anyway.
         assert_eq!(at(bge, &[-6.88, -8.0]), EvidenceLevel::Weak);
-        assert_eq!(at(qwen, &[-9.71, -11.0]), EvidenceLevel::Weak);
+        assert_eq!(at(qwen, &[-6.01, -8.0]), EvidenceLevel::Weak);
+        assert_eq!(at(qwen, &[-6.88, -8.0]), EvidenceLevel::None);
         assert_eq!(at(mmarco, &[-6.88, -8.0]), EvidenceLevel::None);
         // Words together do not lift a doubtful bge logit.
         assert_eq!(at(bge, &[-1.0, -3.0]), EvidenceLevel::Weak);
@@ -2568,6 +2570,7 @@ mod tests {
             EvidenceLevel::Weak
         );
         assert_eq!(at(qwen, &[5.0, 1.0]), EvidenceLevel::Strong);
+        assert_eq!(at(qwen, &[5.0, 4.9]), EvidenceLevel::Strong, "no lead");
         assert_eq!(
             Gate::of("an unknown reranker"),
             Gate::DEFAULT,
