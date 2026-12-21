@@ -26,3 +26,7 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore(ci)"
+    groups:
+      # init and analyze fail unless they run the same version.
+      codeql-action:
+        patterns: ["github/codeql-action/*"]
