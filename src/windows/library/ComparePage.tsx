@@ -8,6 +8,7 @@ import {
 	type KeyboardEvent,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -131,7 +132,8 @@ export function ComparePage({
 		setQuestion(request.query);
 		if (request.query.trim()) void compare(request);
 	}, [request, compare]);
-	useEffect(() => {
+	// Before paint, so an arrow key pressed as the columns appear is not lost.
+	useLayoutEffect(() => {
 		if (run.kind !== "done" || !focusColumns.current) return;
 		focusColumns.current = false;
 		columns.current[0]?.focus();
