@@ -13,5 +13,4 @@ pub mod related;
 pub mod reranker;
 pub mod revisions;
 pub mod synthesizer;
-pub mod vector_store;
 pub mod vision;

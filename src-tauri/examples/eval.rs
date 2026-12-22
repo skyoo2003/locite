@@ -75,9 +75,9 @@ use locite_lib::rag::hybrid::{
 use locite_lib::rag::ranking::Weights;
 use locite_lib::rag::reranker::{max_tokens, CrossEncoderReranker, TOP_N};
 use locite_lib::rag::synthesizer::{self, AnswerStatus, Evidence, EvidenceLevel, Gate, Llama, Llm};
-use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::{ChunkId, Db};
 use locite_lib::storage::keychain::DbKey;
+use locite_lib::storage::vector_store::SearchFilter;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 const LIMIT: usize = 10;

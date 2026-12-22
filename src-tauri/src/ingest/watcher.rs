@@ -520,9 +520,9 @@ mod tests {
     use crate::ingest::queue::{QueueConfig, Services};
     use crate::rag::embedder::{FakeEmbedder, RecordingEmbedder};
     use crate::rag::hybrid::{NoopReranker, SearchMode, SearchService};
-    use crate::rag::vector_store::SearchFilter;
     use crate::storage::db::tests::temp_db;
     use crate::storage::db::DocId;
+    use crate::storage::vector_store::SearchFilter;
     use tokio_util::sync::CancellationToken;
 
     const TIMEOUT: Duration = Duration::from_secs(10);

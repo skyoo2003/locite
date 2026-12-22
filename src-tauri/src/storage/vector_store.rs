@@ -7,7 +7,6 @@ use std::path::Path;
 
 use rusqlite::types::ToSql;
 
-use super::error::RagError;
 use crate::ingest::chunker::Chunk;
 use crate::storage::analyzer::{grams, hangul_stems, query_terms};
 use crate::storage::db::{ChunkId, Db, DocId};
@@ -267,9 +266,9 @@ impl Db {
         doc: DocId,
         chunks: &[Chunk],
         embeddings: &[Vec<f32>],
-    ) -> Result<(), RagError> {
+    ) -> Result<(), StorageError> {
         if !shape_ok(chunks, embeddings) {
-            return Err(RagError::EmbeddingShape);
+            return Err(StorageError::EmbeddingShape);
         }
         self.write(|c| {
             let tx = c.transaction()?;
@@ -289,7 +288,7 @@ impl Db {
         query: &[f32],
         k: usize,
         filter: &SearchFilter,
-    ) -> Result<Vec<(ChunkId, f32)>, RagError> {
+    ) -> Result<Vec<(ChunkId, f32)>, StorageError> {
         if k == 0 {
             return Ok(Vec::new());
         }
@@ -300,7 +299,7 @@ impl Db {
         // columns (new migration) if narrow filters on large libraries come back short.
         let mut fetch = k.saturating_mul(4).min(MAX_K);
         let mut total: Option<usize> = None;
-        Ok(self.read(|c| {
+        self.read(|c| {
             let fp = FilterParams::new(filter)?;
             let mut stmt = c.prepare_cached(KNN_SQL)?;
             loop {
@@ -333,7 +332,7 @@ impl Db {
                 }
                 fetch = fetch.saturating_mul(4).min(MAX_K);
             }
-        })?)
+        })
     }
 
     /// Up to `k` chunks matching any analyzer term of `query` (stopwords dropped), or holding one
@@ -345,7 +344,7 @@ impl Db {
         query: &str,
         k: usize,
         filter: &SearchFilter,
-    ) -> Result<Vec<(ChunkId, f64)>, RagError> {
+    ) -> Result<Vec<(ChunkId, f64)>, StorageError> {
         let rows = self.keyword_parts(query, k, filter)?;
         Ok(rows.into_iter().map(|(id, t, g)| (id, t + g)).collect())
     }
@@ -356,12 +355,12 @@ impl Db {
         query: &str,
         k: usize,
         filter: &SearchFilter,
-    ) -> Result<Vec<(ChunkId, f64, f64)>, RagError> {
+    ) -> Result<Vec<(ChunkId, f64, f64)>, StorageError> {
         let (terms, grams) = (fts_query(query), gram_query(query));
         if k == 0 {
             return Ok(Vec::new());
         }
-        Ok(self.read(|c| {
+        self.read(|c| {
             let fp = FilterParams::new(filter)?;
             let run = |sql: &str, q: &str, k: Option<i64>| -> rusqlite::Result<Vec<_>> {
                 if q.is_empty() {
@@ -395,7 +394,7 @@ impl Db {
             });
             rows.truncate(k);
             Ok(rows)
-        })?)
+        })
     }
 
     /// Details for `ids` in one query. Ids with no chunk row, or whose folder is disabled, are
@@ -403,7 +402,7 @@ impl Db {
     pub fn chunk_details(
         &self,
         ids: &[ChunkId],
-    ) -> Result<HashMap<ChunkId, ChunkDetail>, RagError> {
+    ) -> Result<HashMap<ChunkId, ChunkDetail>, StorageError> {
         let raw: Vec<i64> = ids.iter().map(|c| c.0).collect();
         let rows = self.read(|c| {
             let ids = json_list(&raw)?;
@@ -451,12 +450,12 @@ impl Db {
         &self,
         from: &[ChunkId],
         filter: &SearchFilter,
-    ) -> Result<Vec<Reference>, RagError> {
+    ) -> Result<Vec<Reference>, StorageError> {
         if from.is_empty() {
             return Ok(Vec::new());
         }
         let raw: Vec<i64> = from.iter().map(|c| c.0).collect();
-        Ok(self.read(|c| {
+        self.read(|c| {
             let mut mentions: Vec<(i64, i64, String, String, Option<String>)> = c
                 .prepare_cached(
                     "SELECT chunk_id, doc_id, kind, key, scope FROM chunk_refs
@@ -534,12 +533,12 @@ impl Db {
                 }
             }
             Ok(out)
-        })?)
+        })
     }
 
     /// Mean of the doc's chunk vectors, scaled to unit length so cosine scores match chunk
     /// scale (a zero mean stays zero); `None` when it has none.
-    pub fn doc_vector(&self, doc: DocId) -> Result<Option<Vec<f32>>, RagError> {
+    pub fn doc_vector(&self, doc: DocId) -> Result<Option<Vec<f32>>, StorageError> {
         let blobs: Vec<Vec<u8>> = self.read(|c| {
             c.prepare(
                 "SELECT v.embedding FROM chunks c JOIN vec_chunks v ON v.chunk_id = c.id
@@ -548,7 +547,7 @@ impl Db {
             .query_map([doc.0], |r| r.get(0))?
             .collect()
         })?;
-        let mean = mean_vector(&blobs).map_err(|_| RagError::EmbeddingShape)?;
+        let mean = mean_vector(&blobs)?;
         Ok(mean.map(|v| {
             let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
             if norm == 0.0 {
@@ -567,7 +566,7 @@ impl Db {
         id: ChunkId,
         before: u32,
         after: u32,
-    ) -> Result<Option<ExpandedContext>, RagError> {
+    ) -> Result<Option<ExpandedContext>, StorageError> {
         let rows: Vec<ContextChunk> = self.read(|c| {
             c.prepare_cached(
                 "SELECT n.start_offset, n.end_offset, n.page, n.text, n.id = c.id
@@ -1010,12 +1009,12 @@ mod tests {
         dup[1].chunk_index = 0;
         assert!(matches!(
             db.upsert_document_chunks(d, &dup, &embed(&["bravo one", "bravo two"])),
-            Err(RagError::Storage(_))
+            Err(StorageError::Sqlite(_))
         ));
         let wrong_count = db.upsert_document_chunks(d, &chunks(d, &["x"]), &[]);
-        assert!(matches!(wrong_count, Err(RagError::EmbeddingShape)));
+        assert!(matches!(wrong_count, Err(StorageError::EmbeddingShape)));
         let wrong_dim = db.upsert_document_chunks(d, &chunks(d, &["x"]), &[vec![0.0; 3]]);
-        assert!(matches!(wrong_dim, Err(RagError::Storage(_))));
+        assert!(matches!(wrong_dim, Err(StorageError::Sqlite(_))));
 
         assert_eq!(counts(&db), (2, 2, 2));
         assert_eq!(fts_hits(&db, "alpha"), 2);
@@ -1310,7 +1309,7 @@ mod tests {
         assert!(db.knn(&q, 0, &only_far).unwrap().is_empty());
         assert!(matches!(
             db.knn(&[0.0; 3], 1, &only_far),
-            Err(RagError::Storage(_))
+            Err(StorageError::Sqlite(_))
         ));
     }
 

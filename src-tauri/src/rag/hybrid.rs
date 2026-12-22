@@ -21,13 +21,13 @@ use super::ranking::{min_max, over_max, quality, recency, sigmoid, Signals, Weig
 use super::reranker::{DEEP_N, TOP_N};
 use super::revisions;
 use super::synthesizer::{self, near_share, AnswerSentence, EvidenceLevel, Gate, Source};
-use super::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 use crate::ingest::chunker::title;
 use crate::security::error::SecurityError;
 use crate::security::pii_guard::{self, PiiMatch};
 use crate::storage::analyzer::{analyze, hangul_stems, query_readings, query_terms, words};
 use crate::storage::db::{ChunkId, Db};
 use crate::storage::references::RefKind;
+use crate::storage::vector_store::{ChunkDetail, ExpandedContext, SearchFilter};
 
 /// Candidates fetched from each retriever.
 const POOL: usize = 50;
@@ -646,7 +646,7 @@ fn hits(
         .take(limit)
         .map(|c| hit(c, needles))
         .collect();
-    revisions::group(&mut hits, |d| db.doc_vector(d))?;
+    revisions::group(&mut hits, |d| Ok(db.doc_vector(d)?))?;
     Ok(hits)
 }
 
@@ -932,9 +932,9 @@ pub(crate) mod tests {
     use crate::ingest::parser::ParserRegistry;
     use crate::ingest::pipeline::index_folder_once;
     use crate::rag::embedder::FakeEmbedder;
-    use crate::rag::vector_store::{PageBreak, DIM};
     use crate::storage::db::tests::temp_db;
     use crate::storage::db::DocId;
+    use crate::storage::vector_store::{PageBreak, DIM};
 
     fn detail(page: Option<u32>, section: Option<&str>, text: &str) -> ChunkDetail {
         ChunkDetail {

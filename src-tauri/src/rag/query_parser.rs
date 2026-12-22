@@ -8,9 +8,9 @@ use std::path::Path;
 use serde::{Serialize, Serializer};
 use unicode_normalization::UnicodeNormalization;
 
-use super::vector_store::{KindFilter, SearchFilter};
 use crate::storage::documents::FolderInfo;
 use crate::storage::history::Snapshot;
+use crate::storage::vector_store::{KindFilter, SearchFilter};
 
 /// A parsed operator, shown as a chip in the search field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -17,9 +17,9 @@ use locite_lib::ingest::queue::{IndexQueue, QueueConfig, Services};
 use locite_lib::ingest::scheduler::{self, LowPowerPolicy, Plan, Reason};
 use locite_lib::rag::embedder::{CandleEmbedder, MODELS};
 use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchService};
-use locite_lib::rag::vector_store::SearchFilter;
 use locite_lib::storage::db::Db;
 use locite_lib::storage::keychain::DbKey;
+use locite_lib::storage::vector_store::SearchFilter;
 use tokio_util::sync::CancellationToken;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");

@@ -12,7 +12,7 @@ use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
 use crate::ingest::hash::{FileId, FileStat, FileState};
 use crate::ingest::parser::PageInfo;
-use crate::rag::vector_store::{shape_ok, to_blob};
+use crate::storage::vector_store::{shape_ok, to_blob};
 
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -1461,7 +1461,7 @@ mod tests {
 
     #[test]
     fn a_deleted_chunk_id_is_never_given_to_new_text() {
-        use crate::rag::vector_store::DIM;
+        use crate::storage::vector_store::DIM;
         let (_dir, db) = temp_db();
         let f = folder(&db, "/root");
         let id = doc(&db, f, 1, false, 1, &[]);
@@ -1498,7 +1498,7 @@ mod tests {
 
     #[test]
     fn an_ocr_page_goes_between_its_neighbours() {
-        use crate::rag::vector_store::DIM;
+        use crate::storage::vector_store::DIM;
         let (_dir, db) = temp_db();
         let f = folder(&db, "/root");
         let id = doc(&db, f, 1, false, 3, &[2]);
