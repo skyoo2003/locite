@@ -11,7 +11,7 @@ use rusqlite::{params, OptionalExtension};
 use super::analyzer::{analyze, STOPWORDS};
 use super::db::{ChunkId, Db, DocId};
 use super::error::StorageError;
-use crate::rag::vector_store::{mean_vector, to_blob};
+use crate::storage::vector_store::{mean_vector, to_blob};
 
 pub const TOP_TERMS: usize = 20;
 
@@ -285,8 +285,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::ingest::chunker::Chunk;
     use crate::ingest::hash::{FileStat, FileState};
-    use crate::rag::vector_store::DIM;
     use crate::storage::db::tests::temp_db;
+    use crate::storage::vector_store::DIM;
     use sha2::{Digest, Sha256};
 
     pub(crate) fn folder(db: &Db, path: &str) -> i64 {

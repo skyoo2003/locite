@@ -3,7 +3,7 @@
    The code map and the assumptions are in .claude/skills/verify-airgap/SKILL.md.
 
    Code steps that are one atomic step here:
-   - ToggleWrite  = Db::set_setting, one statement under the writer Mutex  (storage/db.rs)
+   - ToggleWrite  = Db::set_setting_durable, one statement under the writer Mutex  (storage/db.rs)
    - ToggleStore  = on.send_replace; an OFF toggle then returns Ok         (security/airgap.rs)
    - ToggleDrain  = an ON toggle waits for in_flight == 0, then returns Ok (security/airgap.rs)
    - LiftStart    = AirGapGuard::lift under the toggle Mutex: count + 1, memory OFF, nothing saved

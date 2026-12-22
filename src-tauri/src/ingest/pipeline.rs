@@ -962,7 +962,7 @@ mod tests {
             db.write(|c| {
                 c.execute(
                     "INSERT OR REPLACE INTO vec_chunks(chunk_id, embedding) VALUES (1, ?1)",
-                    [crate::rag::vector_store::to_blob(&vec![0.5; dim])],
+                    [crate::storage::vector_store::to_blob(&vec![0.5; dim])],
                 )
             })
         };
@@ -1075,7 +1075,7 @@ mod tests {
             .unwrap();
         let want: Vec<Vec<u8>> = fresh
             .iter()
-            .map(|v| crate::rag::vector_store::to_blob(v))
+            .map(|v| crate::storage::vector_store::to_blob(v))
             .collect();
         assert_eq!(stored, want);
         assert!(e.0.lock().unwrap()[chunks..]

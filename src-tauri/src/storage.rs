@@ -7,3 +7,4 @@ pub mod error;
 pub mod history;
 pub mod keychain;
 pub mod references;
+pub mod vector_store;

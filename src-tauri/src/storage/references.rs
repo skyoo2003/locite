@@ -918,11 +918,11 @@ pub(crate) mod tests {
 
     use crate::ingest::chunker::Chunk;
     use crate::ingest::hash::{FileStat, FileState};
-    use crate::rag::vector_store::{Reference, SearchFilter, DIM};
     use crate::storage::db::tests::temp_db;
     use crate::storage::db::ChunkId;
     use crate::storage::doc_terms::tests::folder;
     use crate::storage::documents::MoveCandidate;
+    use crate::storage::vector_store::{Reference, SearchFilter, DIM};
     use sha2::{Digest, Sha256};
 
     /// `(section path, text)` per chunk, indexed as `rel` with file hash `[sha; 32]`.

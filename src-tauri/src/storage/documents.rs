@@ -12,7 +12,7 @@ use super::error::StorageError;
 use crate::ingest::chunker::Chunk;
 use crate::ingest::hash::{FileId, FileStat, FileState};
 use crate::ingest::parser::PageInfo;
-use crate::rag::vector_store::{shape_ok, to_blob};
+use crate::storage::vector_store::{shape_ok, to_blob};
 
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -464,6 +464,29 @@ impl Db {
             c.prepare(&format!("{FOLDER_SELECT} ORDER BY f.id"))?
                 .query_map([], folder_row)?
                 .collect()
+        })
+    }
+
+    /// (status, error code, document count) for the diagnostics summary.
+    pub fn status_counts(&self) -> Result<Vec<(String, Option<String>, i64)>, StorageError> {
+        self.read(|c| {
+            c.prepare(
+                "SELECT status, error_code, count(*) FROM documents GROUP BY 1, 2 ORDER BY 1, 2",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect()
+        })
+    }
+
+    /// (schema version, folder count, chunk count) for the diagnostics summary.
+    pub fn schema_folder_chunk_counts(&self) -> Result<(i64, i64, i64), StorageError> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT (SELECT user_version FROM pragma_user_version),
+                        (SELECT count(*) FROM folders), (SELECT count(*) FROM chunks)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
         })
     }
 
@@ -1230,6 +1253,15 @@ impl Db {
         })
     }
 
+    /// The document's chunks, in order.
+    pub fn chunk_ids(&self, doc: DocId) -> Result<Vec<ChunkId>, StorageError> {
+        self.read(|c| {
+            c.prepare_cached("SELECT id FROM chunks WHERE doc_id = ?1 ORDER BY chunk_index")?
+                .query_map([doc.0], |r| Ok(ChunkId(r.get(0)?)))?
+                .collect()
+        })
+    }
+
     /// Where the document holding `chunk` lives; `None` when the chunk is gone.
     pub fn chunk_file(&self, chunk: ChunkId) -> Result<Option<DocFile>, StorageError> {
         self.doc_file("JOIN chunks c ON c.doc_id = d.id WHERE c.id = ?1", chunk.0)
@@ -1429,7 +1461,7 @@ mod tests {
 
     #[test]
     fn a_deleted_chunk_id_is_never_given_to_new_text() {
-        use crate::rag::vector_store::DIM;
+        use crate::storage::vector_store::DIM;
         let (_dir, db) = temp_db();
         let f = folder(&db, "/root");
         let id = doc(&db, f, 1, false, 1, &[]);
@@ -1466,7 +1498,7 @@ mod tests {
 
     #[test]
     fn an_ocr_page_goes_between_its_neighbours() {
-        use crate::rag::vector_store::DIM;
+        use crate::storage::vector_store::DIM;
         let (_dir, db) = temp_db();
         let f = folder(&db, "/root");
         let id = doc(&db, f, 1, false, 3, &[2]);

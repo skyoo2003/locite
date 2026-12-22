@@ -1078,7 +1078,7 @@ mod tests {
     fn without_a_model_files_are_found_by_keyword_and_the_first_model_adds_the_vectors() {
         use crate::rag::embedder::EmbedderSlot;
         use crate::rag::hybrid::{NoopReranker, SearchMode, SearchService};
-        use crate::rag::vector_store::SearchFilter;
+        use crate::storage::vector_store::SearchFilter;
         let f = fixture(&[("a.txt", "quarterly budget"), ("b.txt", "holiday plan")]);
         f.db.start_without_model().unwrap();
         let slot = Arc::new(EmbedderSlot::default());
@@ -1271,7 +1271,7 @@ mod tests {
     #[test]
     fn an_ocr_page_is_searchable_before_the_rest_of_its_document() {
         use crate::ingest::pdf::tests::{build, image_page, parser};
-        use crate::rag::vector_store::SearchFilter;
+        use crate::storage::vector_store::SearchFilter;
         let gray = image::RgbaImage::from_pixel(200, 100, image::Rgba([180, 180, 180, 255]));
         let scan: &crate::ingest::pdf::tests::PageFn = &|_, p| image_page(p, &gray);
         let f = fixture(&[]);

@@ -16,8 +16,8 @@ use super::hybrid::{SearchHit, SearchMode, SearchService};
 use super::synthesizer::{
     self, AnswerSentence, ConflictFlag, ConflictSide, EvidenceLevel, Llm, Verdict,
 };
-use super::vector_store::SearchFilter;
 use crate::storage::db::{Db, DocId};
+use crate::storage::vector_store::SearchFilter;
 
 pub const MIN_DOCS: usize = 2;
 pub const MAX_DOCS: usize = 5;

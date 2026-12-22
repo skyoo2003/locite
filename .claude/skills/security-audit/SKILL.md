@@ -34,6 +34,7 @@ From the repo root, each takes seconds:
 
 ```sh
 bash scripts/check-brand.sh
+bash scripts/check-boundaries.sh
 bash scripts/check-spdx.sh
 bash scripts/check-workflows.sh
 bash scripts/check-net-usage.sh          # rewrites docs/network-deps.md: drift is a finding

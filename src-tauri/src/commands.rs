@@ -35,7 +35,6 @@ use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::related::{self, RelatedDoc};
 use crate::rag::synthesizer::{self, Answer, AnswerSentence, AnswerStatus, EvidenceLevel};
-use crate::rag::vector_store::{ExpandedContext, SearchFilter};
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
 use crate::security::pii_guard::{self, MaskStyle, PiiKind};
@@ -45,6 +44,7 @@ use crate::storage::documents::{
     ChunkSource, DocFile, FailedDocument, FolderInfo, SkipCount, SkipReason,
 };
 use crate::storage::history::{ChangeKind, DocChange, Snapshot};
+use crate::storage::vector_store::{ExpandedContext, SearchFilter};
 use crate::update::{self, error::UpdateError, AvailableUpdate};
 
 // Quick-search window set.

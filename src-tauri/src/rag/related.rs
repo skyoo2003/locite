@@ -8,10 +8,10 @@ use serde::Serialize;
 
 use super::error::RagError;
 use super::hybrid::ReferencedBy;
-use super::vector_store::SearchFilter;
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::doc_terms::{DocProfile, KeyTerm};
 use crate::storage::references::RefKind;
+use crate::storage::vector_store::SearchFilter;
 
 pub const DEFAULT_K: usize = 8;
 pub const MAX_K: usize = 50;
@@ -146,11 +146,7 @@ pub fn related(
 
 /// Each document `doc`'s chunks name by file, once, with the first passage that names it.
 fn named_documents(db: &Db, doc: DocId) -> Result<Vec<(DocId, ReferencedBy)>, RagError> {
-    let chunks: Vec<ChunkId> = db.read(|c| {
-        c.prepare_cached("SELECT id FROM chunks WHERE doc_id = ?1 ORDER BY chunk_index")?
-            .query_map([doc.0], |r| Ok(ChunkId(r.get(0)?)))?
-            .collect()
-    })?;
+    let chunks = db.chunk_ids(doc)?;
     let refs: Vec<_> = db
         .references(&chunks, &SearchFilter::default())?
         .into_iter()
@@ -385,7 +381,7 @@ mod tests {
     /// 2,000 documents with profiles, as direct SQL: one chunk each, a pseudo-random unit
     /// vector, 20 terms out of a 400-word vocabulary, and dates across a year.
     fn seed(db: &Db, n: i64) {
-        use crate::rag::vector_store::{to_blob, DIM};
+        use crate::storage::vector_store::{to_blob, DIM};
         let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
         let mut next = move || {
             x ^= x << 13;

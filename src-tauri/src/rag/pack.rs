@@ -11,8 +11,8 @@ use crate::brand;
 use crate::rag::embedder::hex;
 use crate::rag::error::PackError;
 use crate::rag::query_parser::civil_from_days;
-use crate::rag::vector_store::ChunkDetail;
 use crate::security::pii_guard::{self, MaskStyle};
+use crate::storage::vector_store::ChunkDetail;
 
 pub const MAX_ITEMS: usize = 100;
 

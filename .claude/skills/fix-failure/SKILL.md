@@ -1,6 +1,6 @@
 ---
 name: fix-failure
-description: Diagnose and fix a failing Locite build, test, lint, or CI job by ranking three cause hypotheses, checking the cheapest first, and fixing the root cause without weakening tests. Use it when stuck on a failure, or given a failure log or reproduction steps to fix. Argument is the log or steps.
+description: Diagnose and fix a failing Locite build, test, lint, or CI job by checking the likely causes, cheapest first, and fixing the root cause without weakening tests. Use it when stuck on a failure, or given a failure log or reproduction steps to fix. Argument is the log or steps.
 argument-hint: "<failure log or reproduction steps>"
 ---
 
@@ -16,11 +16,9 @@ If that is empty, ask for the log or the steps, or reproduce the last failing co
 
 Run the narrowest command that shows the failure (one test, `cargo test -p ... <name>`, `pnpm test <file>`, one script). Keep its exact output. A failure you cannot reproduce gets reported as such, with what you ran.
 
-## 2. Three hypotheses
+## 2. Find the cause
 
-Write three distinct candidate causes, each with the cheapest check that would confirm or rule it out, ordered by that check's cost. Common cheap ones here: stale generated files (`src/ipc`, `src/brand.ts`, `docs/network-deps.md`, `THIRD_PARTY_NOTICES`), `pnpm build` not run before `cargo test` (the crate embeds `dist/`), missing PDFium (`scripts/fetch-pdfium.sh`), and toolchain drift from `rust-toolchain.toml`.
-
-Run the checks in order. Stop at the first confirmed cause. If all three are ruled out, write three new ones from what you learned.
+Confirm the cause with evidence before you change code. Where several causes are plausible, start with the ones that are cheapest to rule out. Common cheap ones here: stale generated files (`src/ipc`, `src/brand.ts`, `docs/network-deps.md`, `THIRD_PARTY_NOTICES`), `pnpm build` not run before `cargo test` (the crate embeds `dist/`), missing PDFium (`scripts/fetch-pdfium.sh`), and toolchain drift from `rust-toolchain.toml`.
 
 ## 3. Fix the root cause
 
@@ -39,4 +37,4 @@ Rerun the narrow command, then the full check from CLAUDE.md:
 pnpm build && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cd .. && pnpm lint && pnpm typecheck && pnpm test
 ```
 
-Report the confirmed cause, the hypotheses you ruled out and how, the fix, and the command output that shows it passing.
+Report the confirmed cause, what you ruled out and how, the fix, and the command output that shows it passing.
