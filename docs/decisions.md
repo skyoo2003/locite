@@ -4534,3 +4534,81 @@ An off-topic answer also lacks a word of the question, such as 专利 in z32. A 
 
 - Another model replaces Phi-4-mini, for the answer or for the support check.
 - A way to tell the subject of a question from its other words exists, or an NLI model that may be redistributed is tried (the third proposal of #240).
+
+## ADR-103. The support check keeps its own prompt and reads the cited sources again
+
+- Date: 2026-12-23
+- Status: Rejected
+- Concerns: ADR-074 (the support check), ADR-071 (the metrics), ADR-100 (the no-answer replies replayed here)
+
+### Context
+
+The support check adds a few seconds to each answer. ADR-074 inferred that most of this goes to reading the cited sources again, and [#241](https://github.com/skyoo2003/locite/issues/241) proposes to reuse the KV cache of the answer call. llama.cpp can reuse only a shared beginning of two prompts. Today the two prompts differ from the first line: the check has its own system prompt, holds only the cited sources, and labels them A, B, and so on.
+
+### The change tried
+
+- The check used the system prompt of the answer call and the same numbered source block, with all the sources. Only the text after `</sources>` differed.
+- Both calls ran in one llama.cpp context. The part after the shared beginning was dropped from the cache before the check. The context was freed when the check ended or was cancelled.
+- The answer call did not change, so `main` and the change judge the same replies.
+
+Three wordings of the check were tried, the most the rule allowed:
+
+1. "Do not answer the question now", then the labels of ADR-074, with the sentences numbered 1, 2, and so on.
+2. The text of ADR-074 almost word for word, with the sentences labelled S1, S2, so that they do not read as source numbers.
+3. Each sentence written as "S1 cites [2]: …", with the instruction to ignore every source the sentence does not cite.
+
+### The criteria
+
+Fixed before any code or run. A wording is chosen on seed 0, then confirmed on seeds 1 and 2. It passes only if both hold:
+
+1. The p50 of the check is at most half of that on `main`, over answers generated for real.
+2. In each set, answered, key facts stated, the share of shown sentences whose citation holds the fact, refusal precision, and refusal recall are not below the lowest seed of `main`, and no-answer questions answered are not above its highest seed.
+
+### Results
+
+Apple M4 (16 GB), Phi-4-mini, mmarco at 512 tokens, `main` at b421cda. `main` has seeds 0, 1, and 2. The wordings replay the seed 0 replies of `main`. Bold is outside the range of `main`.
+
+| Set | Metric | `main`, lowest to highest seed | Wording 1 | Wording 2 | Wording 3 |
+| --- | --- | --- | --- | --- | --- |
+| en | Answered | 25 to 25 | **22** | **22** | **21** |
+| en | Key facts | 30 to 35 | 31 | 31 | 31 |
+| en | Citation holds the fact | 70% to 76% | **69%** | 77% | 83% |
+| en | Refusal precision | 79.6% to 79.8% | **77.7%** | **77.7%** | **77.0%** |
+| ko | Answered | 36 to 38 | 37 | 39 | **31** |
+| ko | Key facts | 37 to 42 | 39 | 40 | **34** |
+| ko | Citation holds the fact | 35.3% to 47.2% | **34.3%** | **34.2%** | 48.8% |
+| ko | Refusal precision | 76.7% to 79.1% | 78.9% | 79.8% | **74.5%** |
+| ja | Answered | 15 to 16 | **10** | **13** | **13** |
+| ja | Key facts | 10 to 12 | **8** | **8** | **9** |
+| ja | Citation holds the fact | 33% to 47% | 40% | **27%** | 33% |
+| ja | Refusal precision | 87.9% to 89.2% | **84.2%** | **86.6%** | **86.6%** |
+| zh | Answered | 13 to 13 | **12** | 14 | 14 |
+| zh | Key facts | 12 to 16 | 16 | 16 | 16 |
+| zh | Citation holds the fact | 62% to 69% | 75% | 64% | 64% |
+| zh | Refusal precision | 85.9% to 86.0% | 86.1% | 87.0% | 87.2% |
+| All | No-answer answered | 31 to 36 | 17 | 29 | 22 |
+
+Refusal recall is not below the lowest seed of `main` in any set, for any wording.
+
+- **Every wording fails the second criterion**, in en and ja at least.
+- **The same correct answers are lost each time.** All three wordings drop the answers to q07, q11, q41, k27, j04, and j16. q41 is "15 days", which its source states. Wording 2 keeps the old text almost word for word, so the cause is likely what the layout changed: the system prompt, the sources that no sentence cites, and the marks (inferred, not tested apart).
+- **Wordings 1 and 2 also let more through in ko.** Shown sentences rise from 53 to 70 and 76, and fewer of them cite a source that holds the fact.
+- **No-answer questions are refused more often.** Wording 1 answers 17 of 351, against 31 for `main` on the same seed. It pays for this with correct answers, so it is not a way to pass this rule.
+- **The reuse itself works.** In one run of a test with six long sources, the time to the first token of a second prompt was 0.14 s after the first prompt and 6.7 s alone, with the same reply.
+
+### Decision
+
+- The code does not change. The check keeps its own prompt, and #241 stays open.
+- No fourth wording is tried on these questions. It would be fitted to them.
+
+### Not measured
+
+- The first criterion. The second had already failed, so the time of the check over real answers was not compared.
+- Seeds 1 and 2 of the change, and the answer models other than Phi-4-mini.
+- Compare. Its check is the same code, and it did not change.
+- The verdicts after a reused cache. The replay reads the whole prompt, and small numeric differences could change a verdict.
+
+### Revisit when
+
+- Another model replaces Phi-4-mini, for the answer or for the support check.
+- The time of the check matters more than now. The other proposal of #241, sending only the excerpt each sentence rests on, shortens the prompt without showing the uncited sources. It needs its own run.
