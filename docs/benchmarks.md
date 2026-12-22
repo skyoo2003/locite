@@ -66,7 +66,7 @@ The run with the change was faster, which is drift between runs, not the change.
 
 ### Parse helpers (2026-12-17, ADR-084)
 
-PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084.
+PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084. Two of those runs gave fewer chunks (11,336 and 11,750) because OCR stopped working partway; ADR-106 has the cause and the fix.
 
 ## Typed search latency (2026-12-20, ADR-096)
 

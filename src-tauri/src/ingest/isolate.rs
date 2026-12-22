@@ -196,12 +196,22 @@ impl HelperPool {
     }
 
     /// Sends one request to a helper. A helper that dies or is killed before it answers makes
-    /// this `Crashed` or `TimedOut`; the next call starts a new one.
+    /// this `Crashed` or `TimedOut`; the next call starts a new one. A page whose OCR fails is
+    /// tried once more in a new helper.
     pub fn call(self: &Arc<Self>, req: &Request) -> Result<Response, ParseError> {
-        let mut helper = match self.take_idle() {
+        let helper = match self.take_idle() {
             Some(h) => h,
             None => self.spawn()?,
         };
+        let resp = self.run(helper, req)?;
+        if ocr_failed(&resp) {
+            return self.run(self.spawn()?, req);
+        }
+        Ok(resp)
+    }
+
+    /// Sends one request to `helper` and keeps it warm if it can take another.
+    fn run(&self, mut helper: Helper, req: &Request) -> Result<Response, ParseError> {
         let limit = match req {
             Request::Parse { .. } | Request::RenderPage { .. } => self.limits.parse,
             Request::OcrPage { .. } => self.limits.ocr,
@@ -212,7 +222,9 @@ impl HelperPool {
         match result {
             Ok(resp) => {
                 *lock(&self.deaths) = 0;
-                if killed.is_none() {
+                // Core ML's cache can be emptied while Vision has the model open. Vision then
+                // fails every page until its process ends (ADR-106).
+                if killed.is_none() && !ocr_failed(&resp) {
                     lock(&self.idle).push(helper);
                 }
                 Ok(resp)
@@ -302,6 +314,10 @@ impl HelperPool {
             true
         });
     }
+}
+
+fn ocr_failed(resp: &Response) -> bool {
+    matches!(resp, Response::Failed(ParseError::Ocr(_)))
 }
 
 fn watchdog(pool: Weak<HelperPool>, tick: Duration) {
@@ -467,13 +483,18 @@ pub fn serve(handle: impl Fn(Request) -> Response) -> ! {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
+    use crate::ingest::error::OcrError;
     use crate::ingest::parser::{DocKind, DocMeta, Locator, PageInfo, TextUnit};
 
     pub const CRASH: &[u8] = b"LOCITE-TEST-CRASH";
     const GROW: &[u8] = b"LOCITE-TEST-GROW";
     const SLEEP: &[u8] = b"LOCITE-TEST-SLEEP";
     const PROBE: &[u8] = b"LOCITE-TEST-PROBE";
+    const LOSE_MODEL: &[u8] = b"LOCITE-TEST-LOSE-MODEL";
+    const NO_OCR: &[u8] = b"LOCITE-TEST-NO-OCR";
     const ENTRY: &str = "ingest::isolate::tests::test_helper_entry";
     const MODE_ENV: &str = "LOCITE_TEST_HELPER";
 
@@ -481,8 +502,8 @@ pub(crate) mod tests {
         bytes.windows(marker.len()).any(|w| w == marker)
     }
 
-    /// The test helper: crashes, grows, or sleeps on a marker; otherwise returns the bytes as
-    /// one page of text.
+    /// The test helper: crashes, grows, sleeps, or loses its OCR for good on a marker; otherwise
+    /// returns the bytes as one page of text.
     fn test_handle(req: Request, probe: impl Fn() -> String) -> Response {
         let bytes = req.bytes();
         if has(bytes, CRASH) {
@@ -496,6 +517,15 @@ pub(crate) mod tests {
         }
         if has(bytes, SLEEP) {
             std::thread::sleep(Duration::from_secs(3600));
+        }
+        static MODEL_LOST: AtomicBool = AtomicBool::new(false);
+        if has(bytes, LOSE_MODEL) {
+            MODEL_LOST.store(true, Ordering::SeqCst);
+        }
+        if matches!(req, Request::OcrPage { .. })
+            && (has(bytes, NO_OCR) || MODEL_LOST.load(Ordering::SeqCst))
+        {
+            return Response::Failed(OcrError::Engine("test").into());
         }
         let text = if has(bytes, PROBE) {
             probe()
@@ -656,6 +686,33 @@ pub(crate) mod tests {
             bytes: b"page".to_vec(),
         };
         assert!(matches!(pool.call(&ocr), Ok(Response::Page(p)) if p.unit.is_some()));
+    }
+
+    fn ocr(pool: &Arc<HelperPool>, bytes: &[u8]) -> Result<Response, ParseError> {
+        pool.call(&Request::OcrPage {
+            kind: Kind::Pdf,
+            page: 1,
+            bytes: bytes.to_vec(),
+        })
+    }
+
+    #[test]
+    fn a_page_is_read_by_a_new_helper_when_the_warm_one_lost_its_ocr_model() {
+        let pool = HelperPool::new(test_command(), fast_limits());
+        parse(&pool, LOSE_MODEL).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(ocr(&pool, b"scan"), Ok(Response::Page(p)) if p.unit.is_some()));
+        }
+    }
+
+    #[test]
+    fn a_page_no_helper_can_read_fails_and_the_next_page_is_read() {
+        let pool = HelperPool::new(test_command(), fast_limits());
+        assert!(matches!(
+            ocr(&pool, NO_OCR),
+            Ok(Response::Failed(ParseError::Ocr(_)))
+        ));
+        assert!(matches!(ocr(&pool, b"scan"), Ok(Response::Page(_))));
     }
 
     #[test]
