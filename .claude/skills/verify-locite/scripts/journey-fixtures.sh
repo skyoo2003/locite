@@ -219,7 +219,7 @@ log "  up to date, $NAME: 3 documents, 0 failed"
 
 log "step 3: txt hit, chip, citation, open in the viewer"
 query "folder:$NAME" 48151623
-settle txt "“folder:$NAME 48151623”: [1-9][0-9]* results"
+settle txt "“folder:$NAME 48151623”: [1-9][0-9]* result"
 grep -q "Edit filter Folder: $NAME" "$EV/fixtures-txt-popup.txt" || fail "no Edit filter chip"
 [ "$(first_hit txt)" = notice.txt ] || fail "top hit is $(first_hit txt), not notice.txt"
 shot quick-search txt
@@ -233,7 +233,7 @@ shot main viewer; close_front; log "  Enter opened notice.txt in the viewer"
 
 log "step 4: PDF page hit, citation, reveal in Finder"
 query "folder:$NAME" 31415926
-settle pdf "“folder:$NAME 31415926”: [1-9][0-9]* results"
+settle pdf "“folder:$NAME 31415926”: [1-9][0-9]* result"
 [ "$(first_hit pdf)" = report.pdf ] || fail "top hit is $(first_hit pdf), not report.pdf"
 check_copy "$PDF_CITE"; log "  top hit report.pdf; Cmd+C copied the exact p.2 citation"
 key 'key code 36 using command down'
@@ -252,7 +252,7 @@ log "  no-match message and filter hint shown"
 log "step 6: library search, mark the top hit, export it as Markdown"
 library 18 lib-search 'AXToolbar title=Library'
 key 'key code 3 using command down'; paste "folder:$NAME 31415926"
-settle lib-search "“folder:$NAME 31415926”: [1-9][0-9]* results" main
+settle lib-search "“folder:$NAME 31415926”: [1-9][0-9]* result" main
 # Cmd+X toggles, and the library keeps marks across searches, so mark only an unmarked hit. Cmd+F
 # selected the field, and Cmd+X with text selected cuts it: collapse the selection first.
 grep -q 'Marked for export report .pdf' "$EV/fixtures-lib-search-main.txt" || { key 'key code 124'; key 'key code 7 using command down'; }
