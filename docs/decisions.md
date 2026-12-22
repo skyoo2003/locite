@@ -3560,7 +3560,7 @@ E2B kept the grid's columns on one line per row. E4B wrote the borderless grid a
 - When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
 - Gemma 4 is slower per page than Qwen3-VL of a similar size.
 
-## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105)
+## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106)
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -4721,3 +4721,53 @@ On Ubuntu 24.04, arm64, in a container: the tests for sockets, the parent watch,
 ### Revisit when
 
 - E05 brings a Linux build: add a file-write block, a key store, and a run with PDFium.
+
+## ADR-106. A page whose OCR fails is read again in a new parse helper
+
+- Date: 2026-12-23
+- Status: Accepted
+- Amends: ADR-084 (when a helper is kept warm)
+- Concerns: ADR-053 (page-by-page OCR)
+
+### Context
+
+Runs of one build on the beta stress set gave 11,336, 11,750, and 12,472 chunks with the same documents indexed ([#262](https://github.com/skyoo2003/locite/issues/262)). ADR-084 guessed that OCR returns less text on a loaded machine. That is wrong.
+
+Vision compiles its model into `~/Library/Caches/<app>/com.apple.e5rt.e5bundlecache`. When those files are deleted while a process has the model open, every later Vision request in that process fails, and the process does not build the files again. A new process does. The queue takes a page off its list after one failed OCR, so each warm helper went through the queue in seconds and dropped page after page. The document stayed indexed without its text. The app logged a warning for each page. The stress bench prints no log, so there the loss looked silent.
+
+The folder is a cache that macOS may empty. The folders of the December stress runs still had their directories but no files, and many were emptied in the same second.
+
+### Decision
+
+A helper that answers a request with an OCR failure is ended, not kept warm, and the page is tried once more in a helper started for it. If that fails too, the page keeps its text layer, as before.
+
+### Measurements
+
+Apple M4, 16 GB, macOS 27.2.1, on AC power, 2026-12-23. The 200 scanned PDFs of the beta set (300 pages) went through the real queue and helpers with `FakeEmbedder` and tokens counted as characters / 4. Chunks were compared per document.
+
+| Condition | Runs | Chunks | Documents without text |
+|---|---|---|---|
+| Before: cold or warm cache, idle or with 10 busy processes | 3 of each, 12 in all | 1,034 | 0 |
+| Before: cache files deleted before the run | 1 | 1,034 | 0 |
+| Before: cache files deleted 20 s into the run | 1 | 195 | 145 |
+| Before, with OCR in the app process as until ADR-084: deleted 20 s into the run | 1 | 87 | 175 |
+| This change: deleted 20 s into the run | 5 | 1,034 | 0 |
+
+All runs with 1,034 chunks have the same count for every document. After the runs of this change the cache files were back. After the run without it they were not.
+
+With the default model's tokenizer the 200 scans give 1,140 chunks. The lowest stress run was 1,136 short, so it lost nearly all of them.
+
+### Rejected
+
+- **Return the page to the queue.** The same warm helper would take it and fail again.
+- **Log pages where OCR finds no text.** That was the plan if the cause was not found. The failing pages return an error, which is already logged.
+
+### Known limits
+
+- Nothing shows what emptied the cache during the December runs. The deletion here was done by hand.
+- Pages dropped before this change are not read again until their file changes or its folder is removed and added again. The DB does not record which pages those are.
+- If Vision fails for another lasting reason, each page starts two helpers before it is dropped.
+
+### Revisit when
+
+- A log shows "OCR page failed" with this change in place.
