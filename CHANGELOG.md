@@ -15,6 +15,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Scanned pages and images are now read when your home folder is not under `/Users`, such as on an external disk ([#305](https://github.com/skyoo2003/locite/pull/305), [#261](https://github.com/skyoo2003/locite/issues/261)).
 - Scanned pages no longer lose their text when macOS's text recognition stops working partway through indexing ([#304](https://github.com/skyoo2003/locite/pull/304), [#262](https://github.com/skyoo2003/locite/issues/262)).
 - On the Compare page, the arrow keys now work as soon as the documents appear, instead of a key pressed right away sometimes being lost ([#303](https://github.com/skyoo2003/locite/pull/303)).
 - With Qwen3-Reranker-0.6B picked in Settings › Models, Korean and Japanese results come in a better order than with no ranking model, because the model now reads each passage whole, though their reranked order takes about twice as long, and more questions with no answer in your documents are refused outright ([#295](https://github.com/skyoo2003/locite/pull/295), [#264](https://github.com/skyoo2003/locite/issues/264)).

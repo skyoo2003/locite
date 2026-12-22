@@ -103,6 +103,31 @@ pub fn deny_core_dump() -> bool {
     true
 }
 
+/// The sandbox profile, or `None` without a home folder. Vision compiles its model into
+/// `~/Library/Caches/<app>/com.apple.e5rt.e5bundlecache` on first use, and without that write its
+/// requests fail. Core ML names `<app>` after the bundle, or after the executable outside one.
+///
+/// A profile string, not the named `no-network` profile: macOS 27 kills a process that asks for
+/// that one.
+#[cfg(target_os = "macos")]
+fn profile() -> Option<std::ffi::CString> {
+    // The helper's environment has no HOME, so this is getpwuid's home. The sandbox compares
+    // resolved paths.
+    let home = std::env::home_dir()?.canonicalize().ok()?;
+    let caches = home.join("Library/Caches");
+    let caches = caches.canonicalize().unwrap_or(caches);
+    let exe = std::env::current_exe().ok()?;
+    let mut profile = String::from(
+        "(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write*",
+    );
+    for app in [crate::brand::BUNDLE_ID, exe.file_name()?.to_str()?] {
+        let dir = caches.join(app);
+        let dir = dir.to_str()?.replace('\\', r"\\").replace('"', "\\\"");
+        profile += &format!(r#" (literal "{dir}") (subpath "{dir}/com.apple.e5rt.e5bundlecache")"#);
+    }
+    std::ffi::CString::new(profile + ")").ok()
+}
+
 /// Denies the helper every network operation and every file write but Core ML's compiled-model
 /// cache, or returns false.
 #[cfg(target_os = "macos")]
@@ -114,16 +139,13 @@ pub fn deny_network() -> bool {
             errorbuf: *mut *mut libc::c_char,
         ) -> libc::c_int;
     }
-    // shortcut: the cache rule assumes a home under /Users; a home elsewhere gets no OCR text
-    // until the rule is built from getpwuid's home.
-    // A profile string, not the named `no-network` profile: macOS 27 kills a process that
-    // asks for that one. Vision compiles its model into `~/Library/Caches/<app>/
-    // com.apple.e5rt.e5bundlecache` on first use; without that write it returns no text.
-    const PROFILE: &std::ffi::CStr = c"(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (regex #\"^/Users/[^/]+/Library/Caches/[^/]+(/com\\.apple\\.e5rt\\.e5bundlecache(/|$)|$)\"))";
+    let Some(profile) = profile() else {
+        return false;
+    };
     let mut err = std::ptr::null_mut();
     // SAFETY: a NUL-terminated profile and a valid out pointer. The error string is leaked
     // on failure, and the helper exits right after.
-    unsafe { sandbox_init(PROFILE.as_ptr(), 0, &mut err) == 0 }
+    unsafe { sandbox_init(profile.as_ptr(), 0, &mut err) == 0 }
 }
 
 /// Denies every thread of the helper new sockets with a seccomp filter, or returns false. It
