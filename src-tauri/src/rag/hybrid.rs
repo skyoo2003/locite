@@ -205,6 +205,8 @@ pub struct SearchService {
     top_n: usize,
     /// Candidates to score before the answer model reads the sources (ADR-097).
     ask_depth: usize,
+    /// Off only in the eval.
+    follow_references: bool,
     /// Bumped by each search and `stop_reranks`, so an older typed one still reranking stops.
     turn: AtomicU64,
 }
@@ -217,6 +219,7 @@ impl SearchService {
             weights: Weights::DEFAULT,
             top_n: TOP_N,
             ask_depth: TOP_N,
+            follow_references: true,
             turn: AtomicU64::new(0),
         }
     }
@@ -239,6 +242,12 @@ impl SearchService {
         self
     }
 
+    /// For the eval's comparisons: `search` and `ground` no longer follow references.
+    pub fn without_references(mut self) -> Self {
+        self.follow_references = false;
+        self
+    }
+
     /// Searches that start after this call use `reranker`.
     pub fn set_reranker(&self, reranker: Box<dyn Reranker>) {
         *self
@@ -256,7 +265,7 @@ impl SearchService {
         limit: usize,
     ) -> Result<SearchResults, RagError> {
         self.next_turn();
-        let follow = mode == SearchMode::Hybrid;
+        let follow = self.follow_references && mode == SearchMode::Hybrid;
         let (results, _) = self.search_until(db, query, mode, filter, limit, follow, &|| false)?;
         Ok(results)
     }
@@ -276,8 +285,9 @@ impl SearchService {
     ) -> Result<Grounding, RagError> {
         self.next_turn();
         let mode = SearchMode::Hybrid;
+        let follow = self.follow_references;
         let (mut results, rest) =
-            self.search_until(db, query, mode, filter, limit, true, &|| false)?;
+            self.search_until(db, query, mode, filter, limit, follow, &|| false)?;
         let mut sources = synthesizer::sources(db, &results.hits)?;
         let evidence = EvidenceLevel::of(query, &results.hits, results.gate, &sources);
         if self.ask_depth > self.top_n && evidence.asks(anyway) {
@@ -1775,6 +1785,9 @@ pub(crate) mod tests {
             .all(|h| h.referenced_by.is_none() && h.doc_id != b.0));
         let vector = search(&s, &db, "apple banana", SearchMode::VectorOnly, 10);
         assert!(vector.hits.iter().all(|h| h.referenced_by.is_none()));
+        let off = service(Stub).with_top_n(1).without_references();
+        let r = search(&off, &db, "apple banana", SearchMode::Hybrid, 10);
+        assert_eq!(ids(&r), ids(&plain));
     }
 
     #[test]

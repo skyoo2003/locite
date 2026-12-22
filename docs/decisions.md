@@ -4612,3 +4612,66 @@ Refusal recall is not below the lowest seed of `main` in any set, for any wordin
 
 - Another model replaces Phi-4-mini, for the answer or for the support check.
 - The time of the check matters more than now. The other proposal of #241, sending only the excerpt each sentence rests on, shortens the prompt without showing the uncited sources. It needs its own run.
+
+## ADR-104. Questions that need a referenced passage show that following references helps, in Japanese only so far
+
+- Date: 2026-12-23
+- Status: Accepted
+- Concerns: ADR-075 (following references), ADR-071 (the answer eval), ADR-060 (no neighbor chunks in the sources)
+
+### Context
+
+ADR-075 added about 190 ms at p95 to Ask and Compare so that they follow a hit's references into the rerank. No question in the eval needed that, so its benefit was never tested directly ([#247](https://github.com/skyoo2003/locite/issues/247)).
+
+### The questions
+
+A new `reference` kind has 8 questions per language, 32 in all. Each describes one passage, and its key facts sit only in another passage that the first one names. Only `--answer` asks them, so the nDCG baselines do not move. `eval --no-references` turns following off.
+
+228 candidates were written and probed with following off. A question was kept when all of these held:
+
+- The naming passage is in the top 5, and its reference resolves to the target.
+- The target is not among the 6 sources the model reads.
+- No source states a key fact.
+
+The first 8 per language that passed were kept, one per target article. The three rules on the naming passage, on facts in the sources, and on one question per article were added after the first two probe rounds. No rank or answer with following on was looked at before the selection closed. Most candidates were left out because plain search already found the target.
+
+### The rule
+
+Fixed before any answer: following references has a gain when the key facts stated, summed over the four sets, are higher with it over seeds 0, 1, and 2 together, and lower on no seed. Without a gain the feature stays, and an issue proposes to remove it.
+
+### Results
+
+Apple M4 (16 GB), Phi-4-mini, mmarco top 5 at 512 tokens, this branch on `main` at 23e3ca7. The only difference between the two runs is `--no-references`. Each cell adds up three seeds.
+
+| Set | Key facts: off / on | Answered: off / on | Target passages the model read: off / on |
+| --- | --- | --- | --- |
+| en | 0 / 0 of 27 | 7 / 7 of 24 | 0 / 0 of 24 |
+| ko | 0 / 0 of 27 | 3 / 3 of 24 | 0 / 3 of 24 |
+| ja | 0 / 6 of 24 | 7 / 13 of 24 | 0 / 12 of 24 |
+| zh | 0 / 0 of 36 | 7 / 8 of 24 | 0 / 0 of 24 |
+| All | 0 / 6 of 114 | 24 / 31 of 96 | 0 / 15 of 96 |
+
+Each seed gives 2 facts with following on and 0 with it off, so **the rule is met**. Read it with these limits:
+
+- **The gain is two questions, both Japanese.** j119 and j123 state their fact on every seed. The j119 answers give the rest period from the article that was followed. The j123 answers only repeat the heading of the right article, which names the place asked for.
+- **Off could not score.** The selection leaves out every question whose facts plain search finds, so this set shows whether following helps, not whether it harms. ADR-075 measured the other questions.
+- **Seven more answers are shown, and most state no key fact.** In j117, following adds an answer that only repeats the question.
+- **In most questions the target never reaches the model.** A probe of the ranks finds it among the 6 sources in 7 of 32, and the token budget cuts the key sentence from 2 of those. In the other 25 it ranks lower or is not among the hits. Three limits can cause this: the reranker's score, at most 3 hits per document, and at most 5 added passages. How much each one costs was not measured.
+- In j120 the reply states the right fact and is then dropped. Which check dropped it was not traced.
+
+### Decision
+
+- Ask and Compare keep following references. No issue to remove it is opened.
+- Search as you type still does not. That waits for [#284](https://github.com/skyoo2003/locite/issues/284).
+- The questions stay in the eval, so a change to the limits above can be measured.
+
+### Not measured
+
+- The cost in time. Two evals ran at once, so their search times mean nothing. The 190 ms of ADR-075 stands.
+- Compare, and answer models other than Phi-4-mini.
+- A heading that is the last line of a chunk becomes the anchor of its section, so the reference leads to a passage without the section's text. GPL sections 10 and 11 do this in the English corpus. Such questions were avoided, and how often it happens was not counted.
+
+### Revisit when
+
+- The rerank, the hits per document, or the number of added passages changes. The set can show whether more targets reach the model.
+- The rerank gets faster, which would leave room for typed search to follow references.

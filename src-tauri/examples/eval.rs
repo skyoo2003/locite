@@ -36,6 +36,8 @@
 //! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
 //! `--ask-depth <n>` scores that many candidates before an answer instead of the app's 5
 //! (ADR-097).
+//! `--no-references` searches without following references (ADR-075), to compare against a run
+//! that follows them.
 //! `--answer` scores the shown answers against the key facts in `facts.jsonl`, the file beside
 //! the queries (ADR-071). `--save-answers <out.jsonl>` writes each question's score.
 
@@ -103,7 +105,16 @@ enum Kind {
     /// Needs two or more documents. Only `--answer` asks these, so the nDCG baselines stay
     /// comparable.
     MultiDoc,
+    /// The answer sits in a passage that the matching passage only names (ADR-104). `relevant` is
+    /// the named passage. Only `--answer` asks these too.
+    Reference,
     NoAnswer,
+}
+
+impl Kind {
+    fn answer_only(self) -> bool {
+        matches!(self, Kind::MultiDoc | Kind::Reference)
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -154,6 +165,7 @@ struct Args {
     neighbors: bool,
     source_tokens: usize,
     ask_depth: usize,
+    no_references: bool,
     renamed: bool,
     typed: bool,
     queries: PathBuf,
@@ -186,7 +198,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--ask-depth <n>] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -203,6 +215,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
         ask_depth: TOP_N,
+        no_references: false,
         renamed: false,
         typed: false,
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
@@ -257,6 +270,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
             "--ask-depth" => a.ask_depth = value()?.parse()?,
+            "--no-references" => a.no_references = true,
             "--renamed" => a.renamed = true,
             "--typed" => a.typed = true,
             _ if arg.starts_with("--") => return Err(USAGE.into()),
@@ -473,11 +487,11 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             return Err("the folder of --report does not exist".into());
         }
     }
-    let (multi_doc, queries): (Vec<Query>, Vec<Query>) =
+    let (answer_only, queries): (Vec<Query>, Vec<Query>) =
         load_queries(&args.queries, &args.corpora)?
             .into_iter()
-            .partition(|q| q.kind == Kind::MultiDoc);
-    let asked: Vec<&Query> = queries.iter().chain(&multi_doc).collect();
+            .partition(|q| q.kind.answer_only());
+    let asked: Vec<&Query> = queries.iter().chain(&answer_only).collect();
     let baseline: Option<Saved> = match &args.baseline {
         Some(p) => Some(serde_json::from_str(&std::fs::read_to_string(p)?)?),
         None => None,
@@ -620,6 +634,9 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             .with_top_n(rerank.map_or(TOP_N, |r| r.top_n));
         if let Some(w) = weights {
             service = service.with_weights(w);
+        }
+        if args.no_references {
+            service = service.without_references();
         }
         if let Some(r) = rerank {
             match args.trial {
@@ -1108,9 +1125,12 @@ fn answer_eval(
     args: &Args,
 ) -> Result<AnswerReport, Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
-    let service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
+    let mut service = SearchService::new(embedder.clone(), Box::new(NoopReranker))
         .with_top_n(rerank.map_or(TOP_N, |r| r.top_n))
         .with_ask_depth(args.ask_depth);
+    if args.no_references {
+        service = service.without_references();
+    }
     if let Some(r) = rerank {
         service.set_reranker(load_reranker(r)?);
     }
