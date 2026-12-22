@@ -45,6 +45,8 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - run: bash scripts/check-brand.sh
+      # SQL only in storage/, and rag/ and ingest/ within their module boundaries.
+      - run: bash scripts/check-boundaries.sh
       # Landing page: fails on a script, a non-local resource, or an unknown brand key.
       - run: node site/build.mjs
       - run: bash scripts/check-spdx.sh

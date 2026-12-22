@@ -19,10 +19,11 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 
 ## Module boundaries
 
-- ingest/: file → ParsedDocument → Vec<Chunk>. Knows nothing about the DB or models, except `ingest/pipeline.rs`, which calls `Db` methods from `storage/documents.rs`.
+- ingest/: file → ParsedDocument → Vec<Chunk>. The parsers, OCR, and the chunker know nothing about the DB or models. Only `pipeline`, `queue`, `scanner`, `scheduler`, and `watcher` call `Db` methods or the embedder.
 - rag/: embedding, hybrid (vector + keyword + reranker), synthesizer (cited Q&A and guards), pack (excerpt export). Reads and writes model files only, never user documents.
-- storage/: SQLCipher connection, schema and migrations, FTS, change history, keychain. All SQL outside tests lives here, except the chunk index queries in `rag/vector_store.rs`.
+- storage/: SQLCipher connection, schema and migrations, FTS, change history, keychain. Also the chunk index queries (`vector_store`). All SQL outside tests lives here.
 - security/: AirGapGuard, ScopedPath, pii_guard.
+- `scripts/check-boundaries.sh` enforces the ingest/, rag/, and storage/ lines in CI. Change it and `docs/architecture.md` with them.
 - commands.rs: IPC entry points only. Keep the order: service call → AppError conversion.
 - Each module has its own error.rs (thiserror). Convert to AppError { code, message } only at the IPC boundary.
 
