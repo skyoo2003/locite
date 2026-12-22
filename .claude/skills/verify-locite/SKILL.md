@@ -19,7 +19,7 @@ The debug build runs as `DEV_BUNDLE_ID` from `src-tauri/src/brand.rs`, currently
 - Ad-hoc signed rebuilds make macOS ask "locite wants to use your confidential information stored in … keychain" again. `launch.sh` starts the app through `scripts/dev-sign.sh`, which re-signs with `$LOCITE_DEV_SIGN_IDENTITY` when it is set (see CONTRIBUTING.md), and then no prompt appears after rebuilds. If the variable is unset or the prompt appears anyway, only the user may answer it. `launch.sh` times out after 120s with a screenshot and tells you to ask the user.
 - `launch.sh` refuses to start if any `locite` process is already running. Never drive or kill an instance you did not start.
 - `journey-fixtures.sh` adds the committed fixture folder `fixtures/lvf7731` to this library through Add Folder…, and removes it through Settings on every exit, even a failed one. If a run is killed hard, Settings > Folders & Indexing still lists `lvf7731`. The next run's preflight removes it, but only when its path is the committed fixture folder. A `lvf7731` at any other path stops the run untouched.
-- Evidence can show the user's real UI state. Once ingestion lands, that includes document text. It stays local in `.verify/`. Never attach it to issues, PRs, or chat (see the governance rules in CLAUDE.md).
+- Evidence can show the user's real UI state, including document text. It stays local in `.verify/`. Never attach it to issues, PRs, or chat (see the governance rules in CLAUDE.md).
 
 Requirements: the terminal app needs Accessibility and Screen Recording permission (System Settings > Privacy & Security). `doctor.sh` checks Accessibility.
 

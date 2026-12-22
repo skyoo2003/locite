@@ -58,14 +58,13 @@ Wider bounds, measured once at `9a1c26f` with the four invariants together: 3 re
 
 Read each result with the pstack `/statechart` skill. A violation comes out as its shortest path in plain words, and a pass comes out as a chart. If its TLC install fails, give it the jar that `run.sh` downloaded through its `TLA2TOOLS` and `JAVA` environment variables. The model has about 453k states, which is over the chart budget, so expect bug paths only. To get a full chart, run it on a copy of the config with smaller bounds.
 
-## Fixed findings
+## Ways to make the model fail
 
-Each used to be a FAIL. Each breaks again if its fix is removed, which is the first thing to try when checking that the model can still fail.
+Each fix below holds up one invariant. Undo it, or flip the constant, to check that the model can still fail.
 
-1. **`NoSendAfterOnAck`.** `Client::get` used to check the mode once, before `send().await`, so a request that passed while OFF still went out after the user turned Air-Gap ON. Now `set_enabled(true)` cancels in-flight requests through `turned_on` and returns only once `in_flight` is 0. Removing the `ToggleDrain` wait fails this invariant.
-2. **`OnSurvivesRestart` with overlapping toggles.** OFF and ON both start, ON writes `"1"`, OFF writes `"0"`, OFF stores, and ON stores, so the UI shows ON. The relaunch then loads `"0"` and starts OFF. The `toggle` Mutex now prevents this. Setting `TogglesSerialized = FALSE` fails this invariant and `NoSendAfterOnAck`.
-
-3. **`OnSurvivesRestart` across a crash mid-download.** `download_model` used to turn Air-Gap OFF through `set_enabled`, which saved `"0"`, so a crash during a first-run download relaunched OFF while the user's choice was ON. Now `lift` changes memory only. Setting `LiftSaved = TRUE` fails this invariant in three steps (lift, crash, relaunch OFF). Removing `LiftDrain`'s wait fails `NoSendAfterOnAck`.
+1. **`NoSendAfterOnAck`.** `set_enabled(true)` cancels in-flight requests through `turned_on` and returns only once `in_flight` is 0, so a request that passed the check while OFF cannot go out after the user sees ON. Removing the `ToggleDrain` wait fails this invariant.
+2. **`OnSurvivesRestart` with overlapping toggles.** Without the `toggle` Mutex, OFF and ON both start, ON writes `"1"`, OFF writes `"0"`, OFF stores, and ON stores, so the UI shows ON but the relaunch loads `"0"`. Setting `TogglesSerialized = FALSE` fails this invariant and `NoSendAfterOnAck`.
+3. **`OnSurvivesRestart` across a crash mid-download.** `lift` changes memory only, so a crash during a download still relaunches ON when that is the user's choice. Setting `LiftSaved = TRUE` fails this invariant in three steps (lift, crash, relaunch OFF). Removing `LiftDrain`'s wait fails `NoSendAfterOnAck`.
 
 ## Real bug or modeling error?
 
@@ -92,7 +91,7 @@ Each item is out of the model for a reason, and most are checked elsewhere.
 - Host and scheme checks, and the purpose-to-host table. These are pure functions, so unit tests cover every case (`check_matrix`, `each_purpose_redirects_only_to_its_own_cdn_host`, and `blocked_requests_never_reach_reqwest`).
 - Whether content, queries, or paths reach a request (absolute rule 1). The model tracks no data. `Client::get` takes no body and sets only a `Range` header. Its URL comes from `models/catalog.json`, compiled in with `include_str!`, or from the update manifest, never from what the user types or indexes. The catalog test checks that every URL starts with `https://huggingface.co/`.
 - Network calls that bypass `net::Client`, including tauri-plugin-updater's own client. `scripts/check-net-usage.sh` covers them textually and through `cargo tree`.
-- Whether a link opens the browser or shows a QR code. `desktop::air_gap_on` reads the saved row through `saved_on`, not the guard, and the browser is not `net::Client`. `a_link_shows_its_qr_code_while_a_download_lifts_air_gap` in `commands.rs` tests it.
+- Whether a link opens the browser or shows a QR code. `desktop::air_gap_on` reads the saved row through `saved_on`, not the guard, and the browser is not `net::Client`. `a_link_shows_its_qr_code_while_a_download_lifts_air_gap` in `src-tauri/src/lib.rs` tests it.
 - A failed `AirGapGuard::load` at startup. `lib.rs` calls `desktop::exit_storage_failed`, which shows the storage alert and exits before `net::Client` exists, so no requests happen.
 - SQLite durability itself. The model assumes that a committed write survives a relaunch, power loss included. `set_setting_durable` commits the row with `fullfsync` (`F_FULLFSYNC` on macOS, where a plain `fsync` leaves it in the drive's cache), and the writer runs `checkpoint_fullfsync` so a checkpoint does not reopen the gap. Other writes skip the flush: it costs about 4 ms a commit. `a_durable_setting_is_saved_and_later_commits_skip_the_drive_flush` in `db.rs` checks the row and the pragmas. Whether the drive honors the flush is outside the app.
 - Bounds beyond 3 toggles, 2 lifts, 2 requests, and 2 relaunches in the routine run. See the wider runs under Run. A redirect chain counts one request per hop.
