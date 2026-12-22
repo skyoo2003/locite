@@ -666,6 +666,21 @@ pub fn checked_with(
     Ok(a)
 }
 
+/// Question words as `query_readings` gives them ("many" stems to "mani"). A source rarely holds
+/// them, so [`Validator::names_question`] leaves them out; search still uses them (ADR-101).
+const QUESTION_WORDS: &[&str] = &[
+    "mani",
+    "much",
+    "long",
+    "얼마",
+    "何",
+    "いくら",
+    "多少",
+    "几",
+    "多久",
+    "如何",
+];
+
 /// Splits streamed text into sentences and keeps only the cited ones that their sources support.
 pub struct Validator<'a> {
     sources: &'a [Source],
@@ -883,6 +898,7 @@ impl<'a> Validator<'a> {
         let lower = all.to_lowercase();
         self.readings.iter().any(|r| {
             r.iter()
+                .filter(|w| !QUESTION_WORDS.contains(&w.as_str()))
                 .all(|w| words.contains(w) || lower.contains(w.as_str()))
         })
     }
@@ -2381,11 +2397,40 @@ mod tests {
         );
         assert_eq!(a.status, AnswerStatus::NotFound, "uncited");
         let a = checked(
-            "How long is the notice period?",
+            "How long is the notice period for landlords?",
             &sources,
             "The notice period is 30 days for tenants [2].",
         );
-        assert_eq!(a.status, AnswerStatus::NotFound, "source 1 lacks \"long\"");
+        assert_eq!(a.status, AnswerStatus::NotFound, "source 1 lacks landlords");
+    }
+
+    #[test]
+    fn question_words_do_not_block_a_move() {
+        let sources = [
+            source(1, "The notice period is 30 days for tenants."),
+            source(2, "Fees are due in advance."),
+        ];
+        let reply = "The notice period is 30 days for tenants [2].";
+        let want = vec![s("The notice period is 30 days for tenants.", &[1])];
+        for q in [
+            "How long is the notice period?",
+            "How many days is the notice period?",
+        ] {
+            assert_eq!(checked(q, &sources, reply).sentences, want, "{q}");
+        }
+        let sources = [
+            source(1, "第二十一条 著作权的保护期为作者终生及其死亡后五十年。"),
+            source(2, "第四十二条 发明专利权的期限为二十年。"),
+        ];
+        let a = checked(
+            "著作权保护期多少年",
+            &sources,
+            "著作权的保护期为作者终生及其死亡后五十年。[2]",
+        );
+        assert_eq!(
+            a.sentences,
+            vec![s("著作权的保护期为作者终生及其死亡后五十年。", &[1])]
+        );
     }
 
     #[test]

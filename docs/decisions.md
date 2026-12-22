@@ -4429,3 +4429,45 @@ Apple M4 (16 GB, AC power), Phi-4-mini, mmarco at 512 tokens, `main` at ccb17ed.
 
 - Another model replaces Phi-4-mini.
 - The guard rejects a cited clause that does not answer the question ([#240](https://github.com/skyoo2003/locite/issues/240)). The new answers here are of that kind.
+
+## ADR-101. Question words do not block moving a sentence to its source
+
+- Date: 2026-12-22
+- Status: Accepted
+- Concerns: ADR-078 (the move rule), ADR-074 (the support check), ADR-100 (the replies replayed here)
+
+### Context
+
+ADR-078 moves a sentence with a wrong source number to the one source that holds it, but only when that source names every word of the question. Question words such as "many", "long" in "how long", or 多少 are rarely in a source, so they blocked the move. [#253](https://github.com/skyoo2003/locite/issues/253) named q41 and z05 as lost this way.
+
+### Decision
+
+`Validator::names_question` leaves out a short list of question words, written as `query_readings` gives them: `mani` ("many"), `much`, and `long` in English, 얼마 in Korean, 何 and いくら in Japanese, and 多少, 几, 多久, and 如何 in Chinese. The global `STOPWORDS` do not change, so search still uses these words.
+
+### The rule
+
+Fixed before any run: replay the ADR-100 control replies (no-answer questions only) through `main` and through the change, seeds 0 and 1, all four sets, with `EVAL_REPLIES`, so only the guard differs. It passes only if no no-answer question is answered by the change and not by `main` in the same set and seed. On failure the move rule stays as it is, and the list is used only for [#240](https://github.com/skyoo2003/locite/issues/240).
+
+### Results
+
+Apple M4 (16 GB), Phi-4-mini, mmarco at 512 tokens, `main` at 0042bbd. The `main` replays reproduce the ADR-100 recordings question for question. No-answer questions answered:
+
+| Set | Questions | Seed 0, `main` / change | Seed 1, `main` / change |
+| --- | --- | --- | --- |
+| en | 87 | 0 / 0 | 1 / 1 |
+| ja | 90 | 7 / 7 | 9 / 9 |
+| ko | 84 | 14 / 14 | 12 / 12 |
+| zh | 90 | 10 / 10 | 10 / 10 |
+
+- **It passes.** No question is newly answered or newly refused. Apart from timings, the eight logs of the change are identical to those of `main`.
+- **q41 is recovered.** Generated again on seeds 0 and 1, "15 days [2]." now moves to the source that holds it, and the answer states the key fact. `main` refuses it on both seeds.
+- **z05 stays lost, for another reason.** Its reply now passes the word guard, and the support check (ADR-074) drops it on both seeds. Question words no longer block it.
+
+### Not measured
+
+- The answerable questions of the full sets. ADR-100 saved no answerable replies, so beyond q41 and z05 the gain is not counted.
+
+### Revisit when
+
+- An eval question is lost because a question word not on the list blocks the move.
+- #240 adds its subject-word rule. It leaves out the same question words.

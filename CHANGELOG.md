@@ -10,6 +10,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- An answer to a question such as "how many days" or "how long" now keeps a sentence that cited the wrong source number and moves it to the source that holds it, instead of dropping it ([#297](https://github.com/skyoo2003/locite/pull/297), [#253](https://github.com/skyoo2003/locite/issues/253)).
 - Search results in every language are now ordered by meaning, keyword match, and how close together your words stand, so a passage with the exact word you typed stays nearer the top, and so does the answer to a Korean question built on a verb ([#280](https://github.com/skyoo2003/locite/pull/280)).
 
 ### Fixed
