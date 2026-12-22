@@ -493,6 +493,8 @@ pub(crate) mod tests {
     const GROW: &[u8] = b"LOCITE-TEST-GROW";
     const SLEEP: &[u8] = b"LOCITE-TEST-SLEEP";
     const PROBE: &[u8] = b"LOCITE-TEST-PROBE";
+    /// Makes the folder whose path follows it.
+    const MKDIR: &[u8] = b"LOCITE-TEST-MKDIR";
     const LOSE_MODEL: &[u8] = b"LOCITE-TEST-LOSE-MODEL";
     const NO_OCR: &[u8] = b"LOCITE-TEST-NO-OCR";
     const ENTRY: &str = "ingest::isolate::tests::test_helper_entry";
@@ -529,6 +531,9 @@ pub(crate) mod tests {
         }
         let text = if has(bytes, PROBE) {
             probe()
+        } else if let Some(dir) = bytes.strip_prefix(MKDIR) {
+            let made = std::fs::create_dir(std::str::from_utf8(dir).unwrap());
+            if made.is_ok() { "made" } else { "denied" }.to_owned()
         } else {
             String::from_utf8_lossy(bytes).into_owned()
         };
@@ -767,6 +772,56 @@ pub(crate) mod tests {
     fn the_helper_can_neither_connect_nor_write_a_file() {
         let pool = HelperPool::new(test_command(), fast_limits());
         assert_eq!(parse(&pool, PROBE).unwrap(), "denied denied, denied denied");
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pool_at_home(home: &Path) -> Arc<HelperPool> {
+        let mut cmd = test_command();
+        cmd.envs.push(("HOME".into(), home.into()));
+        HelperPool::new(cmd, fast_limits())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_helper_writes_only_its_own_model_cache_wherever_the_home_folder_is() {
+        const MODELS: &str = "com.apple.e5rt.e5bundlecache";
+        let dir = tempfile::tempdir().unwrap();
+        // Characters that a sandbox profile would read as its own syntax.
+        let home = dir.path().join(r#"a "b" (c) \d"#);
+        let caches = home.join("Library/Caches");
+        std::fs::create_dir_all(caches.join("com.example.other")).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.file_name().unwrap().to_str().unwrap();
+        let pool = pool_at_home(&link);
+        let mkdir = |rel: &str| {
+            let path = caches.join(rel);
+            parse(&pool, &[MKDIR, path.to_str().unwrap().as_bytes()].concat()).unwrap()
+        };
+        for own in [exe, crate::brand::BUNDLE_ID] {
+            assert_eq!(mkdir(own), "made", "{own}");
+            assert_eq!(mkdir(&format!("{own}/{MODELS}")), "made", "{own}");
+            assert_eq!(mkdir(&format!("{own}/{MODELS}/build")), "made", "{own}");
+            assert_eq!(mkdir(&format!("{own}/WebKit")), "denied", "{own}");
+            assert_eq!(mkdir(&format!("{own}.other")), "denied", "{own}");
+        }
+        for other in [
+            "new",
+            "com.example.other/new",
+            &format!("com.example.other/{MODELS}"),
+        ] {
+            assert_eq!(mkdir(other), "denied", "{other}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_helper_without_a_home_folder_never_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = pool_at_home(&dir.path().join("gone"));
+        assert!(matches!(parse(&pool, b"one"), Err(ParseError::Crashed)));
     }
 
     /// Whether the ways to a socket other than `socket` are denied too.

@@ -3560,7 +3560,7 @@ E2B kept the grid's columns on one line per row. E4B wrote the borderless grid a
 - When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
 - Gemma 4 is slower per page than Qwen3-VL of a similar size.
 
-## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106)
+## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106, ADR-107)
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -4771,3 +4771,44 @@ With the default model's tokenizer the 200 scans give 1,140 chunks. The lowest s
 ### Revisit when
 
 - A log shows "OCR page failed" with this change in place.
+
+## ADR-107. The parse helper's sandbox finds Core ML's cache from the real home folder
+
+- Date: 2026-12-23
+- Status: Accepted
+- Amends: ADR-084 (what a helper can write on macOS)
+- Concerns: absolute rule 4, ADR-106 (a new helper rebuilds the cache)
+
+### Context
+
+The sandbox let a helper write Core ML's compiled-model cache through a pattern that began with `/Users/<name>/Library/Caches/<any name>` ([#261](https://github.com/skyoo2003/locite/issues/261)). With a home folder anywhere else, such as on an external disk, every OCR request failed while the cache was cold. The pattern also let a helper create a folder or file directly under `~/Library/Caches`, and write the model cache of any other app.
+
+### Decision
+
+1. **Use the real home.** The helper builds the profile when it starts, from `std::env::home_dir()`. Its environment has no `HOME`, so that is `getpwuid`'s home. The path is resolved first, because the sandbox compares resolved paths. A linked `~/Library/Caches` works too.
+2. **Allow two names.** Core ML names the folder after the bundle ID, or after the executable when it runs outside a bundle. For each of the two, the helper may create `~/Library/Caches/<name>` and write under its `com.apple.e5rt.e5bundlecache`. Every other write is denied, the rest of the app's own cache folder included.
+3. **Fail closed.** A helper that finds no home folder exits, as when the sandbox does not apply.
+
+### Verification
+
+Apple M4, macOS 27.2, debug build, 2026-12-23. A real helper read `tests/fixtures/udhr1-ko.jpg` with Apple Vision. Each row used an executable name never used before, so its cache was cold. `HOME` and `CFFIXED_USER_HOME` moved the home folder for the helper and for Core ML. No account with a home outside `/Users` was made.
+
+| Home folder | Before | This change |
+|---|---|---|
+| The account's own, under `/Users` | 87 characters | 87 characters |
+| Elsewhere | OCR failed | 87 characters |
+| Elsewhere, with a space, quotes, and parentheses in the path | OCR failed | 87 characters |
+| Elsewhere, through a symlink | OCR failed | 87 characters |
+| Elsewhere, from an app bundle with Locite's bundle ID | not run | 87 characters |
+| Missing | OCR failed | the helper exits |
+
+Tests check that both names can be written, and that a new name, another app's folder, and another app's model cache cannot.
+
+### Rejected
+
+- **`getpwuid_r` through `libc`.** The standard library already calls it when `HOME` is unset, without `unsafe` code here.
+
+### Known limits
+
+- When `~/Library/Caches` does not exist, the helper does not create it, and OCR fails until something else does. Parsing still works.
+- If a later macOS names the cache folder another way, OCR fails while the cache is cold.
