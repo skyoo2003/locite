@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   changes:
-    # A PR runs check only for Rust changes and web/ui only for frontend ones (scripts/ci-changes.sh).
+    # A PR runs check and linux only for Rust changes and web/ui only for frontend ones (scripts/ci-changes.sh).
     # A push to main runs everything. A skipped job counts as passed.
     runs-on: ubuntu-latest
     outputs:
@@ -88,6 +88,32 @@ jobs:
       # cargo test regenerates src/ipc/ through ts-rs.
       - name: Generated file drift check
         run: git diff --exit-code src/brand.ts src/ui/shortcuts.ts src-tauri/tauri.conf.json src/ipc docs/network-deps.md
+
+  linux:
+    # The parse helpers' Linux code: the seccomp network block, the parent watch, and the RSS check (ADR-105).
+    # Only these tests: Locite has no Linux build yet, so this job proves no more than that the crate compiles.
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: WebKitGTK, which Tauri links
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      # tauri-build bundles its license files.
+      - run: bash scripts/fetch-pdfium.sh
+      # generate_context!() needs the folder, not a frontend.
+      - run: mkdir dist
+      - run: cargo test --lib ingest::isolate
+        working-directory: src-tauri
 
   web:
     # Biome, stylelint, tsc, vitest, and vite run the same on Linux.

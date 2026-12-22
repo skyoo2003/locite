@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The DB key and where it lives. On macOS it lives in the login keychain.
+//! Other systems have no key store yet, so the app's DB does not open there.
 
 use std::sync::Mutex;
 
-use security_framework::random::SecRandom;
 use zeroize::Zeroizing;
 
 use super::error::StorageError;
@@ -15,8 +15,12 @@ pub struct DbKey(Zeroizing<[u8; 32]>);
 impl DbKey {
     pub fn generate() -> Result<Self, StorageError> {
         let mut key = Zeroizing::new([0u8; 32]);
-        SecRandom::default()
+        #[cfg(target_os = "macos")]
+        security_framework::random::SecRandom::default()
             .copy_bytes(key.as_mut())
+            .map_err(|_| StorageError::Rng)?;
+        #[cfg(not(target_os = "macos"))]
+        std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, key.as_mut())
             .map_err(|_| StorageError::Rng)?;
         Ok(Self(key))
     }
@@ -54,7 +58,6 @@ pub trait KeyProvider: Send + Sync {
 }
 
 /// Login keychain item: service `brand::RUN_KEYCHAIN_SERVICE`, account `db-key-v1`.
-#[cfg(target_os = "macos")]
 pub struct KeychainKeyProvider;
 
 #[cfg(target_os = "macos")]
@@ -93,6 +96,22 @@ impl KeyProvider for KeychainKeyProvider {
             }
             _ => Ok(()),
         }
+    }
+}
+
+/// Fails closed: without a key store, no key is made or kept in a weaker place.
+#[cfg(not(target_os = "macos"))]
+impl KeyProvider for KeychainKeyProvider {
+    fn load(&self) -> Result<Option<DbKey>, StorageError> {
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into())
+    }
+
+    fn store(&self, _: &DbKey) -> Result<(), StorageError> {
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into())
+    }
+
+    fn delete(&self) -> Result<(), StorageError> {
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into())
     }
 }
 

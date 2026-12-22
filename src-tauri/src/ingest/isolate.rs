@@ -4,8 +4,9 @@
 //!
 //! A helper is the app's own binary started with [`HELPER_ARG`]. The parent opens each file
 //! through `ScopedPath` and sends its bytes; the helper is given no path, opens no file and no
-//! DB, holds no key, and on macOS runs under the no-network sandbox profile. A watchdog in the
-//! parent kills a helper that outgrows `Limits::rss_bytes` or overruns its request's deadline.
+//! DB, holds no key, and has no network: a sandbox profile on macOS, a seccomp filter on
+//! Linux. A watchdog in the parent kills a helper that outgrows `Limits::rss_bytes` or
+//! overruns its request's deadline.
 
 pub mod sys;
 pub mod wire;
@@ -445,8 +446,8 @@ pub fn serve_parsers(pdfium: &Path) -> ! {
 pub fn serve(handle: impl Fn(Request) -> Response) -> ! {
     sys::die_with_parent();
     sys::lower_priority();
-    // Fail closed: a helper that could reach the network never answers.
-    if !sys::deny_network() {
+    // Fail closed: a helper that could reach the network or leave a dump never answers.
+    if !sys::deny_core_dump() || !sys::deny_network() {
         std::process::exit(2);
     }
     let mut input = io::stdin().lock();
@@ -482,7 +483,7 @@ pub(crate) mod tests {
 
     /// The test helper: crashes, grows, or sleeps on a marker; otherwise returns the bytes as
     /// one page of text.
-    fn test_handle(req: Request) -> Response {
+    fn test_handle(req: Request, probe: impl Fn() -> String) -> Response {
         let bytes = req.bytes();
         if has(bytes, CRASH) {
             std::process::abort();
@@ -497,7 +498,7 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_secs(3600));
         }
         let text = if has(bytes, PROBE) {
-            probe_sandbox()
+            probe()
         } else {
             String::from_utf8_lossy(bytes).into_owned()
         };
@@ -539,6 +540,9 @@ pub(crate) mod tests {
         // SAFETY: a plain socket and sockaddr_in built here; both outlive the calls.
         let connect = unsafe {
             let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+            // macOS denies the connect, Linux the socket itself.
+            let socket_denied =
+                fd < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
             let mut addr: libc::sockaddr_in = std::mem::zeroed();
             addr.sin_family = libc::AF_INET as libc::sa_family_t;
             addr.sin_port = 1u16.to_be();
@@ -552,12 +556,16 @@ pub(crate) mod tests {
             libc::close(fd);
             if r == 0 {
                 "connected".to_owned()
-            } else if e == Some(libc::EPERM) {
+            } else if socket_denied || e == Some(libc::EPERM) {
                 "denied".to_owned()
             } else {
                 "refused".to_owned()
             }
         };
+        #[cfg(target_os = "linux")]
+        if !other_sockets_denied() {
+            return "other sockets open".to_owned();
+        }
         let path = std::env::temp_dir().join(format!("parse-probe-{}", std::process::id()));
         let write = match std::fs::write(&path, b"x") {
             Ok(()) => {
@@ -573,7 +581,16 @@ pub(crate) mod tests {
     #[test]
     fn test_helper_entry() {
         if std::env::var_os(MODE_ENV).is_some() {
-            serve(test_handle);
+            // Started before the sandbox, as a library's own thread would be.
+            let (ask, asked) = std::sync::mpsc::channel::<()>();
+            let (tell, told) = std::sync::mpsc::channel();
+            std::thread::spawn(move || asked.iter().try_for_each(|()| tell.send(probe_sandbox())));
+            serve(move |req| {
+                test_handle(req, || {
+                    ask.send(()).unwrap();
+                    format!("{}, {}", probe_sandbox(), told.recv().unwrap())
+                })
+            });
         }
     }
 
@@ -692,7 +709,62 @@ pub(crate) mod tests {
     #[test]
     fn the_helper_can_neither_connect_nor_write_a_file() {
         let pool = HelperPool::new(test_command(), fast_limits());
-        assert_eq!(parse(&pool, PROBE).unwrap(), "denied denied");
+        assert_eq!(parse(&pool, PROBE).unwrap(), "denied denied, denied denied");
+    }
+
+    /// Whether the ways to a socket other than `socket` are denied too.
+    #[cfg(target_os = "linux")]
+    fn other_sockets_denied() -> bool {
+        let denied = |r: libc::c_long| {
+            r < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        };
+        let mut pair = [0; 2];
+        // An io_uring_params, 120 bytes.
+        let mut ring = [0u32; 30];
+        // SAFETY: each call writes only to the buffer it is given, which outlives it.
+        unsafe {
+            denied(libc::socketpair(libc::AF_UNIX, libc::SOCK_DGRAM, 0, pair.as_mut_ptr()).into())
+                && denied(libc::syscall(
+                    libc::SYS_io_uring_setup,
+                    1,
+                    ring.as_mut_ptr(),
+                ))
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn no_thread_of_the_helper_can_open_a_socket() {
+        let pool = HelperPool::new(test_command(), fast_limits());
+        let probes = parse(&pool, PROBE).unwrap();
+        assert!(
+            probes.split(", ").all(|p| p.starts_with("denied ")),
+            "{probes}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_crash_leaves_no_core_dump() {
+        // Where a dump goes is the machine's setting. The flag that stops every dump also hides
+        // the process from its own user, which shows here.
+        let pool = HelperPool::new(test_command(), fast_limits());
+        assert_eq!(parse(&pool, b"one").unwrap(), "one");
+        let pid = lock(&pool.idle)[0].watched.pid;
+        assert!(std::fs::read_link(format!("/proc/{pid}/exe")).is_err());
+    }
+
+    #[test]
+    fn a_helper_outlives_the_thread_that_started_it() {
+        let pool = HelperPool::new(test_command(), fast_limits());
+        let p = pool.clone();
+        std::thread::spawn(move || parse(&p, b"one").unwrap())
+            .join()
+            .unwrap();
+        let first = lock(&pool.idle)[0].watched.pid;
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(parse(&pool, b"two").unwrap(), "two");
+        assert_eq!(lock(&pool.idle)[0].watched.pid, first);
     }
 
     #[test]

@@ -58,10 +58,25 @@ fn watch_parent(parent: libc::pid_t) {
 }
 
 #[cfg(target_os = "linux")]
-fn watch_parent(_parent: libc::pid_t) {
-    // SAFETY: prctl with PR_SET_PDEATHSIG takes a signal number and no pointers.
+fn watch_parent(parent: libc::pid_t) {
+    // Not PR_SET_PDEATHSIG: it fires when the thread that started the helper ends, not the app.
+    // SAFETY: pidfd_open takes a pid and flags; poll gets one initialized pollfd; _exit has no
+    // preconditions.
     unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        let fd = libc::syscall(libc::SYS_pidfd_open, parent, 0) as libc::c_int;
+        // ESRCH: the parent is already gone.
+        if fd < 0 {
+            libc::_exit(0);
+        }
+        std::thread::spawn(move || {
+            let mut exited = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            while libc::poll(&mut exited, 1, -1) < 0 {}
+            libc::_exit(0);
+        });
     }
 }
 
@@ -77,9 +92,19 @@ pub fn lower_priority() {
     }
 }
 
+/// Keeps a crashed helper's memory, which holds the document, off the disk, or returns false.
+/// Linux only: macOS writes no core file unless the user raises the limit.
+pub fn deny_core_dump() -> bool {
+    #[cfg(target_os = "linux")]
+    // Not RLIMIT_CORE: the kernel ignores it when a crash reporter collects the dump.
+    // SAFETY: prctl with PR_SET_DUMPABLE takes a number and no pointers.
+    return unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 };
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
 /// Denies the helper every network operation and every file write but Core ML's compiled-model
-/// cache, or returns false. macOS only: elsewhere the helper has no network or file code to
-/// call, which is the only block until E05.
+/// cache, or returns false.
 #[cfg(target_os = "macos")]
 pub fn deny_network() -> bool {
     extern "C" {
@@ -101,7 +126,65 @@ pub fn deny_network() -> bool {
     unsafe { sandbox_init(PROFILE.as_ptr(), 0, &mut err) == 0 }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Denies every thread of the helper new sockets with a seccomp filter, or returns false. It
+/// starts with no socket to use instead. File writes stay allowed.
+#[cfg(target_os = "linux")]
+pub fn deny_network() -> bool {
+    use libc::{BPF_ABS, BPF_JEQ, BPF_JGE, BPF_JMP, BPF_K, BPF_LD, BPF_RET, BPF_W};
+    // AUDIT_ARCH_X86_64 and AUDIT_ARCH_AARCH64, which libc lacks.
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => 0xc000_003e,
+        "aarch64" => 0xc000_00b7,
+        _ => return false,
+    };
+    // x86-64's second syscall table (x32) numbers the same calls from here.
+    const X32: u32 = 0x4000_0000;
+    let op = |code: u32, k: u32, jt: u8, jf: u8| libc::sock_filter {
+        code: code as u16,
+        jt,
+        jf,
+        k,
+    };
+    let load = |offset: usize| op(BPF_LD | BPF_W | BPF_ABS, offset as u32, 0, 0);
+    let is = |nr: libc::c_long, jt: u8| op(BPF_JMP | BPF_JEQ | BPF_K, nr as u32, jt, 0);
+    // A jump skips that many of the lines below it.
+    let mut filter = [
+        load(std::mem::offset_of!(libc::seccomp_data, arch)),
+        op(BPF_JMP | BPF_JEQ | BPF_K, arch, 0, 6),
+        load(std::mem::offset_of!(libc::seccomp_data, nr)),
+        op(BPF_JMP | BPF_JGE | BPF_K, X32, 4, 0),
+        is(libc::SYS_socket, 3),
+        // A datagram pair can still send to any Unix socket by name.
+        is(libc::SYS_socketpair, 2),
+        // A ring opens sockets without the socket call.
+        is(libc::SYS_io_uring_setup, 1),
+        op(BPF_RET | BPF_K, libc::SECCOMP_RET_ALLOW, 0, 0),
+        op(
+            BPF_RET | BPF_K,
+            libc::SECCOMP_RET_ERRNO | libc::EPERM as u32,
+            0,
+            0,
+        ),
+    ];
+    let program = libc::sock_fprog {
+        len: filter.len() as libc::c_ushort,
+        filter: filter.as_mut_ptr(),
+    };
+    // SAFETY: prctl takes no pointers here; seccomp reads `program` and its filter, which
+    // outlive the call. TSYNC covers threads the parsers already started, or fails.
+    unsafe {
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+            && libc::syscall(
+                libc::SYS_seccomp,
+                libc::SECCOMP_SET_MODE_FILTER,
+                libc::SECCOMP_FILTER_FLAG_TSYNC,
+                &program,
+            ) == 0
+    }
+}
+
+/// No block on Windows until E05: the helper only has no network code to call.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn deny_network() -> bool {
     true
 }
