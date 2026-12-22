@@ -30,7 +30,7 @@ Apply every section of [../security-audit/checks.md](../security-audit/checks.md
 
 ## 3. Non-blocking items
 
-- Module boundaries from CLAUDE.md: `scripts/check-boundaries.sh` covers `ingest/`, `rag/`, and SQL by name, so look for what it misses, such as an aliased import. Also `commands.rs` as service call then `AppError` conversion, per-module `error.rs`.
+- Module boundaries from CLAUDE.md: `scripts/check-boundaries.sh` covers `ingest/`, `rag/`, and SQL by name, so look for what it misses, such as a re-export or a macro from an allowed file. Also `commands.rs` as service call then `AppError` conversion, per-module `error.rs`.
 - Coding rules: blocking work outside `spawn_blocking`, hand-written IPC types instead of generated ones in `src/ipc/`, an edited shipped migration.
 - UI strings not in `src/lib/i18n.ts` catalogs (or `src-tauri/src/desktop/` for native menus).
 - Missing `CHANGELOG.md` entry for user-visible change, `docs/decisions.md` entry for a new crate, or doc updates for changed behavior.
