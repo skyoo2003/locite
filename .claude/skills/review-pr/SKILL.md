@@ -30,7 +30,7 @@ Apply every section of [../security-audit/checks.md](../security-audit/checks.md
 
 ## 3. Non-blocking items
 
-- Module boundaries from CLAUDE.md: `ingest/` without DB or model knowledge (except `pipeline.rs`), `rag/` without file system access, SQL only in `storage/`, `commands.rs` as service call then `AppError` conversion, per-module `error.rs`.
+- Module boundaries from CLAUDE.md: `ingest/` without DB or model knowledge (except `pipeline.rs`), `rag/` touching no files but model files, SQL outside tests only in `storage/` and `rag/vector_store.rs`, `commands.rs` as service call then `AppError` conversion, per-module `error.rs`.
 - Coding rules: blocking work outside `spawn_blocking`, hand-written IPC types instead of generated ones in `src/ipc/`, an edited shipped migration.
 - UI strings not in `src/lib/i18n.ts` catalogs (or `src-tauri/src/desktop/` for native menus).
 - Missing `CHANGELOG.md` entry for user-visible change, `docs/decisions.md` entry for a new crate, or doc updates for changed behavior.

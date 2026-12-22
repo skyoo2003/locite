@@ -19,9 +19,9 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 
 ## Module boundaries
 
-- ingest/: file → ParsedDocument → Vec<Chunk>. Knows nothing about the DB or models, except `ingest/pipeline.rs`, which calls `Db` methods from `storage/documents.rs` (all SQL stays in storage).
-- rag/: embedding, hybrid (vector + keyword + reranker), synthesizer (cited Q&A and guards), pack (excerpt export). Knows nothing about the file system.
-- storage/: SQLCipher connection, schema and migrations, FTS, change history, keychain.
+- ingest/: file → ParsedDocument → Vec<Chunk>. Knows nothing about the DB or models, except `ingest/pipeline.rs`, which calls `Db` methods from `storage/documents.rs`.
+- rag/: embedding, hybrid (vector + keyword + reranker), synthesizer (cited Q&A and guards), pack (excerpt export). Reads and writes model files only, never user documents.
+- storage/: SQLCipher connection, schema and migrations, FTS, change history, keychain. All SQL outside tests lives here, except the chunk index queries in `rag/vector_store.rs`.
 - security/: AirGapGuard, ScopedPath, pii_guard.
 - commands.rs: IPC entry points only. Keep the order: service call → AppError conversion.
 - Each module has its own error.rs (thiserror). Convert to AppError { code, message } only at the IPC boundary.
@@ -51,7 +51,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 - Feature code and its unit tests go in the same change.
 - A user-visible change adds one entry under `## [Unreleased]` in CHANGELOG.md. Write one sentence of what the user sees, and end it with the pull request number, plus the issue it closes if any, as links in parentheses: `([#232](https://github.com/skyoo2003/locite/pull/232))`. Add the number once the pull request is open.
 - A change updates the `docs/` pages, the README (with its translations), and the site copy (`site/src/i18n/`, all four locales) that it makes wrong, and adds a page when a change needs explaining and none fits. The table in CONTRIBUTING.md ("Keeping docs current") maps each kind of change to its page.
-- Before finishing, run: (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test) && pnpm lint && pnpm typecheck && pnpm test
+- Before finishing, run: pnpm build && (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test) && pnpm lint && pnpm typecheck && pnpm test
 - When done, fill in `.github/PULL_REQUEST_TEMPLATE.md` as its comments say, and delete the network, dependencies, or governance section when the change touches none of them. Open an issue for any TODO that should outlive the PR.
 - Work follows "How the work runs" in `docs/roadmap.md`: one task per fresh session, a commit when its definition of done passes, a security review at the end of each week, and a PR review for every external PR.
 - If a requirement is ambiguous or conflicts with an absolute rule, present 2–3 options and stop.
