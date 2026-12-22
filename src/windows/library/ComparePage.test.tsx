@@ -3,6 +3,7 @@
 // The Compare page on the harness's mocked IPC and its three synthetic contracts.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { baseFixture } from "../../dev/fixtures/state";
 import { installMockIpc } from "../../dev/mockIpc";
@@ -97,6 +98,22 @@ it("moves between columns with ← → and opens a column's source with Return",
 	expect(calls("open_source")).toEqual([
 		{ chunkId: 1020, mode: "in_app", terms: ["notice", "period"] },
 	]);
+});
+
+it("focuses the first column in the commit that shows the columns", async () => {
+	const focused: Array<string | null | undefined> = [];
+	// Profiler reports inside the commit, before any effect that runs after paint.
+	const onRender = () => {
+		if (screen.queryByRole("group", { name: "Documents" }))
+			focused.push(document.activeElement?.getAttribute("aria-label"));
+	};
+	render(
+		<Profiler id="compare" onRender={onRender}>
+			<Compare request={request()} />
+		</Profiler>,
+	);
+	await waitFor(() => expect(columns()).toHaveLength(3));
+	expect(focused[0]).toBe("Alpha supply agreement.pdf");
 });
 
 it("copies every citation, numbered as on screen, through the copy guard", async () => {
