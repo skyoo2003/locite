@@ -3560,7 +3560,7 @@ E2B kept the grid's columns on one line per row. E4B wrote the borderless grid a
 - When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
 - Gemma 4 is slower per page than Qwen3-VL of a similar size.
 
-## ADR-084. PDFium, image decoding, and OCR run in parse helper processes
+## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105)
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -4675,3 +4675,49 @@ Each seed gives 2 facts with following on and 0 with it off, so **the rule is me
 
 - The rerank, the hits per document, or the number of added passages changes. The set can show whether more targets reach the model.
 - The rerank gets faster, which would leave room for typed search to follow references.
+
+## ADR-105. On Linux, a seccomp filter denies parse helpers sockets
+
+- Date: 2026-12-23
+- Status: Accepted
+- Amends: ADR-084 (the Linux parent watch, and its known limit on Linux)
+- Concerns: absolute rules 1, 2, and 4, E05 (Windows and Linux)
+
+### Context
+
+ADR-084 wrote Linux code for the parse helpers that no compiler had read, and left them without an OS network block ([#260](https://github.com/skyoo2003/locite/issues/260)). Compiling the crate and running the `ingest::isolate` tests on Ubuntu 24.04 showed two faults that reading the code had not:
+
+- `PR_SET_PDEATHSIG` fires when the thread that started the helper ends, not when the app ends. A pooled helper died with that thread, and a file it was reading for another thread would have failed as `crashed`.
+- A helper that crashed left a core dump in its working directory. The dump held the bytes of the document, in plaintext.
+
+### Decisions
+
+1. **Block sockets with seccomp.** `sys::deny_network` installs a filter that answers `socket`, `socketpair`, and `io_uring_setup` with `EPERM`. A datagram socket pair can send to any Unix socket by name, and an io_uring ring opens sockets without the `socket` call. Calls from another architecture's table, x32 included, are denied too. The helper inherits only pipes, so it has no socket to begin with.
+2. **Cover every thread.** The filter goes in after the parsers load, and a library may have started threads by then. `SECCOMP_FILTER_FLAG_TSYNC` applies it to all of them or fails.
+3. **Fail closed.** A helper whose filter does not apply exits with code 2, as on macOS. The same happens on an architecture other than x86-64 and arm64.
+4. **Watch the app with a pidfd.** A thread polls `pidfd_open(parent)` and ends the helper when the app exits, as kqueue does on macOS. It needs Linux 5.3.
+5. **No core dump.** The helper sets `PR_SET_DUMPABLE` to 0 before it reads a request. `RLIMIT_CORE` is not enough, because the kernel ignores it when a crash reporter collects the dump.
+6. **No key store on Linux.** The crate did not compile without the macOS keychain. On other systems `KeychainKeyProvider` returns an error, so the app's DB does not open there and no key is kept in a weaker place. E05 picks a store.
+7. **CI.** The `linux` job runs `cargo test --lib ingest::isolate` on Ubuntu for every pull request that changes Rust.
+
+There is no new dependency. `libc` (ADR-084) has the constants and calls.
+
+### Verification
+
+On Ubuntu 24.04, arm64, in a container: the tests for sockets, the parent watch, and the core dump each fail without their fix and pass with it. Without `TSYNC`, a thread started before the filter still opened a socket, and the test failed. With `seccomp()` itself denied, `locite --parse-helper` exited with code 2 and wrote nothing. x86-64 runs only in CI.
+
+### Rejected
+
+- **`unshare(CLONE_NEWNET)`.** It needs unprivileged user namespaces, which some distributions turn off, and a process with one thread.
+- **A seccomp crate.** The filter is nine instructions.
+
+### Known limits
+
+- The helper can still write files on Linux. macOS denies that.
+- PDFium has not run under the filter. `scripts/fetch-pdfium.sh` fetches only the macOS library.
+- An arm64 Linux debug build needs `RUSTFLAGS="-C target-feature=+fullfp16"`, because `gemm-f16` does not compile without it.
+- The rest of the app is compiled on Linux but not tested there.
+
+### Revisit when
+
+- E05 brings a Linux build: add a file-write block, a key store, and a run with PDFium.
