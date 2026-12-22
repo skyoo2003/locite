@@ -199,21 +199,8 @@ fn summary(state: &AppState<'_>) -> Result<String, DiagnosticsError> {
         s += "storage: not open\n";
         return Ok(s);
     };
-    let rows: Vec<(String, Option<String>, i64)> = db.read(|c| {
-        let mut st = c.prepare(
-            "SELECT status, error_code, count(*) FROM documents GROUP BY 1, 2 ORDER BY 1, 2",
-        )?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        rows.collect()
-    })?;
-    let (schema, folders, chunks): (i64, i64, i64) = db.read(|c| {
-        c.query_row(
-            "SELECT (SELECT user_version FROM pragma_user_version),
-                    (SELECT count(*) FROM folders), (SELECT count(*) FROM chunks)",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-    })?;
+    let rows = db.status_counts()?;
+    let (schema, folders, chunks) = db.schema_folder_chunk_counts()?;
     s += &format!("schema: {schema}\nfolders: {folders}\nchunks: {chunks}\n");
     for (status, code, n) in rows {
         s += &format!("documents {status} {}: {n}\n", code.unwrap_or_default());
@@ -334,6 +321,7 @@ mod tests {
         for want in [
             "air_gap: true",
             "folders: 1",
+            "chunks: 0",
             "documents indexed : 1",
             "documents error encrypted: 1",
         ] {

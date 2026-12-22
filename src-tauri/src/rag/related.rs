@@ -146,11 +146,7 @@ pub fn related(
 
 /// Each document `doc`'s chunks name by file, once, with the first passage that names it.
 fn named_documents(db: &Db, doc: DocId) -> Result<Vec<(DocId, ReferencedBy)>, RagError> {
-    let chunks: Vec<ChunkId> = db.read(|c| {
-        c.prepare_cached("SELECT id FROM chunks WHERE doc_id = ?1 ORDER BY chunk_index")?
-            .query_map([doc.0], |r| Ok(ChunkId(r.get(0)?)))?
-            .collect()
-    })?;
+    let chunks = db.chunk_ids(doc)?;
     let refs: Vec<_> = db
         .references(&chunks, &SearchFilter::default())?
         .into_iter()
