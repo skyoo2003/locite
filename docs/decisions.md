@@ -4471,3 +4471,66 @@ Apple M4 (16 GB), Phi-4-mini, mmarco at 512 tokens, `main` at 0042bbd. The `main
 
 - An eval question is lost because a question word not on the list blocks the move.
 - #240 adds its subject-word rule. It leaves out the same question words.
+
+## ADR-102. An answer is not required to cite every word of the question
+
+- Date: 2026-12-22
+- Status: Rejected
+- Concerns: ADR-074 (the support check), ADR-078 (rule 4 for moved sentences), ADR-101 (question words), ADR-071 (the metrics)
+
+### Context
+
+The support check passes a sentence that its source states but that answers another question, such as a copyright term for a patent question ([#240](https://github.com/skyoo2003/locite/issues/240)). ADR-078 already requires that the source of a moved sentence names every word of the question. The first proposal of #240 is to require this of every answer.
+
+### The rules tried
+
+Both rules run after the support check and judge the whole answer, over all the sources that its remaining sentences cite. A rule for each sentence would fail every question that needs two documents. An answer that fails becomes "not found". Both leave out the question words of ADR-101.
+
+1. **Subject words.** Every word of the question, in one of its `query_readings`, is in the cited sources together: among their analyzed words, or as written in a file name, section, or text.
+2. **`near_share`.** The `near_share` of the cited sources is above 0.8, the threshold ADR-078 looked at. It was to be tried once, only if the first rule failed.
+
+### The criteria
+
+Fixed before any run. Seed 0 chooses a rule, and seeds 1 and 2 confirm it. A rule passes only if both hold:
+
+1. No-answer questions answered, summed over the four sets, fall.
+2. Key facts stated fall by at most 2 in each set.
+
+### Results
+
+Apple M4 (16 GB), Phi-4-mini, mmarco at 512 tokens, `main` at b421cda, seed 0. The no-answer replies are those saved for ADR-100. The answerable replies are new. Both rules only remove whole answers, so their results are computed from the answers that `main` shows. A replay of the zh answerable questions through the first rule in `checked_with` gave the same answers.
+
+| Set | No-answer answered: `main` / words / `near_share` | Key facts: `main` / words / `near_share` | Answerable answered: `main` / words / `near_share` |
+| --- | --- | --- | --- |
+| en | 0 / 0 / 0 | 34 / 20 / 21 | 25 / 14 / 15 |
+| ko | 14 / 0 / 0 | 42 / 30 / 25 | 36 / 22 / 20 |
+| ja | 7 / 1 / 1 | 10 / 5 / 5 | 16 / 8 / 8 |
+| zh | 10 / 0 / 1 | 14 / 10 / 9 | 13 / 10 / 8 |
+| Sum | 31 / 1 / 2 | 100 / 65 / 60 | 90 / 54 / 51 |
+
+- **Both rules fail the second criterion in every set.** The smallest loss is 4 key facts (zh, first rule), and the limit is 2.
+- Both pass the first criterion. The first rule leaves only j48, and `near_share` leaves j48 and z112.
+- Of the seven questions named in #240, `main` answers z32 and z113 on this seed, and both rules refuse them. `main` already refuses j21, q30, k56, z44, and z96 here, so this run does not show whether the rules would catch them.
+
+**Why correct answers are lost.** The question uses a word that the source does not. The words that blocked an answer are of three kinds:
+
+- Another word for the same thing: "unpaid" (q15), "cap" (q13), "지워야" for deleting data (k34).
+- A word that describes the answer and not the subject: 金額 (j09), 条件 (j15), 목적 (k02), 내용 (k32).
+- A question of two parts where the answer cites sources for only one: q123, q125, k129 to k133, j104, and j107.
+
+An off-topic answer also lacks a word of the question, such as 专利 in z32. A word match cannot tell that word from the ones above.
+
+### Decision
+
+- `checked_with` does not change, so Ask and Compare behave as before. #240 stays open.
+- No list of describing words is added. It would be fitted to the questions of this eval.
+
+### Not measured
+
+- Seeds 1 and 2. No rule passed on seed 0, so there was nothing to confirm.
+- Compare. In a unit test, the first rule removed the "Summarize anyway" summary of a document that lacks the words of the question.
+
+### Revisit when
+
+- Another model replaces Phi-4-mini, for the answer or for the support check.
+- A way to tell the subject of a question from its other words exists, or an NLI model that may be redistributed is tried (the third proposal of #240).
