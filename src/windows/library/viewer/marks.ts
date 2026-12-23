@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Finding the search's words in the viewer's text, and a stale text file's section.
+// Finding the search's words in the viewer's PDF text.
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -36,16 +36,4 @@ export function markTerms(root: HTMLElement, terms: readonly string[]) {
 		if (at < text.length) parts.push(document.createTextNode(text.slice(at)));
 		node.replaceWith(...parts);
 	}
-}
-
-/** Where the line naming the last part of `section` ("A > B") starts in `text`; -1 if none. */
-export function headingOffset(text: string, section: string | null): number {
-	const name = section?.split(" > ").pop()?.trim();
-	if (!name) return -1;
-	let at = 0;
-	for (const line of text.split("\n")) {
-		if (line.replace(/^#+\s*/, "").trim() === name) return at;
-		at += line.length + 1;
-	}
-	return -1;
 }

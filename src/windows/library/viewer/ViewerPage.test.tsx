@@ -4,6 +4,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { baseFixture } from "../../../dev/fixtures/state";
+import { NOTES_STALE_VIEW, NOTES_VIEW } from "../../../dev/fixtures/viewer";
 import { type Fixture, installMockIpc } from "../../../dev/mockIpc";
 import type { SourceView } from "../../../ipc/SourceView";
 import { sha256Hex } from "./geometry";
@@ -42,6 +43,16 @@ const open = (view: SourceView) => {
 	return render(<ViewerPage chunkId={5} terms={["notice"]} />);
 };
 
+const spyOnScroll = () => {
+	const scrolled: Element[] = [];
+	vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+		this: Element,
+	) {
+		scrolled.push(this);
+	});
+	return scrolled;
+};
+
 it("lights the chunk on its page when the file is the one indexed", async () => {
 	const { container } = open(await pdf(await sha256Hex(BYTES)));
 	const box = await waitFor(() => {
@@ -63,12 +74,7 @@ it("lights the chunk on its page when the file is the one indexed", async () => 
 });
 
 it("warns and lights nothing when the file changed after indexing, but still shows its page", async () => {
-	const scrolled: Element[] = [];
-	vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
-		this: Element,
-	) {
-		scrolled.push(this);
-	});
+	const scrolled = spyOnScroll();
 	const { container } = open(await pdf("0".repeat(64)));
 	await screen.findByText(/changed after it was indexed/);
 	await waitFor(() => expect(container.querySelectorAll(".viewer-page")).toHaveLength(3));
@@ -78,21 +84,40 @@ it("warns and lights nothing when the file changed after indexing, but still sho
 	);
 });
 
-it("marks the chunk's range in a text file", async () => {
-	const text = "# Plan\n\n가격 😀 intro.\n\n## Budget\n\nThe budget is 12,000.";
-	const chunk = "The budget is 12,000.";
-	const at = text.indexOf(chunk);
-	open({
-		kind: "text",
-		fileName: "plan.md",
-		text,
-		range: [at, at + chunk.length],
-		section: "Plan > Budget",
-		stale: false,
-	});
-	const mark = await screen.findByText(chunk, { selector: "mark" });
-	expect(mark.className).toBe("viewer-chunk");
+it("draws a text file's structure and scrolls to the first cited run", async () => {
+	const scrolled = spyOnScroll();
+	const { container } = open(NOTES_VIEW);
+	await screen.findByRole("heading", { level: 1, name: "office-move.md" });
+	screen.getByRole("heading", { level: 2, name: "Office move" });
+	screen.getByRole("heading", { level: 3, name: "Budget" });
+	screen.getByRole("columnheader", { name: "Amount" });
+	screen.getByRole("cell", { name: "12,000" });
+	const text = (selector: string) =>
+		[...container.querySelectorAll(selector)].map((el) => el.textContent);
+	expect(text("strong")).toEqual(["30 June", "18,500"]);
+	expect(text("em")).toEqual(["Book the lift"]);
+	expect(text(".viewer-marker")).toEqual(["1.", "2.", "•", "•"]);
+	expect(text("blockquote p")).toEqual(["Who keeps the spare keys after the handover?"]);
+	expect(text("pre")).toEqual(["keys:\n  front: 2\n  store: 1\n", "<!-- ask facilities -->"]);
+	expect(text("mark.viewer-chunk")).toEqual([
+		"The move budget is ",
+		"18,500",
+		", with 2,000 kept back for repairs.",
+		"Item",
+		"Amount",
+		"Movers",
+		"12,000",
+	]);
+	expect(scrolled.map((el) => el.textContent)).toEqual(["The move budget is "]);
 	expect(screen.queryByText(/changed after it was indexed/)).toBeNull();
+});
+
+it("shows a changed text file from its section's heading, with nothing marked", async () => {
+	const scrolled = spyOnScroll();
+	const { container } = open(NOTES_STALE_VIEW);
+	await screen.findByText(/changed after it was indexed/);
+	expect(container.querySelector("mark")).toBeNull();
+	expect(scrolled.map((el) => el.textContent)).toEqual(["Budget"]);
 });
 
 it("offers the default app when the file is too large to show", async () => {

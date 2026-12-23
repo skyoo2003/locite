@@ -3,7 +3,7 @@
 // that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
 import { DOCUMENTS } from "./fixtures/documents";
 import { llm, models } from "./fixtures/state";
-import { CONTRACT_VIEWS, contractFile, NOTES_VIEW } from "./fixtures/viewer";
+import { CONTRACT_VIEWS, contractFile, NOTES_STALE_VIEW, NOTES_VIEW } from "./fixtures/viewer";
 import type { SourceView } from "../ipc/SourceView";
 
 type PdfView = Extract<SourceView, { kind: "pdf" }>;
@@ -991,7 +991,7 @@ export const SCENARIOS: Scenario[] = [
 	viewer(
 		"viewer-text-stale",
 		"The note changed after indexing: warning, scrolled to its section",
-		{ ...(NOTES_VIEW as Extract<SourceView, { kind: "text" }>), range: null, stale: true },
+		NOTES_STALE_VIEW,
 		".viewer-stale",
 	),
 	compareScenario(

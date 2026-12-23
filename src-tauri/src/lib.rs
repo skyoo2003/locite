@@ -1542,26 +1542,50 @@ mod tests {
             (&v["kind"], &v["fileName"], &v["stale"]),
             (&"text".into(), &"plan.md".into(), &false.into())
         );
-        let units: Vec<u16> = v["text"].as_str().unwrap().encode_utf16().collect();
-        let range: Vec<usize> = serde_json::from_value(v["range"].clone()).unwrap();
-        assert!(range[0] > 0, "the chunk is not at the start: {range:?}");
+        let block = |body: serde_json::Value| serde_json::json!({ "quote": 0, "indent": 0, "marker": null, "body": body });
+        let run = |text: &str, cited: bool| {
+            serde_json::json!({
+                "text": text, "bold": false, "italic": false, "code": false, "cited": cited
+            })
+        };
+        let heading = |level: u8, text: &str| {
+            block(serde_json::json!({
+                "kind": "heading", "level": level, "runs": [run(text, false)]
+            }))
+        };
+        let paragraph = |text: &str, cited: bool| {
+            block(serde_json::json!({ "kind": "paragraph", "runs": [run(text, cited)] }))
+        };
+        let launch = "The launch 🚀 date moved to 3월, after the 가나다 review.";
+        assert_eq!(chunk_text, launch);
+        let intro = "소개 문단 😀 입니다. Nothing here yet.";
         assert_eq!(
-            String::from_utf16(&units[range[0]..range[1]]).unwrap(),
-            chunk_text
+            v["blocks"],
+            serde_json::json!([
+                heading(1, "머리말"),
+                paragraph(intro, false),
+                heading(2, "Launch"),
+                paragraph(launch, true),
+            ])
         );
-        assert!(v["section"].as_str().unwrap().ends_with("Launch"));
+        assert_eq!(v["scrollTo"], serde_json::Value::Null);
         // A text file has no bytes to draw.
         let err = source_bytes(&main, chunk).expect_err("text");
         assert_eq!(err["code"], "internal", "got {err}");
 
         std::fs::write(root.join("plan.md"), format!("Added on top.\n\n{md}")).unwrap();
         let v = view(&main, chunk).unwrap();
+        assert_eq!((&v["stale"], &v["scrollTo"]), (&true.into(), &3.into()));
         assert_eq!(
-            (&v["stale"], &v["range"]),
-            (&true.into(), &serde_json::Value::Null)
+            v["blocks"],
+            serde_json::json!([
+                paragraph("Added on top.", false),
+                heading(1, "머리말"),
+                paragraph(intro, false),
+                heading(2, "Launch"),
+                paragraph(launch, false),
+            ])
         );
-        assert!(v["text"].as_str().unwrap().starts_with("Added on top."));
-        assert!(v["section"].as_str().unwrap().ends_with("Launch"));
 
         too_large(&root.join("plan.md"));
         let err = view(&main, chunk).expect_err("over the cap");

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The in-app viewer: a search result in its file, with the chunk's place lit. A PDF page or an
 // image gets translucent boxes from the index (`SourceView.rects`); a text file gets the chunk
-// marked. When the file changed after it was indexed, a banner says so and nothing is lit.
+// marked in its blocks (TextBlocks.tsx). When the file changed after it was indexed, a banner says
+// so and nothing is lit.
 import { invoke } from "@tauri-apps/api/core";
 import { ExternalLink, FileWarning } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
@@ -15,8 +16,9 @@ import { Button } from "../../../ui/Button";
 import { EmptyState } from "../../../ui/EmptyState";
 import { Text } from "../../../ui/Text";
 import { type Rect, sha256Hex, toViewportRect } from "./geometry";
-import { headingOffset, markTerms } from "./marks";
+import { markTerms } from "./marks";
 import type { PdfDoc, PdfPage } from "./pdf";
+import { TextBlocks } from "./TextBlocks";
 import "./viewer.css";
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -121,7 +123,11 @@ export function ViewerPage({
 					rects={stale ? [] : view.rects}
 				/>
 			)}
-			{view.kind === "text" && <TextView view={view} />}
+			{view.kind === "text" && (
+				<div className="viewer-scroll" {...SCROLL}>
+					<TextBlocks blocks={view.blocks} scrollTo={view.scrollTo} />
+				</div>
+			)}
 		</div>
 	);
 }
@@ -342,47 +348,6 @@ function ImageView({
 				)}
 				<Overlay rects={rects} viewport={{ width: 100, height: 100 }} unit="%" />
 			</div>
-		</div>
-	);
-}
-
-function TextView({ view }: { view: Extract<SourceView, { kind: "text" }> }) {
-	const target = useRef<HTMLElement>(null);
-	// Once: the page remounts for another result.
-	useEffect(() => {
-		target.current?.scrollIntoView({ block: "center" });
-	}, []);
-	const { text, range } = view;
-	if (range) {
-		const [a, b] = range;
-		return (
-			<div className="viewer-scroll" {...SCROLL}>
-				<pre className="viewer-text">
-					{text.slice(0, a)}
-					<mark ref={target} className="viewer-chunk">
-						{text.slice(a, b)}
-					</mark>
-					{text.slice(b)}
-				</pre>
-			</div>
-		);
-	}
-	const at = headingOffset(text, view.section);
-	if (at < 0)
-		return (
-			<div className="viewer-scroll" {...SCROLL}>
-				<pre className="viewer-text">{text}</pre>
-			</div>
-		);
-	const end = text.indexOf("\n", at);
-	const stop = end < 0 ? text.length : end;
-	return (
-		<div className="viewer-scroll" {...SCROLL}>
-			<pre className="viewer-text">
-				{text.slice(0, at)}
-				<span ref={target}>{text.slice(at, stop)}</span>
-				{text.slice(stop)}
-			</pre>
 		</div>
 	);
 }

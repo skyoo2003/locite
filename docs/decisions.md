@@ -1923,7 +1923,7 @@ OCR ran inside `PdfParser::parse`, so a 200-page scan held a parse worker for mi
 - Each OCR page reads and loads its whole PDF again.
 - Pending OCR pages are not in `IndexProgress.queued`, so the progress UI does not count them.
 
-## ADR-054. In-app source viewer: pdf.js, bytes over IPC, displayed-space boxes
+## ADR-054. In-app source viewer: pdf.js, bytes over IPC, displayed-space boxes (Amended by ADR-108)
 
 - Date: 2026-12-07
 - Status: Accepted
@@ -4812,3 +4812,35 @@ Tests check that both names can be written, and that a new name, another app's f
 
 - When `~/Library/Caches` does not exist, the helper does not create it, and OCR fails until something else does. Parsing still works.
 - If a later macOS names the cache folder another way, OCR fails while the cache is cold.
+
+## ADR-108. The viewer draws text files as blocks
+
+- Date: 2026-12-23
+- Status: Accepted
+- Amends: ADR-054 (decision 4: what `source_view` returns for a text file; decision 6: where a changed text file opens)
+- Concerns: absolute rule 4, ADR-089 (index text in NFC)
+
+### Context
+
+The viewer showed the index text of a TXT, Markdown, or DOCX file in one `<pre>`. The index text has no headings, list markers, emphasis, or table grid, and TXT lost its blank lines. For a changed file the viewer looked for the section's heading in that text, where headings never are, so it always opened at the top.
+
+### Decisions
+
+1. **Rust sends blocks.** `source_view` returns a flat list of blocks for a text file: heading, paragraph, code, HTML, or table. Each block has its quote depth, its list depth, and a marker ("•" or "3.") when it is the first block of a list item. A block holds runs of text with bold, italic, code, and cited flags. The webview gets no offsets.
+2. **A run points into the index text.** One pass over the Markdown events builds the index text and the blocks. A run is a `char` range into its unit, so the text shown and the text cited cannot differ. The ranges follow the unit through its trim and its change to NFC. When a style starts inside a syllable stored as separate letters, the whole syllable belongs to the later run. The index text itself does not change, so nothing is indexed again. A test pins it.
+3. **Headings and HTML blocks carry their own text.** They are not in the index text, so they are shown and never cited. An HTML block shows its source. Inline tags stay hidden.
+4. **Rust marks the citation.** It cuts runs where the chunk starts and ends. A file is stale when its hash differs or the range no longer holds the chunk's text, as before. Then no run is cited, and `scroll_to` names the first heading whose full path is the chunk's section path. Without one the file opens at the top.
+5. **Indexing does not keep blocks.** The viewer calls `ParserRegistry::parse_blocks`. A parser that does not override it gives one paragraph per unit, which is what TXT needs.
+6. **Off-screen blocks are not laid out.** Each block has `content-visibility: auto`. Blocks near the target change height once they are drawn, so the viewer holds the target in place for the first ten frames.
+
+### Rejected
+
+- **A Markdown library in the webview.** It is a second parser and a new dependency. Its text would have to be matched to the index text to place the citation, and the two differ in spaces, entities, and NFC.
+- **A block list on `ParsedDocument`.** Every parser would have to fill it, and indexing would hold it for nothing.
+
+### Known limits
+
+- DOCX still shows each section as one plain paragraph: no headings, lists, or tables. List numbers are in `numbering.xml`, which the parser does not read yet.
+- Links are plain text and images show their alt text. Task boxes, strikethrough, and footnotes show as typed, because the index text has them that way. Horizontal rules are not shown.
+- An ordered list counts up from its first number, as Markdown defines it, whatever numbers follow in the source.
+- A section's first code line loses its indent when nothing comes before it, because the index text is trimmed.
