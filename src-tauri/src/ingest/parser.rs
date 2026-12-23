@@ -1122,6 +1122,32 @@ pub(crate) mod tests {
         assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
     }
 
+    /// The DOCX shapes the viewer draws: numbering, run formatting, a text box in a paragraph, and
+    /// merged, many-paragraph, and nested-table cells.
+    pub(crate) fn rich_docx() -> Vec<u8> {
+        let body = r#"
+<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve"> Terms </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>one</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>상위 😀</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">하위 </w:t></w:r><w:r><w:t>item</w:t></w:r></w:p>
+<w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t><w:cr/><w:t>&lt;d&gt;</w:t></w:r></w:p>
+<w:p/>
+<w:p><w:r><w:t xml:space="preserve">out </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:pict><w:txbxContent><w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t>box</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p></w:txbxContent></w:pict><w:t>after</w:t></w:r></w:p>
+<w:tbl>
+<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>wide</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>값</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t xml:space="preserve"> one </w:t></w:r></w:p><w:p/><w:p><w:r><w:t> </w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>two</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>in</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>n1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>n2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>n3</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc><w:tc><w:p><w:r><w:t>x</w:t><w:tab/><w:t>y</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>last</w:t></w:r></w:p></w:tc><w:tc><w:p/></w:tc></w:tr>
+</w:tbl>
+<w:p><w:r><w:t>end</w:t></w:r></w:p>"#;
+        zip_bytes(&[("word/document.xml", &document(body))])
+    }
+
+    #[test]
+    fn rich_docx_index_text_is_frozen() {
+        let (text, places) = index_text(&parse(&rich_docx(), "s.docx").unwrap());
+        assert_eq!(text, "상위 😀\n하위 item\na\tb\nc\n<d>\nout box two after\nwide\t값\none two\tin n1  n2   n3  \tx\ty\n\tlast\t\nend");
+        assert_eq!(places, ["Terms one"]);
+    }
+
     proptest::proptest! {
         #[test]
         fn md_blocks_cover_the_index_text(parts in proptest::collection::vec(
