@@ -857,6 +857,10 @@ pub(crate) mod tests {
         format!("<w:tbl>{rows}</w:tbl>")
     }
 
+    /// Every kind of block and inline Markdown has here. "한" and "각" are separate jamo, the
+    /// second with a style boundary inside the syllable.
+    const RICH_MD: &str = "\n\n  Intro with **bold**, *em*, ***both***, `code`, [a link](http://x.y) and ![alt text](i.png).\nSoft line,  \nhard line 😀 <b>inline</b> &amp; \u{1112}\u{1161}\u{11ab}.\n\n# Guide *one*\n\n- 상위\n  - 하위\n    more\n- second\n\n  Its second paragraph.\n\n  ```sh\n  run  --now\n\n    indented\n  ```\n- [ ] task\n-\n\n3. three\n4. four\n\n* 부모\n  * 자식\n\n> quoted **text**\n>\n> > deeper\n>\n> - in quote\n\n## Same\n\n| Name | 값 |\n|---|:-:|\n| **a** | \u{1100}**\u{1161}\u{11a8}** |\n|  | `x` 🚀 |\n\n<div>\n  raw <i>html</i>\n</div>\n\n#\n\n***\n\n# Other\n\n## Same\n\n    first code\n    last code\n\n~~struck~~ note[^1]\n\n[^1]: a footnote\n\n &nbsp; \n";
+
     #[test]
     fn txt_utf8_bom_mixed_korean_english() {
         let text = "\u{feff}안녕하세요 Hello\r\n둘째 줄 second\r\n\r\n\r\n셋째 Third  \r\n";
@@ -971,6 +975,62 @@ pub(crate) mod tests {
         assert!(doc.kind == DocKind::Docx { has_tables: false });
         assert!(doc.meta.title.is_none());
         assert!(units(&doc) == vec![sec(&["제목"], "본문"), sec(&["제목", "소제목"], "내용")]);
+    }
+
+    /// The doc text and each unit's section (or first line), as chunks and offsets see them.
+    fn index_text(doc: &ParsedDocument) -> (String, Vec<String>) {
+        let places = doc.units.iter().map(|u| match &u.locator {
+            Locator::Section { heading_path } => heading_path.join(" > "),
+            Locator::Line(n) => n.to_string(),
+            _ => unreachable!("text files only"),
+        });
+        (crate::ingest::chunker::doc_text(doc), places.collect())
+    }
+
+    // Stored offsets point into this text, so a change here needs a reindex of every library.
+    #[test]
+    fn md_index_text_is_frozen() {
+        let doc = parse(RICH_MD.as_bytes(), "r.md").unwrap();
+        let (text, places) = index_text(&doc);
+        assert_eq!(text, "Intro with bold, em, both, code, a link and alt text. Soft line,\nhard line 😀 inline & 한.\n상위\n하위 more\n\nsecond\nIts second paragraph.\nrun  --now\n\n  indented\n\n\n[ ] task\n\n\nthree\nfour\n부모자식\n\nquoted text\ndeeper\nin quote\nName\t값\na\t각\n\tx 🚀\nfirst code\nlast code\n\n~~struck~~ note[^1]\n[^1]: a footnote");
+        assert_eq!(
+            places,
+            ["", "Guide one", "Guide one > Same", "Other > Same"]
+        );
+    }
+
+    #[test]
+    fn txt_index_text_is_frozen() {
+        let txt = "\n\n  앞 공백  \n둘째 줄\t끝\n \t \n\n\u{1100}\u{1161}\u{11a8} 😀\r\n# not a heading\n\n\n- item  \n\n";
+        let (text, places) = index_text(&parse(txt.as_bytes(), "r.txt").unwrap());
+        assert_eq!(
+            text,
+            "  앞 공백  \n둘째 줄\t끝\n각 😀\n# not a heading\n- item"
+        );
+        assert_eq!(places, ["3", "7", "11"]);
+    }
+
+    #[test]
+    fn docx_index_text_is_frozen() {
+        let body = [
+            p(None, "  before  "),
+            p(Some("Heading1"), " \u{110c}\u{1166}1장 "),
+            p(None, ""),
+            p(Some("ListParagraph"), "item 😀"),
+            "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>\u{1100}</w:t></w:r><w:r><w:t>\u{1161} b</w:t><w:br/><w:t>c</w:t></w:r></w:p>".into(),
+            table(&[&["a", "b"], &["", "d"]]),
+            p(None, "   "),
+            p(Some("Heading2"), "Same"),
+            p(None, "one"),
+            p(Some("Heading1"), "Next"),
+            p(Some("Heading2"), "Same"),
+            p(None, "two "),
+        ]
+        .concat();
+        let bytes = zip_bytes(&[("word/document.xml", &document(&body))]);
+        let (text, places) = index_text(&parse(&bytes, "r.docx").unwrap());
+        assert_eq!(text, "before\nitem 😀\n가 b\nc\na\tb\n\td\none\ntwo");
+        assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
     }
 
     #[test]
