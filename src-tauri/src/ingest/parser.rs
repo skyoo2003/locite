@@ -15,6 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use zip::result::ZipError;
 use zip::ZipArchive;
 
+use super::blocks::{Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style};
 use super::error::ParseError;
 use crate::security::paths::ScopedPath;
 
@@ -122,18 +123,23 @@ impl PageImage {
 /// The unit in NFC. macOS tools often write Hangul as separate jamo (NFD), which no dictionary,
 /// phrase filter, or typed query matches. A span that starts or ends inside a character that
 /// composes covers the whole composed one.
-fn composed(mut unit: TextUnit) -> TextUnit {
+fn composed(unit: TextUnit) -> TextUnit {
+    compose(unit).0
+}
+
+/// [`composed`], and for each old char index, where a span that starts there and one that ends
+/// there now point. No indices when the text was in NFC already.
+fn compose(mut unit: TextUnit) -> (TextUnit, Vec<(u32, u32)>) {
     if let Locator::Section { heading_path } = &mut unit.locator {
         for h in heading_path {
             *h = h.nfc().collect();
         }
     }
     if is_nfc(&unit.text) {
-        return unit;
+        return (unit, Vec::new());
     }
     let mut text = String::with_capacity(unit.text.len());
-    // For each old char index, where a span that starts there and one that ends there now point.
-    let mut at: Vec<(u32, u32)> = Vec::new();
+    let mut at = Vec::new();
     let mut len = 0u32;
     for cluster in unit.text.graphemes(true) {
         let start = len;
@@ -150,7 +156,7 @@ fn composed(mut unit: TextUnit) -> TextUnit {
         (s.char_start, s.char_end) = (get(s.char_start).0, get(s.char_end).1);
     }
     unit.text = text;
-    unit
+    (unit, at)
 }
 
 pub(crate) fn non_ws(s: &str) -> usize {
@@ -162,6 +168,26 @@ pub trait Parser: Send + Sync {
     fn supports(&self, ext: &str) -> bool;
     /// Everything but OCR: pages that need it come back with `PageInfo::needs_ocr`.
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError>;
+    /// `parse`, with the blocks the viewer draws the file with.
+    fn parse_blocks(&self, path: &ScopedPath) -> Result<(ParsedDocument, Layout), ParseError> {
+        let doc = self.parse(path)?;
+        let paragraph = |(unit, u): (usize, &TextUnit)| Block {
+            quote: 0,
+            indent: 0,
+            marker: None,
+            body: BlockBody::Paragraph {
+                runs: vec![RunAt {
+                    unit,
+                    start: 0,
+                    end: u.text.chars().count(),
+                    style: Style::default(),
+                }],
+            },
+        };
+        let blocks = doc.units.iter().enumerate().map(paragraph).collect();
+        let headings = Vec::new();
+        Ok((doc, Layout { blocks, headings }))
+    }
     /// OCR of one page that `parse` marked `needs_ocr`, 1-based.
     fn ocr_page(&self, _path: &ScopedPath, _page: u32) -> Result<PageOcr, ParseError> {
         Err(ParseError::UnsupportedType)
@@ -242,6 +268,25 @@ impl ParserRegistry {
         let mut doc = self.parser_for(path)?.parse(path)?;
         doc.units = doc.units.into_iter().map(composed).collect();
         Ok(doc)
+    }
+
+    pub fn parse_blocks(&self, path: &ScopedPath) -> Result<(ParsedDocument, Layout), ParseError> {
+        let (mut doc, mut layout) = self.parser_for(path)?.parse_blocks(path)?;
+        let (units, moved): (Vec<_>, Vec<_>) = doc.units.into_iter().map(compose).unzip();
+        doc.units = units;
+        // Both ends go where a span would start. A syllable with a style boundary inside it then
+        // belongs to the later run alone.
+        let now =
+            |unit: usize, i: usize| moved[unit].get(i).map_or(i, |&(start, _)| start as usize);
+        let run = |r: RunAt| {
+            let (start, end) = (now(r.unit, r.start), now(r.unit, r.end));
+            (start < end).then_some(RunAt { start, end, ..r })
+        };
+        layout.blocks = layout.blocks.into_iter().map(|b| b.map_runs(run)).collect();
+        for h in layout.headings.iter_mut().flat_map(|(_, path)| path) {
+            *h = h.nfc().collect();
+        }
+        Ok((doc, layout))
     }
 
     pub fn ocr_page(&self, path: &ScopedPath, page: u32) -> Result<PageOcr, ParseError> {
@@ -396,15 +441,43 @@ struct Sections {
     stack: Vec<(u8, String)>,
     body: String,
     units: Vec<TextUnit>,
+    /// The blocks of `body`, which is not a unit yet.
+    open: Vec<Block<OpenRun>>,
+    layout: Layout,
 }
 
 impl Sections {
+    fn path(&self) -> Vec<String> {
+        self.stack.iter().map(|(_, t)| t.clone()).collect()
+    }
+
     fn flush(&mut self) {
         let text = self.body.trim();
+        let lead = self.body.len() - self.body.trim_start().len();
+        // Runs are in text order, so one walk counts every char once.
+        let (mut byte, mut chars) = (0, 0);
+        let mut char_at = |body_byte: usize| {
+            let to = body_byte.saturating_sub(lead).min(text.len());
+            chars += text[byte..to].chars().count();
+            byte = to;
+            chars
+        };
+        let unit = self.units.len();
+        for block in self.open.drain(..) {
+            self.layout.blocks.push(block.map_runs(|(at, style)| {
+                let (start, end) = (char_at(at.start), char_at(at.end));
+                (start < end).then_some(RunAt {
+                    unit,
+                    start,
+                    end,
+                    style,
+                })
+            }));
+        }
         if !text.is_empty() {
             self.units.push(TextUnit {
                 locator: Locator::Section {
-                    heading_path: self.stack.iter().map(|(_, t)| t.clone()).collect(),
+                    heading_path: self.path(),
                 },
                 text: text.to_owned(),
                 spans: Vec::new(),
@@ -413,21 +486,26 @@ impl Sections {
         self.body.clear();
     }
 
-    fn heading(&mut self, level: u8, text: &str) {
+    /// Starts a section, unless the heading is empty. Its block, if any, comes next in `layout`.
+    fn heading(&mut self, level: u8, text: &str) -> bool {
         let text = text.trim();
         if text.is_empty() {
-            return;
+            return false;
         }
         self.flush();
         while self.stack.last().is_some_and(|(l, _)| *l >= level) {
             self.stack.pop();
         }
         self.stack.push((level, text.to_owned()));
+        self.layout
+            .headings
+            .push((self.layout.blocks.len(), self.path()));
+        true
     }
 
-    fn finish(mut self) -> Vec<TextUnit> {
+    fn finish(mut self) -> (Vec<TextUnit>, Layout) {
         self.flush();
-        self.units
+        (self.units, self.layout)
     }
 }
 
@@ -439,21 +517,27 @@ impl Parser for MarkdownParser {
     }
 
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
+        Ok(self.parse_blocks(path)?.0)
+    }
+
+    fn parse_blocks(&self, path: &ScopedPath) -> Result<(ParsedDocument, Layout), ParseError> {
         let (bytes, mut meta) = read_capped(path)?;
-        let (units, title) = md_units(&decode_text(&bytes));
+        let (units, layout, title) = md_units(&decode_text(&bytes));
         meta.title = title;
-        Ok(ParsedDocument {
+        let doc = ParsedDocument {
             kind: DocKind::Markdown,
             units,
             meta,
             pages: Vec::new(),
-        })
+        };
+        Ok((doc, layout))
     }
 }
 
-/// Units per heading section, and the first H1 as the title.
-fn md_units(text: &str) -> (Vec<TextUnit>, Option<String>) {
+/// Units per heading section, their blocks, and the first H1 as the title.
+fn md_units(text: &str) -> (Vec<TextUnit>, Layout, Option<String>) {
     let mut s = Sections::default();
+    let mut blocks = MdBlocks::default();
     let mut title = None;
     let mut heading: Option<(u8, String)> = None;
     for event in pulldown_cmark::Parser::new_ext(text, Options::ENABLE_TABLES) {
@@ -461,6 +545,7 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Option<String>) {
             Some((_, h)) => h,
             None => &mut s.body,
         };
+        blocks.event(&event, out.len(), &mut s.open);
         match event {
             MdEvent::Start(Tag::Heading { level, .. }) => {
                 heading = Some((level as u8, String::new()));
@@ -470,7 +555,11 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Option<String>) {
                     if level == HeadingLevel::H1 && title.is_none() && !h.trim().is_empty() {
                         title = Some(h.trim().to_owned());
                     }
-                    s.heading(level as u8, &h);
+                    let (level, runs) = (level as u8, blocks.heading_runs(&h));
+                    if s.heading(level, &h) {
+                        let heading = blocks.block(BlockBody::Heading { level, runs });
+                        s.layout.blocks.push(heading);
+                    }
                 }
             }
             MdEvent::Text(t) | MdEvent::Code(t) => out.push_str(&t),
@@ -487,7 +576,8 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Option<String>) {
             _ => {}
         }
     }
-    (s.finish(), title)
+    let (units, layout) = s.finish();
+    (units, layout, title)
 }
 
 pub struct DocxParser {
@@ -730,7 +820,7 @@ fn docx_units(xml: &str, styles: &[(String, u8)]) -> Result<(Vec<TextUnit>, bool
             _ => {}
         }
     }
-    Ok((s.finish(), has_tables))
+    Ok((s.finish().0, has_tables))
 }
 
 #[cfg(test)]
@@ -818,7 +908,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn zip_bytes(files: &[(&str, &str)]) -> Vec<u8> {
+    pub(crate) fn zip_bytes(files: &[(&str, &str)]) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, body) in files {
             w.start_file(*name, zip::write::SimpleFileOptions::default())
@@ -830,20 +920,20 @@ pub(crate) mod tests {
 
     const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
 
-    fn document(body: &str) -> String {
+    pub(crate) fn document(body: &str) -> String {
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><w:document {W}><w:body>{body}</w:body></w:document>"#
         )
     }
 
-    fn p(style: Option<&str>, text: &str) -> String {
+    pub(crate) fn p(style: Option<&str>, text: &str) -> String {
         let ppr = style
             .map(|s| format!(r#"<w:pPr><w:pStyle w:val="{s}"/><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>"#))
             .unwrap_or_default();
         format!("<w:p>{ppr}<w:r><w:t>{text}</w:t></w:r></w:p>")
     }
 
-    fn table(rows: &[&[&str]]) -> String {
+    pub(crate) fn table(rows: &[&[&str]]) -> String {
         let rows: String = rows
             .iter()
             .map(|cells| {
@@ -857,9 +947,9 @@ pub(crate) mod tests {
         format!("<w:tbl>{rows}</w:tbl>")
     }
 
-    /// Every kind of block and inline Markdown has here. "한" and "각" are separate jamo, the
+    /// Every kind of block and inline style. "한" and "각" are separate jamo, the
     /// second with a style boundary inside the syllable.
-    const RICH_MD: &str = "\n\n  Intro with **bold**, *em*, ***both***, `code`, [a link](http://x.y) and ![alt text](i.png).\nSoft line,  \nhard line 😀 <b>inline</b> &amp; \u{1112}\u{1161}\u{11ab}.\n\n# Guide *one*\n\n- 상위\n  - 하위\n    more\n- second\n\n  Its second paragraph.\n\n  ```sh\n  run  --now\n\n    indented\n  ```\n- [ ] task\n-\n\n3. three\n4. four\n\n* 부모\n  * 자식\n\n> quoted **text**\n>\n> > deeper\n>\n> - in quote\n\n## Same\n\n| Name | 값 |\n|---|:-:|\n| **a** | \u{1100}**\u{1161}\u{11a8}** |\n|  | `x` 🚀 |\n\n<div>\n  raw <i>html</i>\n</div>\n\n#\n\n***\n\n# Other\n\n## Same\n\n    first code\n    last code\n\n~~struck~~ note[^1]\n\n[^1]: a footnote\n\n &nbsp; \n";
+    pub(crate) const RICH_MD: &str = "\n\n  Intro with **bold**, *em*, ***both***, `code`, [a link](http://x.y) and ![alt text](i.png).\nSoft line,  \nhard line 😀 <b>inline</b> &amp; \u{1112}\u{1161}\u{11ab}.\n\n# Guide *one*\n\n- 상위\n  - 하위\n    more\n- second\n\n  Its second paragraph.\n\n  ```sh\n  run  --now\n\n    indented\n  ```\n- [ ] task\n-\n\n3. three\n4. four\n\n* 부모\n  * 자식\n\n> quoted **text**\n>\n> > deeper\n>\n> - in quote\n\n## Same\n\n| Name | 값 |\n|---|:-:|\n| **a** | \u{1100}**\u{1161}\u{11a8}** |\n|  | `x` 🚀 |\n\n<div>\n  raw <i>html</i>\n</div>\n\n#\n\n***\n\n# Other\n\n## Same\n\n    first code\n    last code\n\n~~struck~~ note[^1]\n\n[^1]: a footnote\n\n &nbsp; \n";
 
     #[test]
     fn txt_utf8_bom_mixed_korean_english() {
@@ -977,7 +1067,6 @@ pub(crate) mod tests {
         assert!(units(&doc) == vec![sec(&["제목"], "본문"), sec(&["제목", "소제목"], "내용")]);
     }
 
-    /// The doc text and each unit's section (or first line), as chunks and offsets see them.
     fn index_text(doc: &ParsedDocument) -> (String, Vec<String>) {
         let places = doc.units.iter().map(|u| match &u.locator {
             Locator::Section { heading_path } => heading_path.join(" > "),
@@ -1031,6 +1120,31 @@ pub(crate) mod tests {
         let (text, places) = index_text(&parse(&bytes, "r.docx").unwrap());
         assert_eq!(text, "before\nitem 😀\n가 b\nc\na\tb\n\td\none\ntwo");
         assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn md_blocks_cover_the_index_text(parts in proptest::collection::vec(
+            proptest::sample::select(vec![
+                "\n", "\n\n", "  ", "    ", "# ", "## ", "- ", "3. ", "> ", "| a | b |\n|---|---|\n",
+                "|", "**", "*", "`", "```\n", "<div>\n", "<b>", "![", "](x)", "[", "&nbsp;", "---\n",
+                "  \n", "word", "가", "\u{1100}", "\u{1161}", "\u{11a8}", "😀", "e\u{301}",
+            ]),
+            0..60,
+        )) {
+            let (_d, path) = fixture(parts.concat().as_bytes(), "p.md");
+            let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
+            let units: Vec<Vec<char>> = doc.units.iter().map(|u| u.text.chars().collect()).collect();
+            let mut shown = String::new();
+            for block in layout.blocks {
+                block.map_runs(|r| {
+                    shown.extend(&units[r.unit][r.start..r.end]);
+                    None::<RunAt>
+                });
+            }
+            let solid = |s: &str| s.split_whitespace().collect::<String>();
+            proptest::prop_assert!(solid(&shown) == solid(&crate::ingest::chunker::doc_text(&doc)));
+        }
     }
 
     #[test]

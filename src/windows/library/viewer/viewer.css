@@ -86,12 +86,79 @@
 .viewer-text {
 	max-width: 72ch;
 	margin: 0 auto;
-	font: inherit;
 	line-height: 1.6;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	user-select: text;
-	cursor: text;
+}
+
+/* Spacing is padding, so the bars of a quote's blocks join. */
+.viewer-block {
+	--bar: var(--space-16);
+	--bars: calc(min(var(--quote), 8) * var(--bar));
+	display: flex;
+	margin: 0;
+	padding-block: var(--space-8);
+	padding-inline-start: calc(var(--bars) + min(var(--indent), 8) * var(--space-24));
+	background: repeating-linear-gradient(
+			to right,
+			var(--border-strong) 0 3px,
+			transparent 3px var(--bar)
+		)
+		0 0 / var(--bars) 100% no-repeat;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 40px;
+}
+
+.viewer-block[data-list] {
+	padding-block: var(--space-4);
+}
+
+.viewer-block > :not(.viewer-marker) {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+}
+
+.viewer-marker {
+	flex: none;
+	min-width: var(--space-24);
+	margin-inline-start: calc(-1 * var(--space-24));
+	padding-inline-end: var(--space-8);
+	text-align: end;
+	color: var(--fg-secondary);
+}
+
+.viewer-text code {
+	padding: 0 var(--space-4);
+	border-radius: var(--radius-small);
+	background: var(--bg-hover);
+}
+
+.viewer-code {
+	padding: var(--space-12);
+	border-radius: var(--radius-control);
+	background: var(--bg-hover);
+}
+
+.viewer-table {
+	overflow-x: auto;
+}
+
+.viewer-table table {
+	border-collapse: collapse;
+}
+
+.viewer-table :is(th, td) {
+	min-width: 8ch;
+	padding: var(--space-4) var(--space-8);
+	border: 1px solid var(--border-subtle);
+	text-align: start;
+	vertical-align: top;
+	overflow-wrap: normal;
+}
+
+.viewer-table th {
+	font-weight: var(--text-headline-weight);
 }
 
 .viewer-chunk,

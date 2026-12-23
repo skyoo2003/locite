@@ -80,6 +80,10 @@ pub fn title(path: &str, section_path: Option<&str>) -> String {
     }
 }
 
+pub fn section_path(heading_path: &[String]) -> Option<String> {
+    (!heading_path.is_empty()).then(|| heading_path.join(" > "))
+}
+
 /// The units' text joined with `\n`. Chunk offsets point into this string.
 pub fn doc_text(doc: &ParsedDocument) -> String {
     let texts: Vec<&str> = doc.units.iter().map(|u| u.text.as_str()).collect();
@@ -327,7 +331,7 @@ pub fn chunk(
 
         let (page, section_path) = match &k {
             Key::Page(n) => (Some(*n), None),
-            Key::Section(p) if !p.is_empty() => (None, Some(p.join(" > "))),
+            Key::Section(p) => (None, section_path(p)),
             _ => (None, None),
         };
         let mut prev: Option<(usize, usize)> = None;
