@@ -34,6 +34,8 @@
 //! `--neighbors` widens each answer source with the chunks before and after it in its document,
 //! to test how the model cites longer sources (ADR-060).
 //! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
+//! `--max-sources <n>` keeps the first `n` sources instead of the app's `MAX_SOURCES`; the
+//! evidence level is still that of all of them.
 //! `--ask-depth <n>` scores that many candidates before an answer instead of the app's 5
 //! (ADR-097).
 //! `--no-references` searches without following references (ADR-075), to compare against a run
@@ -164,6 +166,7 @@ struct Args {
     llm: String,
     neighbors: bool,
     source_tokens: usize,
+    max_sources: usize,
     ask_depth: usize,
     no_references: bool,
     renamed: bool,
@@ -198,7 +201,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--max-sources <n>] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -214,6 +217,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         llm: synthesizer::DEFAULT_LLM.to_owned(),
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
+        max_sources: synthesizer::MAX_SOURCES,
         ask_depth: TOP_N,
         no_references: false,
         renamed: false,
@@ -269,6 +273,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--llm" => a.llm = value()?,
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
+            "--max-sources" => a.max_sources = value()?.parse()?,
             "--ask-depth" => a.ask_depth = value()?.parse()?,
             "--no-references" => a.no_references = true,
             "--renamed" => a.renamed = true,
@@ -1142,8 +1147,9 @@ fn answer_eval(
     let t = Instant::now();
     llm.count_tokens("warm up")?;
     println!(
-        "\n== Answers ({}, sources trimmed to {} tokens) ==",
+        "\n== Answers ({}, at most {} sources trimmed to {} tokens) ==",
         llm.id(),
+        args.max_sources,
         args.source_tokens
     );
     println!("model load: {:.1} s", t.elapsed().as_secs_f64());
@@ -1188,6 +1194,7 @@ fn answer_eval(
             &cancel,
         )?;
         ground_ms.push(t.elapsed().as_secs_f64() * 1000.0);
+        sources.truncate(args.max_sources);
         if args.neighbors {
             widen(db, &mut sources)?;
         }
@@ -1444,6 +1451,15 @@ mod trial_tests {
                 .map(|e| e.to_string()),
             Some("--trial cannot be combined with --report".into())
         );
+    }
+
+    #[test]
+    fn max_sources_defaults_to_the_app_and_takes_a_number() {
+        let parse = |flags: &[&str]| parse_args(flags.iter().copied().map(String::from));
+        assert_eq!(parse(&[]).unwrap().max_sources, synthesizer::MAX_SOURCES);
+        assert_eq!(parse(&["--max-sources", "3"]).unwrap().max_sources, 3);
+        assert!(parse(&["--max-sources"]).is_err());
+        assert!(parse(&["--max-sources", "three"]).is_err());
     }
 
     #[test]

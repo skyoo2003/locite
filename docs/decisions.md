@@ -4846,3 +4846,76 @@ The viewer showed the index text of a TXT, Markdown, or DOCX file in one `<pre>`
 - Links are plain text and images show their alt text. Task boxes, strikethrough, and footnotes show as typed, because the index text has them that way. Horizontal rules are not shown.
 - An ordered list counts up from its first number, as Markdown defines it, whatever numbers follow in the source.
 - A section's first code line loses its indent when nothing comes before it, because the index text is trimmed.
+
+## ADR-109. Answer sources stay at 1,500 tokens and 6 passages
+
+- Date: 2026-12-24
+- Status: Rejected (900 tokens and 3 passages were measured and not adopted)
+- Concerns: ADR-062 (the source budget), ADR-071 (the metrics), ADR-067 (pasted answers), ADR-104 (the reference questions)
+
+### Context
+
+ADR-062 kept a budget of 1,500 tokens because 900 answered 0.8 fewer Japanese questions on average. It counted answers, and the key facts of ADR-071 came later. Fewer than 6 passages at the same budget had never been tried. Most of the time to the first token is spent reading the sources, so a smaller budget would make Ask faster.
+
+### What was tried
+
+Two settings against `main`, with no value in between and none per language:
+
+1. **900 tokens**, at most 6 passages: `eval --source-tokens 900`.
+2. **3 passages**, 1,500 tokens: the new `eval --max-sources 3`. It keeps the first 3 passages after the evidence level is set, so the level does not change.
+
+### The criteria
+
+Fixed before any run, over seeds 0, 1, and 2. "Mean" is over the seeds. A setting has to meet all of them, and its runs end when it cannot.
+
+1. In every language, the mean of key facts stated is not below the lowest seed of `main`.
+2. In two or more languages, that mean is above the mean of `main`, also when pasted answers (copied or a source listing) are left out on both sides.
+3. The key facts of the `multi_doc` and `reference` questions, summed over languages and seeds, are not below those of `main`.
+4. The no-answer questions answered, summed over the languages, are on average not above `main`.
+5. In every language, the mean share of shown sentences whose citation holds the stated fact is not below the lowest seed of `main`.
+6. For 900 tokens only: the p50 of the first token falls by 1.5 s or more in every language.
+
+### Results
+
+Apple M4 (16 GB), Phi-4-mini, mmarco top 5 at 512 tokens, `main` at aab00ce. The answers of `main` were saved by earlier runs. 99 of them (ja and ko, seed 0) were generated again and came out identical, so the saved ones were used.
+
+**900 tokens** fails criterion 5, in English. Each cell is the mean over the seeds, then the lowest and highest seed:
+
+| Set | Key facts, `main` | 900 | Citation holds the fact, `main` | 900 | Questions answered, `main` | 900 |
+| --- | --- | --- | --- | --- | --- | --- |
+| en | 33.0 (30–35) of 96 | 40.3 (38–43) | 67.0% (65.6–68.8) | **62.7%** (61.8–63.2) | 27.3 of 55 | 29.7 |
+| ko | 39.3 (37–42) of 119 | 40.7 (38–42) | 41.6% (34.8–46.3) | 45.0% (41.1–47.7) | 37.7 of 65 | 44.3 |
+| ja | 12.7 (12–14) of 52 | 16.3 (14–19) | 42.6% (39.1–47.6) | 53.4% (44.0–62.5) | 19.7 of 34 | 20.3 |
+| zh | 14.0 (12–16) of 64 | 21.7 (17–24) | 52.1% (47.1–56.2) | 60.8% (52.2–66.7) | 15.7 of 34 | 19.7 |
+
+**3 passages** fails criterion 3. It passed Japanese first, with 14.3 key facts and a share of 49.3%.
+
+| Key facts of `multi_doc` and `reference`, 3 seeds together | en | ko | ja | zh | All |
+| --- | --- | --- | --- | --- | --- |
+| `main` | 8 | 9 | 6 | 3 | 26 |
+| 900 tokens | 9 | 10 | 8 | 9 | 36 |
+| 3 passages | 4 | 11 | 7 | 0 | **22** |
+
+What the replies show:
+
+- **900 tokens states more facts in every language, and English adds more sentences without one.** Over the 3 seeds, English shows 110 sentences instead of 91. Those whose citation holds the fact rise from 61 to 69, and those that state no key fact from 19 to 29. On every seed, q06 gets another clause of the right agreement, and q08, which asks about the GPL, gets a clause of the MPL. `main` stated a fact on 3 seeds for q06 and on 2 for q08.
+- **The English and Korean gains are pasted text.** Without pasted answers, the mean of key facts falls from 17.7 to 17.0 in English and from 21.3 to 14.3 in Korean. It rises in Japanese (8.7 to 10.3) and Chinese (7.7 to 12.7). So criterion 2 holds with exactly two languages. A pasted clause can be the right answer: q21, q37, and q42 paste the clause that answers them, and `main` refused all three on every seed.
+- **900 tokens loses key facts on every seed** in q06, q16, q125, k22, k26, k51, and j05.
+- **3 passages takes away the second document.** q123 loses facts on every seed and z106 loses its only one.
+
+### Decision
+
+- `ANSWER_TOKENS` stays 1,500 and `MAX_SOURCES` stays 6. The app does not change.
+- `eval` keeps `--max-sources <n>`.
+- No value in between and no budget per language is tried on these questions. It would be fitted to them.
+
+### Not measured
+
+- Criteria 4 and 6: no-answer questions, and the time to the first token. Both settings had failed before those runs. ADR-062 measured 2.5 to 2.7 s less at 900 tokens, on the code of that time.
+- For 3 passages, the other questions in English, Korean, and Chinese.
+- Compare, answer models other than Phi-4-mini, and an 8 GB Mac.
+
+### Revisit when
+
+- The eval has more questions. English misses the limit by 2.9 points, and one seed shows about 35 sentences, so one sentence moves the share by up to 3 points. Fix the criteria again before that run, and start with English and the no-answer questions.
+- Another answer model replaces Phi-4-mini, or a prompt makes it paste less.
