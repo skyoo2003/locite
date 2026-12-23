@@ -4919,3 +4919,102 @@ What the replies show:
 
 - The eval has more questions. English misses the limit by 2.9 points, and one seed shows about 35 sentences, so one sentence moves the share by up to 3 points. Fix the criteria again before that run, and start with English and the no-answer questions.
 - Another answer model replaces Phi-4-mini, or a prompt makes it paste less.
+
+## ADR-110. In every language, the other sources in the prompt cost more answers than the search does
+
+- Date: 2026-12-24
+- Status: Accepted (a diagnosis; the app does not change)
+- Concerns: ADR-071 (the answer eval), ADR-067 (pasted answers), ADR-097 (passages that reach the model), ADR-104 (the reference questions), ADR-109 (fewer sources)
+
+### Context
+
+An answer can be lost in the search, to the other sources beside the right passage, or in the answer model. The eval could not tell these apart, so it was not clear what to work on next. ADR-104 also left open which limit keeps the target of a reference question from the model.
+
+### What was measured
+
+`eval --answer` has a new option, `--supply`. The prompt, the trim to 1,500 tokens, the citation check, and the support check stay the same.
+
+- **A**: the sources of the search, as in the app.
+- **B**, `--supply missing`: an expected passage that the search did not find replaces the lowest source that is not expected.
+- **C**, `--supply only`: the expected passages alone.
+
+All 188 answerable questions ran on seeds 0, 1, and 2. The model was asked whatever the evidence level.
+
+### The rule
+
+Fixed before any run, per language, on the key facts stated, summed over the seeds:
+
+1. B at least 15% above A: the search is the limit.
+2. C at least 15% above B: the other sources are the limit.
+3. Neither: the answer model is the limit.
+
+A comparison whose seeds are not all on the same side of 15% is unclear. Pasted answers (copied or a source listing) stay in the count, and the sums without them are reported beside it.
+
+### Results
+
+Apple M4 (16 GB), Phi-4-mini, mmarco top 5 at 512 tokens, on `main` at d046519. The answers of A were saved by earlier runs. In 148 questions A and B have the same sources, and all 444 replies to them are identical, so the saved answers were used.
+
+Key facts stated, as the sum and then seeds 0, 1, and 2:
+
+| Set | A | B | C | B / A | C / B | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| en, of 288 | 99 (34, 35, 30) | 102 (35, 36, 31) | 136 (45, 46, 45) | 1.03 | 1.33 | other sources |
+| ko, of 357 | 118 (42, 39, 37) | 126 (44, 44, 38) | 190 (67, 61, 62) | 1.07 | 1.51 | other sources |
+| ja, of 156 | 38 (12, 14, 12) | 41 (13, 15, 13) | 89 (30, 30, 29) | 1.08 | 2.17 | other sources |
+| zh, of 192 | 42 (14, 12, 16) | 44 (16, 12, 16) | 64 (22, 19, 23) | 1.05 | 1.45 | other sources |
+
+No comparison is unclear. In each language, every seed is below 15% from A to B and above it from B to C.
+
+The next table shows what lies behind those sums. "Raw" counts the key facts in the replies before the citation and support checks.
+
+| Set | Expected passages after the trim, A / B / C | Questions answered, 3 seeds, A / B / C | Facts without pasted answers, A / B / C | Raw facts, A / B / C |
+| --- | --- | --- | --- | --- |
+| en | 52 / 61 / 62 of 62 | 82 / 80 / 106 of 165 | 53 / 53 / 55 | 176 / 194 / 225 |
+| ko | 54 / 67 / 73 of 73 | 113 / 123 / 154 of 195 | 64 / 66 / 67 | 179 / 208 / 262 |
+| ja | 34 / 38 / 40 of 40 | 59 / 60 / 68 of 102 | 26 / 26 / 53 | 99 / 104 / 134 |
+| zh | 30 / 37 / 40 of 40 | 47 / 42 / 49 of 102 | 23 / 25 / 21 | 131 / 140 / 168 |
+
+What the numbers and the replies show:
+
+- **Only Japanese gains in the model's own words.** Without pasted answers, C is level with B in English and Korean and below it in Chinese. There the model pastes the right clause when it sees nothing else. That can be a right answer, but it is not better writing, so it is not claimed as one.
+- **The search leaves little to win here.** A already gives the model 170 of the 215 expected passages. Supplying the missing ones changes the facts stated in 1 to 5 questions per language.
+- **Many facts are written and then dropped.** The raw replies of B hold 646 key facts and the app shows 313. In q42, q135, and j07 the reply of B states the right fact on seed 0 and is refused, and the reply of C is shown. Which check drops them was not traced.
+- **C still drops them.** It shows 479 of 789 raw facts. In q20 and k51 it loses facts that B states on every seed, and in j09, z08, and z10 it writes the right answer and is refused. These losses belong to the model and the checks.
+- **C is an upper bound.** No search can leave out every other source, and a single source also tells the model which passage is right and leaves no wrong one to cite.
+
+### Why the targets of reference questions are cut
+
+The 32 questions of ADR-104 were searched again without answers. For each target that is not among the 6 sources, one limit was lifted at a time.
+
+| Cause | Targets |
+| --- | --- |
+| At most 3 hits per document (`PER_DOC`) | 18 (en 7, ko 5, ja 2, zh 4) |
+| At most 5 added passages (`MAX_REFERENCED`) | 0 |
+| Either of the two | 0 |
+| Neither: the reranker's score | 7 (en 1, ko 2, ja 1, zh 3) |
+| **Not among the sources** | **25** |
+| Among the sources, key sentence cut by the token budget | 1 (zh), counted apart |
+| Reached the model | 6 |
+
+**The hits per document are the main cause**, with 18 of 25. All 18 rank 4 to 6 once that limit is lifted. Of the other 7, 6 were scored and rank 7 to 10. The last, j124, is not scored among the first candidates. It rises to rank 7 when the added passages have no limit, which is still one place too low.
+
+### Decision
+
+- The app does not change. `eval` keeps `--supply missing|only`.
+- No new number of sources or token budget is tried because of C. ADR-109 measured both on these questions, and another value would be fitted to them.
+- The search is not the first thing to work on for these questions.
+
+### Not measured
+
+- What lifting the hits per document costs the other questions. The count says only that the target gets in.
+- Which check drops a right fact, and whether the wrong source was cited.
+- Whether the place of the passage matters. B puts a supplied passage at the end of the list.
+- No-answer questions, which have no passage to supply. Fewer sources could make the model answer more of them.
+- Time. Two evals ran at once.
+- Compare, and answer models other than Phi-4-mini.
+
+### Revisit when
+
+- The eval has more questions, above all ones whose passage the search misses. B changes only 40 of the 188 here.
+- The hits per document change. The reference questions can show the gain, and all others the cost.
+- The support check ([#240](https://github.com/skyoo2003/locite/issues/240)) or the answer model changes, since both decide how many written facts are shown.
