@@ -77,6 +77,10 @@ case "${1:-}" in
         ../evals/ko-predicate/corpus ../evals/ko-office/corpus ../evals/ko/corpus ../evals/corpus
       check_set "ja-$part" "${e5[@]}" "../evals/ja/$part.jsonl" ../evals/ja/corpus ../evals/zh/corpus
     done
+    for lang in ja zh; do
+      check_set "$lang-mixed-held-out" "${e5[@]}" "../evals/$lang/mixed-held-out/queries.jsonl" \
+        ../evals/ja/corpus ../evals/zh/corpus
+    done
     exit "$status"
     ;;
   *) usage ;;

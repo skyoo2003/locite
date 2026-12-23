@@ -48,6 +48,19 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 The queries were fixed before any search ran on them. Do not reword, drop, or swap one because of its rank. Fix only an anchor that does not mark the answer, and measure both baselines again when you do. `ja/facts.jsonl` does not cover these queries, so they do not run with `--answer`.
 
+`ja/mixed-held-out/` and `zh/mixed-held-out/` hold 30 answerable queries each, 6 per statute, half in the statute's words and half in everyday words (ADR-111). They are the held-out half of `ja/queries.jsonl` and `zh/queries.jsonl`, whose 30 queries are the half to tune on: run them only to check a finished change. One query moves a half by up to 0.033, and both halves together by up to 0.017:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ja/mixed-held-out/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/zh/mixed-held-out/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
+```
+
+Do not confuse them with `ja/held-out.jsonl`, the older set in everyday words only. They have a `facts.jsonl` for `--check`, but the answer baselines do not cover them.
+
+After each mode, the eval prints the scores by expected document, with the change against `--baseline`. Read it before you trust a mean: a change that comes from one statute only says little about the others. A set outside this checkout's `evals/` shows `document 1` instead of the file name.
+
 `--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Without a max tokens, each reranker gets the app's limit: 512, or 1024 for `Qwen3-Reranker-0.6B`, whose tokenizer needs more tokens for a Korean or Japanese chunk (ADR-099). Reranker weights go in `models/{id}/` like the embedding models.
 
 `--typed` adds a run per `--rerank` along the path of a search as the user types: `search_typed`, which shows results after the top 5, then `refine`, which scores the rest of the top 30 (ADR-063). Its scores are those of the final order. It prints the latency of both steps, and of a typed search after a pause, without and with a `refine` that a keystroke stopped. Compare latencies only between runs that alternate on an idle Mac on AC power: one binary's p95 drifted from 260 to 379 ms over three rounds on battery.
@@ -56,7 +69,7 @@ The queries were fixed before any search ran on them. Do not reword, drop, or sw
 
 `--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>` adds Hybrid runs with those ranking weights over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. Without it, every query is ordered by the app's weights, `1,0.2,0.1,0.05,0.1,0.05,0.01` (ADR-095).
 
-The queries in `ja/queries.jsonl` and `zh/queries.jsonl` were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
+The queries j01 to j20 and z01 to z20 were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
 `--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. `--seed <n>` samples the answers from another seed. It also prints the share of reply sentences that carry a citation, before the guard: absolute rule 7 drops every other sentence, so a prompt that lowers this share loses answers. It splits the answered queries into own words, copied (every sentence shown is word for word in a source it cites, or one echoes a `<source>` tag), and source listings, because a prompt can raise answered by pasting sources (ADR-067). It also counts the dropped sentences that would pass if they cited one other source, and lists the answerable queries left with no answer that way, because the model often cites the wrong number (ADR-072). The guard moves such a sentence to the source that holds most of its words when that source passes and names every word of the question (ADR-078), so the count holds the sentences it does not move and the moved ones that the support check drops. The guard compares only terms and numbers, so that count is an upper bound. A copied clause can still be the right answer, so read the replies before judging a change. `EVAL_REPLIES=<file>` saves the raw replies, or replays them through the guard and the counts when the file exists. The replay still loads the model for the support check (ADR-074), so the time it reports is search and that check. `EVAL_CLAIMS=<file>` writes each shown answer with the sources it cites, and `cargo run --release --example check_bench -- <file>` runs the support check alone over them and prints each verdict and its time. `--neighbors` widens each answer source with the chunks before and after it in its document, the wider sources of ADR-060. A run repeats exactly, so one run is one sample: compare a change over several seeds (ADR-060). `--source-tokens <n>` trims the sources to `n` tokens instead of the app's budget (ADR-062). `--max-sources <n>` keeps the first `n` sources instead of the app's 6, with the evidence level still judged before the cut (ADR-109). `--supply missing` puts the expected passages that the search did not find in place of the lowest other sources, and `--supply only` leaves the expected passages alone in the prompt (ADR-110). Both ask the model whatever the evidence level, and neither changes a no-answer question. Compare the key facts of a run without it, with `missing`, and with `only`: a gain at the first step is what the search loses, and a gain at the second is what the other sources cost. `--ask-depth <n>` reranks `n` candidates instead of 5 before the model reads the sources, with the evidence level still judged on the first 5 (ADR-097). `--no-references` searches without following references (ADR-075), to compare against a run that follows them. The `expected passages in the sources` line counts the expected passages that reached the model and the questions whose first source is one, so you can tell a search miss from an answer miss. Each answer takes about 9 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
 
@@ -269,6 +282,30 @@ A hit is relevant when its file matches and its chunk contains the anchor (case-
 A `multi_doc` query needs two or more documents, and `relevant` names each of them. Only `--answer` asks these, so adding one does not move the nDCG baselines.
 
 A `reference` query describes one passage, and its key facts sit only in another passage that the first one names, such as an article by its number (ADR-104). `relevant` holds the named passage. Only `--answer` asks these too. Add one only when, with `--no-references`, the naming passage is in the top 5, the named passage is not among the sources the model reads, and no source states a key fact. Do not look at the ranks or answers with references followed while you choose.
+
+### Add a question
+
+Each new question must be answerable from one passage, or, for `multi_doc`, from one passage of each document (ADR-111). Fix the questions before any search runs on them:
+
+1. Choose a passage and read the 4 passages nearest to it. `--near <file>[:<chunk>]` prints them as JSON lines: 2 by the stored vector and 2 by keyword search, without the passage's own article. Without a chunk number it does so for every chunk of the file. Repeat it to ask for several at once, since each run indexes the corpora first. It takes no question, so you cannot see a question's rank while you write it:
+
+   ```sh
+   cargo run --release --example eval -- --model multilingual-e5-small \
+     --near 労働基準法.md:3 --near 著作権法.md ../evals/ja/corpus ../evals/zh/corpus
+   ```
+
+2. Write a question that none of the 4 answers, and its key facts.
+3. Run the checks. They stop before any search. `--answer` runs them too:
+
+   ```sh
+   cargo run --release --example eval -- --model multilingual-e5-small --check \
+     ../evals/ja/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
+   ```
+
+   The check fails when a neighbor of the expected passage holds all the key facts as well. For `multi_doc`, it compares each passage's neighbors with the facts of that passage alone. Reword the question, or add the neighbor to `relevant` when it answers the question too. Questions up to q142, k149, j124, and z124 are older than this check, so it only lists them.
+4. Commit the questions, and only then run a search. Do not reword or drop one because of its rank.
+
+A Chinese chunk holds several articles and overlaps the next one, so `--near` leaves out the chunks right before and after it. The same goes for a document without numbered sections. Read those two yourself.
 
 ## facts.jsonl
 
