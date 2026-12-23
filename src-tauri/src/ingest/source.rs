@@ -174,7 +174,9 @@ fn cite(doc: &ParsedDocument, text: &str, layout: Layout, chunk: Range<usize>) -
 mod tests {
     use super::*;
     use crate::ingest::blocks::BlockBody;
-    use crate::ingest::parser::tests::{document, fixture, p, table, zip_bytes, RICH_MD};
+    use crate::ingest::parser::tests::{
+        document, fixture, p, rich_docx, table, zip_bytes, RICH_MD,
+    };
     use crate::storage::documents::DocFile;
 
     fn chunk_of(path: &ScopedPath, cited: &str, section: Option<&str>) -> ChunkSource {
@@ -284,17 +286,181 @@ mod tests {
         assert_eq!(drawn(v), [" p *[각]|[ 끝]| |/한"]);
     }
 
+    fn docx(body: &str) -> Vec<u8> {
+        zip_bytes(&[("word/document.xml", &document(body))])
+    }
+
+    /// A run with the given `w:rPr` content.
+    fn r(props: &str, text: &str) -> String {
+        format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+    }
+
     #[test]
-    fn docx_sections_are_paragraphs() {
+    fn docx_sections_keep_their_structure() {
         let body = [
             p(Some("Heading1"), "제1장"),
             p(None, "하나 😀"),
             table(&[&["a", "b"], &["c", "d"]]),
         ]
         .concat();
-        let file = zip_bytes(&[("word/document.xml", &document(&body))]);
-        let v = text_view("d.docx", file, "b\nc");
-        assert_eq!(drawn(v), [" p 하나 😀\na\t|[b\nc]|\td"]);
+        let v = text_view("d.docx", docx(&body), "b\nc");
+        assert_eq!(
+            drawn(v),
+            [" h1 제1장", " p 하나 😀", " table false a;[b];;[c];d"]
+        );
+    }
+
+    #[test]
+    fn docx_shapes_are_drawn_with_the_citation() {
+        let v = text_view("s.docx", rich_docx(), "위 item\na\tb\nc\n<d>\nou");
+        assert_eq!(
+            drawn(v),
+            [
+                " h1 Terms |/one",
+                "- p 상위 😀",
+                "-- p *하|*[위 ]|[item]",
+                " p [a\tb\nc\n<d>]",
+                " p [ou]|t |/box| two |*after",
+                " table true wide;;값;;one |*two;in n1  n2   n3  ;x\ty;;;last;",
+                " p end",
+            ]
+        );
+        let from_cell = text_view("s.docx", rich_docx(), "wo\tin n1  n");
+        assert_eq!(
+            drawn(from_cell)[5],
+            " table true wide;;값;;one |*t|*[wo];[in n1  n]|2   n3  ;x\ty;;;last;"
+        );
+    }
+
+    #[test]
+    fn docx_emphasis_is_the_runs_own_and_current() {
+        let off = |v: &str| format!(r#"<w:b w:val="{v}"/><w:i w:val="{v}"/>"#);
+        let body = format!(
+            "<w:p><w:pPr><w:rPr><w:b/></w:rPr><w:pPrChange><w:pPr><w:rPr><w:i/></w:rPr></w:pPr></w:pPrChange></w:pPr>{}</w:p>",
+            [
+                r("", "mark "),
+                r("<w:b/>", "b "),
+                r(r#"<w:b w:val="1"/><w:i w:val="true"/>"#, "both "),
+                r(&off("0"), "0 "),
+                r(&off("false"), "false "),
+                r(&off("off"), "off "),
+                r("<w:i></w:i>", "i "),
+                r("<w:b w:val=0/>", "malformed "),
+                r("<w:rPrChange><w:rPr><w:b/><w:i/></w:rPr></w:rPrChange>", "old"),
+            ]
+            .concat()
+        );
+        let v = text_view("e.docx", docx(&body), "old");
+        assert_eq!(
+            drawn(v),
+            [" p mark |*b |*/both |0 false off |/i |*malformed |[old]"]
+        );
+    }
+
+    #[test]
+    fn docx_list_depth_is_the_paragraphs_own_and_current() {
+        let item = |ppr: &str| format!("<w:p><w:pPr>{ppr}</w:pPr><w:r><w:t>x</w:t></w:r></w:p>");
+        let num = |level: &str, id: &str| {
+            format!(r#"<w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{id}"/></w:numPr>"#)
+        };
+        let body = [
+            item(&num("2", "7")),
+            item(r#"<w:numPr><w:numId w:val="7"/></w:numPr>"#),
+            item(&num("4294967295", "7")),
+            item(&num("1", "0")),
+            item(r#"<w:numPr><w:ilvl w:val="1"/></w:numPr>"#),
+            item(&format!(
+                "<w:pPrChange><w:pPr>{}</w:pPr></w:pPrChange>",
+                num("1", "7")
+            )),
+        ]
+        .concat();
+        let v = text_view("l.docx", docx(&body), "x\nx");
+        assert_eq!(
+            drawn(v),
+            [
+                "--- p [x]",
+                "- p [x]",
+                "--------- p x",
+                " p x",
+                " p x",
+                " p x"
+            ]
+        );
+    }
+
+    #[test]
+    fn docx_table_header_and_spans() {
+        let row = |trpr: &str, cells: &[(&str, &str)]| {
+            let cells: String = cells
+                .iter()
+                .map(|(tcpr, text)| {
+                    format!("<w:tc><w:tcPr>{tcpr}</w:tcPr>{}</w:tc>", p(None, text))
+                })
+                .collect();
+            format!("<w:tr><w:trPr>{trpr}</w:trPr>{cells}</w:tr>")
+        };
+        let drawn_rows = |rows: &[String]| {
+            let body = format!("<w:tbl>{}</w:tbl>", rows.concat());
+            drawn(text_view("t.docx", docx(&body), "a"))
+        };
+        let (on, one) = ("<w:tblHeader/>", [("", "a")]);
+        assert_eq!(
+            drawn_rows(&[row(on, &one), row(on, &[("", "b")])]),
+            [" table true [a];;b"]
+        );
+        assert_eq!(
+            drawn_rows(&[row("", &one), row(on, &[("", "b")])]),
+            [" table false [a];;b"]
+        );
+        assert_eq!(
+            drawn_rows(&[row(r#"<w:tblHeader w:val="false"/>"#, &one)]),
+            [" table false [a]"]
+        );
+        let old = "<w:trPrChange><w:trPr><w:tblHeader/></w:trPr></w:trPrChange>";
+        assert_eq!(drawn_rows(&[row(old, &one)]), [" table false [a]"]);
+
+        let span = |n: &str| format!(r#"<w:gridSpan w:val="{n}"/>"#);
+        assert_eq!(
+            drawn_rows(&[row(
+                "",
+                &[(&span("3"), "a"), (&span("0"), "b"), (&span("x"), "c")]
+            )]),
+            [" table false [a];;;b;c"]
+        );
+        assert_eq!(
+            drawn_rows(&[row("", &[(&span("4000000000"), "a"), ("", "b")])]),
+            [format!(" table false [a]{}b", ";".repeat(63))]
+        );
+        let before = r#"<w:gridBefore w:val="1"/>"#;
+        assert_eq!(
+            drawn_rows(&[row("", &[("", "a"), ("", "b")]), row(before, &[("", "c")])]),
+            [" table false [a];b;;;c"]
+        );
+    }
+
+    #[test]
+    fn a_docx_table_in_a_text_box_shows_once() {
+        let body = format!(
+            "<w:p><w:r><w:t>out</w:t><w:txbxContent>{}</w:txbxContent></w:r></w:p>",
+            table(&[&["a", "b"]])
+        );
+        let v = text_view("x.docx", docx(&body), "a");
+        assert_eq!(drawn(v), [" p out|[a]| b"]);
+    }
+
+    #[test]
+    fn a_docx_style_boundary_inside_a_syllable_gives_it_to_the_later_run() {
+        let jamo = [
+            r("", "\u{1100}"),
+            r("<w:b/>", "\u{1161}\u{11a8}"),
+            r("", " 끝 😀"),
+        ]
+        .concat();
+        let body =
+            format!("<w:p>{jamo}</w:p><w:tbl><w:tr><w:tc><w:p>{jamo}</w:p></w:tc></w:tr></w:tbl>");
+        let v = text_view("n.docx", docx(&body), "끝 😀\n각");
+        assert_eq!(drawn(v), [" p *각| |[끝 😀]", " table false *[각]| 끝 😀"]);
     }
 
     #[test]
@@ -306,26 +472,40 @@ mod tests {
     #[test]
     fn a_stale_view_goes_to_the_section_with_the_same_full_path() {
         let md = "# A\n\none\n\n## Same\n\ntwo\n\n# B\n\n## Same\n\nthree\n";
-        let (_dir, path) = fixture(md.as_bytes(), "s.md");
-        let at = |section: Option<&str>| {
-            let src = ChunkSource {
-                sha256: Some([0; 32]),
-                ..chunk_of(&path, "one", section)
+        let docx = docx(
+            &[
+                p(Some("Heading1"), "A"),
+                p(None, "one"),
+                p(Some("Heading2"), " Same "),
+                p(None, "two"),
+                p(Some("Heading1"), "B"),
+                p(Some("Heading2"), "Same"),
+                p(None, "three"),
+            ]
+            .concat(),
+        );
+        for (name, file) in [("s.md", md.as_bytes()), ("s.docx", &docx)] {
+            let (_dir, path) = fixture(file, name);
+            let at = |section: Option<&str>| {
+                let src = ChunkSource {
+                    sha256: Some([0; 32]),
+                    ..chunk_of(&path, "one", section)
+                };
+                let SourceView::Text {
+                    scroll_to, stale, ..
+                } = view(&path, &src).unwrap()
+                else {
+                    unreachable!("a text file")
+                };
+                assert!(stale);
+                scroll_to
             };
-            let SourceView::Text {
-                scroll_to, stale, ..
-            } = view(&path, &src).unwrap()
-            else {
-                unreachable!("a text file")
-            };
-            assert!(stale);
-            scroll_to
-        };
-        // Blocks: 0 A, 1 one, 2 Same, 3 two, 4 B, 5 Same, 6 three.
-        assert_eq!(at(Some("B > Same")), Some(5));
-        assert_eq!(at(Some("A > Same")), Some(2));
-        assert_eq!(at(Some("Same")), None);
-        assert_eq!(at(None), None);
+            // Blocks: 0 A, 1 one, 2 Same, 3 two, 4 B, 5 Same, 6 three.
+            assert_eq!(at(Some("B > Same")), Some(5));
+            assert_eq!(at(Some("A > Same")), Some(2));
+            assert_eq!(at(Some("Same")), None);
+            assert_eq!(at(None), None);
+        }
     }
 
     #[test]

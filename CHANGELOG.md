@@ -7,6 +7,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Changed
 
 - The viewer now shows Markdown files with their headings, lists, tables, quotes, code, and emphasis, and text files with the gaps between paragraphs, with the cited passage still highlighted, and a Markdown file that changed after it was indexed opens at the passage's section ([#308](https://github.com/skyoo2003/locite/pull/308)).
+- The viewer now shows DOCX files with their headings, tables, list indentation, bold, and italic, with the cited passage still highlighted, and a DOCX file that changed after it was indexed opens at the passage's section ([#310](https://github.com/skyoo2003/locite/pull/310)).
 
 ## [0.1.12] - 2026-12-23
 

@@ -4,6 +4,7 @@
 
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
+use std::mem::take;
 use std::time::SystemTime;
 
 use encoding_rs::{Encoding, EUC_KR, UTF_16BE, UTF_16LE, WINDOWS_1252};
@@ -15,7 +16,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use zip::result::ZipError;
 use zip::ZipArchive;
 
-use super::blocks::{Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style};
+use super::blocks::{
+    own_runs, Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style, StyledText,
+};
 use super::error::ParseError;
 use crate::security::paths::ScopedPath;
 
@@ -171,18 +174,15 @@ pub trait Parser: Send + Sync {
     /// `parse`, with the blocks the viewer draws the file with.
     fn parse_blocks(&self, path: &ScopedPath) -> Result<(ParsedDocument, Layout), ParseError> {
         let doc = self.parse(path)?;
-        let paragraph = |(unit, u): (usize, &TextUnit)| Block {
-            quote: 0,
-            indent: 0,
-            marker: None,
-            body: BlockBody::Paragraph {
+        let paragraph = |(unit, u): (usize, &TextUnit)| {
+            Block::plain(BlockBody::Paragraph {
                 runs: vec![RunAt {
                     unit,
                     start: 0,
                     end: u.text.chars().count(),
                     style: Style::default(),
                 }],
-            },
+            })
         };
         let blocks = doc.units.iter().enumerate().map(paragraph).collect();
         let headings = Vec::new();
@@ -599,6 +599,10 @@ impl Parser for DocxParser {
     }
 
     fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
+        Ok(self.parse_blocks(path)?.0)
+    }
+
+    fn parse_blocks(&self, path: &ScopedPath) -> Result<(ParsedDocument, Layout), ParseError> {
         // shortcut: DOCX docProps/core.xml dates are ignored; created/modified come from the file system.
         let (bytes, mut meta) = read_capped(path)?;
         let mut zip = ZipArchive::new(Cursor::new(bytes))?;
@@ -612,13 +616,14 @@ impl Parser for DocxParser {
         if let Some(core) = read_entry(&mut zip, "docProps/core.xml", &mut budget)? {
             meta.title = core_title(&core)?;
         }
-        let (units, has_tables) = docx_units(&doc, &styles)?;
-        Ok(ParsedDocument {
+        let (units, layout, has_tables) = docx_units(&doc, &styles)?;
+        let doc = ParsedDocument {
             kind: DocKind::Docx { has_tables },
             units,
             meta,
             pages: Vec::new(),
-        })
+        };
+        Ok((doc, layout))
     }
 }
 
@@ -734,8 +739,101 @@ fn push_ref(out: &mut String, g: &quick_xml::events::BytesRef) -> Result<(), Par
     Ok(())
 }
 
-/// Body text of `word/document.xml` as heading sections, and whether it has any table.
-fn docx_units(xml: &str, styles: &[(String, u8)]) -> Result<(Vec<TextUnit>, bool), ParseError> {
+/// The elements that say whose property a property is.
+#[derive(Clone, Copy)]
+enum Tagged {
+    P,
+    PPr,
+    NumPr,
+    R,
+    RPr,
+    Tr,
+    TrPr,
+    Tc,
+    TcPr,
+    Other,
+}
+
+/// The properties the blocks show, each read only in its own place: the old ones of a tracked
+/// change and those of a paragraph mark sit elsewhere.
+#[derive(Default)]
+struct DocxProps {
+    /// The open elements.
+    path: Vec<Tagged>,
+    /// The style of each open run.
+    styles: Vec<Style>,
+    numbered: bool,
+    list_level: u8,
+    header_row: bool,
+    /// Columns the row leaves empty before its first cell.
+    grid_before: usize,
+    grid_span: usize,
+}
+
+impl DocxProps {
+    /// `para_depth` and `tbl_depth` are those around `e`.
+    fn read(&mut self, e: &BytesStart, para_depth: u32, tbl_depth: u32) {
+        use Tagged::*;
+        // A malformed attribute counts as absent, so it cannot stop the file from being indexed.
+        let val = || attr(e, "val").ok().flatten();
+        let on = || !matches!(val().as_deref(), Some("0" | "false" | "off"));
+        let number = || val().and_then(|v| v.parse::<u32>().ok());
+        match (self.path.as_slice(), e.local_name().as_ref()) {
+            ([.., R, RPr], "b") => {
+                if let Some(style) = self.styles.last_mut() {
+                    style.bold = on();
+                }
+            }
+            ([.., R, RPr], "i") => {
+                if let Some(style) = self.styles.last_mut() {
+                    style.italic = on();
+                }
+            }
+            ([.., P, PPr, NumPr], "numId") if para_depth == 1 => {
+                self.numbered = number().is_some_and(|n| n > 0);
+            }
+            // Word has nine list levels.
+            ([.., P, PPr, NumPr], "ilvl") if para_depth == 1 => {
+                self.list_level = number().map_or(0, |n| n.min(8) as u8);
+            }
+            ([.., Tr, TrPr], "tblHeader") if tbl_depth == 1 => self.header_row = on(),
+            // Word allows 63 columns.
+            ([.., Tr, TrPr], "gridBefore") if tbl_depth == 1 => {
+                self.grid_before = number().map_or(0, |n| n.min(63) as usize);
+            }
+            ([.., Tc, TcPr], "gridSpan") if tbl_depth == 1 => {
+                self.grid_span = number().map_or(1, |n| n.min(63) as usize);
+            }
+            _ => {}
+        }
+    }
+
+    fn open(&mut self, e: &BytesStart) {
+        self.path.push(match e.local_name().as_ref() {
+            "p" => Tagged::P,
+            "pPr" => Tagged::PPr,
+            "numPr" => Tagged::NumPr,
+            "r" => Tagged::R,
+            "rPr" => Tagged::RPr,
+            "tr" => Tagged::Tr,
+            "trPr" => Tagged::TrPr,
+            "tc" => Tagged::Tc,
+            "tcPr" => Tagged::TcPr,
+            _ => Tagged::Other,
+        });
+    }
+
+    fn style(&self) -> Style {
+        self.styles.last().copied().unwrap_or_default()
+    }
+}
+
+/// Body text of `word/document.xml` as heading sections, their blocks, and whether it has any
+/// table.
+fn docx_units(
+    xml: &str,
+    styles: &[(String, u8)],
+) -> Result<(Vec<TextUnit>, Layout, bool), ParseError> {
     let level_of = |id: &str| {
         styles
             .iter()
@@ -744,83 +842,153 @@ fn docx_units(xml: &str, styles: &[(String, u8)]) -> Result<(Vec<TextUnit>, bool
             .or_else(|| heading_level(id))
     };
     let mut s = Sections::default();
+    let mut props = DocxProps::default();
     let mut has_tables = false;
-    let mut para = String::new();
+    let mut para = StyledText::default();
     let mut para_level: Option<u8> = None;
     // Paragraphs nest inside text boxes; nested ones merge into the outer paragraph.
     let mut para_depth = 0u32;
     let (mut in_run, mut in_t) = (false, false);
     let mut tbl_depth = 0u32;
-    let mut row: Vec<String> = Vec::new();
-    let mut cell = String::new();
+    // Each cell with the columns it spans.
+    let mut row: Vec<(StyledText, usize)> = Vec::new();
+    let mut cell = StyledText::default();
 
     let mut r = Reader::from_str(xml);
     loop {
         match r.read_event()? {
             XmlEvent::Eof => break,
-            XmlEvent::Start(e) => match e.local_name().as_ref() {
-                "p" => {
-                    if para_depth == 0 {
-                        para.clear();
-                        para_level = None;
-                    }
-                    para_depth += 1;
-                }
-                "pStyle" => para_level = attr(&e, "val")?.as_deref().and_then(level_of),
-                "r" => in_run = true,
-                "t" => in_t = true,
-                "tbl" => {
-                    tbl_depth += 1;
-                    has_tables = true;
-                }
-                _ => {}
-            },
-            XmlEvent::Empty(e) => match e.local_name().as_ref() {
-                "pStyle" => para_level = attr(&e, "val")?.as_deref().and_then(level_of),
-                // w:tab also defines tab stops in w:pPr; only a run's tab is text.
-                "tab" if in_run => para.push('\t'),
-                "br" | "cr" if in_run => para.push('\n'),
-                _ => {}
-            },
-            XmlEvent::Text(t) if in_t => para.push_str(&t.xml10_content()),
-            XmlEvent::GeneralRef(g) if in_t => push_ref(&mut para, &g)?,
-            XmlEvent::End(e) => match e.local_name().as_ref() {
-                "t" => in_t = false,
-                "r" => in_run = false,
-                "p" => {
-                    para_depth = para_depth.saturating_sub(1);
-                    if para_depth > 0 {
-                        para.push(' ');
-                    } else if tbl_depth > 0 {
-                        let text = para.trim();
-                        if !text.is_empty() {
-                            if !cell.is_empty() {
-                                cell.push(' ');
-                            }
-                            cell.push_str(text);
+            XmlEvent::Start(e) => {
+                props.read(&e, para_depth, tbl_depth);
+                props.open(&e);
+                match e.local_name().as_ref() {
+                    "p" => {
+                        if para_depth == 0 {
+                            para = StyledText::default();
+                            para_level = None;
+                            (props.numbered, props.list_level) = (false, 0);
                         }
-                    } else if let Some(level) = para_level {
-                        s.heading(level, &para);
-                    } else {
-                        s.body.push_str(&para);
-                        s.body.push('\n');
+                        para_depth += 1;
                     }
+                    "pStyle" => para_level = attr(&e, "val")?.as_deref().and_then(level_of),
+                    "r" => {
+                        in_run = true;
+                        props.styles.push(Style::default());
+                    }
+                    "t" => in_t = true,
+                    "tbl" => {
+                        if tbl_depth == 0 {
+                            s.open.push(Block::plain(BlockBody::Table {
+                                header: false,
+                                rows: Vec::new(),
+                            }));
+                        }
+                        tbl_depth += 1;
+                        has_tables = true;
+                    }
+                    _ => {}
                 }
-                "tc" if tbl_depth == 1 => row.push(std::mem::take(&mut cell)),
-                // A nested table is flattened into the enclosing cell.
-                "tc" | "tr" if tbl_depth > 1 => cell.push(' '),
-                "tr" if tbl_depth == 1 => {
-                    s.body.push_str(&row.join("\t"));
-                    s.body.push('\n');
-                    row.clear();
+            }
+            XmlEvent::Empty(e) => {
+                props.read(&e, para_depth, tbl_depth);
+                match e.local_name().as_ref() {
+                    "pStyle" => para_level = attr(&e, "val")?.as_deref().and_then(level_of),
+                    // w:tab also defines tab stops in w:pPr; only a run's tab is text.
+                    "tab" if in_run => para.push("\t", props.style()),
+                    "br" | "cr" if in_run => para.push("\n", props.style()),
+                    _ => {}
                 }
-                "tbl" => tbl_depth = tbl_depth.saturating_sub(1),
-                _ => {}
-            },
+            }
+            XmlEvent::Text(t) if in_t => para.push(&t.xml10_content(), props.style()),
+            XmlEvent::GeneralRef(g) if in_t => {
+                let mut text = String::new();
+                push_ref(&mut text, &g)?;
+                para.push(&text, props.style());
+            }
+            XmlEvent::End(e) => {
+                props.path.pop();
+                match e.local_name().as_ref() {
+                    "t" => in_t = false,
+                    "r" => {
+                        in_run = false;
+                        props.styles.pop();
+                    }
+                    "p" => {
+                        para_depth = para_depth.saturating_sub(1);
+                        if para_depth > 0 {
+                            para.push(" ", Style::default());
+                        } else if tbl_depth > 0 {
+                            let text = para.trimmed();
+                            if !text.text().is_empty() {
+                                if !cell.text().is_empty() {
+                                    cell.push(" ", Style::default());
+                                }
+                                cell.append(&text);
+                            }
+                        } else if let Some(level) = para_level {
+                            if s.heading(level, para.text()) {
+                                let text = para.trimmed();
+                                let runs = own_runs(text.text(), text.runs_at(0));
+                                let heading = Block::plain(BlockBody::Heading { level, runs });
+                                s.layout.blocks.push(heading);
+                            }
+                        } else {
+                            if !para.text().trim().is_empty() {
+                                let runs = para.runs_at(s.body.len());
+                                let mut block = Block::plain(BlockBody::Paragraph { runs });
+                                if props.numbered {
+                                    block.indent = props.list_level + 1;
+                                }
+                                s.open.push(block);
+                            }
+                            s.body.push_str(para.text());
+                            s.body.push('\n');
+                        }
+                    }
+                    "tc" if tbl_depth == 1 => {
+                        row.push((take(&mut cell), take(&mut props.grid_span)));
+                    }
+                    // A nested table is flattened into the enclosing cell.
+                    "tc" | "tr" if tbl_depth > 1 => cell.push(" ", Style::default()),
+                    "tr" if tbl_depth == 1 => {
+                        let mut cells = vec![Vec::new(); take(&mut props.grid_before)];
+                        for (i, (cell, span)) in row.drain(..).enumerate() {
+                            if i > 0 {
+                                s.body.push('\t');
+                            }
+                            cells.push(cell.runs_at(s.body.len()));
+                            cells.extend((1..span).map(|_| Vec::new()));
+                            s.body.push_str(cell.text());
+                        }
+                        s.body.push('\n');
+                        let is_header = take(&mut props.header_row);
+                        // No other block opens inside a table, so the last one is this table.
+                        if let Some(BlockBody::Table { header, rows }) =
+                            s.open.last_mut().map(|b| &mut b.body)
+                        {
+                            *header |= rows.is_empty() && is_header;
+                            rows.push(cells);
+                        }
+                    }
+                    "tbl" => {
+                        tbl_depth = tbl_depth.saturating_sub(1);
+                        // The text of a table in a text box is in the paragraph around the box.
+                        let blank = |b: &mut Block<OpenRun>| {
+                            matches!(&b.body, BlockBody::Table { rows, .. }
+                                if rows.iter().flatten().all(Vec::is_empty))
+                        };
+                        if tbl_depth == 0 {
+                            s.open.pop_if(blank);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
-    Ok((s.finish().0, has_tables))
+    let (units, layout) = s.finish();
+    Ok((units, layout, has_tables))
 }
 
 #[cfg(test)]
@@ -1122,6 +1290,32 @@ pub(crate) mod tests {
         assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
     }
 
+    /// The DOCX shapes the viewer draws: numbering, run formatting, a text box in a paragraph, and
+    /// merged, many-paragraph, and nested-table cells.
+    pub(crate) fn rich_docx() -> Vec<u8> {
+        let body = r#"
+<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve"> Terms </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>one</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>상위 😀</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">하위 </w:t></w:r><w:r><w:t>item</w:t></w:r></w:p>
+<w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t><w:cr/><w:t>&lt;d&gt;</w:t></w:r></w:p>
+<w:p/>
+<w:p><w:r><w:t xml:space="preserve">out </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:pict><w:txbxContent><w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t>box</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p></w:txbxContent></w:pict><w:t>after</w:t></w:r></w:p>
+<w:tbl>
+<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>wide</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>값</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t xml:space="preserve"> one </w:t></w:r></w:p><w:p/><w:p><w:r><w:t> </w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>two</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>in</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>n1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>n2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>n3</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc><w:tc><w:p><w:r><w:t>x</w:t><w:tab/><w:t>y</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>last</w:t></w:r></w:p></w:tc><w:tc><w:p/></w:tc></w:tr>
+</w:tbl>
+<w:p><w:r><w:t>end</w:t></w:r></w:p>"#;
+        zip_bytes(&[("word/document.xml", &document(body))])
+    }
+
+    #[test]
+    fn rich_docx_index_text_is_frozen() {
+        let (text, places) = index_text(&parse(&rich_docx(), "s.docx").unwrap());
+        assert_eq!(text, "상위 😀\n하위 item\na\tb\nc\n<d>\nout box two after\nwide\t값\none two\tin n1  n2   n3  \tx\ty\n\tlast\t\nend");
+        assert_eq!(places, ["Terms one"]);
+    }
+
     proptest::proptest! {
         #[test]
         fn md_blocks_cover_the_index_text(parts in proptest::collection::vec(
@@ -1132,19 +1326,60 @@ pub(crate) mod tests {
             ]),
             0..60,
         )) {
-            let (_d, path) = fixture(parts.concat().as_bytes(), "p.md");
-            let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
-            let units: Vec<Vec<char>> = doc.units.iter().map(|u| u.text.chars().collect()).collect();
-            let mut shown = String::new();
-            for block in layout.blocks {
-                block.map_runs(|r| {
-                    shown.extend(&units[r.unit][r.start..r.end]);
-                    None::<RunAt>
-                });
-            }
-            let solid = |s: &str| s.split_whitespace().collect::<String>();
-            proptest::prop_assert!(solid(&shown) == solid(&crate::ingest::chunker::doc_text(&doc)));
+            let (index, shown) = index_and_shown(parts.concat().as_bytes(), "p.md");
+            proptest::prop_assert!(shown == index);
         }
+
+        #[test]
+        fn docx_blocks_cover_the_index_text(parts in proptest::collection::vec(
+            (proptest::sample::select(vec![
+                "", "", "", "w:p", "w:p", "w:r", "w:r", "w:tbl", "w:tr", "w:tc", "w:txbxContent",
+                "/", "/", "/", "/",
+            ]), proptest::sample::select(vec![
+                "", " ", "word", " a ", "가", "\u{1100}", "\u{1161}", "\u{11a8}", "😀", "e\u{301}",
+                "\u{3000}", "&amp;", "</w:t><w:tab/><w:t>", "</w:t><w:br/><w:t>",
+                "</w:t><w:rPr><w:b/></w:rPr><w:t>", "</w:t><w:rPr><w:i w:val=\"0\"/></w:rPr><w:t>",
+                "</w:t><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:t>",
+                "</w:t><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:t>",
+                "</w:t><w:tcPr><w:gridSpan w:val=\"3\"/></w:tcPr><w:t>",
+            ])),
+            0..60,
+        ), closed in proptest::bool::ANY) {
+            let (mut xml, mut open) = (String::new(), Vec::new());
+            for (tag, text) in parts {
+                match tag {
+                    "" => {}
+                    "/" => xml.extend(open.pop().map(|t| format!("</{t}>"))),
+                    _ => {
+                        open.push(tag);
+                        xml += &format!("<{tag}>");
+                    }
+                }
+                xml += &format!("<w:t>{text}</w:t>");
+            }
+            if closed {
+                xml.extend(open.iter().rev().map(|t| format!("</{t}>")));
+                xml = document(&xml);
+            }
+            let (index, shown) = index_and_shown(&zip_bytes(&[("word/document.xml", &xml)]), "p.docx");
+            proptest::prop_assert!(shown == index);
+        }
+    }
+
+    /// The index text and the text of the blocks' runs, without whitespace.
+    fn index_and_shown(file: &[u8], name: &str) -> (String, String) {
+        let (_d, path) = fixture(file, name);
+        let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
+        let units: Vec<Vec<char>> = doc.units.iter().map(|u| u.text.chars().collect()).collect();
+        let mut shown = String::new();
+        for block in layout.blocks {
+            block.map_runs(|r| {
+                shown.extend(&units[r.unit][r.start..r.end]);
+                None::<RunAt>
+            });
+        }
+        let solid = |s: &str| s.split_whitespace().collect::<String>();
+        (solid(&index_text(&doc).0), solid(&shown))
     }
 
     #[test]
