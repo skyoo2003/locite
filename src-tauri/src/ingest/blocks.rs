@@ -97,6 +97,16 @@ pub struct Layout {
 }
 
 impl<R> Block<R> {
+    /// A block in no quote or list.
+    pub fn plain(body: BlockBody<R>) -> Self {
+        Self {
+            quote: 0,
+            indent: 0,
+            marker: None,
+            body,
+        }
+    }
+
     /// Replaces each run, in text order, with what `f` makes of it.
     pub fn map_runs<S, I: IntoIterator<Item = S>>(self, mut f: impl FnMut(R) -> I) -> Block<S> {
         let mut all = |runs: Vec<R>| -> Vec<S> { runs.into_iter().flat_map(&mut f).collect() };
@@ -124,6 +134,67 @@ impl<R> Block<R> {
 
 /// A run while its section is still being read: a byte range into the section's untrimmed text.
 pub(super) type OpenRun = (Range<usize>, Style);
+
+fn add_run(runs: &mut Vec<OpenRun>, at: Range<usize>, style: Style) {
+    match runs.last_mut() {
+        Some((last, s)) if *s == style && last.end == at.start => last.end = at.end,
+        _ => runs.push((at, style)),
+    }
+}
+
+/// The runs with their own text, for a heading.
+pub(super) fn own_runs(text: &str, runs: Vec<OpenRun>) -> Vec<Run> {
+    runs.into_iter()
+        .map(|(at, style)| Run::new(text[at].nfc().collect(), style, false))
+        .collect()
+}
+
+/// Text on its way into a section, with the runs that cover it.
+#[derive(Default)]
+pub(super) struct StyledText {
+    text: String,
+    runs: Vec<OpenRun>,
+}
+
+impl StyledText {
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(super) fn push(&mut self, text: &str, style: Style) {
+        let at = self.text.len();
+        self.text.push_str(text);
+        add_run(&mut self.runs, at..self.text.len(), style);
+    }
+
+    pub(super) fn append(&mut self, other: &Self) {
+        for (at, style) in other.runs_at(self.text.len()) {
+            add_run(&mut self.runs, at, style);
+        }
+        self.text.push_str(&other.text);
+    }
+
+    pub(super) fn trimmed(&self) -> Self {
+        let text = self.text.trim();
+        let lead = self.text.len() - self.text.trim_start().len();
+        let kept = |byte: usize| byte.saturating_sub(lead).min(text.len());
+        let runs = self.runs.iter();
+        Self {
+            text: text.to_owned(),
+            runs: runs
+                .map(|(at, style)| (kept(at.start)..kept(at.end), *style))
+                .filter(|(at, _)| !at.is_empty())
+                .collect(),
+        }
+    }
+
+    /// The runs once the text is copied to byte `start` of another.
+    pub(super) fn runs_at(&self, start: usize) -> Vec<OpenRun> {
+        let runs = self.runs.iter();
+        runs.map(|(at, style)| (start + at.start..start + at.end, *style))
+            .collect()
+    }
+}
 
 #[derive(Default)]
 pub(super) struct MdBlocks {
@@ -215,10 +286,7 @@ impl MdBlocks {
     }
 
     pub(super) fn heading_runs(&mut self, text: &str) -> Vec<Run> {
-        take(&mut self.runs)
-            .into_iter()
-            .map(|(at, style)| Run::new(text[at].nfc().collect(), style, false))
-            .collect()
+        own_runs(text, take(&mut self.runs))
     }
 
     fn run(&mut self, at: Range<usize>, code: bool) {
@@ -227,10 +295,7 @@ impl MdBlocks {
             italic: self.italic > 0,
             code,
         };
-        match self.runs.last_mut() {
-            Some((last, s)) if *s == style && last.end == at.start => last.end = at.end,
-            _ => self.runs.push((at, style)),
-        }
+        add_run(&mut self.runs, at, style);
     }
 
     fn paragraph(&mut self, out: &mut Vec<Block<OpenRun>>) {

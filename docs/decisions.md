@@ -4827,7 +4827,7 @@ The viewer showed the index text of a TXT, Markdown, or DOCX file in one `<pre>`
 ### Decisions
 
 1. **Rust sends blocks.** `source_view` returns a flat list of blocks for a text file: heading, paragraph, code, HTML, or table. Each block has its quote depth, its list depth, and a marker ("•" or "3.") when it is the first block of a list item. A block holds runs of text with bold, italic, code, and cited flags. The webview gets no offsets.
-2. **A run points into the index text.** One pass over the Markdown events builds the index text and the blocks. A run is a `char` range into its unit, so the text shown and the text cited cannot differ. The ranges follow the unit through its trim and its change to NFC. When a style starts inside a syllable stored as separate letters, the whole syllable belongs to the later run. The index text itself does not change, so nothing is indexed again. A test pins it.
+2. **A run points into the index text.** One pass over the Markdown events, or over `word/document.xml`, builds the index text and the blocks. A run is a `char` range into its unit, so the text shown and the text cited cannot differ. The ranges follow the unit through its trim and its change to NFC. When a style starts inside a syllable stored as separate letters, the whole syllable belongs to the later run. The index text itself does not change, so nothing is indexed again. A test pins it.
 3. **Headings and HTML blocks carry their own text.** They are not in the index text, so they are shown and never cited. An HTML block shows its source. Inline tags stay hidden.
 4. **Rust marks the citation.** It cuts runs where the chunk starts and ends. A file is stale when its hash differs or the range no longer holds the chunk's text, as before. Then no run is cited, and `scroll_to` names the first heading whose full path is the chunk's section path. Without one the file opens at the top.
 5. **Indexing does not keep blocks.** The viewer calls `ParserRegistry::parse_blocks`. A parser that does not override it gives one paragraph per unit, which is what TXT needs.
@@ -4840,7 +4840,9 @@ The viewer showed the index text of a TXT, Markdown, or DOCX file in one `<pre>`
 
 ### Known limits
 
-- DOCX still shows each section as one plain paragraph: no headings, lists, or tables. List numbers are in `numbering.xml`, which the parser does not read yet.
+- A DOCX list item is indented and has no bullet or number. They are in `numbering.xml`, which the parser does not read, and a wrong clause number in a contract is worse than none.
+- DOCX bold, italic, and lists count only where the run or paragraph sets them itself, not where its style does.
+- A DOCX table inside a table cell shows as text in that cell, and a text box as text in the paragraph around it, as the index text has them. Embedded images, headers, and footers are not shown.
 - Links are plain text and images show their alt text. Task boxes, strikethrough, and footnotes show as typed, because the index text has them that way. Horizontal rules are not shown.
 - An ordered list counts up from its first number, as Markdown defines it, whatever numbers follow in the source.
 - A section's first code line loses its indent when nothing comes before it, because the index text is trimmed.
