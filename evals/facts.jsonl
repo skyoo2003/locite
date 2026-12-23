@@ -53,3 +53,17 @@
 {"id": "q140", "facts": [["as is"]]}
 {"id": "q141", "facts": [["do not apply"]]}
 {"id": "q142", "facts": [["terms of your choice"]]}
+{"id": "q143", "facts": [["any version ever published"], ["rename the license", "rename it"]]}
+{"id": "q144", "facts": [["45 days", "forty-five days"], ["two (2) out of any three (3) consecutive months", "two out of any three consecutive months", "two out of three consecutive months", "2 out of 3 consecutive months"]]}
+{"id": "q145", "facts": [["3 years", "three years"], ["on receipt", "upon receipt", "when received"]]}
+{"id": "q146", "facts": [["exploratory or disposable", "exploratory", "disposable"], ["Lesser General Public License", "LGPL"]]}
+{"id": "q147", "facts": [["date CC0 was applied", "when CC0 was applied"], ["in perpetuity", "perpetuity", "forever"]]}
+{"id": "q148", "facts": [["substantial portions", "substantial portion", "substantial part"], ["August 17th, 2003", "August 17, 2003", "17 August 2003", "2003-08-17"]]}
+{"id": "q149", "facts": [["Not a Contribution"], ["relevant date"]]}
+{"id": "q150", "facts": [["narrative justification"], ["text file"]]}
+{"id": "q151", "facts": [["admission of fault"], ["indemnify, defend, and hold", "indemnify", "hold each Contributor harmless"]]}
+{"id": "q152", "facts": [["specifically acknowledges", "specifically acknowledge", "specific acknowledgement", "specific acknowledgment"], ["any or no reason", "no reason"]]}
+{"id": "q153", "facts": [["Federal Data Protection Act"], ["28 March 2007", "March 28, 2007", "2007-03-28"]]}
+{"id": "q154", "facts": [["life-support", "nuclear facilities", "air traffic control", "autonomous vehicle"], ["National Security Systems", "NSS"]]}
+{"id": "q155", "facts": [["first distributes", "first distributed", "first distribute"], ["disclaims responsibility", "not responsible", "no responsibility"]]}
+{"id": "q156", "facts": [["Fuchsia Authors"], ["class name and description of purpose", "file or class name"]]}
