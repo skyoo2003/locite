@@ -36,6 +36,10 @@
 //! `--source-tokens <n>` trims the sources to `n` tokens instead of the app's `ANSWER_TOKENS`.
 //! `--max-sources <n>` keeps the first `n` sources instead of the app's `MAX_SOURCES`; the
 //! evidence level is still that of all of them.
+//! `--supply missing|only` gives the model the expected passages, to tell an answer lost in the
+//! search from one lost to the other sources or to the model (ADR-110). `missing` puts those that
+//! the search did not find in place of the lowest other sources, `only` leaves out every other
+//! source. The model is asked whatever the evidence level.
 //! `--ask-depth <n>` scores that many candidates before an answer instead of the app's 5
 //! (ADR-097).
 //! `--no-references` searches without following references (ADR-075), to compare against a run
@@ -151,6 +155,15 @@ struct Rerank {
     max_tokens: usize,
 }
 
+/// Which sources join the expected passages that `--supply` gives the model.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Supply {
+    /// Those of the search.
+    Missing,
+    /// None.
+    Only,
+}
+
 struct Args {
     model: String,
     rerank: Vec<Rerank>,
@@ -167,6 +180,7 @@ struct Args {
     neighbors: bool,
     source_tokens: usize,
     max_sources: usize,
+    supply: Option<Supply>,
     ask_depth: usize,
     no_references: bool,
     renamed: bool,
@@ -201,7 +215,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--max-sources <n>] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--max-sources <n>] [--supply missing|only] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -218,6 +232,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         neighbors: false,
         source_tokens: synthesizer::ANSWER_TOKENS,
         max_sources: synthesizer::MAX_SOURCES,
+        supply: None,
         ask_depth: TOP_N,
         no_references: false,
         renamed: false,
@@ -274,6 +289,13 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--neighbors" => a.neighbors = true,
             "--source-tokens" => a.source_tokens = value()?.parse()?,
             "--max-sources" => a.max_sources = value()?.parse()?,
+            "--supply" => {
+                a.supply = Some(match value()?.as_str() {
+                    "missing" => Supply::Missing,
+                    "only" => Supply::Only,
+                    _ => return Err(USAGE.into()),
+                })
+            }
             "--ask-depth" => a.ask_depth = value()?.parse()?,
             "--no-references" => a.no_references = true,
             "--renamed" => a.renamed = true,
@@ -390,12 +412,12 @@ fn score(db: &Db, q: &Query, r: &SearchResults) -> Result<Scores, Box<dyn Error>
     })
 }
 
-/// The chunks, by ID, of the relevant file that contain its anchor.
+/// The chunks of the relevant file that contain its anchor, by ID and in document order.
 fn anchored(db: &Db, rel: &Relevant) -> Result<Vec<(i64, String)>, Box<dyn Error>> {
     let mut chunks: Vec<(i64, String)> = db.read(|c| {
         c.prepare(
             "SELECT c.id, c.text FROM chunks c JOIN documents d ON d.id = c.doc_id
-             WHERE d.rel_path = ?1",
+             WHERE d.rel_path = ?1 ORDER BY c.chunk_index",
         )?
         .query_map([&rel.file], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
@@ -1034,6 +1056,66 @@ fn widen(db: &Db, sources: &mut [synthesizer::Source]) -> Result<(), Box<dyn Err
     Ok(())
 }
 
+/// The chunks the model reads with `--supply`. `found` is the search's, best first. Each entry of
+/// `expected` lists the chunks that hold one expected passage, in document order. A passage that
+/// no source holds comes in by its first chunk: at the end while there are fewer than `max`
+/// sources, else in place of the lowest one that holds no expected passage.
+fn supplied(found: &[i64], expected: &[Vec<i64>], max: usize, supply: Supply) -> Vec<i64> {
+    let holds = |id: &i64| expected.iter().flatten().any(|e| e == id);
+    let mut out = found.to_vec();
+    for chunks in expected {
+        let Some(&first) = chunks.first() else {
+            continue;
+        };
+        if chunks.iter().any(|c| out.contains(c)) {
+            continue;
+        }
+        if out.len() < max {
+            out.push(first);
+        } else if let Some(i) = out.iter().rposition(|id| !holds(id)) {
+            out[i] = first;
+        }
+    }
+    if supply == Supply::Only {
+        out.retain(holds);
+    }
+    out
+}
+
+/// The sources of [`supplied`].
+fn supply_sources(
+    db: &Db,
+    sources: &[synthesizer::Source],
+    relevant: &[Relevant],
+    max: usize,
+    supply: Supply,
+) -> Result<Vec<synthesizer::Source>, Box<dyn Error>> {
+    let found: Vec<i64> = sources.iter().map(|s| s.chunk_id.0).collect();
+    let mut expected = Vec::new();
+    for rel in relevant {
+        expected.push(anchored(db, rel)?.into_iter().map(|(id, _)| id).collect());
+    }
+    let ids: Vec<ChunkId> = supplied(&found, &expected, max, supply)
+        .into_iter()
+        .map(ChunkId)
+        .collect();
+    let mut details = db.chunk_details(&ids)?;
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| {
+            let d = details.remove(&id)?;
+            let name = Path::new(&d.rel_path).file_name()?;
+            Some(synthesizer::Source {
+                chunk_id: id,
+                file_name: name.to_string_lossy().into_owned(),
+                page: d.page,
+                section: d.section_path,
+                text: d.text,
+            })
+        })
+        .collect())
+}
+
 /// How many of a raw reply's sentences carry a citation mark, of how many, NOT_FOUND left out.
 fn cited_sentences(raw: &str) -> (usize, usize) {
     let mut start = 0;
@@ -1147,10 +1229,12 @@ fn answer_eval(
     let t = Instant::now();
     llm.count_tokens("warm up")?;
     println!(
-        "\n== Answers ({}, at most {} sources trimmed to {} tokens) ==",
+        "\n== Answers ({}, at most {} sources trimmed to {} tokens{}) ==",
         llm.id(),
         args.max_sources,
-        args.source_tokens
+        args.source_tokens,
+        args.supply
+            .map_or(String::new(), |s| format!(", expected passages: {s:?}"))
     );
     println!("model load: {:.1} s", t.elapsed().as_secs_f64());
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -1182,9 +1266,9 @@ fn answer_eval(
         // Weak is answered as if the user pressed "Summarize anyway"; `weak` counts how often.
         let anyway = true;
         let Grounding {
-            results: r,
             mut sources,
             evidence,
+            ..
         } = service.ground(
             db,
             &q.query,
@@ -1195,6 +1279,12 @@ fn answer_eval(
         )?;
         ground_ms.push(t.elapsed().as_secs_f64() * 1000.0);
         sources.truncate(args.max_sources);
+        let mut asked_as = evidence;
+        // A no-answer question has no passage to supply, so it runs as searched.
+        if let Some(supply) = args.supply.filter(|_| !q.relevant.is_empty()) {
+            sources = supply_sources(db, &sources, &q.relevant, args.max_sources, supply)?;
+            asked_as = EvidenceLevel::Strong;
+        }
         if args.neighbors {
             widen(db, &mut sources)?;
         }
@@ -1213,7 +1303,7 @@ fn answer_eval(
             &rec,
             &q.query,
             &sources,
-            evidence,
+            asked_as,
             anyway,
             args.source_tokens,
             &cancel,
@@ -1236,11 +1326,14 @@ fn answer_eval(
         let read = synthesizer::trim(&q.query, &sources, args.source_tokens, |t| {
             llm.count_tokens(t)
         })?;
-        if evidence.asks(anyway) {
+        // Not from the hits: they lack a supplied passage.
+        let ids: Vec<ChunkId> = sources.iter().map(|s| s.chunk_id).collect();
+        let details = db.chunk_details(&ids)?;
+        let from =
+            |id: ChunkId, rel: &Relevant| details.get(&id).is_some_and(|d| d.rel_path == rel.file);
+        if asked_as.asks(anyway) {
             let holds = |s: &synthesizer::Source, rel: &Relevant| {
-                let hit = r.hits.iter().find(|h| h.chunk_id == s.chunk_id.0);
-                hit.is_some_and(|h| h.rel_path == rel.file)
-                    && norm(&s.text).contains(&norm(&rel.anchor))
+                from(s.chunk_id, rel) && norm(&s.text).contains(&norm(&rel.anchor))
             };
             let given = |rel: &&Relevant| read.iter().any(|s| holds(s, rel));
             expected_given += q.relevant.iter().filter(given).count();
@@ -1339,14 +1432,7 @@ fn answer_eval(
             AnswerStatus::NotFound => not_found += 1,
             AnswerStatus::InsufficientEvidence | AnswerStatus::WeakEvidence => gated += 1,
         }
-        let file = |id: i64| {
-            r.hits
-                .iter()
-                .find(|h| h.chunk_id == id)
-                .map(|h| &h.rel_path)
-        };
-        let relevant =
-            |id: i64| file(id).is_some_and(|f| q.relevant.iter().any(|rel| &rel.file == f));
+        let relevant = |id: i64| q.relevant.iter().any(|rel| from(ChunkId(id), rel));
         let cited: Vec<i64> = a
             .sentences
             .iter()
@@ -1460,6 +1546,46 @@ mod trial_tests {
         assert_eq!(parse(&["--max-sources", "3"]).unwrap().max_sources, 3);
         assert!(parse(&["--max-sources"]).is_err());
         assert!(parse(&["--max-sources", "three"]).is_err());
+    }
+
+    #[test]
+    fn supply_takes_one_of_two_values() {
+        let parse = |flags: &[&str]| parse_args(flags.iter().copied().map(String::from));
+        assert_eq!(parse(&[]).unwrap().supply, None);
+        let supply = |v| parse(&["--answer", "--supply", v]).map(|a| a.supply);
+        assert_eq!(supply("missing").unwrap(), Some(Supply::Missing));
+        assert_eq!(supply("only").unwrap(), Some(Supply::Only));
+        assert!(supply("all").is_err());
+        assert!(parse(&["--supply"]).is_err());
+    }
+
+    #[test]
+    fn supply_swaps_missing_passages_for_the_lowest_other_sources() {
+        let missing =
+            |found: &[i64], expected: &[Vec<i64>]| supplied(found, expected, 4, Supply::Missing);
+        // The first missing passage takes the lowest place, the next one the place above it.
+        assert_eq!(missing(&[1, 2, 3, 4], &[vec![8], vec![9]]), [1, 2, 9, 8]);
+        // A source that holds an expected passage keeps its place.
+        assert_eq!(missing(&[1, 2, 3, 4], &[vec![4], vec![9]]), [1, 2, 9, 4]);
+        // Found by any chunk that holds it, else its first chunk comes in.
+        assert_eq!(missing(&[1, 2, 3, 4], &[vec![7, 2]]), [1, 2, 3, 4]);
+        assert_eq!(missing(&[1, 2, 3, 4], &[vec![7, 8]]), [1, 2, 3, 7]);
+        // Two passages in one chunk come in once.
+        assert_eq!(missing(&[1, 2, 3, 4], &[vec![9], vec![9]]), [1, 2, 3, 9]);
+        // Free places are filled before any source goes.
+        assert_eq!(missing(&[1, 2, 3], &[vec![8], vec![9]]), [1, 2, 9, 8]);
+        assert_eq!(missing(&[], &[vec![8]]), [8]);
+        // No other source is left to go.
+        assert_eq!(supplied(&[1], &[vec![1], vec![9]], 1, Supply::Missing), [1]);
+    }
+
+    #[test]
+    fn supply_only_drops_the_other_sources_and_keeps_the_order() {
+        let only =
+            |found: &[i64], expected: &[Vec<i64>]| supplied(found, expected, 4, Supply::Only);
+        assert_eq!(only(&[1, 2, 3, 4], &[vec![3], vec![1]]), [1, 3]);
+        assert_eq!(only(&[1, 2, 3, 4], &[vec![4], vec![9]]), [9, 4]);
+        assert_eq!(only(&[], &[vec![8, 9]]), [8]);
     }
 
     #[test]
