@@ -283,7 +283,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 
 Only `examples/shared/traps.rs` calls `flate2`. The app no longer lists it to pin zip's deflate backend, because `png` (through `tauri`) and `tauri-plugin-updater` already enable `rust_backend`. Without a backend, `flate2` stops the build with a `compile_error!`.
 
-## ADR-007. PDF text layer with pdfium, OCR fallback
+## ADR-007. PDF text layer with pdfium, OCR fallback (Amended by ADR-114)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -5164,3 +5164,44 @@ nDCG@10 without a reranker:
 ### Revisit when
 
 - A multilingual sparse encoder is published whose vocabulary holds whole Japanese and Korean words, or that is trained on everyday questions over formal text. Fix the criteria again first.
+
+## ADR-114. A PDF page with a broken text layer goes to OCR
+
+- Date: 2026-12-25
+- Status: Accepted
+- Amends: ADR-007 (which pages go to OCR)
+- Concerns: ADR-053 (the OCR queue)
+
+### Context
+
+Some PDFs have a font that maps its glyphs to no real characters. The page looks right, but its text layer is control characters and U+FFFD. `needs_ocr` looked only at how much text a page has and how much of the page it covers, so such a page was indexed as it was and no search found it.
+
+### Decision
+
+- A page goes to OCR when at least 20% of its non-space characters are unreadable: control characters or U+FFFD. U+0002 does not count, because PDFium writes it for the hyphen at the end of a line.
+- The OCR text replaces the broken layer whatever its length. Before, OCR text was kept only when it had more characters than the layer, and a broken layer has as many as the page shows.
+- Migration 0019 clears the hash of each PDF with any such character in its stored text, so the next scan reads those again. Other PDFs are not read again.
+
+### How the limit was set
+
+The app's PDFium read 3,938 pages of public PDFs, 2,170 of them with 30 or more characters: the PDFs that come with macOS, and the test files of pdf.js, which come from bug reports. The rule was fixed first: if a page that reads fine is over the limit, raise the limit.
+
+| Pages | Unreadable characters |
+| --- | --- |
+| macOS, all 1,153 with text | 0% |
+| pdf.js, over the limit: 26 pages, none readable, 21 of them from one real review document | 22% to 89% |
+| pdf.js, mostly readable but with some lost characters | up to 16% |
+| pdf.js, broken but under the limit: 4 pages | 10% to 18% |
+
+A limit of 10% was tried first. It caught the readable page at 16%.
+
+### Rejected
+
+- **PDFium's mapping-error flag** (`has_unicode_map_error`). It says that PDFium had to guess, not that it guessed wrong. One English page that reads fine has it on 99.6% of its characters, and one Japanese page on all of them.
+- **Private-use characters.** Symbol fonts give them on readable pages, up to 30% on a page of vector formulas.
+- **Reading every PDF again.** It would repeat OCR for every scanned page in the library.
+
+### Known limits
+
+- Text mapped to wrong but valid characters is not found, and neither are the 4 broken pages under the limit.
+- How common broken pages are in users' folders is not known.

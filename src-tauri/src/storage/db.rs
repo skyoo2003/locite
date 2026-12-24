@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0016_chunk_ids.sql"),
     include_str!("migrations/0017_nfc_text.sql"),
     include_str!("migrations/0018_chunks_grams.sql"),
+    include_str!("migrations/0019_broken_pdf_text.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -539,6 +540,52 @@ pub(crate) mod tests {
             .query_row("SELECT count(*) FROM skipped_files", [], |r| r.get(0))
             .unwrap();
         assert_eq!(left, 0, "rows cascade with their folder");
+    }
+
+    #[test]
+    fn v19_reads_again_only_pdfs_with_unreadable_characters() {
+        register_sqlite_vec();
+        let mut c = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..18] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 18).unwrap();
+        c.execute_batch(
+            "INSERT INTO folders(path, label, added_at, status) VALUES ('/r', 'r', 0, 'active')",
+        )
+        .unwrap();
+        for (name, ext, text) in [
+            ("nul.pdf", "pdf", "ab\0cd"),
+            ("control.pdf", "pdf", "ab\u{1f}cd"),
+            ("c1.pdf", "pdf", "ab\u{90}cd"),
+            ("replaced.pdf", "pdf", "ab\u{fffd}cd"),
+            (
+                "fine.pdf",
+                "pdf",
+                "a hy\u{2}\nphen,\ta tab, 한글 [x] \u{85} \u{f02b}",
+            ),
+            ("other.txt", "txt", "ab\u{1f}cd"),
+        ] {
+            c.execute(
+                "INSERT INTO documents(folder_id, rel_path, ext, sha256, status) VALUES (1, ?1, ?2, x'00', 'indexed')",
+                [name, ext],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO chunks(doc_id, chunk_index, start_offset, end_offset, text) VALUES (last_insert_rowid(), 0, 0, 1, ?1)",
+                [text],
+            )
+            .unwrap();
+        }
+        migrate(&mut c).unwrap();
+        let again: Vec<String> = c
+            .prepare("SELECT rel_path FROM documents WHERE sha256 IS NULL ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(again, ["nul.pdf", "control.pdf", "c1.pdf", "replaced.pdf"]);
     }
 
     #[test]
