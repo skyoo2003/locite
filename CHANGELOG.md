@@ -11,6 +11,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A copied file no longer makes Ask treat a clear answer as uncertain or fill its sources with the same text, and every copy still appears in the results, right after its original ([#316](https://github.com/skyoo2003/locite/pull/316)).
 - PDF pages whose text cannot be extracted correctly, although they look fine, are now read with text recognition so that search finds them, and PDFs already indexed with such text are read again once in the background ([#318](https://github.com/skyoo2003/locite/pull/318)).
 
 ## [0.1.12] - 2026-12-23

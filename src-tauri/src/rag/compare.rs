@@ -575,6 +575,39 @@ mod tests {
         assert!(r.conflicts.is_empty());
     }
 
+    /// Keeps the prompts it is given and answers nothing.
+    struct Prompts(std::sync::Mutex<Vec<String>>);
+
+    impl Llm for Prompts {
+        fn count_tokens(&self, text: &str) -> Result<usize, RagError> {
+            Ok(text.len() / 4)
+        }
+        fn generate(
+            &self,
+            _: &str,
+            user: &str,
+            _: &CancellationToken,
+            _: &mut dyn FnMut(&str) -> ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            self.0.lock().unwrap().push(user.to_owned());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_clause_two_documents_share_is_a_source_of_both() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/contracts", "contracts").unwrap();
+        let clause = ["Termination: either party may terminate with 30 days written notice."];
+        let docs = ["a.txt", "b.txt"].map(|n| add_doc(&db, f, n, &clause, &FakeEmbedder).0);
+        let prompts = Prompts(Default::default());
+        run(&db, "termination notice", Some(&docs), Some(&prompts));
+        let asked = prompts.0.into_inner().unwrap();
+        assert!(asked
+            .iter()
+            .any(|p| p.contains("a.txt") && p.contains("b.txt")));
+    }
+
     #[test]
     fn a_weak_document_is_summarized_only_when_asked_anyway() {
         let (_dir, db, [alpha, _, gamma]) = contracts();

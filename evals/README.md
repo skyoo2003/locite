@@ -198,7 +198,7 @@ during the timed searches. No generated text is printed.
 
 ## Report for a pull request
 
-`--report <out.md>` writes the run as Markdown. With `--baseline`, it puts the baseline beside it: the mean change of each score over the queries both runs share, the Loss Rate, and the queries that dropped or rose. Paste it into the pull request of a ranking, parsing, or answer change. From `src-tauri/`:
+`--report <out.md>` writes the run as Markdown. With `--baseline`, it puts the baseline beside it: the mean change of each score over the queries both runs share, the 95% interval of the nDCG@10 change, the Loss Rate, and the queries that dropped or rose. Paste it into the pull request of a ranking, parsing, or answer change. From `src-tauri/`:
 
 ```sh
 caffeinate -i cargo run --release --example eval -- --model multilingual-e5-small \
@@ -216,6 +216,8 @@ To measure both sides yourself, use one git worktree per side, because the repor
 ## Baselines and Loss Rate
 
 `baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+
+The nDCG@10 change comes with its 95% interval, on the console and in the report. It is a paired bootstrap: the questions are drawn again 4,000 times, each with its old and new score together, from a fixed seed, so two runs print the same interval. When it holds 0, the set is too small or the change too uneven to tell from chance. Most sets here have 20 to 60 questions, so that will be common. The interval does not replace the criteria you fix before a run. It covers which questions were asked, not the seeds of the answer model.
 
 `--save` also writes Recall@5 and the reciprocal rank per query, the p50 and p95 latency of each mode, and where the run was measured (commit, machine, date). A baseline without them still loads, and the report shows `–` for what it lacks.
 
