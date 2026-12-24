@@ -1143,7 +1143,7 @@ mod tests {
                 &db,
                 folder,
                 &format!("{i}.txt"),
-                &["launch date"],
+                &[&format!("launch date {i}")],
                 &rag::embedder::FakeEmbedder,
             );
         }
