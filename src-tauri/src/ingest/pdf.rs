@@ -23,6 +23,9 @@ pub const PDF_MAGIC: &[u8] = b"%PDF-";
 pub const MIN_TEXT_CHARS: usize = 30;
 /// A 40-char line of 8 pt text covers about 0.15% of an A4 page; below 0.1% only a footer-sized string remains.
 pub const MIN_TEXT_AREA_RATIO: f32 = 0.001;
+/// Share of unreadable characters from which a page's text layer is broken. In 2,170 pages of
+/// public PDFs, the highest share on a mostly readable page was 16% (ADR-114).
+const MIN_UNREADABLE_SHARE: f32 = 0.2;
 /// A table needs at least this many horizontal and this many vertical rules.
 pub const MIN_GRID_LINES: usize = 3;
 /// A rule must span this fraction of the page width (horizontal) or height (vertical).
@@ -154,7 +157,12 @@ impl PdfParser {
         let (text, _) = text_layer(&page)?;
         Ok(PageImage {
             image: render(&page, w, h)?,
-            layer_chars: u32::try_from(non_ws(&text)).unwrap_or(u32::MAX),
+            // Any text that OCR finds is better than a broken layer, however long.
+            layer_chars: if broken(&text) {
+                0
+            } else {
+                u32::try_from(non_ws(&text)).unwrap_or(u32::MAX)
+            },
             grid: has_grid(&page, w, h),
         })
     }
@@ -165,7 +173,19 @@ fn needs_ocr(text: &str, spans: &[Span]) -> bool {
         .iter()
         .map(|s| (s.bbox[2] - s.bbox[0]) * (s.bbox[3] - s.bbox[1]))
         .sum();
-    non_ws(text) < MIN_TEXT_CHARS || area < MIN_TEXT_AREA_RATIO
+    non_ws(text) < MIN_TEXT_CHARS || area < MIN_TEXT_AREA_RATIO || broken(text)
+}
+
+/// The page's font maps its glyphs to no real characters, though the page itself looks right.
+/// PDFium's own mapping-error flag is no sign of it: fonts whose text reads fine set it on every
+/// character. Neither are private-use characters, which symbol fonts give on readable pages.
+fn broken(text: &str) -> bool {
+    // U+0002 is PDFium's hyphen at the end of a line.
+    let unreadable = |c: &char| {
+        (c.is_control() && !c.is_whitespace() && *c != '\u{2}') || *c == char::REPLACEMENT_CHARACTER
+    };
+    let n = text.chars().filter(unreadable).count();
+    n > 0 && n as f32 >= MIN_UNREADABLE_SHARE * non_ws(text) as f32
 }
 
 /// The page as displayed: its crop box in PDF user space and its /Rotate.
@@ -840,6 +860,76 @@ pub(crate) mod tests {
             assert!(l.bbox.iter().all(|v| (0.0..=1.0).contains(v)));
             assert!(x0 < x1 && y0 < y1);
         }
+    }
+
+    /// One page that shows `shown` in Helvetica, whose ToUnicode map turns `from..=to` into control
+    /// characters.
+    fn mapped_to_controls(shown: &str, from: char, to: char) -> Vec<u8> {
+        let cmap = format!(
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+             1 begincodespacerange <00> <FF> endcodespacerange\n\
+             1 beginbfrange <{:02X}> <{:02X}> <0003> endbfrange\n\
+             endcmap end end",
+            from as u32, to as u32
+        );
+        let content = format!("BT /F1 18 Tf 40 700 Td ({shown}) Tj ET");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> >>"
+                .to_owned(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>".to_owned(),
+            format!("<< /Length {} >>\nstream\n{cmap}\nendstream", cmap.len()),
+        ];
+        let mut pdf = "%PDF-1.4\n".to_owned();
+        let mut at = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            at.push(pdf.len());
+            pdf += &format!("{} 0 obj\n{o}\nendobj\n", i + 1);
+        }
+        let xref = pdf.len();
+        pdf += "xref\n0 7\n0000000000 65535 f \n";
+        for a in at {
+            pdf += &format!("{a:010} 00000 n \n");
+        }
+        pdf += &format!("trailer << /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        pdf.into_bytes()
+    }
+
+    #[test]
+    fn only_a_page_with_a_broken_text_layer_needs_ocr() {
+        let shown = "Quarterly figures by region and product";
+        let layer = |from, to| {
+            let doc = parse_with(&mapped_to_controls(shown, from, to), Arc::new(NoopOcr));
+            (doc.units[0].text.clone(), doc.pages[0].needs_ocr)
+        };
+        let (text, needs_ocr) = layer('a', 'k');
+        assert!(needs_ocr, "{text:?}");
+        // One letter in 34 is lost, as on a page with a stray symbol.
+        let (text, needs_ocr) = layer('Q', 'Q');
+        assert!(text.contains("\u{3}uarterly") && !needs_ocr, "{text:?}");
+
+        assert!(!broken(
+            "a line that breaks in the mid\u{2}\ndle of ev\u{2}\nery wo\u{2}\nrd"
+        ));
+        assert!(!broken("vectors \u{f02b} \u{f02b} \u{f03d}"));
+        assert!(!broken(""));
+        assert!(broken("\u{fffd}\u{fffd} \u{fffd} report"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_broken_text_layer_gives_way_to_what_vision_reads() {
+        use crate::ingest::ocr::VisionOcr;
+        let shown = "Quarterly figures by region and product";
+        let (_d, path) = fixture(&mapped_to_controls(shown, 'a', 'k'), "doc.pdf");
+        let page = parser(Arc::new(VisionOcr)).ocr_page(&path, 1).unwrap();
+        assert!(page.unit.unwrap().text.contains("Quarterly figures"));
     }
 
     #[cfg(target_os = "macos")]

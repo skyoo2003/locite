@@ -98,15 +98,24 @@ pub struct Source {
 
 /// The top hits with their whole chunk text; a hit whose chunk is gone is skipped.
 pub fn sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagError> {
-    let ids: Vec<ChunkId> = hits
-        .iter()
-        .take(MAX_SOURCES)
-        .map(|h| ChunkId(h.chunk_id))
-        .collect();
+    read_sources(db, &hits[..hits.len().min(MAX_SOURCES)])
+}
+
+/// [`sources`] for an answer: a text that several files hold is one source. Compare needs each
+/// document's own, so it reads `sources`.
+pub fn distinct_sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagError> {
+    let mut out = read_sources(db, hits)?;
+    let mut seen = HashSet::new();
+    out.retain(|s| seen.insert(s.text.clone()));
+    out.truncate(MAX_SOURCES);
+    Ok(out)
+}
+
+fn read_sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagError> {
+    let ids: Vec<ChunkId> = hits.iter().map(|h| ChunkId(h.chunk_id)).collect();
     let mut details = db.chunk_details(&ids)?;
     Ok(hits
         .iter()
-        .take(MAX_SOURCES)
         .filter_map(|h| {
             details.remove(&ChunkId(h.chunk_id)).map(|d| Source {
                 chunk_id: ChunkId(h.chunk_id),
