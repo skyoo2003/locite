@@ -5164,3 +5164,42 @@ nDCG@10 without a reranker:
 ### Revisit when
 
 - A multilingual sparse encoder is published whose vocabulary holds whole Japanese and Korean words, or that is trained on everyday questions over formal text. Fix the criteria again first.
+
+## ADR-113. A text that several files hold is scored and cited once
+
+- Date: 2026-12-25
+- Status: Accepted
+- Concerns: ADR-075 (named passages), ADR-095 (the order of results), ADR-097 (passages that reach the model)
+
+### Context
+
+The evidence check reads the lead of the best passage over the next as a sign of a clear answer. A copied file puts the same passage in second place with the same score, so the lead is 0. With one copy of every file, "Strong" evidence fell from 158 of 212 answerable questions to 6. The copies also took places among the reranked passages and the answer's sources.
+
+### Decision
+
+1. After the first order, a candidate whose text a better one already has is set aside. The reranker, the evidence check, and named passages see each text once.
+2. In the results, each passage is followed by its copies, which carry no rerank score. Copies take no other passage's place in the limit, and there are at most as many copies as the limit. Otherwise ten copies of one text would leave no second passage to compare with, and weak evidence would look strong.
+3. An answer cites each text once. Compare does not: a clause that two documents share is evidence for both.
+
+Only equal text counts. A changed version is not a copy, and `revisions` still folds versions.
+
+### Measured
+
+The main sets, mMARCO reranker, 2026-12-25. "Copies" adds a second folder with a copy of every file.
+
+| Set | Strong, no copies (before = after) | Strong, copies, before | Strong, copies, after | No-answer Strong: no copies, copies after |
+| --- | --- | --- | --- | --- |
+| en | 33 of 41 | 1 | 33 | 5, 5 |
+| ko | 38 of 51 | 1 | 38 | 6, 7 |
+| ko-office | 42 of 60 | 1 | 42 | none in the set |
+| ja | 23 of 30 | 2 | 24 | 6, 6 |
+| zh | 22 of 30 | 1 | 22 | 7, 7 |
+
+- Without copies, every question has the same nDCG@10, evidence level, top score, and lead as before.
+- With copies, nDCG@10 changed by +0.005 over the 212 questions (95% interval -0.010 to +0.022).
+- With copies named "name (1)", en has 32 Strong and ko 38. A chunk is embedded with its file name, so such a copy is not scored quite like its original.
+
+### Known limits
+
+- With copies the first order can still change, as the one more Strong in ja shows. The likely reason is that copies take places among the 50 passages each search brings. That was not tested.
+- The other rerankers were not measured.
