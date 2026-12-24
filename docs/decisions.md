@@ -5097,3 +5097,70 @@ Apple M4 (16 GB), multilingual-e5-small, mmarco top 5 at 512 tokens, nDCG@10 in 
 - A ranking change has been tuned on the 30 questions of `queries.jsonl`. Check it once on `mixed-held-out`, and write new held-out questions after several such checks.
 - The chunker changes, because the neighbors change with it. Run `--check` again.
 - The support check ([#240](https://github.com/skyoo2003/locite/issues/240)) or the answer model changes, since both decide how many written facts are shown.
+
+## ADR-112. No learned sparse index: it does not find questions in everyday words
+
+- Date: 2026-12-24
+- Status: Rejected
+- Concerns: ADR-095 (the ranking weights), ADR-098 (the everyday Japanese sets), ADR-111 (reading results by document)
+
+### Context
+
+Everyday Japanese questions share few words with the statutes that answer them. On `ja/tune.jsonl`, keyword search alone has nDCG@10 0.036 and Hybrid 0.149. A learned sparse encoder adds related words to a passage when it is indexed. In the inference-free form (arXiv 2411.04403), a question is only tokenized and weighted from a table, so typed search would pay no model pass. That fits the gap on paper, so it was measured before any app code.
+
+### The change tried
+
+A throwaway script outside the repository, on the public corpora in `evals/`. No app code changed.
+
+- Model: `opensearch-project/opensearch-neural-sparse-encoding-multilingual-v1` at `1e0f096c` (Apache-2.0 by its card, 167M parameters). The script gives the score of the card's example, 7.6317, on the CPU and on Metal.
+- A chunk's text is encoded without its file name or section, cut at 512 tokens, and pruned at the card's 0.1.
+- The top 50 of the sparse search and the top 50 of Hybrid without a reranker, before the limit per document, are merged by reciprocal rank fusion: the sum of 1/(60 + rank), with equal weights. Then at most 3 hits per document and the top 10, as in the app.
+- One setting was tried. The scores of Hybrid were computed again in the script and equal those of `eval` for all 232 questions.
+
+### The criteria and the results
+
+Fixed before the first run. All four had to hold. Apple M4 (16 GB), `main` at 448708b.
+
+| Criterion | Result |
+| --- | --- |
+| 1. Encoding one chunk takes at most 0.25 s at p50 | 81 ms on Metal, 121 ms on the CPU (240 runs each). **Met** |
+| 2. `ja/tune.jsonl` rises by at least 0.10 | -0.024. **Failed** |
+| 3. ko, ko-office, ja, zh, and en each lose at most 0.01 | ko, ko-office, and en lose more. **Failed** |
+| 4. `ja/held-out.jsonl`, run once, rises by at least 0.05 | Not run, because 2 and 3 had failed |
+
+nDCG@10 without a reranker:
+
+| Set | Hybrid | Sparse alone | Merged | Change |
+| --- | --- | --- | --- | --- |
+| ja/tune | 0.149 | 0.113 | 0.125 | -0.024 |
+| ko | 0.660 | 0.581 | 0.638 | -0.022 |
+| ko-office | 0.958 | 0.859 | 0.938 | -0.020 |
+| en | 0.909 | 0.702 | 0.829 | -0.080 |
+| ja | 0.704 | 0.638 | 0.742 | +0.038 |
+| zh | 0.867 | 0.759 | 0.867 | 0.000 |
+
+- **The encoder adds few words that help here.** For 12 of the 20 questions of `ja/tune.jsonl`, no expected chunk is in the sparse top 50. What a question and its expected chunk share is mostly single characters, such as `不` and `年`. d21 shares nothing.
+- **The cut at 512 tokens is not the cause.** Of the best-matching expected chunks, only those of d03 and d31 are longer, and both questions have an expected chunk at sparse rank 2.
+- **One question moves `ja/tune.jsonl` by up to 0.05**, so the drop itself is small: d03 rose, d01 and d21 fell. The distance to the criterion is 0.12.
+- The card reports much higher scores on MIRACL, the data the model was trained on.
+
+### Cost, had it passed
+
+- 120 to 128 terms per chunk on average, and 190 in the English corpus. The card reports 75.
+- Indexing would take about 2.2 times as long (inferred: 81 ms on top of about 67 ms per chunk in the eval).
+
+### Decision
+
+- The app does not change. No encoder, term table, or catalog entry is added.
+- No other constant, weight, or pruning is tried on these questions, and no encoder is trained or tuned.
+
+### Not measured
+
+- `ja/held-out.jsonl` and the `mixed-held-out` sets.
+- Chunks encoded with their file name and section, as the app's embeddings are.
+- The merged order with a reranker.
+- Speed and size inside the app.
+
+### Revisit when
+
+- A multilingual sparse encoder is published whose vocabulary holds whole Japanese and Korean words, or that is trained on everyday questions over formal text. Fix the criteria again first.
