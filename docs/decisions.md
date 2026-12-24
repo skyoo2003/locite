@@ -1579,7 +1579,7 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - A check that a cited sentence says what its source says. The citation guard checks only that a sentence cites a source that was given.
 - The library window's Ask page still says "not in this version yet".
 
-## ADR-044. PII guard: one scanner, one copy path, masked by default
+## ADR-044. PII guard: one scanner, one copy path, masked by default (Amended by ADR-115)
 
 - Date: 2026-12-05
 - Status: Accepted
@@ -5164,3 +5164,34 @@ nDCG@10 without a reranker:
 ### Revisit when
 
 - A multilingual sparse encoder is published whose vocabulary holds whole Japanese and Korean words, or that is trained on everyday questions over formal text. Fix the criteria again first.
+
+## ADR-115. The copy check finds passwords by their label
+
+- Date: 2026-12-25
+- Status: Accepted
+- Amends: ADR-044 (the kinds)
+
+### Context
+
+The copy check found keys and tokens by their shape. A short password has no shape of its own, so "비밀번호: …" and `postgres://user:…@host` were copied with no warning.
+
+### Decision
+
+- A twelfth kind, `password`, with two rules:
+  1. **After a label** in English, Korean, Japanese, or Chinese, with `:` or `=`: at least 4 ASCII characters up to a space or a quote.
+  2. **In a connection address**: the part between `:` and `@` in `scheme://user:password@host`.
+- Only the value is marked and masked. The label, the user, and the host stay. `Partial` masking never shows a password's last characters.
+- Policy text follows the same labels, so a labeled value needs a digit, or a symbol inside a word. Digits joined by `-`, `.`, `:`, or `/` are a range, a date, or a time, and do not count.
+- Placeholders do not count: `********`, `<your-password>`, `${DB_PASSWORD}`, `{{password}}`, and `user:password@host`.
+- A password outranks a phone number, an email, or an IP address inside it.
+
+### Measured
+
+- The sample table of ADR-044 grew by 5 positives and 5 negatives: 60 of 60 found, 0 of 60 false.
+- The public documents in `evals/` hold no match, and a test keeps it so.
+
+### Known limits
+
+- A password of letters only ("password: sunshine") is missed, because "password: required" looks the same.
+- A password after a space or a particle ("비밀번호는 …입니다") or in the next table cell is missed, and a password with a space or a quote in it is masked only up to there.
+- The rate of false finds in real work documents is not known. A wrong one costs one more mask, which the preview can turn off.

@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- The check before you copy now also finds passwords written after a label such as "password:" or "비밀번호:", or inside a connection address, and masks only the password ([#PRNUM](https://github.com/skyoo2003/locite/pull/PRNUM)).
+
 ### Changed
 
 - The viewer now shows Markdown files with their headings, lists, tables, quotes, code, and emphasis, and text files with the gaps between paragraphs, with the cited passage still highlighted, and a Markdown file that changed after it was indexed opens at the passage's section ([#308](https://github.com/skyoo2003/locite/pull/308)).
