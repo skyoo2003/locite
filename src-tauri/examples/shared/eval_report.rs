@@ -208,6 +208,8 @@ pub struct Comparison {
     pub mode: String,
     pub changes: Changes,
     pub ndcg10: Option<f64>,
+    /// See [`interval`].
+    pub ndcg10_interval: (f64, f64),
     pub recall5: Option<f64>,
     pub rr: Option<f64>,
     /// None also when the runs were not measured on the same machine.
@@ -218,12 +220,11 @@ pub struct Comparison {
 impl Comparison {
     /// None when the two modes share no query.
     pub fn of(old: &Saved, old_mode: &str, new: &Saved, new_mode: &str) -> Option<Self> {
-        let changes = Changes::of(old.modes.get(old_mode)?, new.modes.get(new_mode)?);
-        if changes.shared == 0 {
-            return None;
-        }
-        let mean = |old: &BTreeMap<String, PerQuery>, new: &BTreeMap<String, PerQuery>| {
-            mean_change(old.get(old_mode)?, new.get(new_mode)?)
+        let (old_scores, new_scores) = (old.modes.get(old_mode)?, new.modes.get(new_mode)?);
+        let changes = Changes::of(old_scores, new_scores);
+        let ndcg10_interval = interval(&differences(old_scores, new_scores))?;
+        let change = |old: &BTreeMap<String, PerQuery>, new: &BTreeMap<String, PerQuery>| {
+            mean(&differences(old.get(old_mode)?, new.get(new_mode)?))
         };
         let same_machine = match (&old.origin, &new.origin) {
             (Some(o), Some(n)) => o.machine == n.machine && !n.machine.contains(UNKNOWN),
@@ -237,32 +238,69 @@ impl Comparison {
         Some(Self {
             mode: old_mode.to_owned(),
             changes,
-            ndcg10: mean(&old.modes, &new.modes),
-            recall5: mean(&old.recall5, &new.recall5),
-            rr: mean(&old.rr, &new.rr),
+            ndcg10: change(&old.modes, &new.modes),
+            ndcg10_interval,
+            recall5: change(&old.recall5, &new.recall5),
+            rr: change(&old.rr, &new.rr),
             p50: latency.map(|(o, n)| n.p50 - o.p50),
             p95: latency.map(|(o, n)| n.p95 - o.p95),
         })
     }
 
-    /// The Loss Rate and the queries that dropped.
+    /// The Loss Rate, the mean change of nDCG@10, and the queries that dropped.
     pub fn console(&self) -> String {
         let mut lines = vec![self.changes.console()];
+        if let Some(change) = self.ndcg10_change() {
+            lines.push(format!("nDCG@10 change, 95% interval: {change}"));
+        }
         for (id, o, n) in &self.changes.dropped {
             lines.push(format!("  {id}: {o:.3} -> {n:.3} ({:+.3})", n - o));
         }
         lines.join("\n")
     }
+
+    fn ndcg10_change(&self) -> Option<String> {
+        let (low, high) = self.ndcg10_interval;
+        let mean = self.ndcg10?;
+        Some(format!("{mean:+.3} ({low:+.3} to {high:+.3})"))
+    }
 }
 
-fn mean_change(old: &PerQuery, new: &PerQuery) -> Option<f64> {
-    let changes: Vec<f64> = new
-        .iter()
+/// New minus old for each query that both runs scored.
+fn differences(old: &PerQuery, new: &PerQuery) -> Vec<f64> {
+    new.iter()
         .filter_map(|(id, n)| old.get(id).map(|o| n - o))
         // Without this, a score that JSON rounded shows as -0.000.
         .map(|d| if d.abs() > EPS { d } else { 0.0 })
-        .collect();
-    (!changes.is_empty()).then(|| changes.iter().sum::<f64>() / changes.len() as f64)
+        .collect()
+}
+
+fn mean(v: &[f64]) -> Option<f64> {
+    (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
+}
+
+const RESAMPLES: usize = 4000;
+
+/// The 95% interval of the mean difference: a percentile bootstrap that draws the queries, each
+/// with its old and new score together. The seed is fixed, so a run always gives the same one.
+fn interval(differences: &[f64]) -> Option<(f64, f64)> {
+    let n = differences.len();
+    let mut state = 0x10c1_u64;
+    let mut draw = || {
+        // SplitMix64.
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        differences[((z ^ (z >> 31)) % n as u64) as usize]
+    };
+    let mut means = (0..RESAMPLES)
+        .map(|_| mean(&(0..n).map(|_| draw()).collect::<Vec<_>>()))
+        .collect::<Option<Vec<f64>>>()?;
+    Some((
+        percentile(&mut means, 0.025)?,
+        percentile(&mut means, 0.975)?,
+    ))
 }
 
 /// One search mode. A mean or a latency without a sample is None.
@@ -628,13 +666,17 @@ impl Report {
              shows only when both runs name the same machine. {alternated}"
         ));
         lines.push("\n## Loss Rate\n".to_owned());
-        lines.push("| Mode | Compared with | Loss Rate | Dropped | Rose |".to_owned());
-        lines.push("| --- | --- | --- | --- | --- |".to_owned());
+        lines.push(
+            "| Mode | Compared with | nDCG@10 change (95% interval) | Loss Rate | Dropped | Rose |"
+                .to_owned(),
+        );
+        lines.push("| --- | --- | --- | --- | --- | --- |".to_owned());
         for m in &self.modes {
             lines.push(match &m.comparison {
-                Some(Comparison { mode, changes, .. }) => format!(
-                    "| {} | {mode} | {:.3} ({} of {}) | {} | {} |",
+                Some(c @ Comparison { mode, changes, .. }) => format!(
+                    "| {} | {mode} | {} | {:.3} ({} of {}) | {} | {} |",
                     m.name,
+                    c.ndcg10_change().as_deref().unwrap_or(MISSING),
                     changes.loss_rate,
                     changes.dropped.len(),
                     changes.shared,
@@ -642,11 +684,17 @@ impl Report {
                     list(changes.rose.iter().map(|(id, ..)| id)),
                 ),
                 None => format!(
-                    "| {} | {MISSING} | {MISSING} | {MISSING} | {MISSING} |",
+                    "| {} | {MISSING} | {MISSING} | {MISSING} | {MISSING} | {MISSING} |",
                     m.name
                 ),
             });
         }
+        lines.push(
+            "\nThe interval comes from drawing the questions again, 4,000 times. When it holds 0, \
+             this set does not tell the change from chance. It does not replace criteria fixed \
+             before the run, and it does not cover the seeds of the answer model."
+                .to_owned(),
+        );
     }
 }
 
@@ -828,10 +876,12 @@ Each difference is over the queries that both runs share. A latency difference s
 
 ## Loss Rate
 
-| Mode | Compared with | Loss Rate | Dropped | Rose |
-| --- | --- | --- | --- | --- |
-| Hybrid | Hybrid | 0.333 (1 of 3) | k01 | k02, k03 |
-| VectorOnly | – | – | – | – |
+| Mode | Compared with | nDCG@10 change (95% interval) | Loss Rate | Dropped | Rose |
+| --- | --- | --- | --- | --- | --- |
+| Hybrid | Hybrid | +0.167 (-0.500 to +0.500) | 0.333 (1 of 3) | k01 | k02, k03 |
+| VectorOnly | – | – | – | – | – |
+
+The interval comes from drawing the questions again, 4,000 times. When it holds 0, this set does not tell the change from chance. It does not replace criteria fixed before the run, and it does not cover the seeds of the answer model.
 
 ## Key facts
 
@@ -854,6 +904,36 @@ Each difference is over the queries that both runs share. A latency difference s
 One seed is one sample. Compare a change over several seeds.
 ";
         assert_eq!(report.markdown(), want);
+    }
+
+    #[test]
+    fn an_interval_repeats_and_narrows_around_the_mean() {
+        assert_eq!(interval(&[]), None);
+        assert_eq!(interval(&[0.0; 20]), Some((0.0, 0.0)));
+        assert_eq!(interval(&[0.25]), Some((0.25, 0.25)));
+        // Ten queries that gain 1 and ten that do not: the exact binomial ends are 0.3 and 0.7.
+        let half: Vec<f64> = (0..20).map(|i| f64::from(i % 2)).collect();
+        assert_eq!(interval(&half), Some((0.3, 0.7)));
+        assert_eq!(interval(&half), interval(&half));
+    }
+
+    #[test]
+    fn every_saved_baseline_loads_and_does_not_differ_from_itself() {
+        let dir = Path::new(crate::ROOT).join("evals/baselines");
+        let mut modes = 0;
+        for file in std::fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let b: Saved = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            for mode in b.modes.keys() {
+                let c = Comparison::of(&b, mode, &b, mode).unwrap();
+                assert_eq!((c.ndcg10, c.ndcg10_interval), (Some(0.0), (0.0, 0.0)));
+                modes += 1;
+            }
+        }
+        assert!(modes > 0);
     }
 
     fn alone(mean: Option<Scores>, answerable: usize) -> Report {
