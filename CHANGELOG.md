@@ -11,7 +11,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- PDF pages whose text cannot be extracted correctly, although they look fine, are now read with text recognition so that search finds them, and PDFs already indexed with such text are read again once in the background ([#PRNUM](https://github.com/skyoo2003/locite/pull/PRNUM)).
+- PDF pages whose text cannot be extracted correctly, although they look fine, are now read with text recognition so that search finds them, and PDFs already indexed with such text are read again once in the background ([#318](https://github.com/skyoo2003/locite/pull/318)).
 
 ## [0.1.12] - 2026-12-23
 
