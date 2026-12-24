@@ -111,25 +111,25 @@ Know these limits before you act on a number:
 
 The block and `--save-answers` hold IDs and counts, with no query, reply, or file name, so you can paste them into an issue. `EVAL_ANSWERS=1`, `EVAL_REPLIES`, and `EVAL_CLAIMS` do print or save replies, and `EVAL_CLAIMS` saves source text too.
 
-Baseline on `main` at a310fa7, measured on 2026-12-18 (M4, default seed, the commands above). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
+Baseline of the app at ad45ac6, measured on 2026-12-24 (M4, default seed, the commands above, two at a time). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
 
 | Set | Answered | Key facts stated | of answered questions | Sentences whose citation holds the stated fact | Refusal precision | Refusal recall |
 | --- | --- | --- | --- | --- | --- | --- |
-| en | 25 of 47 | 36 of 87 (41%) | 36 of 48 (75%) | 20 of 30 (67%) | 86 of 108 (80%) | 86 of 87 (99%) |
-| ko | 38 of 57 | 39 of 110 (35%) | 39 of 77 (51%) | 22 of 71 (31%) | 75 of 94 (80%) | 75 of 84 (89%) |
-| ja | 17 of 26 | 13 of 44 (30%) | 13 of 29 (45%) | 11 of 19 (58%) | 79 of 88 (90%) | 79 of 90 (88%) |
-| zh | 11 of 26 | 17 of 52 (33%) | 17 of 19 (89%) | 10 of 11 (91%) | 85 of 100 (85%) | 85 of 90 (94%) |
+| en | 31 of 69 | 38 of 124 (31%) | 38 of 56 (68%) | 25 of 41 (61%) | 87 of 125 (70%) | 87 of 87 (100%) |
+| ko | 46 of 79 | 45 of 147 (31%) | 45 of 90 (50%) | 30 of 77 (39%) | 72 of 105 (69%) | 72 of 84 (86%) |
+| ja | 27 of 58 | 21 of 94 (22%) | 21 of 41 (51%) | 20 of 34 (59%) | 82 of 113 (73%) | 82 of 90 (91%) |
+| zh | 19 of 58 | 17 of 105 (16%) | 17 of 31 (55%) | 12 of 20 (60%) | 81 of 120 (68%) | 81 of 90 (90%) |
 
 Questions that need several documents, also counted above:
 
 | Set | Answered | Key facts stated | Sentences whose citation holds the stated fact |
 | --- | --- | --- | --- |
-| en | 3 of 6 | 4 of 12 | 5 of 6 |
-| ko | 5 of 7 | 2 of 14 | 1 of 8 |
-| ja | 3 of 6 | 2 of 12 | 2 of 4 |
-| zh | 0 of 6 | 0 of 12 | none |
+| en | 8 of 20 | 8 of 40 | 8 of 10 |
+| ko | 11 of 21 | 9 of 42 | 9 of 14 |
+| ja | 5 of 20 | 4 of 40 | 4 of 7 |
+| zh | 2 of 20 | 1 of 40 | 1 of 2 |
 
-This is one seed. Compare a change over several. It was measured before the 8 `reference` questions per set were added (q135 to q142, k142 to k149, j117 to j124, z117 to z124), so the baseline files have no rows for them. ADR-104 holds their results.
+This is one seed. Compare a change over several. The default seed is the app's own, not 0, so a run with `--seed 0` does not match these files. The shares are lower than in the baseline of 2026-12-18 because the new questions are harder, not because the app got worse (ADR-111).
 
 ## Reranker device trials (ADR-064)
 
@@ -215,7 +215,7 @@ To measure both sides yourself, use one git worktree per side, because the repor
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 `--save` also writes Recall@5 and the reciprocal rank per query, the p50 and p95 latency of each mode, and where the run was measured (commit, machine, date). A baseline without them still loads, and the report shows `–` for what it lacks.
 
@@ -246,11 +246,16 @@ To measure both sides yourself, use one git worktree per side, because the repor
 | | | Hybrid | 0.962 | 0.974 | 0.981 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.980 | 0.974 | 1.000 |
 | | | + refine to top 30 (final order in the app) | 0.985 | 0.974 | 1.000 |
-| ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
-| | | KeywordOnly | 0.713 | 0.800 | 0.683 |
-| | | Hybrid | 0.757 | 0.850 | 0.725 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.920 | 1.000 | 0.892 |
-| | | + refine to top 30 (final order in the app) | 0.913 | 1.000 | 0.883 |
+| ja (30 answerable) | multilingual-e5-small | VectorOnly | 0.725 | 0.767 | 0.711 |
+| | | KeywordOnly | 0.685 | 0.733 | 0.659 |
+| | | Hybrid | 0.704 | 0.767 | 0.683 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.846 | 0.900 | 0.828 |
+| | | + refine to top 30 (final order in the app) | 0.818 | 0.867 | 0.792 |
+| ja, mixed, held out (30 answerable) | multilingual-e5-small | VectorOnly | 0.577 | 0.633 | 0.558 |
+| | | KeywordOnly | 0.474 | 0.500 | 0.454 |
+| | | Hybrid | 0.617 | 0.633 | 0.611 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.571 | 0.633 | 0.550 |
+| | | + refine to top 30 (final order in the app) | 0.560 | 0.567 | 0.529 |
 | ja, everyday words, tune (20 answerable) | multilingual-e5-small | VectorOnly | 0.203 | 0.300 | 0.171 |
 | | | KeywordOnly | 0.036 | 0.050 | 0.017 |
 | | | Hybrid | 0.149 | 0.150 | 0.133 |
@@ -261,13 +266,20 @@ To measure both sides yourself, use one git worktree per side, because the repor
 | | | Hybrid | 0.182 | 0.200 | 0.175 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.325 | 0.350 | 0.317 |
 | | | + refine to top 30 (final order in the app) | 0.222 | 0.200 | 0.185 |
-| zh (20 answerable) | multilingual-e5-small | VectorOnly | 0.801 | 0.900 | 0.767 |
-| | | KeywordOnly | 0.897 | 0.950 | 0.879 |
-| | | Hybrid | 0.938 | 1.000 | 0.917 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.932 | 0.950 | 0.925 |
-| | | + refine to top 30 (final order in the app) | 0.932 | 0.950 | 0.925 |
+| zh (30 answerable) | multilingual-e5-small | VectorOnly | 0.789 | 0.900 | 0.751 |
+| | | KeywordOnly | 0.831 | 0.867 | 0.819 |
+| | | Hybrid | 0.867 | 0.933 | 0.844 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.921 | 0.933 | 0.917 |
+| | | + refine to top 30 (final order in the app) | 0.921 | 0.933 | 0.917 |
+| zh, mixed, held out (30 answerable) | multilingual-e5-small | VectorOnly | 0.714 | 0.833 | 0.672 |
+| | | KeywordOnly | 0.649 | 0.700 | 0.621 |
+| | | Hybrid | 0.785 | 0.833 | 0.769 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.831 | 0.867 | 0.819 |
+| | | + refine to top 30 (final order in the app) | 0.785 | 0.767 | 0.762 |
 
 The everyday Japanese sets score low because their words are not in the statutes. Asked with the words of its anchor, each of the 40 answers but one is in the top 10 of KeywordOnly (nDCG@10 0.947, 2026-12-20). One query moves the mean of a set by up to 0.05, and KeywordOnly has no room to drop, so read the queries that moved and not only the mean.
+
+In the mixed Japanese held-out set the reranker lowers Hybrid from 0.617 to 0.571. The 15 questions in the statute's words gain (0.833 to 0.933) and the 15 in everyday words lose (0.400 to 0.208). Read both halves of a set, because the mean hides that.
 
 ## queries.jsonl
 

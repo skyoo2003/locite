@@ -5018,3 +5018,82 @@ The 32 questions of ADR-104 were searched again without answers. For each target
 - The eval has more questions, above all ones whose passage the search misses. B changes only 40 of the 188 here.
 - The hits per document change. The reference questions can show the gain, and all others the cost.
 - The support check ([#240](https://github.com/skyoo2003/locite/issues/240)) or the answer model changes, since both decide how many written facts are shown.
+
+## ADR-111. New eval questions are written from the passage and its nearest passages, and fixed before any search
+
+- Date: 2026-12-24
+- Status: Accepted (the app does not change)
+- Concerns: ADR-071 (the key facts), ADR-095 (the ranking weights), ADR-098 (the everyday Japanese sets), ADR-104 (the reference questions)
+
+### Context
+
+Japanese and Chinese had 20 scored questions each, so one question could move the mean by 0.05. That is more than most changes under review. Each language had 6 or 7 questions that need several documents. Nothing checked that a question has only one right passage. When a second passage answers it too, a search that finds that one is scored as a miss. Anchoring a question to one passage and testing it against the nearest ones follows an idea in arXiv 2612.32148. No code or number is taken from it.
+
+### The rules for a question
+
+1. One passage answers it. For `multi_doc`, one passage of each document does, and each document has its own key fact.
+2. The writer reads the passage and its 4 nearest: 2 by the stored vector and 2 by keyword search, without the passage's own article. `eval --near` prints them. It takes no question, so the writer cannot see a rank.
+3. The key facts use words that are not in the question.
+4. No neighbor holds all the key facts. `eval --check` tests this, and so does every `--answer` run. It is an error for a new question. Older ones are only listed.
+5. A second reader, who did not see the writing, picks the passage from the 5, in shuffled order. For `multi_doc`, the reader picks both from the two passages and all their neighbors.
+6. The questions are committed before any search runs on them. None is reworded or dropped because of its rank.
+
+### What was added
+
+136 questions over the public corpora already in `evals/`:
+
+| | ja | zh | en | ko |
+| --- | --- | --- | --- | --- |
+| One document, to tune on (`queries.jsonl`) | 10 (now 30) | 10 (now 30) | – | – |
+| One document, held out (`mixed-held-out/`) | 30 | 30 | – | – |
+| `multi_doc` | 14 (now 20) | 14 (now 20) | 14 (now 20) | 14 (now 21) |
+
+The one-document questions are half in the statute's words and half in everyday words, and spread evenly over the five statutes. The `multi_doc` ones use 13 or 14 different pairs of documents per language. The eval also prints its results by expected document, so a change that comes from one document shows.
+
+### The criteria
+
+Fixed before the first run:
+
+| Criterion | Result |
+| --- | --- |
+| The second reader picks the expected passage in at least 90% | **136 of 136.** Nothing was reworded after the reading |
+| Hybrid without the reranker has nDCG@10 from 0.3 to 0.9 in each half | ja 0.704 and 0.617, zh 0.867 and 0.785 (to tune on, held out). **Met** |
+| One question moves a language (60) by at most 0.02 and a half (30) by at most 0.034 | At most 0.017 and 0.033. **Met** |
+
+The 20 older questions of ja and zh score the same as before in all five modes.
+
+### What the new questions show
+
+Apple M4 (16 GB), multilingual-e5-small, mmarco top 5 at 512 tokens, nDCG@10 in the held-out halves:
+
+| Questions | Hybrid | + reranker, top 5 | Final order in the app |
+| --- | --- | --- | --- |
+| ja, statute's words (15) | 0.833 | 0.933 | 0.933 |
+| ja, everyday words (15) | 0.400 | 0.208 | 0.187 |
+| zh, statute's words (15) | 1.000 | 1.000 | 1.000 |
+| zh, everyday words (15) | 0.571 | 0.662 | 0.570 |
+
+- **The statute's words are easy and everyday words are hard**, in both languages. The mean of a set depends on the mix, so read the halves.
+- **In Japanese, the reranker makes the everyday questions worse here.** In the 5 everyday questions to tune on it helps (0.200 to 0.400), and in the older everyday sets it helps after the top 5 (0.149 to 0.174 and 0.182 to 0.325). So this is a lead to measure, not a finding to act on.
+- **The new answers are mostly refused.** At the default seed the model answers 15 of the 56 new `multi_doc` questions and states 14 of their 112 key facts. In several refused ones the raw reply is right (z133, z134, z143), and the checks drop it. ADR-110 saw the same.
+- **On the older questions the answers changed little in sum** since the baseline of 2026-12-18: the key facts stated are 33 (was 36) in en, 40 (39) in ko, 11 (13) in ja, and 15 (17) in zh. Single answers moved both ways, as the changes to search and the guard since then would do. Which change moved which answer was not traced.
+- 50 older questions have a neighbor with all their key facts (en 13, ko 15, ja 18, zh 4). They stay as they are, so that old numbers remain comparable. A miss on one of them may be a right answer.
+
+### Limits
+
+- The writer, the second reader, and the reviewer of the drafts are models of one family, so 136 of 136 says that the questions are clear to such a model. The maintainer reviews the list in the pull request.
+- The check matches the text of the key facts. A neighbor that answers in other words passes it, and only the readers can catch that.
+- A Chinese chunk holds several articles, and the chunks before and after it count as its own article. The same goes for a document without numbered sections. The tool does not print those two, so a script compared them with the key facts.
+
+### Not measured
+
+- Answers to the held-out questions. Only search is scored there.
+- More than one seed of the answers.
+- Compare, and answer models other than Phi-4-mini.
+- Time. Two answer evals ran at once.
+
+### Revisit when
+
+- A ranking change has been tuned on the 30 questions of `queries.jsonl`. Check it once on `mixed-held-out`, and write new held-out questions after several such checks.
+- The chunker changes, because the neighbors change with it. Run `--check` again.
+- The support check ([#240](https://github.com/skyoo2003/locite/issues/240)) or the answer model changes, since both decide how many written facts are shown.
