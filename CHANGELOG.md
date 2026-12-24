@@ -11,7 +11,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- A copied file no longer makes Ask treat a clear answer as uncertain or fill its sources with the same text, and every copy still appears in the results, right after its original ([#PRNUM](https://github.com/skyoo2003/locite/pull/PRNUM)).
+- A copied file no longer makes Ask treat a clear answer as uncertain or fill its sources with the same text, and every copy still appears in the results, right after its original ([#316](https://github.com/skyoo2003/locite/pull/316)).
 
 ## [0.1.12] - 2026-12-23
 
