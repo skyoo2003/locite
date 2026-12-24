@@ -1101,7 +1101,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
                 None => r.top_score,
             };
             if mode == SearchMode::Hybrid {
-                let sources = synthesizer::sources(&db, &r.hits)?;
+                let sources = synthesizer::distinct_sources(&db, &r.hits)?;
                 let e = Evidence::of(&q.query, &r.hits, r.gate, &sources);
                 let level = e.map_or(EvidenceLevel::None, |e| e.level());
                 let none = q.kind == Kind::NoAnswer;

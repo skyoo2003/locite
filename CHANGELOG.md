@@ -4,11 +4,20 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- The check before you copy now also finds passwords written after a label such as "password:" or "비밀번호:", or inside a connection address, and masks only the password ([#319](https://github.com/skyoo2003/locite/pull/319)).
+
 ### Changed
 
 - Results now fold together files whose names differ only by "copy", "rev2", 최종본, 진짜최종, 수정본, 사본, or 복사본, as they already did for "v2" and "final" ([#320](https://github.com/skyoo2003/locite/pull/320)).
 - The viewer now shows Markdown files with their headings, lists, tables, quotes, code, and emphasis, and text files with the gaps between paragraphs, with the cited passage still highlighted, and a Markdown file that changed after it was indexed opens at the passage's section ([#308](https://github.com/skyoo2003/locite/pull/308)).
 - The viewer now shows DOCX files with their headings, tables, list indentation, bold, and italic, with the cited passage still highlighted, and a DOCX file that changed after it was indexed opens at the passage's section ([#310](https://github.com/skyoo2003/locite/pull/310)).
+
+### Fixed
+
+- A copied file no longer makes Ask treat a clear answer as uncertain or fill its sources with the same text, and every copy still appears in the results, right after its original ([#316](https://github.com/skyoo2003/locite/pull/316)).
+- PDF pages whose text cannot be extracted correctly, although they look fine, are now read with text recognition so that search finds them, and PDFs already indexed with such text are read again once in the background ([#318](https://github.com/skyoo2003/locite/pull/318)).
 
 ## [0.1.12] - 2026-12-23
 

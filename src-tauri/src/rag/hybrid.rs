@@ -182,6 +182,8 @@ pub struct Refinement {
     query: String,
     limit: usize,
     candidates: Vec<Candidate>,
+    /// See `take_copies`.
+    copies: Vec<Candidate>,
     reranker: Arc<dyn Reranker>,
     /// The search's turn in `SearchService::turn`.
     turn: u64,
@@ -288,12 +290,12 @@ impl SearchService {
         let follow = self.follow_references;
         let (mut results, rest) =
             self.search_until(db, query, mode, filter, limit, follow, &|| false)?;
-        let mut sources = synthesizer::sources(db, &results.hits)?;
+        let mut sources = synthesizer::distinct_sources(db, &results.hits)?;
         let evidence = EvidenceLevel::of(query, &results.hits, results.gate, &sources);
         if self.ask_depth > self.top_n && evidence.asks(anyway) {
             match self.refine_until(db, rest, self.ask_depth, &|| cancel.is_cancelled()) {
                 Ok(Some(hits)) => {
-                    sources = synthesizer::sources(db, &hits)?;
+                    sources = synthesizer::distinct_sources(db, &hits)?;
                     results.hits = hits;
                 }
                 Ok(None) => {}
@@ -368,7 +370,14 @@ impl SearchService {
         match r.reranker.rerank(&r.query, &mut r.candidates, depth, stop) {
             Ok(()) if scored(&r.candidates) > before => {
                 order_reranked(&self.weights, &mut r.candidates);
-                hits(db, &r.candidates, &Needles::of(&r.query), r.limit).map(Some)
+                hits(
+                    db,
+                    &r.candidates,
+                    &r.copies,
+                    &Needles::of(&r.query),
+                    r.limit,
+                )
+                .map(Some)
             }
             Ok(()) | Err(RagError::RerankStopped) => Ok(None),
             Err(e) => Err(e),
@@ -391,6 +400,7 @@ impl SearchService {
             query: query.to_string(),
             limit,
             candidates: Vec::new(),
+            copies: Vec::new(),
             reranker: self
                 .reranker
                 .read()
@@ -504,6 +514,7 @@ impl SearchService {
                 out
             }
         };
+        refinement.copies = take_copies(&mut refinement.candidates);
         let added = if follow {
             add_references(db, &qv, filter, &mut refinement.candidates, self.top_n)?
         } else {
@@ -527,7 +538,7 @@ impl SearchService {
         }
         let candidates = &refinement.candidates;
         let results = SearchResults {
-            hits: hits(db, candidates, &needles, limit)?,
+            hits: hits(db, candidates, &refinement.copies, &needles, limit)?,
             top_score: scores.first().copied().unwrap_or(0.0),
             scores,
             keyword_only: qv.is_empty(),
@@ -541,10 +552,23 @@ impl SearchService {
     }
 }
 
+/// Takes out the candidates whose text a better one already has, such as those of a copied file.
+/// Scored beside its original, a copy would leave the best passage no lead over the next, which
+/// the evidence gate reads as doubt. `hits` puts them back behind their originals.
+fn take_copies(candidates: &mut Vec<Candidate>) -> Vec<Candidate> {
+    let mut seen = HashSet::new();
+    let (own, copies) = std::mem::take(candidates)
+        .into_iter()
+        .partition(|c| seen.insert(c.detail.text.clone()));
+    *candidates = own;
+    copies
+}
+
 /// Puts up to `MAX_REFERENCED` passages that the first `top_n` candidates name right after the
 /// candidate that names them, with its score and match kind, so the rerank weighs them too. A
 /// file reference adds that file's passage nearest the query. A target already in the first
-/// `top_n` is left where it is; one further down moves up. Returns how many were placed.
+/// `top_n` is left where it is; one further down moves up. A candidate with the target's text
+/// stands for it. Returns how many were placed.
 fn add_references(
     db: &Db,
     query: &[f32],
@@ -583,7 +607,16 @@ fn add_references(
     let mut details = db.chunk_details(&fetch)?;
     let mut added = 0;
     for (from, target, kind) in picked {
-        let moved = candidates.iter().position(|c| c.chunk_id == target);
+        let text = details.get(&target).map(|d| d.text.as_str());
+        let moved = candidates
+            .iter()
+            .position(|c| c.chunk_id == target || Some(c.detail.text.as_str()) == text);
+        if moved.is_some_and(|i| {
+            let c = &candidates[i];
+            window.contains(&c.chunk_id) || c.referenced_by.is_some()
+        }) {
+            continue;
+        }
         let mut c = match moved {
             Some(i) => candidates.remove(i),
             None => match details.remove(&target) {
@@ -628,24 +661,41 @@ fn add_references(
     Ok(added)
 }
 
-/// The first `limit` candidates as hits, at most `PER_DOC` per document.
+/// The first `limit` passages as hits, at most `PER_DOC` per document. Each is followed by its
+/// `copies`, up to `limit` in all, which take no other passage's place.
 fn hits(
     db: &Db,
     candidates: &[Candidate],
+    copies: &[Candidate],
     needles: &Needles,
     limit: usize,
 ) -> Result<Vec<SearchHit>, RagError> {
     let mut per_doc: HashMap<i64, usize> = HashMap::new();
-    let mut hits: Vec<SearchHit> = candidates
-        .iter()
-        .filter(|c| {
+    let mut hits: Vec<SearchHit> = Vec::new();
+    let (mut passages, mut extra) = (0, 0);
+    for candidate in candidates {
+        if passages == limit {
+            break;
+        }
+        let same = copies
+            .iter()
+            .filter(|c| c.detail.text == candidate.detail.text);
+        let mut shown = false;
+        for c in std::iter::once(candidate).chain(same) {
             let n = per_doc.entry(c.detail.doc_id.0).or_insert(0);
+            if *n == PER_DOC || (shown && extra == limit) {
+                continue;
+            }
             *n += 1;
-            *n <= PER_DOC
-        })
-        .take(limit)
-        .map(|c| hit(c, needles))
-        .collect();
+            if shown {
+                extra += 1;
+            } else {
+                passages += 1;
+                shown = true;
+            }
+            hits.push(hit(c, needles));
+        }
+    }
     revisions::group(&mut hits, |d| Ok(db.doc_vector(d)?))?;
     Ok(hits)
 }
@@ -1662,6 +1712,59 @@ pub(crate) mod tests {
             !reranked(&s),
             "a failed rerank leaves fusion scores, which the gate must not read"
         );
+    }
+
+    #[test]
+    fn a_copied_file_is_listed_but_scored_and_cited_once() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        for name in ["a.txt", "a (1).txt", "sub/a.txt"] {
+            add_doc(&db, f, name, &["apple banana"], &FakeEmbedder);
+        }
+        add_doc(&db, f, "b.txt", &["apple engine"], &FakeEmbedder);
+        let s = service(FakeEmbedder);
+        s.set_reranker(Box::new(Reverse(false)));
+        let ask = |limit| {
+            let (filter, cancel) = (SearchFilter::default(), CancellationToken::new());
+            s.ground(&db, "apple banana", &filter, limit, false, &cancel)
+                .unwrap()
+        };
+        let g = ask(10);
+        let hits = &g.results.hits;
+        assert_eq!(hits.len(), 4, "every file stays in the list");
+        assert_eq!(hits.iter().filter(|h| h.reranked).count(), 2);
+        assert_eq!(g.sources.len(), 2);
+        // The copies follow their original.
+        let at = hits.iter().position(|h| h.file_name != "b.txt").unwrap();
+        assert!(hits[at].reranked);
+        assert!(hits[at + 1..at + 3]
+            .iter()
+            .all(|h| h.file_name != "b.txt" && !h.reranked));
+        // Copies leave the other passage its place, and are capped themselves.
+        let g = ask(2);
+        assert_eq!((g.results.hits.len(), g.sources.len()), (4, 2));
+
+        let filter = SearchFilter::default();
+        let (_, rest) = s.search_typed(&db, "apple banana", &filter, 10).unwrap();
+        assert_eq!(rest.candidates.len(), 2);
+        assert_eq!(rest.copies.len(), 2);
+
+        s.set_reranker(Box::new(NoopReranker));
+        let first = search(&s, &db, "apple banana", SearchMode::Hybrid, 1).hits;
+        assert_eq!(first.len(), 2, "one passage and one copy of it");
+    }
+
+    #[test]
+    fn a_clause_two_files_name_and_share_is_added_once() {
+        let (_dir, db, ..) = referencing_library();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        let texts = ["apple banana 제5조 참조", "제5조(기간) rareword one"];
+        let c = add_doc(&db, f, "c.txt", &texts, &Stub);
+        assert!(db.refresh_refs(c).unwrap());
+        let s = service(Stub).with_top_n(2);
+        let r = search(&s, &db, "apple banana", SearchMode::Hybrid, 10);
+        let named = |h: &&SearchHit| h.referenced_by.is_some() && h.snippet.starts_with("제5조");
+        assert_eq!(r.hits.iter().filter(named).count(), 1);
     }
 
     #[test]

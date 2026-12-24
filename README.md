@@ -6,7 +6,9 @@
 [![Latest release](https://img.shields.io/github/v/release/skyoo2003/locite)](https://github.com/skyoo2003/locite/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**Search your own documents and check the source of every answer. Your documents never leave your Mac.**
+**Ask your documents. Local answers, every sentence cited.**
+
+Search them by meaning or keyword too. Your documents never leave your Mac.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">

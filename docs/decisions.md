@@ -283,7 +283,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 
 Only `examples/shared/traps.rs` calls `flate2`. The app no longer lists it to pin zip's deflate backend, because `png` (through `tauri`) and `tauri-plugin-updater` already enable `rust_backend`. Without a backend, `flate2` stops the build with a `compile_error!`.
 
-## ADR-007. PDF text layer with pdfium, OCR fallback
+## ADR-007. PDF text layer with pdfium, OCR fallback (Amended by ADR-114)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -1579,7 +1579,7 @@ Two live runs per set with the build above (M4, 16 GB, AC power, `caffeinate -i`
 - A check that a cited sentence says what its source says. The citation guard checks only that a sentence cites a source that was given.
 - The library window's Ask page still says "not in this version yet".
 
-## ADR-044. PII guard: one scanner, one copy path, masked by default
+## ADR-044. PII guard: one scanner, one copy path, masked by default (Amended by ADR-115)
 
 - Date: 2026-12-05
 - Status: Accepted
@@ -5164,3 +5164,114 @@ nDCG@10 without a reranker:
 ### Revisit when
 
 - A multilingual sparse encoder is published whose vocabulary holds whole Japanese and Korean words, or that is trained on everyday questions over formal text. Fix the criteria again first.
+
+## ADR-113. A text that several files hold is scored and cited once
+
+- Date: 2026-12-25
+- Status: Accepted
+- Concerns: ADR-075 (named passages), ADR-095 (the order of results), ADR-097 (passages that reach the model)
+
+### Context
+
+The evidence check reads the lead of the best passage over the next as a sign of a clear answer. A copied file puts the same passage in second place with the same score, so the lead is 0. With one copy of every file, "Strong" evidence fell from 158 of 212 answerable questions to 6. The copies also took places among the reranked passages and the answer's sources.
+
+### Decision
+
+1. After the first order, a candidate whose text a better one already has is set aside. The reranker, the evidence check, and named passages see each text once.
+2. In the results, each passage is followed by its copies, which carry no rerank score. Copies take no other passage's place in the limit, and there are at most as many copies as the limit. Otherwise ten copies of one text would leave no second passage to compare with, and weak evidence would look strong.
+3. An answer cites each text once. Compare does not: a clause that two documents share is evidence for both.
+
+Only equal text counts. A changed version is not a copy, and `revisions` still folds versions.
+
+### Measured
+
+The main sets, mMARCO reranker, 2026-12-25. "Copies" adds a second folder with a copy of every file.
+
+| Set | Strong, no copies (before = after) | Strong, copies, before | Strong, copies, after | No-answer Strong: no copies, copies after |
+| --- | --- | --- | --- | --- |
+| en | 33 of 41 | 1 | 33 | 5, 5 |
+| ko | 38 of 51 | 1 | 38 | 6, 7 |
+| ko-office | 42 of 60 | 1 | 42 | none in the set |
+| ja | 23 of 30 | 2 | 24 | 6, 6 |
+| zh | 22 of 30 | 1 | 22 | 7, 7 |
+
+- Without copies, every question has the same nDCG@10, evidence level, top score, and lead as before.
+- With copies, nDCG@10 changed by +0.005 over the 212 questions (95% interval -0.010 to +0.022).
+- With copies named "name (1)", en has 32 Strong and ko 38. A chunk is embedded with its file name, so such a copy is not scored quite like its original.
+
+### Known limits
+
+- With copies the first order can still change, as the one more Strong in ja shows. The likely reason is that copies take places among the 50 passages each search brings. That was not tested.
+- The other rerankers were not measured.
+
+## ADR-114. A PDF page with a broken text layer goes to OCR
+
+- Date: 2026-12-25
+- Status: Accepted
+- Amends: ADR-007 (which pages go to OCR)
+- Concerns: ADR-053 (the OCR queue)
+
+### Context
+
+Some PDFs have a font that maps its glyphs to no real characters. The page looks right, but its text layer is control characters and U+FFFD. `needs_ocr` looked only at how much text a page has and how much of the page it covers, so such a page was indexed as it was and no search found it.
+
+### Decision
+
+- A page goes to OCR when at least 20% of its non-space characters are unreadable: control characters or U+FFFD. U+0002 does not count, because PDFium writes it for the hyphen at the end of a line.
+- The OCR text replaces the broken layer whatever its length. Before, OCR text was kept only when it had more characters than the layer, and a broken layer has as many as the page shows.
+- Migration 0019 clears the hash of each PDF with any such character in its stored text, so the next scan reads those again. Other PDFs are not read again.
+
+### How the limit was set
+
+The app's PDFium read 3,938 pages of public PDFs, 2,170 of them with 30 or more characters: the PDFs that come with macOS, and the test files of pdf.js, which come from bug reports. The rule was fixed first: if a page that reads fine is over the limit, raise the limit.
+
+| Pages | Unreadable characters |
+| --- | --- |
+| macOS, all 1,153 with text | 0% |
+| pdf.js, over the limit: 26 pages, none readable, 21 of them from one real review document | 22% to 89% |
+| pdf.js, mostly readable but with some lost characters | up to 16% |
+| pdf.js, broken but under the limit: 4 pages | 10% to 18% |
+
+A limit of 10% was tried first. It caught the readable page at 16%.
+
+### Rejected
+
+- **PDFium's mapping-error flag** (`has_unicode_map_error`). It says that PDFium had to guess, not that it guessed wrong. One English page that reads fine has it on 99.6% of its characters, and one Japanese page on all of them.
+- **Private-use characters.** Symbol fonts give them on readable pages, up to 30% on a page of vector formulas.
+- **Reading every PDF again.** It would repeat OCR for every scanned page in the library.
+
+### Known limits
+
+- Text mapped to wrong but valid characters is not found, and neither are the 4 broken pages under the limit.
+- How common broken pages are in users' folders is not known.
+
+## ADR-115. The copy check finds passwords by their label
+
+- Date: 2026-12-25
+- Status: Accepted
+- Amends: ADR-044 (the kinds)
+
+### Context
+
+The copy check found keys and tokens by their shape. A short password has no shape of its own, so "비밀번호: …" and `postgres://user:…@host` were copied with no warning.
+
+### Decision
+
+- A twelfth kind, `password`, with two rules:
+  1. **After a label** in English, Korean, Japanese, or Chinese, with `:` or `=`: at least 4 ASCII characters up to a space or a quote.
+  2. **In a connection address**: the part between `:` and `@` in `scheme://user:password@host`.
+- Only the value is marked and masked. The label, the user, and the host stay. `Partial` masking never shows a password's last characters.
+- Policy text follows the same labels, so a labeled value needs a digit, or a symbol inside a word. Digits joined by `-`, `.`, `:`, or `/` are a range, a date, or a time, and do not count.
+- Placeholders do not count: `********`, `<your-password>`, `${DB_PASSWORD}`, `{{password}}`, and `user:password@host`.
+- A password outranks a phone number, an email, or an IP address inside it.
+
+### Measured
+
+- The sample table of ADR-044 grew by 5 positives and 5 negatives: 60 of 60 found, 0 of 60 false.
+- The public documents in `evals/` hold no match, and a test keeps it so.
+
+### Known limits
+
+- A password of letters only ("password: sunshine") is missed, because "password: required" looks the same.
+- A password after a space or a particle ("비밀번호는 …입니다") or in the next table cell is missed, and a password with a space or a quote in it is masked only up to there.
+- The rate of false finds in real work documents is not known. A wrong one costs one more mask, which the preview can turn off.

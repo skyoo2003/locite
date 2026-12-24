@@ -6,7 +6,9 @@
 [![Latest release](https://img.shields.io/github/v/release/skyoo2003/locite)](https://github.com/skyoo2003/locite/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**在自己的文档里搜索，每个答案的出处一目了然。文档不会离开你的 Mac。**
+**向你的文档提问。回答在本地生成，每句都有出处。**
+
+也可以按语义或关键词搜索。文档不会离开你的 Mac。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
