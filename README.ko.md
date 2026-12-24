@@ -6,7 +6,9 @@
 [![Latest release](https://img.shields.io/github/v/release/skyoo2003/locite)](https://github.com/skyoo2003/locite/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**내 문서에서 찾고, 출처까지 바로 확인하세요. 문서는 Mac 밖으로 나가지 않습니다.**
+**내 문서에 물어보세요. 답변은 로컬에서, 출처는 문장마다.**
+
+의미나 키워드로 검색할 수도 있습니다. 문서는 Mac 밖으로 나가지 않습니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
