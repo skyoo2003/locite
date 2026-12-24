@@ -3,7 +3,7 @@
 //! (ADR-071). Nothing here prints a query, a fact, a reply, or a file name: the report holds
 //! question IDs and counts, so it can go into a public issue.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One fact a correct answer states, in every spelling that counts ("three years", "3 years").
 #[derive(serde::Deserialize)]
@@ -210,6 +210,15 @@ fn sum(set: &[&Outcome], f: fn(&Outcome) -> usize) -> usize {
 }
 
 impl Answers {
+    /// The metrics over the outcomes of `ids`.
+    pub fn over(outcomes: &[Outcome], ids: &BTreeSet<&str>) -> Self {
+        let set: Vec<&Outcome> = outcomes
+            .iter()
+            .filter(|o| ids.contains(o.id.as_str()))
+            .collect();
+        Self::of(&set)
+    }
+
     fn of(set: &[&Outcome]) -> Self {
         let answered: Vec<&Outcome> = set.iter().copied().filter(|o| o.answered).collect();
         let supported = sum(set, |o| o.in_citation);

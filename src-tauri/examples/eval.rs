@@ -46,6 +46,14 @@
 //! that follows them.
 //! `--answer` scores the shown answers against the key facts in `facts.jsonl`, the file beside
 //! the queries (ADR-071). `--save-answers <out.jsonl>` writes each question's score.
+//! `--check` runs only the checks of the queries and their `facts.jsonl`: every anchor and fact is
+//! in the corpus, and no neighbor of an expected passage holds all the key facts too. It stops
+//! before any search. `--answer` runs the same checks first.
+//! `--near <file>[:<chunk>]` prints the 4 nearest passages of a chunk, or of every chunk of the
+//! file, as JSON lines and stops before any search: 2 by its stored vector, then 2 by keyword,
+//! without its own article. Every positional argument is then a corpus dir, and it takes no
+//! question, so nobody sees a question's rank while writing it. The lines hold corpus text by
+//! design, so use it on the public corpora only.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -64,7 +72,7 @@ mod during_generation;
 mod eval_report;
 #[path = "shared/rerank_trial.rs"]
 mod rerank_trial;
-use answer_score::{Fact, KeyFacts, Need, Outcome, Share};
+use answer_score::{Answers, Fact, KeyFacts, Need, Outcome, Share};
 use eval_report::{
     AnswerReport, BaselineInfo, Changes, Comparison, KindReport, Latency, ModeReport, Origin,
     Report, Saved, Scores, TopScores, TypedReport,
@@ -185,6 +193,8 @@ struct Args {
     no_references: bool,
     renamed: bool,
     typed: bool,
+    check: bool,
+    near: Vec<String>,
     queries: PathBuf,
     corpora: Vec<PathBuf>,
 }
@@ -215,7 +225,7 @@ fn main() -> ExitCode {
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Error>> {
     const USAGE: &str = "usage: eval [--model <id>] [--rerank <id>[:<top n>[:<max tokens>]]]... \
-                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--max-sources <n>] [--supply missing|only] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [<queries.jsonl> <corpus_dir>...]";
+                         [--trial cpu:1|metal:8] [--during-generation] [--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>]... [--save <out.json>] [--baseline <in.json>] [--report <out.md>] [--answer] [--save-answers <out.jsonl>] [--seed <n>] [--llm <id>] [--neighbors] [--source-tokens <n>] [--max-sources <n>] [--supply missing|only] [--ask-depth <n>] [--no-references] [--renamed] [--typed] [--check] [<queries.jsonl> <corpus_dir>...]\n       eval --near <file>[:<chunk>]... [--model <id>] [<corpus_dir>...]";
     let mut a = Args {
         model: MODELS[0].id.to_string(),
         rerank: Vec::new(),
@@ -237,6 +247,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
         no_references: false,
         renamed: false,
         typed: false,
+        check: false,
+        near: Vec::new(),
         queries: Path::new(ROOT).join("evals/queries.jsonl"),
         corpora: vec![Path::new(ROOT).join("evals/corpus")],
     };
@@ -300,6 +312,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
             "--no-references" => a.no_references = true,
             "--renamed" => a.renamed = true,
             "--typed" => a.typed = true,
+            "--check" => a.check = true,
+            "--near" => a.near.push(value()?),
             _ if arg.starts_with("--") => return Err(USAGE.into()),
             _ => rest.push(PathBuf::from(arg)),
         }
@@ -318,6 +332,21 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, Box<dyn Erro
     }
     if a.trial.is_some() && (a.rerank.is_empty() || a.answer || !a.weights.is_empty()) {
         return Err("--trial requires --rerank without --answer or --weights".into());
+    }
+    if !a.near.is_empty() {
+        if a.answer
+            || a.check
+            || !a.rerank.is_empty()
+            || a.save.is_some()
+            || a.baseline.is_some()
+            || a.report.is_some()
+        {
+            return Err("--near cannot be combined with --answer, --check, --rerank, --save, --baseline, or --report".into());
+        }
+        if !rest.is_empty() {
+            a.corpora = rest;
+        }
+        return Ok(a);
     }
     match rest.len() {
         0 => {}
@@ -496,6 +525,303 @@ fn load_facts(
     }
 }
 
+/// One chunk of the index, with the articles it holds.
+struct Passage {
+    id: i64,
+    file: String,
+    chunk: i64,
+    section: Option<String>,
+    text: String,
+    articles: BTreeSet<String>,
+}
+
+/// The articles of each chunk of one document, given in chunk order as its section path and its
+/// `ref_anchors` keys in text order. `sec:` keys count only in a document without `art:` keys: 第N節
+/// of a statute is not an article. Only the first chunk that shows a heading has its key, and
+/// chunks overlap, so a chunk also holds the last article of the chunk before it in its section.
+fn articles(chunks: &[(Option<&str>, Vec<&str>)]) -> Vec<BTreeSet<String>> {
+    let has_art = chunks
+        .iter()
+        .flat_map(|c| &c.1)
+        .any(|k| k.starts_with("art:"));
+    let prefix = if has_art { "art:" } else { "sec:" };
+    let mut last: Option<&str> = None;
+    let mut before: Option<&str> = None;
+    chunks
+        .iter()
+        .map(|(section, keys)| {
+            if *section != before {
+                last = None;
+            }
+            before = *section;
+            let mut own = keys.iter().copied().filter(|k| k.starts_with(prefix));
+            let held = last
+                .into_iter()
+                .chain(own.clone())
+                .map(str::to_owned)
+                .collect();
+            last = own.next_back().or(last);
+            held
+        })
+        .collect()
+}
+
+/// Whether two chunks hold parts of the same article. Without articles to compare, chunks next to
+/// each other count as one, because they overlap.
+fn own_article(a: &Passage, b: &Passage) -> bool {
+    if a.file != b.file {
+        return false;
+    }
+    if a.articles.is_empty() || b.articles.is_empty() {
+        return a.chunk.abs_diff(b.chunk) <= 1;
+    }
+    a.chunk == b.chunk || a.section == b.section && !a.articles.is_disjoint(&b.articles)
+}
+
+/// Every chunk of the index, by document and in chunk order.
+fn load_passages(db: &Db) -> Result<Vec<Passage>, Box<dyn Error>> {
+    let mut passages: Vec<Passage> = db.read(|c| {
+        c.prepare(
+            "SELECT c.id, d.rel_path, c.chunk_index, c.section_path, c.text
+             FROM chunks c JOIN documents d ON d.id = c.doc_id ORDER BY c.doc_id, c.chunk_index",
+        )?
+        .query_map([], |r| {
+            Ok(Passage {
+                id: r.get(0)?,
+                file: r.get(1)?,
+                chunk: r.get(2)?,
+                section: r.get(3)?,
+                text: r.get(4)?,
+                articles: BTreeSet::new(),
+            })
+        })?
+        .collect()
+    })?;
+    let rows: Vec<(i64, String)> = db.read(|c| {
+        c.prepare("SELECT chunk_id, key FROM ref_anchors ORDER BY rowid")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
+    })?;
+    let mut keys: BTreeMap<i64, Vec<&str>> = BTreeMap::new();
+    for (id, key) in &rows {
+        keys.entry(*id).or_default().push(key);
+    }
+    for doc in passages.chunk_by_mut(|a, b| a.file == b.file) {
+        let chunks: Vec<_> = doc
+            .iter()
+            .map(|p| (p.section.as_deref(), keys.remove(&p.id).unwrap_or_default()))
+            .collect();
+        let held = articles(&chunks);
+        for (p, held) in doc.iter_mut().zip(held) {
+            p.articles = held;
+        }
+    }
+    Ok(passages)
+}
+
+/// The 2 best of `vector`, then the 2 best of `keyword` that are not among them.
+fn pick(vector: &[i64], keyword: &[i64]) -> Vec<(&'static str, i64)> {
+    let by_vector = &vector[..vector.len().min(2)];
+    let by_keyword = keyword.iter().filter(|id| !by_vector.contains(id)).take(2);
+    let by_vector = by_vector.iter().map(|id| ("vector", *id));
+    by_vector
+        .chain(by_keyword.map(|id| ("keyword", *id)))
+        .collect()
+}
+
+/// The passages nearest to `of` outside its own article, each with the search that found it.
+fn neighbors<'a>(
+    db: &Db,
+    passages: &'a [Passage],
+    of: &Passage,
+) -> Result<Vec<(&'static str, &'a Passage)>, Box<dyn Error>> {
+    let blob: Vec<u8> = db.read(|c| {
+        c.query_row(
+            "SELECT embedding FROM vec_chunks WHERE chunk_id = ?1",
+            [of.id],
+            |r| r.get(0),
+        )
+    })?;
+    let vector: Vec<f32> = blob
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    let others: BTreeMap<i64, &Passage> = passages
+        .iter()
+        .filter(|p| !own_article(of, p))
+        .map(|p| (p.id, p))
+        .collect();
+    let filter = SearchFilter::default();
+    let mut by_vector: Vec<i64> = db
+        .knn(&vector, passages.len(), &filter)?
+        .into_iter()
+        .map(|(id, _)| id.0)
+        .collect();
+    by_vector.retain(|id| others.contains_key(id));
+    let mut by_keyword: Vec<i64> = db
+        .keyword(&of.text, passages.len(), &filter)?
+        .into_iter()
+        .map(|(id, _)| id.0)
+        .collect();
+    by_keyword.retain(|id| others.contains_key(id));
+    Ok(pick(&by_vector, &by_keyword)
+        .into_iter()
+        .map(|(by, id)| (by, others[&id]))
+        .collect())
+}
+
+/// The chunks that a `--near` value names.
+fn named<'a>(passages: &'a [Passage], near: &str) -> Result<Vec<&'a Passage>, Box<dyn Error>> {
+    let numbered = near
+        .rsplit_once(':')
+        .and_then(|(file, n)| Some((file, n.parse::<i64>().ok()?)));
+    let (file, chunk) = numbered.map_or((near, None), |(file, n)| (file, Some(n)));
+    let found: Vec<&Passage> = passages
+        .iter()
+        .filter(|p| p.file == file && chunk.is_none_or(|n| p.chunk == n))
+        .collect();
+    if found.is_empty() {
+        return Err(format!("--near {near}: no such file or chunk in the corpus").into());
+    }
+    Ok(found)
+}
+
+/// One expected passage of a question: the chunks that hold it, and their neighbors.
+struct Expected<'a> {
+    chunks: Vec<(i64, String)>,
+    near: Vec<(i64, &'a str)>,
+}
+
+/// Whether a neighbor could answer the question as well as an expected passage: it holds all the
+/// key facts, or, `per_document`, all those that the expected passage next to it holds.
+fn has_rival(per_document: bool, facts: &[Fact], expected: &[Expected]) -> bool {
+    let is_expected = |id: i64| expected.iter().any(|e| e.chunks.iter().any(|c| c.0 == id));
+    expected.iter().any(|e| {
+        let needed: Vec<&Fact> = facts
+            .iter()
+            .filter(|f| !per_document || e.chunks.iter().any(|(_, text)| f.in_text(text)))
+            .collect();
+        !needed.is_empty()
+            && e.near
+                .iter()
+                .any(|(id, text)| !is_expected(*id) && needed.iter().all(|f| f.in_text(text)))
+    })
+}
+
+/// The last question of each language written before [`check_rivals`]. Their wording is fixed,
+/// because the baselines rest on it.
+const LAST_UNCHECKED: [(&str, u32); 4] = [("q", 142), ("k", 149), ("j", 124), ("z", 124)];
+
+fn predates_rival_check(id: &str) -> bool {
+    let (prefix, n) = id.split_at(id.find(|c: char| c.is_ascii_digit()).unwrap_or(id.len()));
+    LAST_UNCHECKED
+        .iter()
+        .any(|(p, last)| *p == prefix && n.parse::<u32>().is_ok_and(|n| n <= *last))
+}
+
+/// A question that a neighbor of its expected passage answers too would score a right hit as a
+/// miss, so it is an error. Questions older than this check are only listed.
+fn check_rivals(
+    db: &Db,
+    passages: &[Passage],
+    queries: &[&Query],
+    facts: &BTreeMap<String, Vec<Fact>>,
+) -> Result<(), Box<dyn Error>> {
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    for q in queries {
+        let Some(facts) = facts.get(&q.id) else {
+            continue;
+        };
+        let mut expected = Vec::new();
+        for rel in &q.relevant {
+            let chunks = anchored(db, rel)?;
+            let mut near = Vec::new();
+            for p in passages
+                .iter()
+                .filter(|p| chunks.iter().any(|c| c.0 == p.id))
+            {
+                let found = neighbors(db, passages, p)?;
+                near.extend(found.into_iter().map(|(_, n)| (n.id, n.text.as_str())));
+            }
+            expected.push(Expected { chunks, near });
+        }
+        if has_rival(q.kind == Kind::MultiDoc, facts, &expected) {
+            let list = if predates_rival_check(&q.id) {
+                &mut old
+            } else {
+                &mut new
+            };
+            list.push(q.id.as_str());
+        }
+    }
+    if !old.is_empty() {
+        println!(
+            "older questions that a neighbor answers too ({}): {}",
+            old.len(),
+            old.join(", ")
+        );
+    }
+    if new.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("a neighbor answers these questions too: {}", new.join(", ")).into())
+    }
+}
+
+/// The IDs of the questions that expect a passage of each document, by document. The label is the
+/// file name, or a number when `private`. A question that names two documents is in both.
+fn by_document<'a>(queries: &[&'a Query], private: bool) -> Vec<(String, BTreeSet<&'a str>)> {
+    let mut ids: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for q in queries {
+        for rel in &q.relevant {
+            ids.entry(&rel.file).or_default().insert(&q.id);
+        }
+    }
+    ids.into_iter()
+        .enumerate()
+        .map(|(i, (file, ids))| {
+            let label = if private {
+                format!("document {}", i + 1)
+            } else {
+                file.to_owned()
+            };
+            (label, ids)
+        })
+        .collect()
+}
+
+/// One line per document with a scored question: mean nDCG@10, and the mean change from `old`
+/// over the questions that both runs scored.
+fn document_lines(
+    documents: &[(String, BTreeSet<&str>)],
+    scores: &BTreeMap<String, f64>,
+    old: Option<&BTreeMap<String, f64>>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (label, ids) in documents {
+        let mut here = scores.clone();
+        here.retain(|id, _| ids.contains(id.as_str()));
+        if here.is_empty() {
+            continue;
+        }
+        let mean = here.values().sum::<f64>() / here.len() as f64;
+        let change = old
+            .map(|old| Changes::of(old, &here))
+            .filter(|c| c.shared > 0)
+            .map_or(String::new(), |c| {
+                let sum: f64 = c.dropped.iter().chain(&c.rose).map(|(_, o, n)| n - o).sum();
+                format!(" ({:+.3} vs baseline)", sum / c.shared as f64)
+            });
+        lines.push(format!(
+            "  {label}: {} questions, nDCG@10 {mean:.3}{change}",
+            here.len()
+        ));
+    }
+    lines
+}
+
 /// The answer baseline beside `x/ko.json` is `x/ko-answers.jsonl`. None when there is none.
 fn load_answer_baseline(baseline: &Path) -> Result<Option<KeyFacts>, Box<dyn Error>> {
     let mut name = baseline.file_stem().unwrap_or_default().to_owned();
@@ -514,11 +840,17 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             return Err("the folder of --report does not exist".into());
         }
     }
-    let (answer_only, queries): (Vec<Query>, Vec<Query>) =
+    let near = !args.near.is_empty();
+    let loaded = if near {
+        Vec::new()
+    } else {
         load_queries(&args.queries, &args.corpora)?
-            .into_iter()
-            .partition(|q| q.kind.answer_only());
+    };
+    let (answer_only, queries): (Vec<Query>, Vec<Query>) =
+        loaded.into_iter().partition(|q| q.kind.answer_only());
     let asked: Vec<&Query> = queries.iter().chain(&answer_only).collect();
+    let set = eval_report::set_name(&Path::new(ROOT).join("evals"), &args.queries);
+    let documents = by_document(&asked, set == "custom");
     let baseline: Option<Saved> = match &args.baseline {
         Some(p) => Some(serde_json::from_str(&std::fs::read_to_string(p)?)?),
         None => None,
@@ -541,7 +873,15 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         &Path::new(ROOT).join("models"),
         &args.model,
     )?);
-    println!("model: {}", args.model);
+    // With `--near`, stdout holds only its JSON lines.
+    let note = |line: String| {
+        if near {
+            eprintln!("{line}");
+        } else {
+            println!("{line}");
+        }
+    };
+    note(format!("model: {}", args.model));
     let index = |dir: &Path| -> Result<(), Box<dyn Error>> {
         let t = Instant::now();
         let report = index_folder_once(
@@ -552,10 +892,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             &*embedder,
             &*embedder,
         )?;
-        println!(
+        note(format!(
             "indexed a corpus in {:.1} s: {report:?}",
             t.elapsed().as_secs_f64()
-        );
+        ));
         if report.failed > 0 {
             return Err("some corpus files failed to index".into());
         }
@@ -586,13 +926,51 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         index(&copy)?;
     }
     let chunks: i64 = db.read(|c| c.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)))?;
-    println!("chunks: {chunks}");
+    note(format!("chunks: {chunks}"));
+    if near {
+        let passages = load_passages(&db)?;
+        let mut of = Vec::new();
+        for name in &args.near {
+            of.extend(named(&passages, name)?);
+        }
+        for p in of {
+            let near: Vec<_> = neighbors(&db, &passages, p)?
+                .into_iter()
+                .map(|(by, n)| {
+                    serde_json::json!({
+                        "by": by,
+                        "file": n.file,
+                        "chunk": n.chunk,
+                        "section": n.section,
+                        "text": n.text,
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::json!({
+                    "file": p.file,
+                    "chunk": p.chunk,
+                    "section": p.section,
+                    "text": p.text,
+                    "near": near,
+                })
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     check_anchors(&db, &asked)?;
-    let facts = if args.answer {
-        load_facts(&db, &args.queries.with_file_name("facts.jsonl"), &asked)?
+    let facts = if args.answer || args.check {
+        let facts = load_facts(&db, &args.queries.with_file_name("facts.jsonl"), &asked)?;
+        check_rivals(&db, &load_passages(&db)?, &asked, &facts)?;
+        facts
     } else {
         BTreeMap::new()
     };
+    if args.check {
+        println!("the checks passed: {} questions", asked.len());
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut runs: Vec<Run> = MODES
         .iter()
         .map(|m| Run {
@@ -835,11 +1213,17 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         if let Some(c) = &report.comparison {
             println!("{}", c.console());
         }
+        let old = report.comparison.as_ref().zip(baseline.as_ref());
+        let old = old.and_then(|(c, b)| b.modes.get(&c.mode));
+        println!("by expected document:");
+        for line in document_lines(&documents, &saved.modes[&name], old) {
+            println!("{line}");
+        }
         modes.push(report);
     }
     let answers = if args.answer {
         let rerank = args.rerank.first();
-        let mut answers = answer_eval(&db, &embedder, rerank, &asked, &facts, &args)?;
+        let mut answers = answer_eval(&db, &embedder, rerank, &asked, &facts, &documents, &args)?;
         answers.baseline = answer_baseline;
         Some(answers)
     } else {
@@ -851,7 +1235,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     }
     if let Some(p) = &args.report {
         let report = Report {
-            set: eval_report::set_name(&Path::new(ROOT).join("evals"), &args.queries),
+            set,
             model: args.model,
             origin,
             baseline: baseline.map(|b| BaselineInfo {
@@ -1209,6 +1593,7 @@ fn answer_eval(
     rerank: Option<&Rerank>,
     queries: &[&Query],
     facts: &BTreeMap<String, Vec<Fact>>,
+    documents: &[(String, BTreeSet<&str>)],
     args: &Args,
 ) -> Result<AnswerReport, Box<dyn Error>> {
     let models = Path::new(ROOT).join("models");
@@ -1493,6 +1878,14 @@ fn answer_eval(
         tok_s: Latency::of(&mut tok_s),
     };
     println!("{}", report.console());
+    println!("by expected document:");
+    for (label, ids) in documents {
+        let a = Answers::over(&outcomes, ids);
+        println!(
+            "  {label}: answered {}, key facts stated {}",
+            a.answered, a.stated
+        );
+    }
     if let Some(p) = &args.save_answers {
         let mut rows = String::new();
         for o in &outcomes {
@@ -1717,5 +2110,177 @@ mod trial_tests {
         assert_eq!(check_trial(&baseline, "Hybrid", &changed), Ok(1));
         changed.insert("b".into(), 0.5);
         assert_eq!(check_trial(&baseline, "Hybrid", &changed), Ok(2));
+    }
+
+    #[test]
+    fn near_takes_corpora_and_no_question() {
+        let parse = |flags: &str| parse_args(flags.split(' ').map(String::from));
+        let a = parse("--near a.md:3 --near b.md ja zh").unwrap();
+        assert_eq!(a.near, ["a.md:3", "b.md"]);
+        assert_eq!(a.corpora, [PathBuf::from("ja"), PathBuf::from("zh")]);
+        assert_eq!(parse("--near a.md ja").unwrap().corpora.len(), 1);
+        let default = parse("--near a.md").unwrap().corpora;
+        assert_eq!(default, parse_args(std::iter::empty()).unwrap().corpora);
+        assert!(parse("--near").is_err());
+        for flag in [
+            "--answer",
+            "--check",
+            "--rerank m",
+            "--save s",
+            "--baseline b",
+            "--report r",
+        ] {
+            assert!(parse(&format!("--near a.md {flag}")).is_err(), "{flag}");
+        }
+        assert!(parse("--check q.jsonl ja").unwrap().check);
+    }
+
+    fn passage(file: &str, chunk: i64, section: &str, articles: &[&str]) -> Passage {
+        Passage {
+            id: chunk,
+            file: file.into(),
+            chunk,
+            section: Some(section.into()),
+            text: String::new(),
+            articles: articles.iter().map(|a| (*a).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn near_names_one_chunk_or_a_whole_file() {
+        let all = [passage("a.md", 0, "", &[]), passage("a.md", 1, "", &[])];
+        let count = |near| named(&all, near).map(|p| p.len()).ok();
+        assert_eq!(count("a.md"), Some(2));
+        assert_eq!(count("a.md:1"), Some(1));
+        assert_eq!(count("a.md:2"), None);
+        assert_eq!(count("b.md"), None);
+    }
+
+    #[test]
+    fn a_chunk_carries_the_last_article_until_the_section_changes() {
+        let held = |chunks: &[(Option<&str>, Vec<&str>)]| -> Vec<Vec<String>> {
+            articles(chunks)
+                .into_iter()
+                .map(|a| a.into_iter().collect())
+                .collect()
+        };
+        assert_eq!(
+            held(&[
+                (Some("1"), vec!["chap:1", "sec:1", "art:1", "art:2"]),
+                (Some("1"), vec![]),
+                (Some("1"), vec!["art:3"]),
+                (Some("2"), vec![]),
+                (Some("2"), vec!["art:4"]),
+            ]),
+            [
+                vec!["art:1", "art:2"],
+                vec!["art:2"],
+                vec!["art:2", "art:3"],
+                vec![],
+                vec!["art:4"],
+            ]
+        );
+        assert_eq!(
+            held(&[(None, vec!["sec:1", "term:x"]), (None, vec!["sec:2"])]),
+            [vec!["sec:1"], vec!["sec:1", "sec:2"]]
+        );
+    }
+
+    #[test]
+    fn own_article_needs_the_same_document_section_and_article() {
+        let of = passage("a", 5, "1", &["art:1", "art:2"]);
+        assert!(own_article(&of, &of));
+        assert!(own_article(&of, &passage("a", 9, "1", &["art:2"])));
+        assert!(!own_article(&of, &passage("a", 6, "1", &["art:3"])));
+        assert!(!own_article(&of, &passage("a", 6, "2", &["art:2"])));
+        assert!(!own_article(&of, &passage("b", 5, "1", &["art:2"])));
+        // Without an article, the chunks next to it.
+        assert!(own_article(&of, &passage("a", 6, "2", &[])));
+        assert!(!own_article(&of, &passage("a", 7, "1", &[])));
+    }
+
+    #[test]
+    fn neighbors_found_twice_make_room_for_the_next_keyword_rank() {
+        let ids = |v: &[i64], k: &[i64]| pick(v, k).iter().map(|p| p.1).collect::<Vec<_>>();
+        assert_eq!(
+            pick(&[1, 2, 3], &[2, 4, 1, 5, 6]),
+            [("vector", 1), ("vector", 2), ("keyword", 4), ("keyword", 5)]
+        );
+        assert_eq!(ids(&[1, 2, 3], &[3, 4]), [1, 2, 3, 4]);
+        assert_eq!(ids(&[1], &[1, 2]), [1, 2]);
+        assert!(ids(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_rival_holds_every_needed_fact_outside_the_expected_chunks() {
+        let facts = answer_score::parse_facts(r#"{"id":"q","facts":[["30 days"],["in writing"]]}"#)
+            .unwrap()
+            .remove("q")
+            .unwrap();
+        let e = |chunk: (i64, &str), near: &[(i64, &'static str)]| Expected {
+            chunks: vec![(chunk.0, chunk.1.to_owned())],
+            near: near.to_vec(),
+        };
+        let both = "30 days, in writing";
+        assert!(has_rival(false, &facts, &[e((1, both), &[(2, both)])]));
+        let one = [e((1, both), &[(2, "30 days"), (3, "in writing")])];
+        assert!(!has_rival(false, &facts, &one));
+        // The neighbor of one expected passage is the other expected passage.
+        let expected = [e((1, both), &[(2, both)]), e((2, both), &[(1, both)])];
+        assert!(!has_rival(false, &facts, &expected));
+        // With several documents, only the facts of the passage next to it count.
+        let split = [
+            e((1, "30 days"), &[(3, "within 30 days")]),
+            e((2, "in writing"), &[(4, "by mail")]),
+        ];
+        assert!(has_rival(true, &facts, &split));
+        assert!(!has_rival(false, &facts, &split));
+    }
+
+    #[test]
+    fn only_questions_up_to_the_last_old_id_predate_the_rival_check() {
+        for id in ["q01", "q142", "k149", "j124", "z01"] {
+            assert!(predates_rival_check(id), "{id}");
+        }
+        for id in ["q143", "j125", "jh07", "zh30", "x01", "j", ""] {
+            assert!(!predates_rival_check(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn scores_are_grouped_by_expected_document() {
+        let query = |id: &str, files: &[&str]| Query {
+            id: id.into(),
+            query: String::new(),
+            kind: Kind::Clause,
+            relevant: files
+                .iter()
+                .map(|f| Relevant {
+                    file: (*f).into(),
+                    anchor: String::new(),
+                })
+                .collect(),
+        };
+        let queries = [
+            query("1", &["b"]),
+            query("2", &["b", "a", "b"]),
+            query("3", &[]),
+            query("4", &["c"]),
+        ];
+        let queries: Vec<&Query> = queries.iter().collect();
+        let scores = BTreeMap::from([("1".into(), 1.0), ("2".into(), 0.5)]);
+        let old = BTreeMap::from([("1".into(), 0.5)]);
+        assert_eq!(
+            document_lines(&by_document(&queries, false), &scores, Some(&old)),
+            [
+                "  a: 1 questions, nDCG@10 0.500",
+                "  b: 2 questions, nDCG@10 0.750 (+0.500 vs baseline)",
+            ]
+        );
+        let labels: Vec<_> = by_document(&queries, true)
+            .into_iter()
+            .map(|d| d.0)
+            .collect();
+        assert_eq!(labels, ["document 1", "document 2", "document 3"]);
     }
 }

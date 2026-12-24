@@ -48,6 +48,19 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 The queries were fixed before any search ran on them. Do not reword, drop, or swap one because of its rank. Fix only an anchor that does not mark the answer, and measure both baselines again when you do. `ja/facts.jsonl` does not cover these queries, so they do not run with `--answer`.
 
+`ja/mixed-held-out/` and `zh/mixed-held-out/` hold 30 answerable queries each, 6 per statute, half in the statute's words and half in everyday words (ADR-111). They are the held-out half of `ja/queries.jsonl` and `zh/queries.jsonl`, whose 30 queries are the half to tune on: run them only to check a finished change. One query moves a half by up to 0.033, and both halves together by up to 0.017:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/ja/mixed-held-out/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/zh/mixed-held-out/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
+```
+
+Do not confuse them with `ja/held-out.jsonl`, the older set in everyday words only. They have a `facts.jsonl` for `--check`, but the answer baselines do not cover them.
+
+After each mode, the eval prints the scores by expected document, with the change against `--baseline`. Read it before you trust a mean: a change that comes from one statute only says little about the others. A set outside this checkout's `evals/` shows `document 1` instead of the file name.
+
 `--rerank <id>[:<top n>[:<max tokens>]]` adds a Hybrid run through that reranker over the same index, compared against the baseline's Hybrid run; repeat it to compare settings without indexing again. The app's default is `--rerank mmarco-mMiniLMv2-L12-H384-v1:5:512` (ADR-040). Without a max tokens, each reranker gets the app's limit: 512, or 1024 for `Qwen3-Reranker-0.6B`, whose tokenizer needs more tokens for a Korean or Japanese chunk (ADR-099). Reranker weights go in `models/{id}/` like the embedding models.
 
 `--typed` adds a run per `--rerank` along the path of a search as the user types: `search_typed`, which shows results after the top 5, then `refine`, which scores the rest of the top 30 (ADR-063). Its scores are those of the final order. It prints the latency of both steps, and of a typed search after a pause, without and with a `refine` that a keystroke stopped. Compare latencies only between runs that alternate on an idle Mac on AC power: one binary's p95 drifted from 260 to 379 ms over three rounds on battery.
@@ -56,7 +69,7 @@ The queries were fixed before any search ran on them. Do not reword, drop, or sw
 
 `--weights <relevance>,<similarity>,<bm25>,<gram>,<proximity>,<quality>,<recency>` adds Hybrid runs with those ranking weights over the same index, without and with each `--rerank`, named `Hybrid@<spec>` and compared against the baseline's run of the same name without `@<spec>`. Without it, every query is ordered by the app's weights, `1,0.2,0.1,0.05,0.1,0.05,0.01` (ADR-095).
 
-The queries in `ja/queries.jsonl` and `zh/queries.jsonl` were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
+The queries j01 to j20 and z01 to z20 were written while reading the statutes, so they share more words with their answers than real queries would, which flatters the keyword path.
 
 `--answer` also asks the answer model (`models/Phi-4-mini-instruct/`) every query through Hybrid search with the first `--rerank`, the evidence gate, and the citation guard, as the app does. It prints how many answerable queries got an answer and how many cite a file that answers them, how many no-answer queries were refused, and the time to the first token and sentence. Set `EVAL_ANSWERS=1` to print each raw reply. `--seed <n>` samples the answers from another seed. It also prints the share of reply sentences that carry a citation, before the guard: absolute rule 7 drops every other sentence, so a prompt that lowers this share loses answers. It splits the answered queries into own words, copied (every sentence shown is word for word in a source it cites, or one echoes a `<source>` tag), and source listings, because a prompt can raise answered by pasting sources (ADR-067). It also counts the dropped sentences that would pass if they cited one other source, and lists the answerable queries left with no answer that way, because the model often cites the wrong number (ADR-072). The guard moves such a sentence to the source that holds most of its words when that source passes and names every word of the question (ADR-078), so the count holds the sentences it does not move and the moved ones that the support check drops. The guard compares only terms and numbers, so that count is an upper bound. A copied clause can still be the right answer, so read the replies before judging a change. `EVAL_REPLIES=<file>` saves the raw replies, or replays them through the guard and the counts when the file exists. The replay still loads the model for the support check (ADR-074), so the time it reports is search and that check. `EVAL_CLAIMS=<file>` writes each shown answer with the sources it cites, and `cargo run --release --example check_bench -- <file>` runs the support check alone over them and prints each verdict and its time. `--neighbors` widens each answer source with the chunks before and after it in its document, the wider sources of ADR-060. A run repeats exactly, so one run is one sample: compare a change over several seeds (ADR-060). `--source-tokens <n>` trims the sources to `n` tokens instead of the app's budget (ADR-062). `--max-sources <n>` keeps the first `n` sources instead of the app's 6, with the evidence level still judged before the cut (ADR-109). `--supply missing` puts the expected passages that the search did not find in place of the lowest other sources, and `--supply only` leaves the expected passages alone in the prompt (ADR-110). Both ask the model whatever the evidence level, and neither changes a no-answer question. Compare the key facts of a run without it, with `missing`, and with `only`: a gain at the first step is what the search loses, and a gain at the second is what the other sources cost. `--ask-depth <n>` reranks `n` candidates instead of 5 before the model reads the sources, with the evidence level still judged on the first 5 (ADR-097). `--no-references` searches without following references (ADR-075), to compare against a run that follows them. The `expected passages in the sources` line counts the expected passages that reached the model and the questions whose first source is one, so you can tell a search miss from an answer miss. Each answer takes about 9 s on an M4. Run it on AC power under `caffeinate -i`: when the Mac sleeps, Metal work stalls and the latencies of that run are meaningless.
 
@@ -98,25 +111,25 @@ Know these limits before you act on a number:
 
 The block and `--save-answers` hold IDs and counts, with no query, reply, or file name, so you can paste them into an issue. `EVAL_ANSWERS=1`, `EVAL_REPLIES`, and `EVAL_CLAIMS` do print or save replies, and `EVAL_CLAIMS` saves source text too.
 
-Baseline on `main` at a310fa7, measured on 2026-12-18 (M4, default seed, the commands above). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
+Baseline of the app at ad45ac6, measured on 2026-12-24 (M4, default seed, the commands above, two at a time). `baselines/{en,ko,ja,zh}-answers.jsonl` hold it per question:
 
 | Set | Answered | Key facts stated | of answered questions | Sentences whose citation holds the stated fact | Refusal precision | Refusal recall |
 | --- | --- | --- | --- | --- | --- | --- |
-| en | 25 of 47 | 36 of 87 (41%) | 36 of 48 (75%) | 20 of 30 (67%) | 86 of 108 (80%) | 86 of 87 (99%) |
-| ko | 38 of 57 | 39 of 110 (35%) | 39 of 77 (51%) | 22 of 71 (31%) | 75 of 94 (80%) | 75 of 84 (89%) |
-| ja | 17 of 26 | 13 of 44 (30%) | 13 of 29 (45%) | 11 of 19 (58%) | 79 of 88 (90%) | 79 of 90 (88%) |
-| zh | 11 of 26 | 17 of 52 (33%) | 17 of 19 (89%) | 10 of 11 (91%) | 85 of 100 (85%) | 85 of 90 (94%) |
+| en | 31 of 69 | 38 of 124 (31%) | 38 of 56 (68%) | 25 of 41 (61%) | 87 of 125 (70%) | 87 of 87 (100%) |
+| ko | 46 of 79 | 45 of 147 (31%) | 45 of 90 (50%) | 30 of 77 (39%) | 72 of 105 (69%) | 72 of 84 (86%) |
+| ja | 27 of 58 | 21 of 94 (22%) | 21 of 41 (51%) | 20 of 34 (59%) | 82 of 113 (73%) | 82 of 90 (91%) |
+| zh | 19 of 58 | 17 of 105 (16%) | 17 of 31 (55%) | 12 of 20 (60%) | 81 of 120 (68%) | 81 of 90 (90%) |
 
 Questions that need several documents, also counted above:
 
 | Set | Answered | Key facts stated | Sentences whose citation holds the stated fact |
 | --- | --- | --- | --- |
-| en | 3 of 6 | 4 of 12 | 5 of 6 |
-| ko | 5 of 7 | 2 of 14 | 1 of 8 |
-| ja | 3 of 6 | 2 of 12 | 2 of 4 |
-| zh | 0 of 6 | 0 of 12 | none |
+| en | 8 of 20 | 8 of 40 | 8 of 10 |
+| ko | 11 of 21 | 9 of 42 | 9 of 14 |
+| ja | 5 of 20 | 4 of 40 | 4 of 7 |
+| zh | 2 of 20 | 1 of 40 | 1 of 2 |
 
-This is one seed. Compare a change over several. It was measured before the 8 `reference` questions per set were added (q135 to q142, k142 to k149, j117 to j124, z117 to z124), so the baseline files have no rows for them. ADR-104 holds their results.
+This is one seed. Compare a change over several. The default seed is the app's own, not 0, so a run with `--seed 0` does not match these files. The shares are lower than in the baseline of 2026-12-18 because the new questions are harder, not because the app got worse (ADR-111).
 
 ## Reranker device trials (ADR-064)
 
@@ -202,7 +215,7 @@ To measure both sides yourself, use one git worktree per side, because the repor
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,zh}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 `--save` also writes Recall@5 and the reciprocal rank per query, the p50 and p95 latency of each mode, and where the run was measured (commit, machine, date). A baseline without them still loads, and the report shows `–` for what it lacks.
 
@@ -233,11 +246,16 @@ To measure both sides yourself, use one git worktree per side, because the repor
 | | | Hybrid | 0.962 | 0.974 | 0.981 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.980 | 0.974 | 1.000 |
 | | | + refine to top 30 (final order in the app) | 0.985 | 0.974 | 1.000 |
-| ja (20 answerable) | multilingual-e5-small | VectorOnly | 0.757 | 0.800 | 0.742 |
-| | | KeywordOnly | 0.713 | 0.800 | 0.683 |
-| | | Hybrid | 0.757 | 0.850 | 0.725 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.920 | 1.000 | 0.892 |
-| | | + refine to top 30 (final order in the app) | 0.913 | 1.000 | 0.883 |
+| ja (30 answerable) | multilingual-e5-small | VectorOnly | 0.725 | 0.767 | 0.711 |
+| | | KeywordOnly | 0.685 | 0.733 | 0.659 |
+| | | Hybrid | 0.704 | 0.767 | 0.683 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.846 | 0.900 | 0.828 |
+| | | + refine to top 30 (final order in the app) | 0.818 | 0.867 | 0.792 |
+| ja, mixed, held out (30 answerable) | multilingual-e5-small | VectorOnly | 0.577 | 0.633 | 0.558 |
+| | | KeywordOnly | 0.474 | 0.500 | 0.454 |
+| | | Hybrid | 0.617 | 0.633 | 0.611 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.571 | 0.633 | 0.550 |
+| | | + refine to top 30 (final order in the app) | 0.560 | 0.567 | 0.529 |
 | ja, everyday words, tune (20 answerable) | multilingual-e5-small | VectorOnly | 0.203 | 0.300 | 0.171 |
 | | | KeywordOnly | 0.036 | 0.050 | 0.017 |
 | | | Hybrid | 0.149 | 0.150 | 0.133 |
@@ -248,13 +266,20 @@ To measure both sides yourself, use one git worktree per side, because the repor
 | | | Hybrid | 0.182 | 0.200 | 0.175 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.325 | 0.350 | 0.317 |
 | | | + refine to top 30 (final order in the app) | 0.222 | 0.200 | 0.185 |
-| zh (20 answerable) | multilingual-e5-small | VectorOnly | 0.801 | 0.900 | 0.767 |
-| | | KeywordOnly | 0.897 | 0.950 | 0.879 |
-| | | Hybrid | 0.938 | 1.000 | 0.917 |
-| | | Hybrid + mMiniLM reranker, top 5 | 0.932 | 0.950 | 0.925 |
-| | | + refine to top 30 (final order in the app) | 0.932 | 0.950 | 0.925 |
+| zh (30 answerable) | multilingual-e5-small | VectorOnly | 0.789 | 0.900 | 0.751 |
+| | | KeywordOnly | 0.831 | 0.867 | 0.819 |
+| | | Hybrid | 0.867 | 0.933 | 0.844 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.921 | 0.933 | 0.917 |
+| | | + refine to top 30 (final order in the app) | 0.921 | 0.933 | 0.917 |
+| zh, mixed, held out (30 answerable) | multilingual-e5-small | VectorOnly | 0.714 | 0.833 | 0.672 |
+| | | KeywordOnly | 0.649 | 0.700 | 0.621 |
+| | | Hybrid | 0.785 | 0.833 | 0.769 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.831 | 0.867 | 0.819 |
+| | | + refine to top 30 (final order in the app) | 0.785 | 0.767 | 0.762 |
 
 The everyday Japanese sets score low because their words are not in the statutes. Asked with the words of its anchor, each of the 40 answers but one is in the top 10 of KeywordOnly (nDCG@10 0.947, 2026-12-20). One query moves the mean of a set by up to 0.05, and KeywordOnly has no room to drop, so read the queries that moved and not only the mean.
+
+In the mixed Japanese held-out set the reranker lowers Hybrid from 0.617 to 0.571. The 15 questions in the statute's words gain (0.833 to 0.933) and the 15 in everyday words lose (0.400 to 0.208). Read both halves of a set, because the mean hides that.
 
 ## queries.jsonl
 
@@ -269,6 +294,30 @@ A hit is relevant when its file matches and its chunk contains the anchor (case-
 A `multi_doc` query needs two or more documents, and `relevant` names each of them. Only `--answer` asks these, so adding one does not move the nDCG baselines.
 
 A `reference` query describes one passage, and its key facts sit only in another passage that the first one names, such as an article by its number (ADR-104). `relevant` holds the named passage. Only `--answer` asks these too. Add one only when, with `--no-references`, the naming passage is in the top 5, the named passage is not among the sources the model reads, and no source states a key fact. Do not look at the ranks or answers with references followed while you choose.
+
+### Add a question
+
+Each new question must be answerable from one passage, or, for `multi_doc`, from one passage of each document (ADR-111). Fix the questions before any search runs on them:
+
+1. Choose a passage and read the 4 passages nearest to it. `--near <file>[:<chunk>]` prints them as JSON lines: 2 by the stored vector and 2 by keyword search, without the passage's own article. Without a chunk number it does so for every chunk of the file. Repeat it to ask for several at once, since each run indexes the corpora first. It takes no question, so you cannot see a question's rank while you write it:
+
+   ```sh
+   cargo run --release --example eval -- --model multilingual-e5-small \
+     --near 労働基準法.md:3 --near 著作権法.md ../evals/ja/corpus ../evals/zh/corpus
+   ```
+
+2. Write a question that none of the 4 answers, and its key facts.
+3. Run the checks. They stop before any search. `--answer` runs them too:
+
+   ```sh
+   cargo run --release --example eval -- --model multilingual-e5-small --check \
+     ../evals/ja/queries.jsonl ../evals/ja/corpus ../evals/zh/corpus
+   ```
+
+   The check fails when a neighbor of the expected passage holds all the key facts as well. For `multi_doc`, it compares each passage's neighbors with the facts of that passage alone. Reword the question, or add the neighbor to `relevant` when it answers the question too. Questions up to q142, k149, j124, and z124 are older than this check, so it only lists them.
+4. Commit the questions, and only then run a search. Do not reword or drop one because of its rank.
+
+A Chinese chunk holds several articles and overlaps the next one, so `--near` leaves out the chunks right before and after it. The same goes for a document without numbered sections. Read those two yourself.
 
 ## facts.jsonl
 
