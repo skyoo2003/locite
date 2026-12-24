@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- The check before you copy now also finds passwords written after a label such as "password:" or "비밀번호:", or inside a connection address, and masks only the password ([#PRNUM](https://github.com/skyoo2003/locite/pull/PRNUM)).
+- The check before you copy now also finds passwords written after a label such as "password:" or "비밀번호:", or inside a connection address, and masks only the password ([#319](https://github.com/skyoo2003/locite/pull/319)).
 
 ### Changed
 
