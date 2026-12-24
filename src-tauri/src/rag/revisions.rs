@@ -16,7 +16,8 @@ use crate::storage::db::DocId;
 /// Below this, two same-named files are different documents (a template filled in twice).
 pub const MIN_COSINE: f32 = 0.92;
 
-/// Version markers: `(1)`, dates (`2025-03-04`, `20250304`, `250304`), `v2`/`v1.3`, `final`.
+/// Version markers: `(1)`, dates (`2025-03-04`, `20250304`, `250304`), `v2`/`v1.3`, `rev2`, `final`,
+/// `copy`/`copy 2`, and the Korean words for final, revised, and copy. A longer word goes before its part.
 static MARKERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
@@ -24,8 +25,11 @@ static MARKERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
         | \b(?:19|20)\d{2}[-.\ ]?(?:0?[1-9]|1[0-2])[-.\ ]?(?:0?[1-9]|[12]\d|3[01])\b
         | \b\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b
         | \bv\d+(?:\.\d+)*\b
+        | \brev\d*\b
         | \bfinal\b
-        | 최종",
+        | \bcopy(?:\ \d+)?\b
+        | 진짜\ ?최종본? | 최종본? | 수정본 | 복사본(?:\ \d+)?
+        | 사본\b",
     )
     .ok()
 });
@@ -135,10 +139,25 @@ mod tests {
             "report_250304.hwp",
             "report.2025.3.4.pdf",
             "최종 report.docx",
+            "report copy.docx",
+            "report copy 2.docx",
+            "report_rev2.docx",
+            "report rev.docx",
         ] {
             assert_eq!(normalized_name(name), "report", "{name}");
         }
         assert_eq!(normalized_name("기획서_v3_최종.docx"), "기획서");
+        for name in [
+            "제안서_최종본.docx",
+            "제안서_진짜최종.docx",
+            "제안서 진짜 최종본.docx",
+            "제안서_수정본.docx",
+            "제안서 사본.docx",
+            "제안서사본.docx",
+            "제안서 복사본 2.docx",
+        ] {
+            assert_eq!(normalized_name(name), "제안서", "{name}");
+        }
         let nfd: String = "기획서_v3_최종.docx".nfd().collect();
         assert_eq!(normalized_name(&nfd), "기획서");
         assert_eq!(normalized_name("Q3 plan_final.md"), "q3 plan");
@@ -153,6 +172,10 @@ mod tests {
             ("final.pdf", "notes.pdf"),
             ("finalize.md", "ize.md"),
             ("2025 roadmap.md", "2026 roadmap.md"),
+            ("copyright.md", "right.md"),
+            ("review.md", "iew.md"),
+            ("회사본부.md", "회부.md"),
+            ("회사본부.md", "회 부.md"),
         ] {
             assert_ne!(normalized_name(a), normalized_name(b), "{a} vs {b}");
         }
