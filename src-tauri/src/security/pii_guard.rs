@@ -24,6 +24,7 @@ pub enum PiiKind {
     ApiKey,
     Jwt,
     PrivateKey,
+    Password,
     IpAddress,
     KrRrn,
     UsSsn,
@@ -41,6 +42,7 @@ impl PiiKind {
             PiiKind::ApiKey => "API_KEY",
             PiiKind::Jwt => "JWT",
             PiiKind::PrivateKey => "PRIVATE_KEY",
+            PiiKind::Password => "PASSWORD",
             PiiKind::IpAddress => "IP_ADDRESS",
             PiiKind::KrRrn => "KR_RRN",
             PiiKind::UsSsn => "US_SSN",
@@ -69,7 +71,8 @@ type Validator = fn(&str, Range<usize>) -> bool;
 
 /// Text-shaped rules as (kind, rank, pattern, validator). Number-shaped kinds are in [`NUMS`].
 /// A lower rank wins an overlap: checksummed and structural kinds first, the generic
-/// high-entropy token last. Digits are `[0-9]` because `\d` also matches non-ASCII digits.
+/// high-entropy token last. A group named `value` is the finding, and the rest of the pattern only
+/// its label. Digits are `[0-9]` because `\d` also matches non-ASCII digits.
 const RULES: &[(PiiKind, u8, &str, Validator)] = &[
     (
         PiiKind::PrivateKey,
@@ -104,6 +107,18 @@ const RULES: &[(PiiKind, u8, &str, Validator)] = &[
         token_bounded,
     ),
     (PiiKind::ApiKey, 2, r"AIza[0-9A-Za-z_-]{35}", token_bounded),
+    (
+        PiiKind::Password,
+        3,
+        r#"(?i)(?:password|passwd|passphrase|passcode|pwd|비밀번호|비번|암호|패스워드|パスワード|暗証番号|密码|密碼|口令)["'`)]?(?:\*\*)?[ \t]{0,4}[:=]{1,2}[ \t]{0,4}(?:\*\*)?[ \t]?["'`]?(?P<value>[!-~&&[^"'`]]{3,127}[!-~&&[^"'`.,;)]])"#,
+        labeled_password,
+    ),
+    (
+        PiiKind::Password,
+        3,
+        r#"[A-Za-z][A-Za-z0-9+.-]{1,30}://[^\s:/@"'`<>]{0,64}:(?P<value>[^\s/"'`]{1,128})@"#,
+        url_password,
+    ),
     (
         PiiKind::Iban,
         4,
@@ -278,8 +293,8 @@ fn candidates(compiled: &Compiled, text: &str) -> Vec<Candidate> {
     let mut out = Vec::new();
     for i in compiled.set.matches(text).into_iter() {
         let (kind, rank, _, valid) = RULES[i];
-        for m in compiled.find[i].find_iter(text) {
-            let r = m.range();
+        for c in compiled.find[i].captures_iter(text) {
+            let r = c.name("value").unwrap_or(c.get_match()).range();
             let range = if valid(text, r.clone()) {
                 Some(r)
             } else if kind == PiiKind::Iban {
@@ -603,7 +618,12 @@ pub fn mask(text: &str, matches: &[PiiMatch], style: MaskStyle) -> String {
         out.push_str(&text[at..m.range.start]);
         let value = &text[m.range.clone()];
         match style {
-            MaskStyle::Partial if !matches!(m.kind, PiiKind::PrivateKey | PiiKind::Jwt) => {
+            MaskStyle::Partial
+                if !matches!(
+                    m.kind,
+                    PiiKind::PrivateKey | PiiKind::Jwt | PiiKind::Password
+                ) =>
+            {
                 let mut tail: Vec<char> = value
                     .chars()
                     .rev()
@@ -655,6 +675,33 @@ fn token_bounded(text: &str, r: Range<usize>) -> bool {
         .next_back()
         .is_some_and(is_token_char)
         && !text[r.end..].chars().next().is_some_and(is_token_char)
+}
+
+/// Not a stand-in for a password: `********`, `<your-password>`, `${DB_PASSWORD}`, `{{password}}`.
+fn not_placeholder(value: &str) -> bool {
+    !value.contains("**") && !value.contains("${") && !value.starts_with(['<', '{', '[', '%'])
+}
+
+/// A password after its label. Policy text follows the same labels ("password: must be 8-16
+/// characters"), so a value needs a digit, or a symbol inside a word. Digits joined by separators
+/// are a range, a date, or a time.
+fn labeled_password(text: &str, r: Range<usize>) -> bool {
+    let value = &text[r];
+    let digit = value.bytes().any(|b| b.is_ascii_digit());
+    let letter = value.bytes().any(|b| b.is_ascii_alphabetic());
+    let numbers = value
+        .bytes()
+        .all(|b| b.is_ascii_digit() || b"-~./:+".contains(&b));
+    let inner = &value[1..value.len() - 1];
+    not_placeholder(value)
+        && (letter && (digit || inner.contains(['!', '@', '#', '$', '%', '^', '&', '*']))
+            || digit && (!numbers || value.bytes().all(|b| b.is_ascii_digit())))
+}
+
+/// The password of `scheme://user:password@host`, unless it only names its place.
+fn url_password(text: &str, r: Range<usize>) -> bool {
+    let value = text[r].to_ascii_lowercase();
+    not_placeholder(&value) && !["password", "passwd", "pass", "pwd"].contains(&value.as_str())
 }
 
 fn token_with_digit(text: &str, r: Range<usize>) -> bool {
@@ -951,6 +998,11 @@ mod tests {
             (PrivateKey, pem("EC PRIVATE KEY", true)),
             (PrivateKey, pem("PGP PRIVATE KEY BLOCK", true)),
             (PrivateKey, pem("OPENSSH PRIVATE KEY", false)),
+            s(Password, "hunter2"),
+            s(Password, "Tr0ub4dor&3"),
+            s(Password, "p@ssword"),
+            s(Password, "4821"),
+            s(Password, "qwer1234!@"),
             s(IpAddress, "192.0.2.1"),
             s(IpAddress, "198.51.100.42"),
             s(IpAddress, "203.0.113.255"),
@@ -969,7 +1021,7 @@ mod tests {
         ]
     }
 
-    /// Bank-account positives need their keyword, so each sample gets its own sentence.
+    /// Bank-account and password positives need their label, so each sample gets its own sentence.
     fn sentence(kind: PiiKind, i: usize, v: &str) -> String {
         if kind == BankAccount {
             let kw = [
@@ -980,6 +1032,16 @@ mod tests {
                 "Wire to a/c",
             ][i % 5];
             return format!("{kw} {v} please.");
+        }
+        if kind == Password {
+            return [
+                format!("Password: {v}, then sign in."),
+                format!("비밀번호: {v}입니다."),
+                format!("DB_PASSWORD={v}"),
+                format!("**초기 비번**: {v} (변경 필요)"),
+                format!("{{\"password\": \"{v}\", \"user\": \"kim\"}}"),
+            ][i % 5]
+                .clone();
         }
         if kind == PrivateKey {
             return format!("Key follows:\n{v}");
@@ -1065,6 +1127,14 @@ mod tests {
                 "-----BEGIN PRIVATE KEY is how the header starts.",
             ),
             s(PrivateKey, "-----BEGIN ENCRYPTED MESSAGE-----"),
+            s(Password, "비밀번호는 8자 이상이어야 합니다."),
+            s(Password, "password: ********"),
+            s(Password, "password: <your-password1>"),
+            s(
+                Password,
+                "Password: 8-16 characters, changed by 2026-12-31.",
+            ),
+            s(Password, "Password: must-have for every account."),
             s(IpAddress, "Windows v10.0.19041.1 installed."),
             s(IpAddress, "Bumped to version 1.2.3.4 today."),
             s(IpAddress, "Section 1.2.3.4.5 applies."),
@@ -1083,7 +1153,7 @@ mod tests {
         ]
     }
 
-    const KINDS: [PiiKind; 11] = [
+    const KINDS: [PiiKind; 12] = [
         Email,
         Phone,
         CreditCard,
@@ -1092,6 +1162,7 @@ mod tests {
         ApiKey,
         Jwt,
         PrivateKey,
+        Password,
         IpAddress,
         KrRrn,
         UsSsn,
@@ -1100,7 +1171,7 @@ mod tests {
     #[test]
     fn detection_and_false_positive_rates_per_kind() {
         let (pos, neg) = (positives(), negatives());
-        assert_eq!((pos.len(), neg.len()), (55, 55));
+        assert_eq!((pos.len(), neg.len()), (60, 60));
         let mut failures = Vec::new();
         let (mut hit_total, mut fp_total) = (0, 0);
         println!("kind          detection  false-positive");
@@ -1139,11 +1210,11 @@ mod tests {
         }
         println!(
             "overall       {:>5.1}%     {:>5.1}%",
-            hit_total as f64 / 55.0 * 100.0,
-            fp_total as f64 / 55.0 * 100.0
+            hit_total as f64 / 60.0 * 100.0,
+            fp_total as f64 / 60.0 * 100.0
         );
         assert!(failures.is_empty(), "{failures:#?}");
-        assert_eq!((hit_total, fp_total), (55, 0));
+        assert_eq!((hit_total, fp_total), (60, 0));
     }
 
     #[test]
@@ -1214,10 +1285,69 @@ mod tests {
     }
 
     #[test]
+    fn a_password_is_found_in_every_label_and_masked_without_its_label() {
+        for (text, masked) in [
+            ("비밀번호：abc123", "비밀번호：[REDACTED:PASSWORD]"),
+            ("패스워드 = a1b2c3.", "패스워드 = [REDACTED:PASSWORD]."),
+            ("パスワード: a1b2c3", "パスワード: [REDACTED:PASSWORD]"),
+            ("密码：a1b2c3", "密码：[REDACTED:PASSWORD]"),
+            ("**Password:** a1b2c3", "**Password:** [REDACTED:PASSWORD]"),
+            ("PWD=010-1234-5678x", "PWD=[REDACTED:PASSWORD]"),
+            (
+                "postgres://app:s3cr/et@db",
+                "postgres://app:s3cr/et@db", // An unescaped slash ends the authority.
+            ),
+            (
+                "postgres://app:secret@db.example.com/x",
+                "postgres://app:[REDACTED:PASSWORD]@db.example.com/x",
+            ),
+            (
+                "redis://:p@ss@10.0.0.5:6379",
+                "redis://:[REDACTED:PASSWORD]@[REDACTED:IP_ADDRESS]:6379",
+            ),
+        ] {
+            let found = scan(text);
+            assert_eq!(mask(text, &found, MaskStyle::Label), masked);
+            assert!(!mask(text, &found, MaskStyle::Partial).contains("c123"));
+        }
+        for text in [
+            "postgres://user:password@localhost/db",
+            "postgres://user:${DB_PASSWORD}@localhost/db",
+            "https://example.com:8080/a@b",
+            "password: {{password1}}",
+            "password=${PASSWORD1}",
+            "암호: 영문과 숫자 8자",
+            "비밀번호: 2026-12-31까지 변경",
+            "Password: required!",
+        ] {
+            assert!(
+                scan(text).iter().all(|m| m.kind != Password),
+                "{text}: {:?}",
+                scan(text)
+            );
+        }
+    }
+
+    /// The public documents of the evals hold no password.
+    #[test]
+    fn the_eval_documents_have_no_password() {
+        let evals = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evals");
+        let mut read = 0;
+        for set in ["", "ko", "ko-office", "ko-predicate", "ja", "zh"] {
+            for file in std::fs::read_dir(evals.join(set).join("corpus")).unwrap() {
+                let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+                assert!(scan(&text).iter().all(|m| m.kind != Password));
+                read += 1;
+            }
+        }
+        assert!(read > 30, "{read}");
+    }
+
+    #[test]
     fn output_is_sorted_and_disjoint() {
         let text = positives()
             .iter()
-            .filter(|(k, _)| *k != PrivateKey && *k != BankAccount)
+            .filter(|(k, _)| ![PrivateKey, BankAccount, Password].contains(k))
             .map(|(_, v)| v.as_str())
             .collect::<Vec<_>>()
             .join(" , ");
