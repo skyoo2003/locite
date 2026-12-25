@@ -54,6 +54,20 @@ export function groupHits(hits: SearchHit[]): Group[] {
 	];
 }
 
+/** The most recently modified version of `hit`'s document in `hits`, if `hit` is an older one. */
+export function newerVersion(hits: SearchHit[], hit: SearchHit): SearchHit | null {
+	let newest = hit;
+	for (const h of hits)
+		if (
+			h.versionGroup === hit.versionGroup &&
+			h.modified !== null &&
+			newest.modified !== null &&
+			h.modified > newest.modified
+		)
+			newest = h;
+	return newest === hit ? null : newest;
+}
+
 /** The Q&A view (Tab). While running, the sentences that passed the citation check so far show,
  * provisional; the checked answer replaces them once the model stops (ADR-086). */
 export type AskState =

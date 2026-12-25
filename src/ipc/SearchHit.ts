@@ -26,7 +26,7 @@ reranked: boolean,
  */
 modified: number | null, 
 /**
- * Doc id of the best-ranked hit's document this one is a version of; its own doc id when
+ * The same for every version of a document: the doc id of one of them, or its own doc id when
  * it is no other document's version (`revisions::group`).
  */
 versionGroup: number, 

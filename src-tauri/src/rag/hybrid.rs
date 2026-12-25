@@ -102,7 +102,7 @@ pub struct SearchHit {
     /// File mtime in milliseconds since the Unix epoch.
     #[cfg_attr(test, ts(type = "number | null"))]
     pub modified: Option<i64>,
-    /// Doc id of the best-ranked hit's document this one is a version of; its own doc id when
+    /// The same for every version of a document: the doc id of one of them, or its own doc id when
     /// it is no other document's version (`revisions::group`).
     #[cfg_attr(test, ts(type = "number"))]
     pub version_group: i64,
@@ -662,7 +662,8 @@ fn add_references(
 }
 
 /// The first `limit` passages as hits, at most `PER_DOC` per document. Each is followed by its
-/// `copies`, up to `limit` in all, which take no other passage's place.
+/// `copies`, up to `limit` in all, which take no other passage's place. Of a passage's versions,
+/// the most recently modified leads.
 fn hits(
     db: &Db,
     candidates: &[Candidate],
@@ -673,6 +674,7 @@ fn hits(
     let mut per_doc: HashMap<i64, usize> = HashMap::new();
     let mut hits: Vec<SearchHit> = Vec::new();
     let (mut passages, mut extra) = (0, 0);
+    let mut runs: Vec<Range<usize>> = Vec::new();
     for candidate in candidates {
         if passages == limit {
             break;
@@ -681,6 +683,7 @@ fn hits(
             .iter()
             .filter(|c| c.detail.text == candidate.detail.text);
         let mut shown = false;
+        let start = hits.len();
         for c in std::iter::once(candidate).chain(same) {
             let n = per_doc.entry(c.detail.doc_id.0).or_insert(0);
             if *n == PER_DOC || (shown && extra == limit) {
@@ -695,9 +698,39 @@ fn hits(
             }
             hits.push(hit(c, needles));
         }
+        runs.push(start..hits.len());
     }
     revisions::group(&mut hits, |d| Ok(db.doc_vector(d)?))?;
+    for run in runs {
+        lead_with_newest(&mut hits[run]);
+    }
     Ok(hits)
+}
+
+/// `run` is a passage and its copies. The newest version of the passage's document takes its place
+/// and its rank, so the text is cited from there. A file that is no version of it may only share a
+/// standard clause, so it stays a copy.
+fn lead_with_newest(run: &mut [SearchHit]) {
+    let Some(group) = run.first().map(|h| h.version_group) else {
+        return;
+    };
+    let mut newest = 0;
+    for (i, h) in run.iter().enumerate() {
+        if h.version_group == group && h.modified > run[newest].modified {
+            newest = i;
+        }
+    }
+    if newest == 0 {
+        return;
+    }
+    let (first, rest) = run.split_at_mut(1);
+    let (old, new) = (&mut first[0], &mut rest[newest - 1]);
+    std::mem::swap(old, new);
+    // The rank belongs to the passage, not to the file.
+    std::mem::swap(&mut old.score, &mut new.score);
+    std::mem::swap(&mut old.reranked, &mut new.reranked);
+    std::mem::swap(&mut old.match_kind, &mut new.match_kind);
+    std::mem::swap(&mut old.referenced_by, &mut new.referenced_by);
 }
 
 /// Vectors are L2-normalized, so |a - b|² = 2 - 2cos.
@@ -979,6 +1012,7 @@ fn snippet(text: &str, needles: &Needles) -> (String, Vec<(usize, usize)>) {
 pub(crate) mod tests {
     use super::*;
     use crate::ingest::chunker::{CharApprox, Chunk, ChunkerConfig};
+    use crate::ingest::hash::FileStat;
     use crate::ingest::parser::ParserRegistry;
     use crate::ingest::pipeline::index_folder_once;
     use crate::rag::embedder::FakeEmbedder;
@@ -1752,6 +1786,68 @@ pub(crate) mod tests {
         s.set_reranker(Box::new(NoopReranker));
         let first = search(&s, &db, "apple banana", SearchMode::Hybrid, 1).hits;
         assert_eq!(first.len(), 2, "one passage and one copy of it");
+    }
+
+    #[test]
+    fn a_text_that_versions_share_is_cited_from_the_newest() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        let day = 86_400_000_000_000;
+        // Another document with the same clause, newer than both versions.
+        for (name, days) in [("plan_v1.txt", 1), ("plan.txt", 2), ("other.txt", 3)] {
+            let d = add_doc(&db, f, name, &["apple banana"], &FakeEmbedder);
+            let stat = FileStat {
+                size: 1,
+                mtime_ns: days * day,
+            };
+            db.update_stat(d, stat).unwrap();
+        }
+        let hit = |name: &str, i: i64, days: i64| SearchHit {
+            chunk_id: i,
+            doc_id: i,
+            file_name: name.into(),
+            rel_path: name.into(),
+            folder_label: String::new(),
+            page: None,
+            section_path: None,
+            snippet: String::new(),
+            highlights: Vec::new(),
+            score: 0.0,
+            match_kind: MatchKind::Keyword,
+            reranked: false,
+            modified: Some(days),
+            version_group: if name == "other.txt" { i } else { 1 },
+            referenced_by: None,
+        };
+        let first = SearchHit {
+            score: 5.0,
+            reranked: true,
+            ..hit("plan_v1.txt", 1, 1)
+        };
+        let mut run = [first, hit("other.txt", 2, 3), hit("plan.txt", 3, 2)];
+        lead_with_newest(&mut run);
+        let shown = run
+            .each_ref()
+            .map(|h| (h.file_name.as_str(), h.score, h.reranked));
+        assert_eq!(
+            shown,
+            [
+                ("plan.txt", 5.0, true),
+                ("other.txt", 0.0, false),
+                ("plan_v1.txt", 0.0, false)
+            ]
+        );
+
+        let hits = search(
+            &service(FakeEmbedder),
+            &db,
+            "apple banana",
+            SearchMode::Hybrid,
+            10,
+        )
+        .hits;
+        let at = |name| hits.iter().position(|h| h.file_name == name).unwrap();
+        assert!(at("plan.txt") < at("plan_v1.txt"));
     }
 
     #[test]

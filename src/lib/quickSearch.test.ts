@@ -8,6 +8,7 @@ import {
 	footerHints,
 	groupHits,
 	matchedTerms,
+	newerVersion,
 	panelBody,
 	type Shown,
 	termSpans,
@@ -134,6 +135,23 @@ describe("askOutcome", () => {
 		expect(askOutcome({ error: { code: "answer_failed", message: "" } })).toEqual({
 			kind: "error",
 		});
+	});
+});
+
+describe("newerVersion", () => {
+	const at = (docId: number, versionGroup: number, modified: number | null) =>
+		({ docId, versionGroup, modified }) as SearchHit;
+
+	it("finds the newest version, and none without a later date", () => {
+		const [old, mid, last, other] = [at(1, 1, 1), at(2, 1, 2), at(3, 1, 3), at(4, 4, 9)];
+		const hits = [old, last, mid, other];
+		expect(newerVersion(hits, old)).toBe(last);
+		expect(newerVersion(hits, last)).toBeNull();
+		expect(newerVersion(hits, other)).toBeNull();
+		const undated = at(5, 1, null);
+		expect(newerVersion([undated, old], old)).toBeNull();
+		expect(newerVersion([undated, old], undated)).toBeNull();
+		expect(newerVersion([old, at(6, 1, 1)], old)).toBeNull();
 	});
 });
 
