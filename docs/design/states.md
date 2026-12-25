@@ -40,7 +40,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `main/search-results`) |
 | Referenced | N/A. The list is search as you type, which never follows references. Quick search's Ask and Compare do. | — | — |
-| Versions | A row with other versions of its file shows how many, and "Newer" when one of them was modified later. Shown with →, that one is marked "Last modified". A missing or equal date marks none. | `search.versions`, `search.newer`, `search.newerVersion`, `search.newestVersion` | `main/search-versions` |
+| Versions | A row with other versions of its file shows how many, and "Newer" when one of them was modified later. Shown with →, that one is marked "Last modified". A missing or equal date marks none. Only versions among the results are compared, so a newer file that the search did not find is not mentioned. | `search.versions`, `search.newer`, `search.newerVersion`, `search.newestVersion` | `main/search-versions` |
 | Partial | Results under an info banner: "Still indexing N files." | `search.indexing` | `main/search-partial-indexing` |
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
