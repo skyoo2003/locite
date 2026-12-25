@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Results that fold versions of one file together now say when a folded version was modified more recently, and mark it when you show the versions (PRLINK).
+
 ## [0.1.13] - 2026-12-25
 
 ### Added

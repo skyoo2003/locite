@@ -60,6 +60,7 @@ it("selects, shows versions, reads in context, and cites from the search field",
 	await user.keyboard("{ArrowDown}");
 	expect(field().getAttribute("aria-activedescendant")).toBe("hit-1");
 	expect(detail().textContent).toContain("Work/Planning/Drafts");
+	expect(screen.queryByText("Last modified")).toBeNull();
 
 	// ← hides the versions and hands the selection back to their row.
 	await user.keyboard("{ArrowLeft}");
