@@ -19,6 +19,7 @@ Locite is at 0.1. There is no 1.0 planned for now. Releases stay on 0.x, so a mi
 | 0.1.10 | 2026-12-15 | More accurate order about a second after typing stops, stricter evidence checks before an answer, `.locitepack` retired for Markdown export (ADR-070) |
 | 0.1.11 | 2026-12-18 | The Ask tab with follow-up questions, a model picker per role with more answer, search, ranking, and page-reading models, PDFs and images read in helper processes |
 | 0.1.12 | 2026-12-23 | Keyword search before any search model is installed, one result order for every language, Korean words found inside longer ones, steadier reading of scanned pages and tables |
+| 0.1.13 | 2026-12-25 | Markdown and DOCX files shown with their structure in the viewer, copied files counted once in answers, PDF pages with broken text read by OCR, passwords found before a copy |
 
 [CHANGELOG.md](../CHANGELOG.md) has the full list.
 

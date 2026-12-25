@@ -4,6 +4,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-25
+
 ### Added
 
 - The check before you copy now also finds passwords written after a label such as "password:" or "비밀번호:", or inside a connection address, and masks only the password ([#319](https://github.com/skyoo2003/locite/pull/319)).
@@ -244,7 +246,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images are now indexed, because the app registers their parsers and the folder watcher no longer ignores them ([#56](https://github.com/skyoo2003/locite/pull/56)).
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.12...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.13...HEAD
+[0.1.13]: https://github.com/skyoo2003/locite/compare/v0.1.12...v0.1.13
 [0.1.12]: https://github.com/skyoo2003/locite/compare/v0.1.11...v0.1.12
 [0.1.11]: https://github.com/skyoo2003/locite/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/skyoo2003/locite/compare/v0.1.9...v0.1.10
