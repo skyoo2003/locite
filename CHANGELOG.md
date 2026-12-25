@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- The Ask page now says when files are still being indexed, so an answer that misses something is not read as proof that your documents do not have it (PRLINK).
+
 ## [0.1.13] - 2026-12-25
 
 ### Added
