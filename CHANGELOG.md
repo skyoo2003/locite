@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
-- Results that fold versions of one file together now say when a folded version was modified more recently, and mark it when you show the versions (PRLINK).
+- Results that fold versions of one file together now say when a folded version was modified more recently, and mark it when you show the versions ([#322](https://github.com/skyoo2003/locite/pull/322)).
 
 ## [0.1.13] - 2026-12-25
 
