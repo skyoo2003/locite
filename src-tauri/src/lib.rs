@@ -1180,6 +1180,82 @@ mod tests {
     }
 
     #[test]
+    fn stop_a_newer_compare_and_closing_the_window_each_stop_a_running_compare() {
+        use std::sync::mpsc::{channel, Receiver, Sender};
+        use std::sync::Mutex;
+        /// Holds the first query until the test lets it go, so the compare is still searching.
+        struct Held(Sender<()>, Mutex<Option<Receiver<()>>>);
+        impl rag::embedder::Embedder for Held {
+            fn dim(&self) -> usize {
+                rag::embedder::FakeEmbedder.dim()
+            }
+            fn model_id(&self) -> &str {
+                "held"
+            }
+            fn embed_passages(&self, t: &[&str]) -> Result<Vec<Vec<f32>>, rag::error::RagError> {
+                rag::embedder::FakeEmbedder.embed_passages(t)
+            }
+            fn embed_query(&self, t: &str) -> Result<Vec<f32>, rag::error::RagError> {
+                let held = self.1.lock().unwrap().take();
+                if let Some(go) = held {
+                    self.0.send(()).unwrap();
+                    go.recv().unwrap();
+                }
+                rag::embedder::FakeEmbedder.embed_query(t)
+            }
+        }
+        fn compare(
+            w: &WebviewWindow<MockRuntime>,
+            ask_id: u32,
+        ) -> Result<tauri::ipc::InvokeResponseBody, serde_json::Value> {
+            let body = serde_json::json!({
+                "askId": ask_id, "query": "launch date", "summarizeAnyway": false,
+            });
+            invoke_with(w, "compare", tauri::ipc::InvokeBody::Json(body))
+        }
+        type Stop = fn(&WebviewWindow<MockRuntime>);
+        let stops: [(&str, Stop); 3] = [
+            ("Stop", |w| {
+                let body = tauri::ipc::InvokeBody::Json(serde_json::json!({ "askId": 1 }));
+                let running = invoke_with(w, "cancel_ask", body).unwrap();
+                assert!(running.deserialize::<bool>().unwrap(), "was running");
+            }),
+            ("a newer compare", |w| {
+                compare(w, 2).unwrap();
+            }),
+            ("closing", |w| desktop::close_windows(w.app_handle())),
+        ];
+        for (name, stop) in stops {
+            let app = builder(mock_builder())
+                .build(tauri::generate_context!(test = true))
+                .unwrap();
+            let (_db_dir, db) = storage::db::tests::temp_db();
+            let folder = db.upsert_folder("/f", "f").unwrap();
+            for f in ["a.txt", "b.txt"] {
+                let text = [f, "launch date"].join(" ");
+                rag::hybrid::tests::add_doc(&db, folder, f, &[&text], &rag::embedder::FakeEmbedder);
+            }
+            let ((entered, searching), (go, gate)) = (channel(), channel());
+            app.manage(Arc::new(db));
+            app.manage(commands::Asks::default());
+            app.manage(rag::hybrid::SearchService::new(
+                Arc::new(Held(entered, Mutex::new(Some(gate)))),
+                Box::new(rag::hybrid::NoopReranker),
+            ));
+            let main = window(&app, "main");
+            let first = main.clone();
+            let running = std::thread::spawn(move || compare(&first, 1));
+            searching.recv().unwrap();
+            stop(&main);
+            go.send(()).unwrap();
+            let err = running.join().unwrap().expect_err(name);
+            assert_eq!(err["code"], "answer_cancelled", "{name}: got {err}");
+            // Nothing is left running, whatever its number.
+            assert!(compare(&main, 0).is_ok(), "{name}: the next one runs");
+        }
+    }
+
+    #[test]
     fn index_search_and_copy_make_no_network_call_with_air_gap_on() {
         let app = builder(mock_builder())
             .build(tauri::generate_context!(test = true))
