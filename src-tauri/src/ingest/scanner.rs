@@ -4,6 +4,7 @@
 //! Reads only directory entries and metadata, never file content.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -255,6 +256,40 @@ fn dataset_dirs(files: &[Seen]) -> HashSet<String> {
         .into_iter()
         .filter(|(_, stems)| dataset::is_machine_named_set(stems))
         .map(|(dir, _)| dir.to_owned())
+        .collect()
+}
+
+/// Directory listings, read once each, to tell whether a file has exactly a stored name. A stat
+/// also finds it under another letter case or Unicode form on some volumes, and `canonicalize`
+/// repeats the name it was asked for on exFAT and FAT.
+#[derive(Default)]
+pub struct Listings(HashMap<PathBuf, Option<HashSet<OsString>>>);
+
+impl Listings {
+    /// Whether every part of `rel` is listed under `root` as spelled. True when a directory on
+    /// the way cannot be read or is a symlink, so a failed read never drops a document.
+    pub fn has(&mut self, root: &Path, rel: &str) -> bool {
+        let mut dir = root.to_path_buf();
+        for name in Path::new(rel) {
+            let names = self.0.entry(dir.clone()).or_insert_with(|| names_in(&dir));
+            match names {
+                Some(names) if !names.contains(name) => return false,
+                Some(_) => dir.push(name),
+                None => return true,
+            }
+        }
+        true
+    }
+}
+
+/// The names in `dir`, or `None` when it cannot be fully read or is a symlink.
+fn names_in(dir: &Path) -> Option<HashSet<OsString>> {
+    if dir.symlink_metadata().ok()?.is_symlink() {
+        return None;
+    }
+    std::fs::read_dir(dir)
+        .ok()?
+        .map(|e| Some(e.ok()?.file_name()))
         .collect()
 }
 

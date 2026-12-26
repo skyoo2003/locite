@@ -187,6 +187,7 @@ pub fn prepare(
 /// Moves the first indexed document with this identity or content (and extension) whose file
 /// is gone from a root that is still there to `rel_path`. A copy leaves the original in place,
 /// so it is never taken; a missing root may be an unplugged drive, so its documents stay put.
+// shortcut: lists the directory again for each respelled file; share the listings if case renames of thousands of files in one directory are slow.
 fn take_over(
     db: &Db,
     folder_id: i64,
@@ -197,9 +198,16 @@ fn take_over(
 ) -> Result<Option<MoveCandidate>, PipelineError> {
     for c in db.move_candidates(file_id, sha256, ext)? {
         let root = Path::new(&c.root);
+        let old = root.join(&c.rel_path);
         let gone = root.is_dir()
-            && matches!(std::fs::symlink_metadata(root.join(&c.rel_path)),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+            && match std::fs::symlink_metadata(&old) {
+                // The same file: a hard link if its name is listed, else this one respelled.
+                Ok(md) => {
+                    hash::file_id(&old, &md) == file_id
+                        && !scanner::Listings::default().has(root, &c.rel_path)
+                }
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
         // False when another job took it first.
         if gone && db.relink_document(&c, folder_id, rel_path, file_id)? {
             return Ok(Some(c));

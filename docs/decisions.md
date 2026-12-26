@@ -2069,7 +2069,7 @@ Debug and release builds shared one identifier, so they shared one data folder a
 - The first debug run after this change starts with an empty library and a new keychain item. The old shared library stays where it was, for the release.
 - `cargo run --release` runs as the release and still uses the release's library.
 
-## ADR-059. A moved or renamed file keeps its document
+## ADR-059. A moved or renamed file keeps its document (Amended by ADR-122)
 
 - Date: 2026-12-09
 - Status: Accepted
@@ -5369,3 +5369,40 @@ The criterion, set before the work: at least 0.8 of the notices are right. The e
 - `conflicts_between` finds at most one pair per unit in two passages, so a second changed period in a passage can be missed.
 - A version, or its passage, that the search did not return is not compared.
 - The note does not say which value is right or newer. The chip shows the other version's date.
+
+## ADR-122. A name is on disk only if its directory lists it
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-059 (when a document's file counts as gone)
+- Concerns: ADR-015 (the watcher)
+
+### Context
+
+A Mac volume normally ignores letter case and Unicode form in names. After `a.txt` is renamed to `A.txt`, a stat of `a.txt` still succeeds. The watcher and `take_over` asked by stat, so the old document counted as present and the new name became a second document. The next scan deleted the old one, and its history with it. A renamed directory did the same to every file in it.
+
+### Decision
+
+- `scanner::Listings` says whether a relative path is on disk exactly as spelled. It reads the directory of each part and compares names. A directory that cannot be read, or that is a symlink, counts as holding the name, so a failed read never drops a document.
+- `take_over` asks it only when the old path still opens and is the same file (device and inode) as the new one. A listed name is a hard link and stays its own document. An unlisted one is the old spelling, and its document moves.
+- When the watcher meets a path that opens but is not listed, it rescans the folder and submits no job for that path. The scan lists the real name as new and the old one as deleted, in that order, whichever of the two names the event carried.
+- On a volume that tells case apart, the old name does not open, so nothing changes there. `a.txt` and `A.txt` stay two documents, also as hard links or copies.
+- There is no migration. A duplicate left by an earlier rename goes at the next scan, as before.
+
+### Options compared
+
+| Option | Result |
+| --- | --- |
+| `canonicalize` and compare | Rejected. APFS and HFS+ return the stored name, but exFAT and FAT return the name as asked. After a lookup of `a.txt`, `A.txt` itself came back as `a.txt`, so the document of a file that is there would have been deleted. |
+| Compare names without case | Rejected. It cannot tell a rename from two files on a volume that tells case apart. |
+| Read the directory (chosen) | Right on APFS, HFS+, exFAT, and FAT, and the same source the scan uses. |
+
+### Measured
+
+On APFS in a debug build, one listing against a stat of every file in the directory, which the watcher already did: 2 ms against 3 ms for 1,000 files, 28 ms against 45 ms for 10,000, and 197 ms against 312 ms for 100,000. The watcher lists each touched directory once per batch.
+
+### Known limits
+
+- A rescan walks the whole folder, as it already does for a new directory.
+- `take_over` lists the directory again for each respelled file, so changing the case of thousands of names in one directory takes longer.
+- A registered folder whose own name changes case keeps its old name in the app. Its documents are not affected.
