@@ -5275,3 +5275,56 @@ The copy check found keys and tokens by their shape. A short password has no sha
 - A password of letters only ("password: sunshine") is missed, because "password: required" looks the same.
 - A password after a space or a particle ("비밀번호는 …입니다") or in the next table cell is missed, and a password with a space or a quote in it is masked only up to there.
 - The rate of false finds in real work documents is not known. A wrong one costs one more mask, which the preview can turn off.
+
+## ADR-116. What the versions of a document share is scored once and cited from the newest
+
+- Date: 2026-12-26
+- Status: Accepted, short of its criteria (see Measured)
+- Amends: ADR-113 (only equal text was a copy)
+- Concerns: ADR-048 (the evidence check), ADR-075 (named passages)
+
+### Context
+
+ADR-113 fixed copied files, not edited ones. `lease_v1.docx` and `lease.docx` differ in a few places, so the same passage of both was scored, the two scores were close, and the evidence check read the small lead as doubt. The answer could also cite the older file without a word about the newer one.
+
+### Decision
+
+1. **Near copies.** Among the candidates of one version group (`revisions`), a passage is set aside like a copy when a better one of another version has at least half of its 5-character pieces, counted on the shorter text. What only one version says is still scored. Documents that are not versions of each other are copies only when their text is equal, as before.
+2. **The newest leads.** Of a passage and its copies, the version modified last takes the place, the rank, and the score of the best one. It is the one the answer cites.
+3. **Not a rival.** In the evidence check, another version of the best passage's document does not count as the next passage.
+4. **A line under the answer** links to a more recently modified version of a cited file when one is among the results.
+
+### Measured
+
+The evals with a second folder of versions, 2026-12-26. "Edit" adds an older version of every file with changed passages, "multi" adds several versions, and "shift" moves the passage borders. Each cell is Strong on answerable / no-answer questions. "Rule 3" is the third rule without near copies.
+
+| Set | No versions | Versions, before | Versions, rule 3 | Versions, after | Older version first: before, after |
+| --- | --- | --- | --- | --- | --- |
+| en edit | 33 / 5 | 13 / 0 | 33 / 5 | 36 / 5 (missed) | 13, 0 |
+| ko edit | 38 / 6 | 13 / 2 | 37 / 6 | 40 / 7 (missed) | 9, 1 |
+| ja edit | 23 / 6 | 14 / 3 | 25 / 8 | 25 / 9 (missed) | 4, 0 |
+| zh edit | 22 / 7 | 8 / 0 | 22 / 6 | 21 / 6 | 13, 0 |
+| ko-office edit | 42 / none in the set | 35 | 45 | 42 | 4, 0 |
+| en multi | 33 / 5 | 9 / 2 | 31 / 7 | 32 / 7 (missed) | 15, 0 |
+| ko multi | 38 / 6 | 7 / 0 | 34 / 5 | 36 / 7 (missed) | 20, 3 |
+| en shift | 33 / 5 | 29 / 4 | 33 / 5 | 33 / 5 | 3, 0 |
+| ko shift | 38 / 6 | 36 / 6 | 38 / 6 | 38 / 6 | 1, 0 |
+| en edit, bge reranker | 28 / 2 | 6 / 0 | 26 / 2 | 28 / 2 | 15, 0 |
+| ko edit, bge reranker | 35 / 5 | 13 / 3 | 38 / 5 | 38 / 6 (missed) | 10, 1 |
+
+The criteria, set before the work: without versions no level changes, and with versions the answerable Strong count differs from the count without them by less than 2 and the no-answer count grows by at most 1.
+
+- **Without versions the criterion holds.** No question changed its level in any of the five mMARCO sets or the two bge sets.
+- **With versions it is missed in 5 of the 9 mMARCO sets**: en edit by 3 answerable questions, ko edit by 2, ja edit by 2 and 3 no-answer ones, en multi by 2 no-answer ones, and ko multi by 2 answerable ones. With the bge reranker, ko edit misses by 3 answerable questions and en edit holds. The change ships because the state before was much further off.
+- **The cost is overconfidence.** Before, versions also hid the no-answer questions that are wrongly Strong. They come back, and in ja edit there are 9 of them where the set without versions has 6.
+- "Older version first" counts the answerable questions whose first source is the older file. Rule 3 alone leaves that count as it was, which is why near copies were added.
+- Shares of 0.5, 0.7, and 0.85 gave similar levels. That comparison was made on a trial version of the code.
+- Finding the near copies took a median of 20 to 93 ms per search on the mMARCO sets with versions, and under 1 ms without, on a busy 10-core Mac. An idle one was not measured.
+
+### Known limits
+
+- The newest file is shown with the score that the older file's text earned. The passages share at least half of their pieces, but the edited part may be the part that matters.
+- When the versions give different values, the answer cites the newest and does not say that an older one differs.
+- A newer version that the search did not find is not known to the answer.
+- Versions are found by name and content (`revisions`). A renamed version is still a rival.
+- "Newest" is the file's modification time. An older version that was saved again leads.

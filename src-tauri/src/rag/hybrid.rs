@@ -102,7 +102,7 @@ pub struct SearchHit {
     /// File mtime in milliseconds since the Unix epoch.
     #[cfg_attr(test, ts(type = "number | null"))]
     pub modified: Option<i64>,
-    /// Doc id of the best-ranked hit's document this one is a version of; its own doc id when
+    /// The same for every version of a document: the doc id of one of them, or its own doc id when
     /// it is no other document's version (`revisions::group`).
     #[cfg_attr(test, ts(type = "number"))]
     pub version_group: i64,
@@ -183,7 +183,7 @@ pub struct Refinement {
     limit: usize,
     candidates: Vec<Candidate>,
     /// See `take_copies`.
-    copies: Vec<Candidate>,
+    copies: Vec<Copy>,
     reranker: Arc<dyn Reranker>,
     /// The search's turn in `SearchService::turn`.
     turn: u64,
@@ -514,9 +514,12 @@ impl SearchService {
                 out
             }
         };
-        refinement.copies = take_copies(&mut refinement.candidates);
+        refinement.copies = take_copies(db, &mut refinement.candidates)?;
         let added = if follow {
-            add_references(db, &qv, filter, &mut refinement.candidates, self.top_n)?
+            let Refinement {
+                candidates, copies, ..
+            } = &mut refinement;
+            add_references(db, &qv, filter, candidates, copies, self.top_n)?
         } else {
             0
         };
@@ -552,16 +555,90 @@ impl SearchService {
     }
 }
 
-/// Takes out the candidates whose text a better one already has, such as those of a copied file.
+/// A candidate set aside because `of`, a better one, already says what it says.
+struct Copy {
+    of: ChunkId,
+    candidate: Candidate,
+}
+
+/// The share of the shorter text's `GRAM`-character pieces that make two versions of a document
+/// say the same. Of 0.5, 0.7, and 0.85 on the evals, 0.5 cites an older version first least often
+/// (ADR-116).
+const SAME_SHARE: f32 = 0.5;
+const GRAM: usize = 5;
+
+/// Takes out the candidates that a better one stands for: those with its text, such as the
+/// passages of a copied file, and those of another version of its document with nearly its text.
 /// Scored beside its original, a copy would leave the best passage no lead over the next, which
 /// the evidence gate reads as doubt. `hits` puts them back behind their originals.
-fn take_copies(candidates: &mut Vec<Candidate>) -> Vec<Candidate> {
-    let mut seen = HashSet::new();
-    let (own, copies) = std::mem::take(candidates)
-        .into_iter()
-        .partition(|c| seen.insert(c.detail.text.clone()));
-    *candidates = own;
-    copies
+fn take_copies(db: &Db, candidates: &mut Vec<Candidate>) -> Result<Vec<Copy>, RagError> {
+    let groups = revisions::groups(
+        candidates
+            .iter()
+            .map(|c| (c.detail.doc_id.0, file_name(&c.detail.rel_path))),
+        |d| Ok(db.doc_vector(d)?),
+    )?;
+    let group = |c: &Candidate| groups.get(&c.detail.doc_id.0).copied();
+    // Only a document with other versions among the candidates is compared piece by piece.
+    let mut docs: HashMap<i64, usize> = HashMap::new();
+    for g in groups.values() {
+        *docs.entry(*g).or_default() += 1;
+    }
+    let mut texts: HashMap<String, ChunkId> = HashMap::new();
+    let mut kept: Vec<(i64, &Candidate, Vec<[char; GRAM]>)> = Vec::new();
+    let mut copy_of: Vec<Option<ChunkId>> = Vec::with_capacity(candidates.len());
+    for c in candidates.iter() {
+        if let Some(&of) = texts.get(&c.detail.text) {
+            copy_of.push(Some(of));
+            continue;
+        }
+        let versioned = group(c).filter(|g| docs.get(g).is_some_and(|&n| n > 1));
+        let mut same = None;
+        if let Some(g) = versioned {
+            let own = pieces(&c.detail.text);
+            same = kept
+                .iter()
+                .filter(|(of, k, _)| *of == g && k.detail.doc_id != c.detail.doc_id)
+                .find(|(_, _, theirs)| shared(&own, theirs) >= SAME_SHARE)
+                .map(|(_, k, _)| k.chunk_id);
+            if same.is_none() {
+                kept.push((g, c, own));
+            }
+        }
+        // A further copy of a copy's text stands behind the same passage.
+        texts.insert(c.detail.text.clone(), same.unwrap_or(c.chunk_id));
+        copy_of.push(same);
+    }
+    let mut copies = Vec::new();
+    for (candidate, of) in std::mem::take(candidates).into_iter().zip(copy_of) {
+        match of {
+            Some(of) => copies.push(Copy { of, candidate }),
+            None => candidates.push(candidate),
+        }
+    }
+    Ok(copies)
+}
+
+/// Each run of `GRAM` characters in `text` without its spaces, sorted, once.
+fn pieces(text: &str) -> Vec<[char; GRAM]> {
+    let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut out: Vec<[char; GRAM]> = chars
+        .windows(GRAM)
+        .filter_map(|w| w.try_into().ok())
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The share of the shorter list's pieces that both sorted lists have.
+fn shared(a: &[[char; GRAM]], b: &[[char; GRAM]]) -> f32 {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let both = short
+        .iter()
+        .filter(|p| long.binary_search(p).is_ok())
+        .count();
+    both as f32 / short.len().max(1) as f32
 }
 
 /// Puts up to `MAX_REFERENCED` passages that the first `top_n` candidates name right after the
@@ -574,6 +651,7 @@ fn add_references(
     query: &[f32],
     filter: &SearchFilter,
     candidates: &mut Vec<Candidate>,
+    copies: &[Copy],
     top_n: usize,
 ) -> Result<usize, RagError> {
     let window: Vec<ChunkId> = candidates.iter().take(top_n).map(|c| c.chunk_id).collect();
@@ -595,6 +673,11 @@ fn add_references(
                 }
             }
         };
+        // A passage that was set aside is stood for by its original.
+        let target = copies
+            .iter()
+            .find(|c| c.candidate.chunk_id == target)
+            .map_or(target, |c| c.of);
         if !window.contains(&target) && !picked.iter().any(|p| p.1 == target) {
             picked.push((r.from, target, r.kind));
         }
@@ -662,25 +745,29 @@ fn add_references(
 }
 
 /// The first `limit` passages as hits, at most `PER_DOC` per document. Each is followed by its
-/// `copies`, up to `limit` in all, which take no other passage's place.
+/// `copies`, up to `limit` in all, which take no other passage's place. Of a passage's versions,
+/// the most recently modified leads.
 fn hits(
     db: &Db,
     candidates: &[Candidate],
-    copies: &[Candidate],
+    copies: &[Copy],
     needles: &Needles,
     limit: usize,
 ) -> Result<Vec<SearchHit>, RagError> {
     let mut per_doc: HashMap<i64, usize> = HashMap::new();
     let mut hits: Vec<SearchHit> = Vec::new();
     let (mut passages, mut extra) = (0, 0);
+    let mut runs: Vec<Range<usize>> = Vec::new();
     for candidate in candidates {
         if passages == limit {
             break;
         }
         let same = copies
             .iter()
-            .filter(|c| c.detail.text == candidate.detail.text);
+            .filter(|c| c.of == candidate.chunk_id)
+            .map(|c| &c.candidate);
         let mut shown = false;
+        let start = hits.len();
         for c in std::iter::once(candidate).chain(same) {
             let n = per_doc.entry(c.detail.doc_id.0).or_insert(0);
             if *n == PER_DOC || (shown && extra == limit) {
@@ -695,9 +782,39 @@ fn hits(
             }
             hits.push(hit(c, needles));
         }
+        runs.push(start..hits.len());
     }
     revisions::group(&mut hits, |d| Ok(db.doc_vector(d)?))?;
+    for run in runs {
+        lead_with_newest(&mut hits[run]);
+    }
     Ok(hits)
+}
+
+/// `run` is a passage and its copies. The newest version of the passage's document takes its place
+/// and its rank, so what it says is cited from there. A file that is no version of it may only share a
+/// standard clause, so it stays a copy.
+fn lead_with_newest(run: &mut [SearchHit]) {
+    let Some(group) = run.first().map(|h| h.version_group) else {
+        return;
+    };
+    let mut newest = 0;
+    for (i, h) in run.iter().enumerate() {
+        if h.version_group == group && h.modified > run[newest].modified {
+            newest = i;
+        }
+    }
+    if newest == 0 {
+        return;
+    }
+    let (first, rest) = run.split_at_mut(1);
+    let (old, new) = (&mut first[0], &mut rest[newest - 1]);
+    std::mem::swap(old, new);
+    // The rank belongs to the passage, not to the file.
+    std::mem::swap(&mut old.score, &mut new.score);
+    std::mem::swap(&mut old.reranked, &mut new.reranked);
+    std::mem::swap(&mut old.match_kind, &mut new.match_kind);
+    std::mem::swap(&mut old.referenced_by, &mut new.referenced_by);
 }
 
 /// Vectors are L2-normalized, so |a - b|² = 2 - 2cos.
@@ -979,6 +1096,7 @@ fn snippet(text: &str, needles: &Needles) -> (String, Vec<(usize, usize)>) {
 pub(crate) mod tests {
     use super::*;
     use crate::ingest::chunker::{CharApprox, Chunk, ChunkerConfig};
+    use crate::ingest::hash::FileStat;
     use crate::ingest::parser::ParserRegistry;
     use crate::ingest::pipeline::index_folder_once;
     use crate::rag::embedder::FakeEmbedder;
@@ -1752,6 +1870,109 @@ pub(crate) mod tests {
         s.set_reranker(Box::new(NoopReranker));
         let first = search(&s, &db, "apple banana", SearchMode::Hybrid, 1).hits;
         assert_eq!(first.len(), 2, "one passage and one copy of it");
+    }
+
+    #[test]
+    fn an_edited_passage_is_scored_once_and_what_only_one_version_says_still_counts() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        let notice = "The tenant gives the landlord written notice of 30 days before moving out.";
+        let edited = notice.replace("30", "60");
+        let dropped = "Pets are welcome in the garden and on the ground floor.";
+        let add = |name: &str, texts: &[&str], day: i64| {
+            let d = add_doc(&db, f, name, texts, &FakeEmbedder);
+            let stat = FileStat {
+                size: 1,
+                mtime_ns: day * 86_400_000_000_000,
+            };
+            db.update_stat(d, stat).unwrap();
+        };
+        add("lease_v1.txt", &[notice, dropped], 1);
+        add("lease.txt", &[&edited, dropped], 2);
+        // The same words in a document that is no version of the lease.
+        add("letter.txt", &[&notice.replace("30", "90")], 3);
+
+        let s = service(FakeEmbedder);
+        let filter = SearchFilter::default();
+        let (_, rest) = s
+            .search_typed(&db, "tenant notice pets garden", &filter, 10)
+            .unwrap();
+        assert_eq!(rest.copies.len(), 2, "one of each pair of passages");
+        assert_eq!(rest.candidates.len(), 3);
+        assert!(rest
+            .candidates
+            .iter()
+            .any(|c| c.detail.rel_path == "letter.txt"));
+
+        let hits = search(&s, &db, "tenant notice", SearchMode::Hybrid, 10).hits;
+        let at = |name| hits.iter().position(|h| h.file_name == name).unwrap();
+        assert!(at("lease.txt") < at("lease_v1.txt"), "the newest is cited");
+
+        assert!(shared(&pieces(notice), &pieces(&edited)) >= SAME_SHARE);
+        assert!(shared(&pieces(notice), &pieces(dropped)) < SAME_SHARE);
+        assert_eq!(shared(&pieces("a"), &pieces(notice)), 0.0);
+    }
+
+    #[test]
+    fn a_text_that_versions_share_is_cited_from_the_newest() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        let day = 86_400_000_000_000;
+        // Another document with the same clause, newer than both versions.
+        for (name, days) in [("plan_v1.txt", 1), ("plan.txt", 2), ("other.txt", 3)] {
+            let d = add_doc(&db, f, name, &["apple banana"], &FakeEmbedder);
+            let stat = FileStat {
+                size: 1,
+                mtime_ns: days * day,
+            };
+            db.update_stat(d, stat).unwrap();
+        }
+        let hit = |name: &str, i: i64, days: i64| SearchHit {
+            chunk_id: i,
+            doc_id: i,
+            file_name: name.into(),
+            rel_path: name.into(),
+            folder_label: String::new(),
+            page: None,
+            section_path: None,
+            snippet: String::new(),
+            highlights: Vec::new(),
+            score: 0.0,
+            match_kind: MatchKind::Keyword,
+            reranked: false,
+            modified: Some(days),
+            version_group: if name == "other.txt" { i } else { 1 },
+            referenced_by: None,
+        };
+        let first = SearchHit {
+            score: 5.0,
+            reranked: true,
+            ..hit("plan_v1.txt", 1, 1)
+        };
+        let mut run = [first, hit("other.txt", 2, 3), hit("plan.txt", 3, 2)];
+        lead_with_newest(&mut run);
+        let shown = run
+            .each_ref()
+            .map(|h| (h.file_name.as_str(), h.score, h.reranked));
+        assert_eq!(
+            shown,
+            [
+                ("plan.txt", 5.0, true),
+                ("other.txt", 0.0, false),
+                ("plan_v1.txt", 0.0, false)
+            ]
+        );
+
+        let hits = search(
+            &service(FakeEmbedder),
+            &db,
+            "apple banana",
+            SearchMode::Hybrid,
+            10,
+        )
+        .hits;
+        let at = |name| hits.iter().position(|h| h.file_name == name).unwrap();
+        assert!(at("plan.txt") < at("plan_v1.txt"));
     }
 
     #[test]

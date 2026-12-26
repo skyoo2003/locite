@@ -4,9 +4,10 @@
 import type { AnswerSentence } from "../ipc/AnswerSentence";
 import type { SearchHit } from "../ipc/SearchHit";
 import { t } from "../lib/i18n";
+import { newerVersion } from "../lib/quickSearch";
 import { SourceChip } from "../ui/SourceChip";
 import { Text } from "../ui/Text";
-import { hitLocation } from "./SearchResultCard";
+import { hitDate, hitLocation } from "./SearchResultCard";
 import "./AnswerText.css";
 
 type Props = {
@@ -65,6 +66,40 @@ export function ProvisionalAnswer(props: Omit<Props, "provisional">) {
 				{t("ask.checking")}
 			</Text>
 		</>
+	);
+}
+
+/** Names the newer versions among `hits` of the documents an answer cites; nothing when none. */
+export function NewerVersionNote({
+	sentences,
+	hits,
+	onCite,
+	chipTabIndex,
+}: Omit<Props, "provisional">) {
+	const cited = new Set(sentences.flatMap((s) => s.citations));
+	const newer = new Map<number, SearchHit>();
+	for (const hit of hits) {
+		const found = cited.has(hit.chunkId) && newerVersion(hits, hit);
+		if (found) newer.set(found.docId, found);
+	}
+	if (newer.size === 0) return null;
+	return (
+		<Text variant="footnote" tone="secondary" as="p">
+			{t("answer.newerVersion")}{" "}
+			{[...newer.values()].map((hit) => {
+				const card = hits.indexOf(hit);
+				return (
+					<SourceChip
+						key={hit.docId}
+						tabIndex={chipTabIndex}
+						index={card + 1}
+						label={hit.fileName}
+						location={hitDate(hit) ?? undefined}
+						onOpen={() => onCite(card)}
+					/>
+				);
+			})}
+		</Text>
 	);
 }
 

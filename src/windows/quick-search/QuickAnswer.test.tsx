@@ -9,13 +9,13 @@ import { QuickAnswer } from "./QuickAnswer";
 const hits = searchFixtures("budget").hits;
 const noop = () => {};
 
-function renderAsk(ask: AskState, airGap: boolean | null = true) {
+function renderAsk(ask: AskState, airGap: boolean | null = true, shown = hits) {
 	return render(
 		<QuickAnswer
 			ask={ask}
 			hint
 			question="budget"
-			hits={hits}
+			hits={shown}
 			airGap={airGap}
 			onAirGap={noop}
 			onCite={noop}
@@ -62,6 +62,36 @@ describe("QuickAnswer", () => {
 		});
 		expect(container.textContent).toContain("Not found in the provided local documents");
 		expect(container.textContent).toContain("2 sentences were removed after checking their sources.");
+	});
+
+	it("points to a more recently modified version of a cited document", () => {
+		const [a, b, c] = hits;
+		if (!a || !b || !c) throw new Error("fixture has too few hits");
+		const old = { ...a, docId: 1, versionGroup: 1, modified: 1 };
+		const newest = { ...b, docId: 2, versionGroup: 1, modified: 2 };
+		const other = { ...c, docId: 3, versionGroup: 3, modified: 3 };
+		const note = (cited: number) => {
+			const { container, unmount } = renderAsk(
+				{
+					kind: "done",
+					answer: {
+						status: "ok",
+						dropped: 0,
+						sentences: [{ text: "Cited.", citations: [cited] }],
+					},
+					withdrawn: 0,
+				},
+				true,
+				[old, newest, other],
+			);
+			const text = container.querySelector(".answer-text + p")?.textContent;
+			unmount();
+			return text;
+		};
+		expect(note(old.chunkId)).toContain("A more recently modified version was also found:");
+		expect(note(old.chunkId)).toContain(`[2]${newest.fileName}`);
+		expect(note(newest.chunkId)).toBeUndefined();
+		expect(note(other.chunkId)).toBeUndefined();
 	});
 
 	it("puts a source chip after each cited sentence and keeps the AI label", () => {

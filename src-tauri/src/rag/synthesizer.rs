@@ -215,9 +215,10 @@ const NEAR_CHARS: usize = 60;
 /// The signals EvidenceGuard reads, for a search with at least one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Evidence {
-    /// The best reranker logit among the hits, its lead over the next (infinite with one hit), and
-    /// the reranker's gate. The order of the hits weighs more than the logit, so the best may not be
-    /// the first. None without a reranker, whose scores say nothing about relevance.
+    /// The best reranker logit among the hits, its lead over the next that is not another version
+    /// of its document (infinite with none), and the reranker's gate. The order of the hits weighs
+    /// more than the logit, so the best may not be the first. None without a reranker, whose scores
+    /// say nothing about relevance.
     pub rerank: Option<(f32, f32, Gate)>,
     /// The best [`near_share`] of the top `EVIDENCE_TEXTS` sources, in the reading
     /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).
@@ -234,12 +235,6 @@ impl Evidence {
         sources: &[Source],
     ) -> Option<Self> {
         hits.first()?;
-        let mut logits: Vec<f32> = hits
-            .iter()
-            .filter(|h| h.reranked)
-            .map(|h| h.score)
-            .collect();
-        logits.sort_by(|a, b| b.total_cmp(a));
         let readings = query_readings(query);
         let term_ratio = sources
             .iter()
@@ -252,9 +247,16 @@ impl Evidence {
                 )
             })
             .fold(0.0, f32::max);
-        let rerank = gate.zip(logits.first()).map(|(g, &top)| {
-            let gap = logits.get(1).map_or(f32::INFINITY, |next| top - next);
-            (top, gap, g)
+        let reranked = || hits.iter().filter(|h| h.reranked);
+        let best = reranked().max_by(|a, b| a.score.total_cmp(&b.score));
+        let rerank = gate.zip(best).map(|(g, best)| {
+            // An edited version says nearly the same, so its score is no sign of doubt (ADR-116).
+            let gap = reranked()
+                .filter(|h| !std::ptr::eq(*h, best))
+                .filter(|h| h.doc_id == best.doc_id || h.version_group != best.version_group)
+                .map(|h| best.score - h.score)
+                .fold(f32::INFINITY, f32::min);
+            (best.score, gap, g)
         });
         Some(Self { rerank, term_ratio })
     }
@@ -2594,6 +2596,32 @@ mod tests {
         let hits = scored(scores, reranked);
         let gate = reranked.then_some(Gate::DEFAULT);
         EvidenceLevel::of(query, &hits, gate, &evidence_sources(texts))
+    }
+
+    #[test]
+    fn another_version_of_the_best_document_is_no_rival() {
+        let text = ["Either party may terminate with 30 days notice."];
+        let level = |others: &[(i64, i64, f32)]| {
+            let best = (1, 1, 3.0);
+            let hits: Vec<SearchHit> = std::iter::once(&best)
+                .chain(others)
+                .zip(1..)
+                .map(|(&(doc_id, version_group, score), chunk_id)| SearchHit {
+                    chunk_id,
+                    doc_id,
+                    version_group,
+                    reranked: true,
+                    ..hit(score)
+                })
+                .collect();
+            let gate = Some(Gate::DEFAULT);
+            EvidenceLevel::of("termination notice", &hits, gate, &evidence_sources(&text))
+        };
+        assert_eq!(level(&[(2, 1, 2.9), (3, 3, 1.0)]), EvidenceLevel::Strong);
+        assert_eq!(level(&[(2, 1, 2.9)]), EvidenceLevel::Strong);
+        // Another document, or another passage of the best one, still is.
+        assert_eq!(level(&[(2, 1, 2.9), (3, 3, 2.8)]), EvidenceLevel::Weak);
+        assert_eq!(level(&[(1, 1, 2.9)]), EvidenceLevel::Weak);
     }
 
     #[test]

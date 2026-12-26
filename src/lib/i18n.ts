@@ -426,6 +426,7 @@ const en = {
   "evidence.none": "No evidence",
   "answer.notFound": "Not found in the provided local documents",
   "answer.aiLabel": "AI-generated summary — check the sources.",
+  "answer.newerVersion": "A more recently modified version was also found:",
   "answer.withdrawn": "{count, plural, one {# sentence was} other {# sentences were}} removed after checking {count, plural, one {its sources} other {their sources}}.",
   "pii.count": "{count, plural, one {# personal detail} other {# personal details}} masked",
   "pii.summary": "{count, plural, one {# sensitive item} other {# sensitive items}} ({kinds})",
@@ -1052,6 +1053,7 @@ const ko: Record<MessageKey, string> = {
   // Exact wording required by CLAUDE.md absolute rule 7.
   "answer.notFound": "제공된 로컬 문서에서 확인되지 않음",
   "answer.aiLabel": "AI가 생성한 요약 — 출처를 확인하세요.",
+  "answer.newerVersion": "더 최근에 수정된 버전도 찾았습니다:",
   "answer.withdrawn": "출처를 확인한 뒤 문장 {count}개를 뺐습니다.",
   "pii.count": "개인정보 {count}건 가림",
   "pii.summary": "민감한 정보 {count}건 ({kinds})",
