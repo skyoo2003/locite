@@ -85,7 +85,8 @@ pub struct CompareResult {
 /// Compares `docs` (the caller checks there are `MIN_DOCS..=MAX_DOCS`, no repeats), or the
 /// top documents for `query` when None, under `filter`. `query` is the text without operators.
 /// `llm` is None when the answer model is not installed. `anyway` also summarizes the columns
-/// with `Weak` evidence (the user's "Summarize anyway").
+/// with `Weak` evidence (the user's "Summarize anyway"). `cancel` stops it between searches and
+/// while the model writes.
 #[allow(clippy::too_many_arguments)]
 pub fn compare(
     service: &SearchService,
@@ -97,7 +98,14 @@ pub fn compare(
     anyway: bool,
     cancel: &CancellationToken,
 ) -> Result<CompareResult, RagError> {
-    let search = |f: &SearchFilter, limit| service.search(db, query, SearchMode::Hybrid, f, limit);
+    let search = |f: &SearchFilter, limit| {
+        let r = service.search(db, query, SearchMode::Hybrid, f, limit)?;
+        // Counting tokens already loads the model, so a stopped run must not get that far.
+        if cancel.is_cancelled() {
+            return Err(RagError::Cancelled);
+        }
+        Ok(r)
+    };
     let picked = match docs {
         Some(d) => d.to_vec(),
         None => {
@@ -606,6 +614,42 @@ mod tests {
         assert!(asked
             .iter()
             .any(|p| p.contains("a.txt") && p.contains("b.txt")));
+    }
+
+    /// Fails the test if a stopped compare reaches the answer model.
+    struct Untouched;
+
+    impl Llm for Untouched {
+        fn count_tokens(&self, _: &str) -> Result<usize, RagError> {
+            panic!("the model was started");
+        }
+        fn generate(
+            &self,
+            _: &str,
+            _: &str,
+            _: &CancellationToken,
+            _: &mut dyn FnMut(&str) -> ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            panic!("the model was started");
+        }
+    }
+
+    #[test]
+    fn a_compare_stopped_while_it_searches_never_starts_the_model() {
+        let (_dir, db, docs) = contracts();
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let r = compare(
+            &service(),
+            &db,
+            "termination notice",
+            Some(&docs),
+            &SearchFilter::default(),
+            Some(&Untouched),
+            false,
+            &cancel,
+        );
+        assert!(matches!(r, Err(RagError::Cancelled)));
     }
 
     #[test]

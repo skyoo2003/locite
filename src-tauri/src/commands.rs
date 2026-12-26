@@ -259,10 +259,15 @@ fn search_error(e: RagError) -> AppError {
 /// What `query` finds in each of `doc_ids` (2–5, no repeats), or in the top 3–5 documents
 /// when None, side by side. `filter` holds the filter chips' tokens (`folder:x ext:pdf`), parsed
 /// like a search's. Summaries and difference notes come only when the answer model is installed,
-/// and for a document with `Weak` evidence only with `summarize_anyway`.
+/// and for a document with `Weak` evidence only with `summarize_anyway`. `ask_id` comes from the
+/// same count as the window's questions, and `cancel_ask` stops either.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn compare<R: Runtime>(
     app: AppHandle<R>,
+    webview: tauri::Webview<R>,
+    asks: State<'_, Asks>,
+    ask_id: u32,
     query: String,
     doc_ids: Option<Vec<i64>>,
     filter: Option<String>,
@@ -280,7 +285,12 @@ pub async fn compare<R: Runtime>(
             });
         }
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    let cancel = asks.start(webview.label(), ask_id);
+    let scheduler = app.try_state::<Arc<Scheduler>>().map(|s| s.inner().clone());
+    if let Some(s) = &scheduler {
+        s.set_answering(true);
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let full = format!("{} {query}", filter.unwrap_or_default());
         let Parsed {
             service,
@@ -299,8 +309,6 @@ pub async fn compare<R: Runtime>(
             }
             _ => None,
         };
-        // shortcut: a compare cannot be cancelled and runs beside a question; route it through
-        // `Asks::start` once the Compare view can be left mid-run.
         compare::compare(
             &service,
             &db,
@@ -309,7 +317,7 @@ pub async fn compare<R: Runtime>(
             &filter,
             llm.as_deref().map(|l| l as &dyn synthesizer::Llm),
             summarize_anyway,
-            &CancellationToken::new(),
+            &cancel,
         )
         .map_err(|e| match e {
             RagError::DocumentGone => source_not_found(),
@@ -317,14 +325,18 @@ pub async fn compare<R: Runtime>(
             e => search_error(e),
         })
     })
-    .await
-    .map_err(|_| AppError::internal("compare task failed"))?
+    .await;
+    if asks.end(webview.label(), ask_id) {
+        if let Some(s) = &scheduler {
+            s.set_answering(false);
+        }
+    }
+    result.map_err(|_| AppError::internal("compare task failed"))?
 }
 
 /// The answer model, created on the first question that needs it and again after the user picks
-/// another, and the running
-/// question with the label of the window that asked it. One question runs at a time; a new one
-/// cancels the last.
+/// another, and the running question with the label of the window that asked it. A compare counts
+/// as a question here. One question runs at a time; a new one cancels the last.
 #[derive(Default)]
 pub struct Asks {
     llm: Mutex<Option<Arc<synthesizer::Llama>>>,
@@ -384,6 +396,14 @@ impl Asks {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Cancels window `label`'s question, if one is running.
+    pub fn cancel_window(&self, label: &str) {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, _, token)) = running.as_ref().filter(|(l, _, _)| l == label) {
+            token.cancel();
         }
     }
 }
@@ -613,7 +633,7 @@ fn answer_error(e: RagError) -> AppError {
     }
 }
 
-/// True if this window's question `ask_id` was running.
+/// True if this window's question or compare `ask_id` was running.
 #[tauri::command]
 pub fn cancel_ask<R: Runtime>(
     webview: tauri::Webview<R>,
