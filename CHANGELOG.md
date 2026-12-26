@@ -15,6 +15,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A file or folder renamed only by letter case, such as "report.pdf" to "Report.pdf", now stays one document with its history instead of showing up twice until the next full scan (PRLINK).
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
 - A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once ([#326](https://github.com/skyoo2003/locite/pull/326)).
 - A scanned page that could not be read, embedded, or saved is tried again and stays in the queue instead of being left out of search ([#326](https://github.com/skyoo2003/locite/pull/326)).

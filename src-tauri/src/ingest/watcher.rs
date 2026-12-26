@@ -4,7 +4,8 @@
 //!
 //! Every event path is handled by what is on disk now, not by the event kind: a file is
 //! reindexed (the pipeline skips unchanged hashes), a directory is rescanned, a missing
-//! path deletes its documents. A missing root, such as an unplugged drive, only marks the
+//! path deletes its documents, a path on disk under another spelling (letter case, Unicode
+//! form) rescans the folder. A missing root, such as an unplugged drive, only marks the
 //! folder unavailable and keeps its documents.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -331,16 +332,22 @@ impl Actor {
         let in_dataset = |rel: &str| datasets.contains(rel.rsplit_once('/').map_or("", |(d, _)| d));
         let missing = |p: &Path| matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let mut dirs = BTreeSet::new();
-        let mut dir_changed = false;
+        let mut rescan = false;
+        let mut listings = scanner::Listings::default();
         for &p in paths {
             let Some(rel) = p.strip_prefix(&root).ok().and_then(|r| r.to_str()) else {
                 continue;
             };
             dirs.extend(p.parent());
             let gone = match std::fs::symlink_metadata(p) {
+                // Renamed only in case or Unicode form: the scan finds the new name.
+                Ok(_) if !listings.has(&root, rel) => {
+                    rescan = true;
+                    continue;
+                }
                 // A moved-in directory brings no per-file events.
                 Ok(md) if md.is_dir() => {
-                    dir_changed |= filter.admits_dir(&root, p);
+                    rescan |= filter.admits_dir(&root, p);
                     continue;
                 }
                 Ok(md) if md.is_file() => {
@@ -387,11 +394,15 @@ impl Actor {
         // as a create at the new path only. Drop vanished documents next to every touched path.
         for doc in &known {
             let path = root.join(doc);
-            if path.parent().is_some_and(|d| dirs.contains(d)) && missing(&path) {
-                deletes.push(job(doc, Reason::Delete));
+            if path.parent().is_some_and(|d| dirs.contains(d)) {
+                if missing(&path) {
+                    deletes.push(job(doc, Reason::Delete));
+                } else if !listings.has(&root, doc) {
+                    rescan = true;
+                }
             }
         }
-        if dir_changed {
+        if rescan {
             self.rescan(id);
         }
     }
