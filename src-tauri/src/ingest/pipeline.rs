@@ -13,6 +13,7 @@ use super::hash::{self, Decision, FileId, FileState};
 use super::parser::{DocKind, DocMeta, PageInfo, ParsedDocument, ParserRegistry};
 use super::scanner;
 use crate::rag::embedder::Embedder;
+use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
 use crate::storage::db::{Db, DocId};
 use crate::storage::documents::{FailReason, MoveCandidate, OcrPage, SkipReason, StaleVectors};
@@ -304,11 +305,12 @@ pub enum PreparedPage {
     Ready(ParsedPage),
     /// The document row is gone; so is its queued page.
     Gone,
-    /// The folder root is missing (an unplugged drive); the page stays queued.
+    /// The folder root (an unplugged drive) or the file (moved or deleted) is missing, or the
+    /// file is only in the cloud; the page stays queued.
     Unavailable,
 }
 
-/// OCRs one queued page and chunks its text. Reads nothing when the root is missing.
+/// OCRs one queued page and chunks its text. Reads nothing when the root or file is missing.
 pub fn prepare_page(
     db: &Db,
     registry: &ParserRegistry,
@@ -323,12 +325,22 @@ pub fn prepare_page(
     if !root.exists() {
         return Ok(PreparedPage::Unavailable);
     }
-    let path = ScopedPath::new(root, Path::new(&file.rel_path))?;
-    // Evicted since it was indexed: OCR would download it, so the page waits for a rescan.
+    let path = match ScopedPath::new(root, Path::new(&file.rel_path)) {
+        Err(SecurityError::Unresolvable(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(PreparedPage::Unavailable);
+        }
+        path => path?,
+    };
+    // Evicted since it was indexed: OCR would download it, so the page waits.
     if std::fs::metadata(path.as_path()).is_ok_and(|md| scanner::is_cloud_only(&md)) {
         return Ok(PreparedPage::Unavailable);
     }
-    let ocr = registry.ocr_page(&path, page.page)?;
+    let ocr = match registry.ocr_page(&path, page.page) {
+        Err(ParseError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(PreparedPage::Unavailable);
+        }
+        ocr => ocr?,
+    };
     let doc = ParsedDocument {
         // The chunker reads only the units.
         kind: DocKind::Pdf,
@@ -523,7 +535,8 @@ pub fn index_folder_once(
             report.removed += 1;
         }
     }
-    // Each queued OCR page once; a page that fails keeps its text layer.
+    // Each queued OCR page once. A page whose OCR fails keeps its text layer; after any other
+    // error it waits for the next run.
     for page in db.next_ocr_pages(usize::MAX, 0)? {
         let done = match prepare_page(db, registry, page, cfg, counter) {
             Ok(PreparedPage::Ready(p)) => {
@@ -532,7 +545,7 @@ pub fn index_folder_once(
             Ok(PreparedPage::Gone | PreparedPage::Unavailable) => Ok(()),
             Err(e) => Err(e),
         };
-        if done.is_err() {
+        if done.is_err_and(|e| e.is_page_failure()) {
             drop_page(db, &page)?;
         }
     }

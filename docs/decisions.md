@@ -1899,7 +1899,7 @@ Decisions 1, 2, and 4 have a check that failed first: a masked phone number with
 - ADR-043's check that the linked binary has no cpp-httplib symbol was not repeated on this range's release build.
 
 
-## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables
+## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables (Amended by ADR-118)
 
 - Date: 2026-12-06
 - Status: Accepted
@@ -5369,3 +5369,34 @@ The criterion, set before the work: at least 0.8 of the notices are right. The e
 - `conflicts_between` finds at most one pair per unit in two passages, so a second changed period in a passage can be missed.
 - A version, or its passage, that the search did not return is not compared.
 - The note does not say which value is right or newer. The chip shows the other version's date.
+
+## ADR-118. A page that waits for OCR leaves the queue only when it was read or cannot be
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-053 (which pages leave the OCR queue)
+- Concerns: ADR-059 (moved files), ADR-106 (failed OCR)
+
+### Context
+
+ADR-053 lets a page whose OCR failed leave the queue. The code did that for every error. When a scanned PDF was renamed while its pages waited, each page looked for the old path, failed, and was dropped within the 1.5 seconds or more that the watcher collects events. The renamed file has the same hash, so no later scan read it again: 2 of 6 pages could be found, and the document looked complete. A failed embedding or a failed write to the database dropped the page too.
+
+### Decision
+
+- **The page fails**: PDFium, the image decoder, or OCR fails on it, or the helper crashes or times out. It leaves the queue and keeps its text layer, as before.
+- **The file is missing**: the page stays queued, and its document is set aside. The next index job that ends, or a rescan, brings it back. That job may be the one that moved the document. If the file is really gone, the delete job removes the document and its pages.
+- **Anything else fails**: reading the file, starting the helper, loading PDFium, embedding, or the database. The page is tried up to three more times with the backoff of file jobs. Then it stays in the database for the next rescan or app start. The other pages go on, those of the same document too.
+- A job can end while a page still looks for the old path. The queue counts these events, and a page that started before the last one is not set aside but tried again.
+- Migration 0020 clears the hash of each PDF and image that has a page neither stored nor queued, so the next scan reads it again.
+
+### Rejected
+
+- **Setting a page's whole document aside after a failed embedding.** One page that never embeds would keep the rest of its document from being found.
+- **Bringing pages back only when their own document moved.** Every job would have to report its document. A look at a missing file costs one path lookup, and pages run only when no file job is due.
+
+### Known limits
+
+- A blank page or a photo without text looks like a lost page to the migration, so those files are read again, once.
+- A lost page that had some text of its own looks complete to the migration. It is read again only when its file changes.
+- A page that fails each time is read by OCR four times after every rescan.
+- While a document is set aside, each look for the next page reads the whole OCR queue from the database.
