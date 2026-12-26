@@ -33,6 +33,8 @@ use crate::storage::documents::{OcrPage, StaleVectors};
 pub const PROGRESS_EVENT: &str = "index://progress";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_RETRIES: u32 = 3;
+/// The wait for a file that keeps changing stops doubling here: 256 s with the default backoff.
+const MAX_CHANGED_DOUBLINGS: u32 = 8;
 /// Documents modified this recently go first in the OCR queue.
 const RECENT_FOR_OCR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -124,9 +126,17 @@ pub struct Services {
     pub embedder: Arc<dyn Embedder>,
 }
 
+/// Why a job was queued again, and how often.
+#[derive(Clone, Copy, Default)]
+struct Tries {
+    failed: u32,
+    /// Runs in a row that ended because the file had changed under them.
+    changed: u32,
+}
+
 struct Entry {
     job: IndexJob,
-    attempts: u32,
+    tries: Tries,
     due: Instant,
 }
 
@@ -260,7 +270,7 @@ impl State {
 
 /// What a parse worker takes next.
 enum Task {
-    File(IndexJob, u32),
+    File(IndexJob, Tries),
     Page(OcrPage),
     Stale(StaleVectors),
 }
@@ -278,7 +288,7 @@ enum PageEnd {
 /// How a job ended, before retries are applied.
 enum Settle {
     Done,
-    /// The file changed under the worker; index it again.
+    /// The file changed under the worker; index it again after a wait.
     Requeue,
     /// Cancelled: nothing was committed.
     Dropped,
@@ -315,7 +325,7 @@ impl Wake for CancelWaker {
 }
 
 enum Work {
-    File(IndexJob, u32, Parsed),
+    File(IndexJob, Tries, Parsed),
     Page(ParsedPage),
     Stale(StaleVectors),
 }
@@ -375,7 +385,8 @@ impl IndexQueue {
     }
 
     /// Adds a job, or merges it into the one already queued for its path (the newer reason
-    /// wins). A path that is running gets this job once it finishes.
+    /// wins). A path that is running gets this job once it finishes. A waiting path keeps its wait,
+    /// unless its file is gone.
     pub fn submit(&self, job: IndexJob) {
         if self.shared.cancel.is_cancelled() {
             return;
@@ -383,7 +394,12 @@ impl IndexQueue {
         let mut st = self.shared.lock();
         let key = job.key();
         match st.slots.get_mut(&key) {
-            Some(Slot::Queued(e)) => e.job.reason = job.reason,
+            Some(Slot::Queued(e)) => {
+                e.job.reason = job.reason;
+                if job.reason == Reason::Delete {
+                    e.due = Instant::now();
+                }
+            }
             Some(Slot::Running { rerun }) => *rerun = Some(job),
             None => {
                 let due = Instant::now();
@@ -391,7 +407,7 @@ impl IndexQueue {
                     key,
                     Entry {
                         job,
-                        attempts: 0,
+                        tries: Tries::default(),
                         due,
                     },
                 );
@@ -589,7 +605,7 @@ impl Shared {
                             st.preparing += 1;
                         }
                         self.changed(st);
-                        return Some(Task::File(e.job, e.attempts));
+                        return Some(Task::File(e.job, e.tries));
                     }
                     continue;
                 }
@@ -686,8 +702,8 @@ impl Shared {
 
     fn parse_loop(&self, i: usize, tx: SyncSender<Work>) {
         while let Some(task) = self.next(i) {
-            let (job, attempts) = match task {
-                Task::File(job, attempts) => (job, attempts),
+            let (job, tries) = match task {
+                Task::File(job, tries) => (job, tries),
                 Task::Page(page) => {
                     self.ocr(page, &tx);
                     continue;
@@ -720,7 +736,7 @@ impl Shared {
                         self.changed(st);
                         // The embed worker settles it. It only exits after every sender
                         // is gone, so a send never fails.
-                        let _ = tx.send(Work::File(job, attempts, parsed));
+                        let _ = tx.send(Work::File(job, tries, parsed));
                         continue;
                     }
                     Err(
@@ -731,7 +747,7 @@ impl Shared {
                     Err(e) => Err(e),
                 },
             };
-            self.settle(job, attempts, result, Stage::Parse);
+            self.settle(job, tries, result, Stage::Parse);
         }
     }
 
@@ -769,12 +785,12 @@ impl Shared {
             drop(st);
             let cancelled = self.cancel.is_cancelled();
             match work {
-                Work::File(job, attempts, parsed) => {
+                Work::File(job, tries, parsed) => {
                     let result = match cancelled {
                         true => Ok(Settle::Dropped),
                         false => self.embed_and_commit(parsed),
                     };
-                    self.settle(job, attempts, result, Stage::Embed);
+                    self.settle(job, tries, result, Stage::Embed);
                 }
                 Work::Page(parsed) => {
                     let page = *parsed.page();
@@ -913,7 +929,7 @@ impl Shared {
     fn settle(
         &self,
         job: IndexJob,
-        attempts: u32,
+        tries: Tries,
         result: Result<Settle, PipelineError>,
         stage: Stage,
     ) {
@@ -934,6 +950,7 @@ impl Shared {
             _ => None,
         };
         let now = Instant::now();
+        let changed = matches!(result, Ok(Settle::Requeue));
         let next = match result {
             Ok(Settle::Done) => {
                 st.done += 1;
@@ -945,16 +962,22 @@ impl Shared {
                     reason: Reason::Reindex,
                     ..job
                 },
-                attempts: 0,
-                due: now,
+                tries: Tries {
+                    failed: 0,
+                    changed: tries.changed + 1,
+                },
+                due: now + self.retry_backoff * 2u32.pow(tries.changed.min(MAX_CHANGED_DOUBLINGS)),
             }),
-            Err(e) if attempts < MAX_RETRIES && e.is_retryable() => {
+            Err(e) if tries.failed < MAX_RETRIES && e.is_retryable() => {
                 // PipelineError messages carry no paths or content.
-                tracing::warn!(error = %e, attempt = attempts + 1, "index job failed; retrying");
+                tracing::warn!(error = %e, attempt = tries.failed + 1, "index job failed; retrying");
                 Some(Entry {
                     job,
-                    attempts: attempts + 1,
-                    due: now + self.retry_backoff * 2u32.pow(attempts),
+                    tries: Tries {
+                        failed: tries.failed + 1,
+                        ..tries
+                    },
+                    due: now + self.retry_backoff * 2u32.pow(tries.failed),
                 })
             }
             Err(e) => {
@@ -963,13 +986,20 @@ impl Shared {
                 None
             }
         };
-        // A job submitted during the run is newer than any retry, so it replaces it.
-        let rerun = rerun.map(|job| Entry {
-            job,
-            attempts: 0,
-            due: now,
-        });
-        if let Some(entry) = rerun.or(next) {
+        let next = match (rerun, next) {
+            // The event of the change that ended this run; it must not cut the wait short.
+            (Some(job), Some(e)) if changed && job.reason != Reason::Delete => {
+                Some(Entry { job, ..e })
+            }
+            // A job submitted during the run is newer than any retry, so it replaces it.
+            (Some(job), _) => Some(Entry {
+                job,
+                tries: Tries::default(),
+                due: now,
+            }),
+            (None, next) => next,
+        };
+        if let Some(entry) = next {
             if !self.cancel.is_cancelled() {
                 st.enqueue(key, entry);
             }
