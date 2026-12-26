@@ -230,6 +230,12 @@ const FOLDER_SELECT: &str = "SELECT f.id, f.path, coalesce(f.label, f.path), f.s
 const FORGET_DOC_SKIP: &str = "DELETE FROM skipped_files WHERE (folder_id, rel_path) =
     (SELECT folder_id, rel_path FROM documents WHERE id = ?1)";
 
+/// The size a scan compares with the file's. -1 matches no file: a document that failed is read
+/// again even if its file looks as it did when last indexed, since only a read can clear the error.
+/// One that stopped a parser waits for a change instead (`Db::failed_stat`).
+const TRUSTED_SIZE: &str = "CASE WHEN status = 'error'
+    AND error_code NOT IN ('crashed', 'timed_out') THEN -1 ELSE size END";
+
 /// Why a document's last index attempt failed. Stored in `documents.error_code`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -441,7 +447,7 @@ impl Db {
     ) -> Result<Vec<(DocId, String, Option<FileStat>)>, StorageError> {
         self.read(|c| {
             c.prepare(
-                "SELECT id, rel_path, size, mtime, sha256 IS NOT NULL FROM documents WHERE folder_id = ?1",
+                &format!("SELECT id, rel_path, {TRUSTED_SIZE}, mtime, sha256 IS NOT NULL FROM documents WHERE folder_id = ?1"),
             )?
             .query_map([folder_id], |r| {
                 let stat = match (r.get::<_, Option<i64>>(2)?, r.get::<_, Option<i64>>(3)?, r.get(4)?) {
@@ -873,7 +879,7 @@ impl Db {
     ) -> Result<Option<(DocId, Option<FileState>)>, StorageError> {
         let row = self.read(|c| {
             c.query_row(
-                "SELECT id, sha256, size, mtime FROM documents WHERE folder_id = ?1 AND rel_path = ?2",
+                &format!("SELECT id, sha256, {TRUSTED_SIZE}, mtime FROM documents WHERE folder_id = ?1 AND rel_path = ?2"),
                 params![folder_id, rel_path],
                 |r| {
                     Ok((
@@ -947,11 +953,13 @@ impl Db {
         })
     }
 
-    /// Records a new stat for unchanged content, so the next scan skips hashing.
+    /// Records a new stat for content just read and found unchanged, so the next scan skips
+    /// hashing. Clears the error of an earlier attempt: the stored chunks are the file's.
     pub fn update_stat(&self, doc: DocId, stat: FileStat) -> Result<(), StorageError> {
         self.write(|c| {
             c.execute(
-                "UPDATE documents SET size = ?2, mtime = ?3 WHERE id = ?1",
+                "UPDATE documents SET size = ?2, mtime = ?3, status = 'indexed', error_code = NULL
+                 WHERE id = ?1",
                 params![doc.0, size_sql(stat.size), stat.mtime_ns],
             )
         })?;
