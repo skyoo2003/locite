@@ -1144,6 +1144,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn broken_utf8_is_still_read_as_utf8() {
+        let korean = "계약 기간은 2년으로 한다.";
+        let cut = &korean.as_bytes()[..korean.find('다').unwrap() + 2];
+        let english = b"The caf\xc3\xa9\xe2\x80\x99s fa\xc3\xa7ade \xe2\x80\x94 it\xe2\x80\x99s new \xe2\x80\x94 and a \xff.";
+        for (bytes, want) in [
+            (cut, "계약 기간은 2년으로 한\u{fffd}"),
+            (
+                &english[..],
+                "The café’s façade — it’s new — and a \u{fffd}.",
+            ),
+        ] {
+            for name in ["b.txt", "b.md"] {
+                let text = index_text(&parse(bytes, name).unwrap()).0;
+                assert_eq!(text, want, "{name}");
+            }
+        }
+    }
+
+    // "카트", "크", "처", and "É»" are also valid UTF-8 sequences in these encodings.
+    #[test]
+    fn legacy_text_with_accidental_utf8_is_not_read_as_utf8() {
+        for text in [
+            "카트 한 대",
+            "Section 4. Payment\nSee 크기 and 처리.",
+            "가",
+            "카트카트 상자",
+        ] {
+            let (bytes, _, unmappable) = EUC_KR.encode(text);
+            assert!(!unmappable && std::str::from_utf8(&bytes).is_err());
+            assert_eq!(index_text(&parse(&bytes, "k.txt").unwrap()).0, text);
+        }
+        for text in ["«L’ÉTÉ» au café", "“CAFÉ” – déjà vu"] {
+            let bytes = WINDOWS_1252.encode(text).0;
+            assert!(std::str::from_utf8(&bytes).is_err());
+            assert_eq!(index_text(&parse(&bytes, "w.txt").unwrap()).0, text);
+        }
+    }
+
+    #[test]
     fn txt_utf16le_bom_is_decoded() {
         let mut bytes = vec![0xFF, 0xFE];
         bytes.extend(
