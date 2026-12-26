@@ -3,7 +3,6 @@
 // request comes from quick search (marked results or `/compare <question>`) or the field here.
 import { invoke } from "@tauri-apps/api/core";
 import { Columns2, Copy, PackageOpen, TriangleAlert } from "lucide-react";
-import { VisuallyHidden } from "radix-ui";
 import {
 	type KeyboardEvent,
 	useCallback,
@@ -22,6 +21,7 @@ import {
 	referenceReason,
 	splitExtension,
 } from "../../components/SearchResultCard";
+import { nextAskId } from "../../lib/askId";
 import { useCopyGuard } from "../../lib/copyGuard";
 import { t } from "../../lib/i18n";
 import type { AnswerSentence } from "../../ipc/AnswerSentence";
@@ -56,6 +56,8 @@ import type { PackDraft } from "./PackSheet";
 type Run =
 	| { kind: "idle" }
 	| { kind: "running" }
+	/** Stop, a newer question, or closing the window ended it. */
+	| { kind: "stopped" }
 	| { kind: "done"; result: CompareResult }
 	| { kind: "error"; error: unknown };
 
@@ -90,7 +92,8 @@ export function ComparePage({
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [active, setActive] = useState(0);
 	const [conflictsOpen, setConflictsOpen] = useState(false);
-	const gen = useRef(0);
+	/** The latest run; a late reply of an older one is dropped. */
+	const askId = useRef(0);
 	const field = useRef<HTMLInputElement>(null);
 	const columns = useRef<Array<HTMLElement | null>>([]);
 	const focusColumns = useRef(false);
@@ -105,25 +108,29 @@ export function ComparePage({
 	const last = useRef<CompareRequest | null>(null);
 	/** `anyway`: also summarize documents with weak evidence. */
 	const compare = useCallback(async (r: CompareRequest, anyway = false) => {
-		const id = ++gen.current;
+		const id = nextAskId();
+		askId.current = id;
 		last.current = r;
 		setRun({ kind: "running" });
 		setActive(0);
 		setActionError(null);
 		try {
 			const result = await invoke<CompareResult>("compare", {
+				askId: id,
 				query: r.query,
 				docIds: r.docIds,
 				filter: r.filter || null,
 				utcOffsetMinutes: -new Date().getTimezoneOffset(),
 				summarizeAnyway: anyway,
 			});
-			if (gen.current !== id) return;
+			if (askId.current !== id) return;
 			// From quick search, ←→ work at once; typing a new question keeps the field.
 			focusColumns.current = document.activeElement !== field.current;
 			setRun({ kind: "done", result });
 		} catch (error) {
-			if (gen.current === id) setRun({ kind: "error", error });
+			if (askId.current !== id) return;
+			const stopped = (error as Partial<AppError>)?.code === "answer_cancelled";
+			setRun(stopped ? { kind: "stopped" } : { kind: "error", error });
 		}
 	}, []);
 
@@ -139,13 +146,24 @@ export function ComparePage({
 		columns.current[0]?.focus();
 	}, [run]);
 	// A late reply after leaving the page is dropped.
-	useEffect(() => () => void gen.current++, []);
+	useEffect(
+		() => () => {
+			askId.current = 0;
+		},
+		[],
+	);
 
 	const open = (hit: SearchHit) =>
 		actOnHit("open", hit, openMethod).then(
 			() => setActionError(null),
 			(e) => setActionError(t(searchErrorKey(e))),
 		);
+
+	const stop = () => {
+		void invoke("cancel_ask", { askId: askId.current }).catch(() => {});
+		// The Stop button goes away; from the field, Return runs the question again.
+		field.current?.focus();
+	};
 
 	const submit = () => {
 		const query = question.trim();
@@ -286,18 +304,28 @@ export function ComparePage({
 			{run.kind === "error" && (
 				<Banner tone="error">{errorText(run.error)}</Banner>
 			)}
+			{run.kind === "stopped" && (
+				<Banner tone="neutral">{t("compare.stopped")}</Banner>
+			)}
 			{run.kind === "running" && (
-				<div className="compare-columns" aria-busy>
-					<VisuallyHidden.Root role="status">
-						{t("compare.running")}
-					</VisuallyHidden.Root>
-					{[0, 1, 2].map((i) => (
-						<div key={i} className="compare-column">
-							<Skeleton />
-							<Skeleton />
+				<>
+					<div className="compare-running">
+						<div role="status">
+							<Text tone="secondary">{t("compare.running")}</Text>
 						</div>
-					))}
-				</div>
+						<Button size="small" onClick={stop}>
+							{t("ask.stop")}
+						</Button>
+					</div>
+					<div className="compare-columns" aria-busy>
+						{[0, 1, 2].map((i) => (
+							<div key={i} className="compare-column">
+								<Skeleton />
+								<Skeleton />
+							</div>
+						))}
+					</div>
+				</>
 			)}
 			{result && (
 				<>

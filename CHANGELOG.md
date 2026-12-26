@@ -16,6 +16,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Fixed
 
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
+- Compare now has a Stop button while it runs, and it also stops when you ask a new question or close the window, so the next answer no longer waits for a comparison you left, and one started from the Compare page keeps running while you look at another page (PRLINK).
 
 ## [0.1.13] - 2026-12-25
 

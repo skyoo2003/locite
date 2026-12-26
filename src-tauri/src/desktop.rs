@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, 
 use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::brand;
+use crate::commands::Asks;
 use crate::ingest::queue::IndexProgress;
 use crate::ingest::scheduler::{Current, Mode, Reason, SchedState};
 use crate::rag::conversation::Sessions;
@@ -315,12 +316,16 @@ pub fn close_windows<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
 
-/// Closing the library window ends its Ask conversations, and the page starts a new one.
+/// Closing the library window ends its Ask conversations, and the page starts a new one. A
+/// running question or compare stops, so it does not hold the answer model.
 fn end_main_asks<R: Runtime>(app: &AppHandle<R>) {
     if let Some(s) = app.try_state::<Sessions>() {
         s.end_window(MAIN);
     }
     let _ = app.emit_to(MAIN, ASK_ENDED_EVENT, ());
+    if let Some(asks) = app.try_state::<Asks>() {
+        asks.cancel_window(MAIN);
+    }
 }
 
 /// Locking the screen drops every Ask conversation (ADR-076).

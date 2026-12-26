@@ -3198,7 +3198,7 @@ The gain is j107 on every seed (0 → 2 facts), minus j106 on seed 0 (1 → 0). 
 - An eval set has questions that need a referenced passage. It would test this change directly.
 - The rerank gets faster, which would leave room for typed search to follow references.
 
-## ADR-076. The Ask tab keeps its conversation in memory, and a follow-up is rewritten before it searches
+## ADR-076. The Ask tab keeps its conversation in memory, and a follow-up is rewritten before it searches (Amended by ADR-123)
 
 - Date: 2026-12-15
 - Status: Accepted
@@ -5369,3 +5369,33 @@ The criterion, set before the work: at least 0.8 of the notices are right. The e
 - `conflicts_between` finds at most one pair per unit in two passages, so a second changed period in a passage can be missed.
 - A version, or its passage, that the search did not return is not compared.
 - The note does not say which value is right or newer. The chip shows the other version's date.
+
+## ADR-123. A compare is stopped like a question
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-076 (how questions are numbered, and what closing the library window stops)
+
+### Context
+
+Nothing could stop a compare. The answer model writes one text at a time, so after the user left Compare, closed the window, or started another one, the old run kept the model busy and the next question waited for it.
+
+### Decision
+
+1. **A compare registers with `Asks`, like a question.** One of them runs at a time, and a new one stops the last, from either window. While it runs, indexing makes room for it as it does for a question.
+2. **The library window numbers its questions and compares in one count** (`src/lib/askId.ts`). `Asks` stops the one with the lower number, so it always keeps the one the user started last. `cancel_ask` stops either, so there is no new command or permission.
+3. **Closing the library window stops what it is running in Rust** (`Asks::cancel_window`), not only through the page. Cmd+Q does the same. A screen lock does not stop a compare.
+4. **A stopped compare does not start the model.** `compare` checks after each search. Even counting tokens would load the model.
+5. **Opening another page does not stop it.** The Compare page now stays mounted once opened. Before, it stayed only when quick search had sent the request, so a question typed on the page was lost on leaving.
+6. **A stopped compare is not an error.** The page shows a neutral note, and the Compare button runs the same question on the same documents.
+
+### Rejected
+
+- **A separate label for compares in `Asks`.** The two counts would not say which run is newer, so an old compare whose thread registers late could stop a newer question. It would also need its own cancel command.
+- **Stopping it when the user opens another page.** A compare takes long enough to look at something else meanwhile.
+
+### Known limits
+
+- One search, or loading the model, is not interrupted. The run stops right after it.
+- Starting a compare stops an answer being written on the Ask page, whose question goes back into its field.
+- Stopping "Summarize Anyway" does not bring back the result that was shown before it.

@@ -484,6 +484,13 @@
 	padding: 0 var(--space-16);
 }
 
+.compare-running {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-8);
+}
+
 .compare-summary {
 	display: flex;
 	flex-direction: column;

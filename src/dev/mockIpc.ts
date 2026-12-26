@@ -71,6 +71,7 @@ export type Commands = {
 	}) => SearchResults;
 	cancel_rerank: () => null;
 	compare: (a: {
+		askId: number;
 		query: string;
 		docIds: number[] | null;
 		filter: string | null;
