@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0018_chunks_grams.sql"),
     include_str!("migrations/0019_broken_pdf_text.sql"),
     include_str!("migrations/0020_lost_ocr_pages.sql"),
+    include_str!("migrations/0021_text_extraction.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -647,6 +648,64 @@ pub(crate) mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(again, ["lost.pdf", "lost-and-waiting.pdf", "lost.jpg"]);
+    }
+
+    #[test]
+    fn v21_reads_again_markdown_docx_and_garbled_txt() {
+        register_sqlite_vec();
+        let mut c = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..20] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 20).unwrap();
+        c.execute_batch(
+            "INSERT INTO folders(path, label, added_at, status) VALUES ('/r', 'r', 0, 'active')",
+        )
+        .unwrap();
+        for (name, ext, text) in [
+            ("a.md", "md", "plain"),
+            ("b.markdown", "markdown", "plain"),
+            ("c.docx", "docx", "plain"),
+            ("korean.txt", "txt", "ê³„ì•½ ê¸°ê°„"),
+            ("c1.txt", "txt", "ã\u{81}\u{82}"),
+            ("cafe.txt", "txt", "a cafÃ© here"),
+            (
+                "fine.txt",
+                "txt",
+                "Un “café”, déjà vu, Übergröße – 계약 契約 [x]",
+            ),
+            ("other.pdf", "pdf", "cafÃ©"),
+        ] {
+            c.execute(
+                "INSERT INTO documents(folder_id, rel_path, ext, sha256, status) VALUES (1, ?1, ?2, x'00', 'indexed')",
+                [name, ext],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO chunks(doc_id, chunk_index, start_offset, end_offset, text) VALUES (last_insert_rowid(), 0, 0, 1, ?1)",
+                [text],
+            )
+            .unwrap();
+        }
+        migrate(&mut c).unwrap();
+        let again: Vec<String> = c
+            .prepare("SELECT rel_path FROM documents WHERE sha256 IS NULL ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            again,
+            [
+                "a.md",
+                "b.markdown",
+                "c.docx",
+                "korean.txt",
+                "c1.txt",
+                "cafe.txt"
+            ]
+        );
     }
 
     #[test]
