@@ -85,6 +85,14 @@ const KNN_SQL: &str = concat!(
     filter_sql!(),
     " ORDER BY knn.distance LIMIT :k"
 );
+/// The filter runs inside the KNN, so no nearer chunk outside it takes a place.
+const FILTERED_KNN_SQL: &str = concat!(
+    "SELECT chunk_id, distance FROM vec_chunks
+     WHERE embedding MATCH :q AND k = :k AND chunk_id IN (
+         SELECT c.id FROM chunks c JOIN documents d ON d.id = c.doc_id WHERE ",
+    filter_sql!(),
+    ") ORDER BY distance"
+);
 
 /// A reference target passes the search filter; a document target runs it with no `:phrases`.
 const CHUNK_FILTER_SQL: &str = concat!(
@@ -293,45 +301,27 @@ impl Db {
             return Ok(Vec::new());
         }
         let q = to_blob(query);
+        let k = k.min(MAX_K);
         let k_sql = sql_int(k);
-        // shortcut: the filter runs after a raw KNN of at most MAX_K rows, so a filter that keeps
-        // fewer than k of the MAX_K nearest returns short; upgrade to vec0 partition/metadata
-        // columns (new migration) if narrow filters on large libraries come back short.
-        let mut fetch = k.saturating_mul(4).min(MAX_K);
-        let mut total: Option<usize> = None;
+        let fetch = sql_int(k.saturating_mul(4).min(MAX_K));
         self.read(|c| {
             let fp = FilterParams::new(filter)?;
-            let mut stmt = c.prepare_cached(KNN_SQL)?;
-            loop {
-                let fetch_sql = sql_int(fetch);
+            let run = |sql: &str, fetch: Option<&i64>| -> rusqlite::Result<Vec<_>> {
                 let mut p = fp.named();
-                p.extend([
-                    (":q", &q as &dyn ToSql),
-                    (":fetch", &fetch_sql),
-                    (":k", &k_sql),
-                ]);
-                let rows = stmt
+                p.extend([(":q", &q as &dyn ToSql), (":k", &k_sql)]);
+                p.extend(fetch.map(|f| (":fetch", f as &dyn ToSql)));
+                c.prepare_cached(sql)?
                     .query_map(p.as_slice(), |r| {
                         Ok((ChunkId(r.get(0)?), r.get::<_, f64>(1)? as f32))
                     })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                if rows.len() >= k || fetch >= MAX_K {
-                    return Ok(rows);
-                }
-                // chunks bounds vec_chunks (one vector per chunk), and its count is cheap.
-                let total = match total {
-                    Some(t) => t,
-                    None => {
-                        let n: i64 =
-                            c.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))?;
-                        *total.insert(usize::try_from(n).unwrap_or(usize::MAX))
-                    }
-                };
-                if fetch >= total {
-                    return Ok(rows);
-                }
-                fetch = fetch.saturating_mul(4).min(MAX_K);
+                    .collect()
+            };
+            // Filtering inside the KNN doubles its time when most chunks pass (ADR-119).
+            let rows = run(KNN_SQL, Some(&fetch))?;
+            if rows.len() == k {
+                return Ok(rows);
             }
+            run(FILTERED_KNN_SQL, None)
         })
     }
 
@@ -1285,7 +1275,7 @@ mod tests {
     }
 
     #[test]
-    fn knn_widens_until_the_filter_has_k_rows() {
+    fn knn_finds_a_filtered_chunk_outside_the_first_fetch() {
         let (_dir, db) = temp_db();
         let (f1, f2) = (folder(&db, "/f1"), folder(&db, "/f2"));
         let near = doc(&db, f1, "near.txt", "txt", 1);

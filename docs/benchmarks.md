@@ -68,6 +68,23 @@ The run with the change was faster, which is drift between runs, not the change.
 
 PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084. Two of those runs gave fewer chunks (11,336 and 11,750) because OCR stopped working partway; ADR-106 has the cause and the fix.
 
+## Filtered vector search (2026-12-27, ADR-119)
+
+- Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power. A training job of another project ran throughout, so the times are for comparing the two sides only.
+- Library: synthetic, 500 documents of 100 chunks each, with random 384-dimension unit vectors.
+- Command: a throwaway release-mode example that calls `Db::knn` for the 50 nearest chunks. It is not in the repository.
+- The two builds alternated, A-B-B-A-A-B. Each run timed 100 queries per filter in 3 rounds. Each cell is the median over the 9 rounds of a round's median / p95.
+
+| Filter (share of chunks) | Before | After |
+| --- | --- | --- |
+| None | 29.2 / 33.4 ms | 29.1 / 33.0 ms |
+| One folder (90%) | 29.2 / 33.8 ms | 28.9 / 32.6 ms |
+| 450 documents (90%) | 29.2 / 33.6 ms | 29.0 / 32.6 ms |
+| One folder (10%) | 95.3 / 109.7 ms | 45.5 / 54.5 ms |
+| One document (0.2%) | 259.1 / 321.5 ms, too few results | 39.0 / 43.4 ms |
+
+Embedding the query, keyword search, and ranking are not included. ADR-119 says what limits the time.
+
 ## Typed search latency (2026-12-20, ADR-096)
 
 - Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power, with no other eval or build running.

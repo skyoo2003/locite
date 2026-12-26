@@ -16,6 +16,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Fixed
 
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
+- A search narrowed to a folder, file type, date, or document now finds its matches by meaning in a large library too, where closer passages outside the filter used to hide them (PRLINK).
 
 ## [0.1.13] - 2026-12-25
 
