@@ -18,9 +18,9 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
 - A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once ([#326](https://github.com/skyoo2003/locite/pull/326)).
 - A scanned page that could not be read, embedded, or saved is tried again and stays in the queue instead of being left out of search ([#326](https://github.com/skyoo2003/locite/pull/326)).
-- A TXT or Markdown file in UTF-8 with a few broken bytes, such as one cut off in the middle of a character, is no longer indexed and shown as garbled text (PRLINK).
-- In Markdown, a list item and the nested list, quote, code block, or table right after it are no longer joined into one word (PRLINK).
-- The text of a DOCX text box and text moved with tracked changes are no longer indexed and shown twice (PRLINK).
+- A TXT or Markdown file in UTF-8 with a few broken bytes, such as one cut off in the middle of a character, is no longer indexed and shown as garbled text ([#329](https://github.com/skyoo2003/locite/pull/329)).
+- In Markdown, a list item and the nested list, quote, code block, or table right after it are no longer joined into one word ([#329](https://github.com/skyoo2003/locite/pull/329)).
+- The text of a DOCX text box and text moved with tracked changes are no longer indexed and shown twice ([#329](https://github.com/skyoo2003/locite/pull/329)).
 
 ## [0.1.13] - 2026-12-25
 
