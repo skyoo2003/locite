@@ -145,6 +145,12 @@ enum Stage {
     Embed,
 }
 
+struct PageRetry {
+    attempts: u32,
+    /// None once the retries are used up: the page waits for the next rescan or app start.
+    due: Option<Instant>,
+}
+
 struct State {
     order: VecDeque<Key>,
     /// Retries waiting for their backoff.
@@ -163,8 +169,12 @@ struct State {
     embed_paused: bool,
     /// OCR pages taken by a worker, until their commit or drop.
     ocr_running: HashSet<(DocId, u32)>,
-    /// Documents whose folder root went missing; their pages wait until the next rescan.
+    /// Documents whose folder root or file went missing; their pages wait for `unblock_pages`.
     ocr_blocked: HashSet<DocId>,
+    /// Counts `unblock_pages`, so a page that began before the last one is not blocked after it.
+    ocr_unblocks: u64,
+    /// Pages that failed for a reason outside the page. They stay queued in the database.
+    ocr_retries: HashMap<OcrPage, PageRetry>,
     /// The OCR queue may hold a page no worker has; false after a look found none.
     ocr_maybe: bool,
     /// A moved document may have chunks whose vectors carry its old name.
@@ -188,6 +198,8 @@ impl Default for State {
             embed_paused: false,
             ocr_running: HashSet::new(),
             ocr_blocked: HashSet::new(),
+            ocr_unblocks: 0,
+            ocr_retries: HashMap::new(),
             // Pages queued by an earlier run wait in the database.
             ocr_maybe: true,
             stale_maybe: true,
@@ -223,6 +235,13 @@ impl State {
         next
     }
 
+    /// Lets the pages of missing files run again: their file may have moved or come back.
+    fn unblock_pages(&mut self) {
+        self.ocr_blocked.clear();
+        self.ocr_unblocks += 1;
+        self.ocr_maybe = true;
+    }
+
     fn progress(&self) -> IndexProgress {
         IndexProgress {
             queued: u32::try_from(self.order.len() + self.delayed.len()).unwrap_or(u32::MAX),
@@ -246,11 +265,12 @@ enum Task {
     Stale(StaleVectors),
 }
 
-/// How an OCR page ended. A failed page leaves the queue and keeps its text layer.
+/// How an OCR page ended. A page whose OCR failed leaves the queue and keeps its text layer.
 enum PageEnd {
     Done,
-    /// The folder root is missing; the page stays queued.
-    Blocked,
+    /// The folder root or the file is missing; the page stays queued. Holds
+    /// `State::ocr_unblocks` from before the look.
+    Blocked(u64),
     /// Cancelled; the page stays queued for the next run.
     Dropped,
 }
@@ -389,10 +409,10 @@ impl IndexQueue {
             root,
         )?;
         {
-            // A rescan follows a root coming back; its blocked pages may run again.
+            // A rescan follows a root coming back; every waiting page may run again.
             let mut st = self.shared.lock();
-            st.ocr_blocked.clear();
-            st.ocr_maybe = true;
+            st.unblock_pages();
+            st.ocr_retries.clear();
             self.shared.changed(st);
         }
         let root: Arc<Path> = root.into();
@@ -550,7 +570,7 @@ impl Shared {
                 return None;
             }
             let now = Instant::now();
-            let next_due = st.promote_due(now);
+            let mut next_due = st.promote_due(now);
             if !st.paused && i < self.budget.get() {
                 let delete_waits = st.preparing > 0
                     && st.order.front().is_some_and(|k| {
@@ -590,7 +610,7 @@ impl Shared {
                     }
                 }
                 if st.ocr_maybe {
-                    match self.claim_page(&st) {
+                    match self.claim_page(&st, now) {
                         Some(page) => {
                             st.ocr_running.insert((page.doc_id, page.page));
                             st.running += 1;
@@ -598,9 +618,14 @@ impl Shared {
                             return Some(Task::Page(page));
                         }
                         None => {
-                            st.ocr_maybe = false;
-                            // `wait_idle` waits for this.
-                            self.wake.notify_all();
+                            let retry = st.ocr_retries.values().filter_map(|r| r.due);
+                            let retry = retry.filter(|&d| d > now).min();
+                            next_due = next_due.into_iter().chain(retry).min();
+                            st.ocr_maybe = retry.is_some();
+                            if !st.ocr_maybe {
+                                // `wait_idle` waits for this.
+                                self.wake.notify_all();
+                            }
                         }
                     }
                 }
@@ -630,17 +655,27 @@ impl Shared {
         }
     }
 
-    /// The first queued OCR page that no worker holds and whose root is not missing.
+    /// The first queued OCR page that no worker holds, whose file is not missing, and that does
+    /// not wait for a retry.
     // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
-    fn claim_page(&self, st: &State) -> Option<OcrPage> {
+    fn claim_page(&self, st: &State, now: Instant) -> Option<OcrPage> {
         let recent = SystemTime::now()
             .checked_sub(RECENT_FOR_OCR)
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
-        let limit = st.ocr_running.len() + st.ocr_blocked.len() + 1;
+        // A blocked document may have any number of pages before the first free one.
+        let limit = match st.ocr_blocked.is_empty() {
+            true => st.ocr_running.len() + st.ocr_retries.len() + 1,
+            false => usize::MAX,
+        };
         match self.svc.db.next_ocr_pages(limit, recent) {
             Ok(pages) => pages.into_iter().find(|p| {
-                !st.ocr_running.contains(&(p.doc_id, p.page)) && !st.ocr_blocked.contains(&p.doc_id)
+                !st.ocr_running.contains(&(p.doc_id, p.page))
+                    && !st.ocr_blocked.contains(&p.doc_id)
+                    && st
+                        .ocr_retries
+                        .get(p)
+                        .is_none_or(|r| r.due.is_some_and(|d| d <= now))
             }),
             Err(e) => {
                 tracing::warn!(error = %e, "OCR queue read failed");
@@ -703,6 +738,7 @@ impl Shared {
     /// OCRs one page and hands it to the embed worker, or settles it here.
     fn ocr(&self, page: OcrPage, tx: &SyncSender<Work>) {
         let svc = &self.svc;
+        let unblocks = self.lock().ocr_unblocks;
         let result = match pipeline::prepare_page(
             &svc.db,
             &svc.registry,
@@ -718,7 +754,7 @@ impl Shared {
                 return;
             }
             Ok(PreparedPage::Gone) => Ok(PageEnd::Done),
-            Ok(PreparedPage::Unavailable) => Ok(PageEnd::Blocked),
+            Ok(PreparedPage::Unavailable) => Ok(PageEnd::Blocked(unblocks)),
             Err(e) => Err(e),
         };
         self.settle_page(page, result, Stage::Parse);
@@ -770,27 +806,47 @@ impl Shared {
     }
 
     fn settle_page(&self, page: OcrPage, result: Result<PageEnd, PipelineError>, stage: Stage) {
-        let blocked = matches!(result, Ok(PageEnd::Blocked));
-        if let Err(e) = result {
+        let retry = match &result {
             // PipelineError messages carry no paths or content.
-            tracing::warn!(
-                error = %e,
-                doc_id = page.doc_id.0,
-                page = page.page,
-                "OCR page failed; keeping its text layer"
-            );
-            if let Err(e) = pipeline::drop_page(&self.svc.db, &page) {
-                tracing::warn!(error = %e, "OCR page could not leave the queue");
+            Err(e) if e.is_page_failure() => {
+                tracing::warn!(
+                    error = %e,
+                    doc_id = page.doc_id.0,
+                    page = page.page,
+                    "OCR page failed; keeping its text layer"
+                );
+                pipeline::drop_page(&self.svc.db, &page)
+                    .inspect_err(
+                        |e| tracing::warn!(error = %e, "OCR page could not leave the queue"),
+                    )
+                    .is_err()
             }
-        }
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    doc_id = page.doc_id.0,
+                    page = page.page,
+                    "OCR page not stored; it stays queued"
+                );
+                true
+            }
+            Ok(_) => false,
+        };
         let mut st = self.lock();
         st.running -= 1;
         if stage == Stage::Embed {
             st.embedding -= 1;
         }
         st.ocr_running.remove(&(page.doc_id, page.page));
-        if blocked {
+        if matches!(result, Ok(PageEnd::Blocked(since)) if since == st.ocr_unblocks) {
             st.ocr_blocked.insert(page.doc_id);
+        }
+        let attempts = st.ocr_retries.remove(&page).map_or(0, |r| r.attempts);
+        if retry {
+            let due = (attempts < MAX_RETRIES)
+                .then(|| Instant::now() + self.retry_backoff * 2u32.pow(attempts));
+            let attempts = attempts + 1;
+            st.ocr_retries.insert(page, PageRetry { attempts, due });
         }
         st.ocr_maybe = !self.cancel.is_cancelled();
         // A model may have come in after the page was embedded without one.
@@ -865,8 +921,10 @@ impl Shared {
         st.running -= 1;
         if stage == Stage::Embed {
             st.embedding -= 1;
-            // The commit may have queued OCR pages.
-            st.ocr_maybe = !self.cancel.is_cancelled();
+        }
+        // The job may have moved a document whose pages wait, or queued new ones.
+        if !self.cancel.is_cancelled() {
+            st.unblock_pages();
         }
         // The job may have moved a document.
         st.stale_maybe = !self.cancel.is_cancelled();
