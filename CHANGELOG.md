@@ -26,7 +26,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - A TXT or Markdown file in UTF-8 with a few broken bytes, such as one cut off in the middle of a character, is no longer indexed and shown as garbled text ([#329](https://github.com/skyoo2003/locite/pull/329)).
 - In Markdown, a list item and the nested list, quote, code block, or table right after it are no longer joined into one word ([#329](https://github.com/skyoo2003/locite/pull/329)).
 - The text of a DOCX text box and text moved with tracked changes are no longer indexed and shown twice ([#329](https://github.com/skyoo2003/locite/pull/329)).
-- Compare now has a Stop button while it runs, and it also stops when you ask a new question or close the window, so the next answer no longer waits for a comparison you left, and one started from the Compare page keeps running while you look at another page (PRLINK).
+- Compare now has a Stop button while it runs, and it also stops when you ask a new question or close the window, so the next answer no longer waits for a comparison you left, and one started from the Compare page keeps running while you look at another page ([#331](https://github.com/skyoo2003/locite/pull/331)).
 
 ## [0.1.13] - 2026-12-25
 
