@@ -5,6 +5,7 @@
 //! stages the queue runs on separate workers; `process_file` runs them in a row. Pages that
 //! need OCR wait in the OCR queue and go through `prepare_page`, `embed_page`, `finish_page`.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use super::chunker::{self, Chunk, ChunkerConfig, TokenCounter};
@@ -61,6 +62,25 @@ pub enum Commit {
     Gone(DocId),
     /// The folder root is gone (an unplugged drive); nothing was written or deleted.
     Unavailable,
+}
+
+/// Runs code that works on document text. A panic there is a crash on that text, so it must not
+/// take down the queue's thread. Its message can quote the text, so it is dropped; the panic hook
+/// has saved a report without it.
+fn caught<T>(f: impl FnOnce() -> T) -> Result<T, ParseError> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|_| ParseError::Crashed)
+}
+
+/// `caught` for a parsed file: a panic marks it crashed, so it waits for a change (ADR-084).
+fn caught_on<T>(db: &Db, parsed: &Parsed, f: impl FnOnce() -> T) -> Result<T, PipelineError> {
+    match caught(f) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            tracing::warn!(doc_id = parsed.doc_id.0, "indexing stopped on a file");
+            db.mark_failed(parsed.doc_id, fail_reason(&e), Some(parsed.state.stat))?;
+            Err(e.into())
+        }
+    }
 }
 
 /// Stat, hash, parse, and chunk. Creates a pending row for a new file. Idempotent. A crash
@@ -154,8 +174,13 @@ pub fn prepare(
             }
         }
     };
-    let doc = match registry.parse(&path) {
-        Ok(d) => d,
+    let read = caught(|| {
+        let doc = registry.parse(&path)?;
+        let chunks = chunker::chunk(doc_id, &doc, cfg, counter);
+        Ok::<_, ParseError>((chunks, doc.pages))
+    });
+    let (chunks, pages) = match read.flatten() {
+        Ok(r) => r,
         Err(e) => {
             let reason = fail_reason(&e);
             let stopped = matches!(e, ParseError::Crashed | ParseError::TimedOut);
@@ -172,9 +197,8 @@ pub fn prepare(
         }
     };
     Ok(Prepared::Ready(Parsed {
-        chunks: chunker::chunk(doc_id, &doc, cfg, counter),
-        // After `chunk`, which borrows `doc`.
-        pages: doc.pages,
+        chunks,
+        pages,
         root: root.to_path_buf(),
         folder_id,
         rel_path: rel_path.to_owned(),
@@ -234,12 +258,15 @@ pub fn embed(
     parsed: &Parsed,
     embedder: &dyn Embedder,
 ) -> Result<Vec<Vec<f32>>, PipelineError> {
-    embed_chunks(&parsed.path, &parsed.chunks, embedder).map_err(|e| {
-        match db.mark_error(parsed.doc_id, FailReason::EmbedFailed) {
+    caught_on(db, parsed, || {
+        embed_chunks(&parsed.path, &parsed.chunks, embedder)
+    })?
+    .map_err(
+        |e| match db.mark_error(parsed.doc_id, FailReason::EmbedFailed) {
             Ok(()) => PipelineError::Embed(e),
             Err(s) => s.into(),
-        }
-    })
+        },
+    )
 }
 
 fn embed_chunks(
@@ -281,9 +308,7 @@ pub fn embed_stale(
         })
         .collect();
     let texts: Vec<&str> = inputs.iter().map(String::as_str).collect();
-    embedder
-        .embed_passages(&texts)
-        .map_err(PipelineError::Embed)
+    caught(|| embedder.embed_passages(&texts))?.map_err(PipelineError::Embed)
 }
 
 /// One OCR'd page, chunked, waiting for its embeddings and `finish_page`. Empty `chunks`
@@ -335,7 +360,7 @@ pub fn prepare_page(
     if std::fs::metadata(path.as_path()).is_ok_and(|md| scanner::is_cloud_only(&md)) {
         return Ok(PreparedPage::Unavailable);
     }
-    let ocr = match registry.ocr_page(&path, page.page) {
+    let ocr = match caught(|| registry.ocr_page(&path, page.page)).flatten() {
         Err(ParseError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
             return Ok(PreparedPage::Unavailable);
         }
@@ -353,7 +378,7 @@ pub fn prepare_page(
         pages: Vec::new(),
     };
     Ok(PreparedPage::Ready(ParsedPage {
-        chunks: chunker::chunk(page.doc_id, &doc, cfg, counter),
+        chunks: caught(|| chunker::chunk(page.doc_id, &doc, cfg, counter))?,
         page,
         path,
         has_tables: ocr.has_tables,
@@ -367,7 +392,7 @@ pub fn embed_page(
     if parsed.chunks.is_empty() {
         return Ok(Vec::new());
     }
-    embed_chunks(&parsed.path, &parsed.chunks, embedder).map_err(PipelineError::Embed)
+    caught(|| embed_chunks(&parsed.path, &parsed.chunks, embedder))?.map_err(PipelineError::Embed)
 }
 
 /// Stores the page and takes it off the OCR queue; false when the document changed since.
@@ -376,7 +401,10 @@ pub fn finish_page(
     parsed: &ParsedPage,
     embeddings: &[Vec<f32>],
 ) -> Result<bool, PipelineError> {
-    let stored = db.finish_ocr_page(&parsed.page, &parsed.chunks, embeddings, parsed.has_tables)?;
+    // Storing splits the text into keywords.
+    let stored = caught(|| {
+        db.finish_ocr_page(&parsed.page, &parsed.chunks, embeddings, parsed.has_tables)
+    })??;
     if stored && !parsed.chunks.is_empty() {
         refresh_terms(db, parsed.page.doc_id);
     }
@@ -386,11 +414,16 @@ pub fn finish_page(
 /// Rewrites the document's related-documents profile and its reference edges. A failure leaves
 /// the row missing, which the background backfill retries, so indexing goes on.
 fn refresh_terms(db: &Db, doc: DocId) {
-    if let Err(e) = db.refresh_doc_terms(doc) {
-        tracing::warn!(doc_id = doc.0, error = %e, "document profile not refreshed");
-    }
-    if let Err(e) = db.refresh_refs(doc) {
-        tracing::warn!(doc_id = doc.0, error = %e, "references not refreshed");
+    let ran = caught(|| {
+        if let Err(e) = db.refresh_doc_terms(doc) {
+            tracing::warn!(doc_id = doc.0, error = %e, "document profile not refreshed");
+        }
+        if let Err(e) = db.refresh_refs(doc) {
+            tracing::warn!(doc_id = doc.0, error = %e, "references not refreshed");
+        }
+    });
+    if ran.is_err() {
+        tracing::warn!(doc_id = doc.0, "document profile or references crashed");
     }
 }
 
@@ -422,13 +455,16 @@ pub fn commit(db: &Db, parsed: Parsed, embeddings: &[Vec<f32>]) -> Result<Commit
         Ok(s) if s != parsed.state.stat => return Ok(Commit::Changed),
         Ok(_) => {}
     }
-    db.replace_chunks(
-        parsed.doc_id,
-        &parsed.state,
-        &parsed.pages,
-        &parsed.chunks,
-        embeddings,
-    )?;
+    // Storing splits the text into keywords.
+    caught_on(db, &parsed, || {
+        db.replace_chunks(
+            parsed.doc_id,
+            &parsed.state,
+            &parsed.pages,
+            &parsed.chunks,
+            embeddings,
+        )
+    })??;
     refresh_terms(db, parsed.doc_id);
     Ok(Commit::Done(Outcome {
         doc_id: parsed.doc_id,
@@ -760,6 +796,51 @@ mod tests {
         set_mtime(&dir.path().join("crash.pdf"), 1_000);
         assert_eq!(run().failed, 1);
         assert_eq!(count(&db, "SELECT count(*) FROM documents"), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_error_clears_once_the_same_content_is_read_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, BODY).unwrap();
+        set_mtime(&file, 1_000);
+        let mode = |m| std::fs::set_permissions(&file, PermissionsExt::from_mode(m)).unwrap();
+        let (reg, cfg) = (ParserRegistry::new(), ChunkerConfig::default());
+        let rescan =
+            || index_folder_once(&db, &reg, dir.path(), &cfg, &CharApprox, &FakeEmbedder).unwrap();
+        let folder = rescan().folder_id;
+        // What the Retry button's job does.
+        let retry = || {
+            let (root, e) = (dir.path(), &FakeEmbedder);
+            process_file(&db, &reg, folder, root, "a.txt", &cfg, &CharApprox, e).unwrap()
+        };
+        // Read again as it was at the failure, and with the mtime of the last good read.
+        for (touched, back, by_retry) in [
+            (2_000, 2_000, false),
+            (3_000, 2_000, false),
+            (3_000, 2_000, true),
+        ] {
+            set_mtime(&file, touched);
+            mode(0o000);
+            assert_eq!(rescan().failed, 1);
+            let listed = db.failed_documents(folder).unwrap();
+            assert_eq!(listed[0].reason, FailReason::ReadFailed);
+            mode(0o644);
+            set_mtime(&file, back);
+            if by_retry {
+                assert_eq!(retry().change, Change::Skip);
+            } else {
+                assert_eq!(rescan().failed, 0);
+            }
+            assert!(
+                db.failed_documents(folder).unwrap().is_empty(),
+                "touched at {touched}, back at {back}, by_retry {by_retry}"
+            );
+        }
+        assert_eq!(count(&db, "SELECT count(*) FROM doc_versions"), 1);
     }
 
     struct FailEmbedder;
