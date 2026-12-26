@@ -608,6 +608,42 @@ mod tests {
             .any(|p| p.contains("a.txt") && p.contains("b.txt")));
     }
 
+    /// Fails the test if a stopped compare reaches the answer model.
+    struct Untouched;
+
+    impl Llm for Untouched {
+        fn count_tokens(&self, _: &str) -> Result<usize, RagError> {
+            panic!("the model was started");
+        }
+        fn generate(
+            &self,
+            _: &str,
+            _: &str,
+            _: &CancellationToken,
+            _: &mut dyn FnMut(&str) -> ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            panic!("the model was started");
+        }
+    }
+
+    #[test]
+    fn a_compare_stopped_while_it_searches_never_starts_the_model() {
+        let (_dir, db, docs) = contracts();
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let r = compare(
+            &service(),
+            &db,
+            "termination notice",
+            Some(&docs),
+            &SearchFilter::default(),
+            Some(&Untouched),
+            false,
+            &cancel,
+        );
+        assert!(matches!(r, Err(RagError::Cancelled)));
+    }
+
     #[test]
     fn a_weak_document_is_summarized_only_when_asked_anyway() {
         let (_dir, db, [alpha, _, gamma]) = contracts();

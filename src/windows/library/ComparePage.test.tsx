@@ -1,16 +1,20 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Compare page on the harness's mocked IPC and its three synthetic contracts.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { baseFixture } from "../../dev/fixtures/state";
 import { installMockIpc } from "../../dev/mockIpc";
 import type { CompareRequest } from "../../ipc/CompareRequest";
+import { AskPage } from "./AskPage";
 import { ComparePage } from "./ComparePage";
+import { MainWindow } from "./MainWindow";
 
 let invoke: MockInstance;
+let mockInvoke: (...args: unknown[]) => unknown;
 const calls = (cmd: string) =>
 	invoke.mock.calls.filter(([c]) => c === cmd).map(([, args]) => args);
 
@@ -18,6 +22,7 @@ beforeEach(() => {
 	installMockIpc("main", baseFixture());
 	const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
 		.__TAURI_INTERNALS__;
+	mockInvoke = internals.invoke;
 	invoke = vi.spyOn(internals, "invoke");
 });
 
@@ -217,4 +222,83 @@ it("shows no conflict badge when no values differ", async () => {
 	render(<Compare request={request([101, 104])} />);
 	await waitFor(() => expect(columns()).toHaveLength(2));
 	expect(screen.queryByText(/possible conflict/i)).toBeNull();
+});
+
+/** Holds each compare until it is stopped, as Rust does: `cancel_ask` or a newer run ends it. */
+function holdCompare() {
+	let stop = () => {};
+	invoke.mockImplementation((cmd, args, ...rest) => {
+		if (cmd === "cancel_ask") stop();
+		if (cmd !== "compare") return mockInvoke(cmd, args, ...rest);
+		stop();
+		return new Promise((_, reject) => {
+			stop = () => reject({ code: "answer_cancelled", message: "mock" });
+		});
+	});
+	return () => stop();
+}
+/** Not the sidebar's, which has the same name. */
+const compareButton = () => {
+	const form = screen.getByRole("searchbox", { name: "Question to compare on" }).closest("form");
+	return within(form as HTMLElement).getByRole("button", { name: "Compare" });
+};
+
+it("stops a running compare calmly, with the question ready to run again", async () => {
+	holdCompare();
+	const user = userEvent.setup();
+	render(<Compare request={request([101, 104])} />);
+	await user.click(await screen.findByRole("button", { name: "Stop" }));
+	expect(await screen.findByText(/^The comparison was stopped/)).toBeTruthy();
+	const [{ askId }] = calls("compare") as [{ askId: number }];
+	expect(calls("cancel_ask")).toEqual([{ askId }]);
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+	expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+
+	await user.keyboard("{Enter}");
+	expect(calls("compare")[1]).toMatchObject({
+		query: "termination notice period",
+		docIds: [101, 104],
+	});
+	expect(screen.queryByText(/^The comparison was stopped/)).toBeNull();
+});
+
+it("keeps a typed compare running on another tab, and says on return that a question stopped it", async () => {
+	const stop = holdCompare();
+	const user = userEvent.setup();
+	const go = (section: string) =>
+		act(() => emit("menu://action", { kind: "navigate", section }));
+	render(<MainWindow />);
+	await go("compare");
+	await user.type(
+		screen.getByRole("searchbox", { name: "Question to compare on" }),
+		"notice{Enter}",
+	);
+	await screen.findByRole("button", { name: "Stop" });
+	await go("changes");
+	expect(calls("cancel_ask")).toEqual([]);
+	await act(async () => stop());
+	await go("compare");
+	expect(screen.getByText(/^The comparison was stopped/)).toBeTruthy();
+	expect(compareButton()).toHaveProperty("disabled", false);
+});
+
+it("numbers compares and questions in one order, so Rust can tell which is newer", async () => {
+	const user = userEvent.setup();
+	render(
+		<>
+			<AskPage folders={3} airGap={false} indexing={0} onAddFolder={() => {}} onCite={() => {}} />
+			<Compare request={request()} />
+		</>,
+	);
+	const question = screen.getByRole("searchbox", { name: "Question" });
+	await user.type(question, "budget{Enter}");
+	await waitFor(() => expect(compareButton()).toHaveProperty("disabled", false));
+	await user.click(compareButton());
+	await user.type(question, "budget{Enter}");
+	const ids = invoke.mock.calls
+		.filter(([c]) => c === "ask" || c === "compare")
+		.map(([, a]) => (a as { askId: number }).askId);
+	expect(ids).toHaveLength(4);
+	expect(ids).toEqual([...new Set(ids)].sort((a, b) => a - b));
 });
