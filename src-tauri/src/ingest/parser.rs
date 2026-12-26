@@ -884,12 +884,28 @@ fn docx_units(
     // Each cell with the columns it spans.
     let mut row: Vec<(StyledText, usize)> = Vec::new();
     let mut cell = StyledText::default();
+    // Pieces of text read so far, and how many there were at each open mc:AlternateContent.
+    let mut texts = 0usize;
+    let mut alternates: Vec<usize> = Vec::new();
 
     let mut r = Reader::from_str(xml);
     loop {
         match r.read_event()? {
             XmlEvent::Eof => break,
             XmlEvent::Start(e) => {
+                let copy = match e.local_name().as_ref() {
+                    // Tracked moves: w:moveTo holds the text at its new place.
+                    "moveFrom" => true,
+                    // The branches are forms of one object, so the first with text is enough.
+                    "Choice" | "Fallback" => {
+                        alternates.last().is_some_and(|before| texts > *before)
+                    }
+                    _ => false,
+                };
+                if copy {
+                    r.read_to_end(e.name())?;
+                    continue;
+                }
                 props.read(&e, para_depth, tbl_depth);
                 props.open(&e);
                 match e.local_name().as_ref() {
@@ -907,6 +923,7 @@ fn docx_units(
                         props.styles.push(Style::default());
                     }
                     "t" => in_t = true,
+                    "AlternateContent" => alternates.push(texts),
                     "tbl" => {
                         if tbl_depth == 0 {
                             s.open.push(Block::plain(BlockBody::Table {
@@ -930,16 +947,24 @@ fn docx_units(
                     _ => {}
                 }
             }
-            XmlEvent::Text(t) if in_t => para.push(&t.xml10_content(), props.style()),
+            XmlEvent::Text(t) if in_t => {
+                let text = t.xml10_content();
+                texts += usize::from(!text.trim().is_empty());
+                para.push(&text, props.style());
+            }
             XmlEvent::GeneralRef(g) if in_t => {
                 let mut text = String::new();
                 push_ref(&mut text, &g)?;
+                texts += 1;
                 para.push(&text, props.style());
             }
             XmlEvent::End(e) => {
                 props.path.pop();
                 match e.local_name().as_ref() {
                     "t" => in_t = false,
+                    "AlternateContent" => {
+                        alternates.pop();
+                    }
                     "r" => {
                         in_run = false;
                         props.styles.pop();
