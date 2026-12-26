@@ -326,7 +326,7 @@ it("weak evidence warns first; Return, the send button, or Summarize Anyway summ
 		.spyOn(internals, "invoke")
 		.mockImplementation((cmd, args) =>
 			cmd === "ask" && !(args as { summarizeAnyway: boolean }).summarizeAnyway
-				? { sentences: [], dropped: 0, status: "weak_evidence" }
+				? { sentences: [], dropped: 0, versionValues: [], status: "weak_evidence" }
 				: real(cmd, args),
 		);
 	const user = userEvent.setup();

@@ -4,6 +4,10 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- When an answer gives an amount, a period, a percentage, or a date that another version of the cited file states differently, a line under the answer shows both values and links to that version ([#325](https://github.com/skyoo2003/locite/pull/325)).
+
 ### Changed
 
 - The Ask page now says when files are still being indexed, so an answer that misses something is not read as proof that your documents do not have it ([#323](https://github.com/skyoo2003/locite/pull/323)).

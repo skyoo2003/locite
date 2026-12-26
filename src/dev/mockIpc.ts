@@ -397,12 +397,13 @@ function handlers(f: Fixture): Commands {
 			void emit("answer://results", { askId, results, searched });
 			const top = results.hits[0];
 			const answer: Answer = !top
-				? { sentences: [], dropped: 0, status: "insufficient_evidence" }
+				? { sentences: [], dropped: 0, versionValues: [], status: "insufficient_evidence" }
 				: f.evidence === "weak" && !summarizeAnyway
-					? { sentences: [], dropped: 0, status: "weak_evidence" }
+					? { sentences: [], dropped: 0, versionValues: [], status: "weak_evidence" }
 					: {
 							sentences: [{ text: top.snippet, citations: [top.chunkId] }],
 							dropped: 0,
+							versionValues: [],
 							status: "ok",
 						};
 			// As the guard streams them: each checked sentence before the answer returns.

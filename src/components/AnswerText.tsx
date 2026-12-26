@@ -3,6 +3,7 @@
 // library's Ask page show answers with it, and the sentences streamed before it is checked.
 import type { AnswerSentence } from "../ipc/AnswerSentence";
 import type { SearchHit } from "../ipc/SearchHit";
+import type { VersionValue } from "../ipc/VersionValue";
 import { t } from "../lib/i18n";
 import { newerVersion } from "../lib/quickSearch";
 import { SourceChip } from "../ui/SourceChip";
@@ -101,6 +102,36 @@ export function NewerVersionNote({
 			})}
 		</Text>
 	);
+}
+
+/** Names each value of the answer that another version of a cited document states differently. */
+export function VersionValuesNote({
+	values,
+	hits,
+	onCite,
+	chipTabIndex,
+}: { values: VersionValue[] } & Pick<Props, "hits" | "onCite" | "chipTabIndex">) {
+	return values.map((v) => {
+		const card = hits.findIndex((h) => h.chunkId === v.otherChunkId);
+		const hit = hits[card];
+		return hit ? (
+			<Text
+				key={`${v.otherChunkId} ${v.cited} ${v.other}`}
+				variant="footnote"
+				tone="secondary"
+				as="p"
+			>
+				{t("answer.versionValue", { cited: v.cited, other: v.other })}{" "}
+				<SourceChip
+					tabIndex={chipTabIndex}
+					index={card + 1}
+					label={hit.fileName}
+					location={hitDate(hit) ?? undefined}
+					onOpen={() => onCite(card)}
+				/>
+			</Text>
+		) : null;
+	});
 }
 
 /** Says that shown sentences went away once checked; nothing when none did. */

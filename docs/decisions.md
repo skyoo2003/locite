@@ -5324,7 +5324,48 @@ The criteria, set before the work: without versions no level changes, and with v
 ### Known limits
 
 - The newest file is shown with the score that the older file's text earned. The passages share at least half of their pieces, but the edited part may be the part that matters.
-- When the versions give different values, the answer cites the newest and does not say that an older one differs.
+- When the versions give different values, the answer cites the newest and does not say that an older one differs. ADR-117 adds that.
 - A newer version that the search did not find is not known to the answer.
 - Versions are found by name and content (`revisions`). A renamed version is still a rival.
 - "Newest" is the file's modification time. An older version that was saved again leads.
+
+## ADR-117. An answer says when another version states its value differently
+
+- Date: 2026-12-26
+- Status: Accepted
+- Concerns: ADR-049 (differing values between Compare columns), ADR-116 (versions in an answer)
+
+### Context
+
+Since ADR-116 an answer cites the newest version of a passage. When an older version says 60 days and the newest says 30, nothing told the user that the two differ.
+
+### Decision
+
+1. After the answer is checked, `revisions::version_values` compares each cited passage with the passages of other versions of its document among the answer's results, using `conflicts_between` (ADR-049).
+2. It compares with **one passage per other version**, the closest one, and only when the two share at least half of their 5-character pieces, as in ADR-116.
+3. Only a value that a sentence citing the passage states is reported. A difference elsewhere in the passage is not about the answer.
+4. `Answer.version_values` holds both values as the files write them and the other passage's chunk. The note shows them with a source chip. No model writes or checks it.
+5. If the comparison fails, the answer stands without the note.
+
+### Measured
+
+The criterion, set before the work: at least 0.8 of the notices are right. The eval corpora were indexed beside an edited copy in which every fifth line has each number one higher. A notice is right when its two values are such a pair. The table counts notices on the hybrid search results without the reranker, as if the answer cited every result and stated all its values.
+
+| Set | Every passage of the other version (rejected) | Closest passage only (chosen) | Chosen, each pair of values once |
+| --- | --- | --- | --- |
+| English | 108 of 131 | 79 of 79 | 9 of 9 |
+| Korean statutes | 76 of 157 | 71 of 79 | 31 of 38 |
+| Korean office documents | 24 of 42 | 24 of 27 | 14 of 17 |
+| Together | 208 of 330 (0.63) | 174 of 185 (0.94) | 54 of 64 (0.84) |
+
+- The first form failed the criterion. The chosen form was picked after seeing that, on the same sets, so its numbers are not from unseen data.
+- The first column comes from trial code that also compared the text around each value. The other two come from the shipped code and compare only the values.
+- Most of the wrong notices pair two unrelated dates of one document, such as the dates of two amendments.
+- The edits are synthetic. Real versions change more than numbers, and no real pair of versions was measured. Neither were sentences written by an answer model.
+
+### Known limits
+
+- Percentages, money, durations, and full dates in English and Korean only, as in ADR-049.
+- `conflicts_between` finds at most one pair per unit in two passages, so a second changed period in a passage can be missed.
+- A version, or its passage, that the search did not return is not compared.
+- The note does not say which value is right or newer. The chip shows the other version's date.

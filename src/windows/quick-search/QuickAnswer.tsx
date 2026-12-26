@@ -14,7 +14,13 @@ import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { ChatBubble, ChatTyping } from "../../ui/ChatBubble";
 import { NotFoundState } from "../../ui/NotFoundState";
-import { AnswerText, NewerVersionNote, ProvisionalAnswer, WithdrawnNote } from "../../components/AnswerText";
+import {
+	AnswerText,
+	NewerVersionNote,
+	ProvisionalAnswer,
+	VersionValuesNote,
+	WithdrawnNote,
+} from "../../components/AnswerText";
 
 type Props = {
 	ask: AskState;
@@ -167,6 +173,12 @@ function Reply({
 					/>
 					<NewerVersionNote
 						sentences={ask.answer.sentences}
+						hits={hits}
+						onCite={onCite}
+						chipTabIndex={-1}
+					/>
+					<VersionValuesNote
+						values={ask.answer.versionValues}
 						hits={hits}
 						onCite={onCite}
 						chipTabIndex={-1}

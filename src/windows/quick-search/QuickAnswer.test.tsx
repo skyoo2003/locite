@@ -57,7 +57,7 @@ describe("QuickAnswer", () => {
 	it("says how many shown sentences the checks removed, also when nothing was found", () => {
 		const { container } = renderAsk({
 			kind: "done",
-			answer: { status: "not_found", dropped: 0, sentences: [] },
+			answer: { status: "not_found", dropped: 0, versionValues: [], sentences: [] },
 			withdrawn: 2,
 		});
 		expect(container.textContent).toContain("Not found in the provided local documents");
@@ -77,6 +77,7 @@ describe("QuickAnswer", () => {
 					answer: {
 						status: "ok",
 						dropped: 0,
+						versionValues: [],
 						sentences: [{ text: "Cited.", citations: [cited] }],
 					},
 					withdrawn: 0,
@@ -94,6 +95,24 @@ describe("QuickAnswer", () => {
 		expect(note(other.chunkId)).toBeUndefined();
 	});
 
+	it("shows a value that another version states differently, with its source", () => {
+		const [a, b] = hits;
+		if (!a || !b) throw new Error("fixture has too few hits");
+		const { container } = renderAsk({
+			kind: "done",
+			answer: {
+				status: "ok",
+				dropped: 0,
+				versionValues: [{ cited: "30 days", other: "60 days", otherChunkId: b.chunkId }],
+				sentences: [{ text: "Cited.", citations: [a.chunkId] }],
+			},
+			withdrawn: 0,
+		});
+		expect(container.textContent).toContain(
+			`The cited version says 30 days. Another version says 60 days: [2]${b.fileName}`,
+		);
+	});
+
 	it("puts a source chip after each cited sentence and keeps the AI label", () => {
 		const hit = hits[0];
 		if (!hit) throw new Error("fixture has no hits");
@@ -102,6 +121,7 @@ describe("QuickAnswer", () => {
 			answer: {
 				status: "ok",
 				dropped: 0,
+				versionValues: [],
 				sentences: [{ text: "Cited.", citations: [hit.chunkId] }],
 			},
 			withdrawn: 0,

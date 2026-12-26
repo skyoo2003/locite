@@ -564,7 +564,7 @@ struct Copy {
 /// The share of the shorter text's `GRAM`-character pieces that make two versions of a document
 /// say the same. Of 0.5, 0.7, and 0.85 on the evals, 0.5 cites an older version first least often
 /// (ADR-116).
-const SAME_SHARE: f32 = 0.5;
+pub(super) const SAME_SHARE: f32 = 0.5;
 const GRAM: usize = 5;
 
 /// Takes out the candidates that a better one stands for: those with its text, such as the
@@ -620,7 +620,7 @@ fn take_copies(db: &Db, candidates: &mut Vec<Candidate>) -> Result<Vec<Copy>, Ra
 }
 
 /// Each run of `GRAM` characters in `text` without its spaces, sorted, once.
-fn pieces(text: &str) -> Vec<[char; GRAM]> {
+pub(super) fn pieces(text: &str) -> Vec<[char; GRAM]> {
     let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
     let mut out: Vec<[char; GRAM]> = chars
         .windows(GRAM)
@@ -632,7 +632,7 @@ fn pieces(text: &str) -> Vec<[char; GRAM]> {
 }
 
 /// The share of the shorter list's pieces that both sorted lists have.
-fn shared(a: &[[char; GRAM]], b: &[[char; GRAM]]) -> f32 {
+pub(super) fn shared(a: &[[char; GRAM]], b: &[[char; GRAM]]) -> f32 {
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let both = short
         .iter()

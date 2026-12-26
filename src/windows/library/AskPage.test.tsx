@@ -191,7 +191,7 @@ it("puts a stopped question back in the field and keeps the turns", () => {
 	expect(s.draft).toBe("budget");
 	// A reply for a question that is no longer the latest changes nothing.
 	expect(
-		askReducer(s, { type: "answered", askId: 0, answer: { sentences: [], dropped: 0, status: "ok" } }),
+		askReducer(s, { type: "answered", askId: 0, answer: { sentences: [], dropped: 0, versionValues: [], status: "ok" } }),
 	).toBe(s);
 });
 
@@ -207,7 +207,7 @@ it("shows checked sentences of the latest question only, and counts the ones the
 	s = askReducer(s, {
 		type: "answered",
 		askId: 2,
-		answer: { sentences: [a], dropped: 1, status: "ok" },
+		answer: { sentences: [a], dropped: 1, versionValues: [], status: "ok" },
 	});
 	expect(s.turns[0]?.withdrawn).toBe(1);
 	expect(s.request).toEqual({ kind: "idle" });

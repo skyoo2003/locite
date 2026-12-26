@@ -7,7 +7,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FolderPlus, MessageSquareText } from "lucide-react";
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
-import { AnswerText, NewerVersionNote, ProvisionalAnswer, WithdrawnNote } from "../../components/AnswerText";
+import {
+	AnswerText,
+	NewerVersionNote,
+	ProvisionalAnswer,
+	VersionValuesNote,
+	WithdrawnNote,
+} from "../../components/AnswerText";
 import { t } from "../../lib/i18n";
 import { withdrawnCount } from "../../lib/quickSearch";
 import type { Answer } from "../../ipc/Answer";
@@ -455,6 +461,14 @@ function TurnView({
 					/>
 					<NewerVersionNote
 						sentences={answer.sentences}
+						hits={hits}
+						onCite={(i) => {
+							const hit = hits[i];
+							if (hit) onCite(hit);
+						}}
+					/>
+					<VersionValuesNote
+						values={answer.versionValues}
 						hits={hits}
 						onCite={(i) => {
 							const hit = hits[i];
