@@ -1381,6 +1381,70 @@ pub(crate) mod tests {
         assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
     }
 
+    fn docx_text(body: &str) -> String {
+        let bytes = zip_bytes(&[("word/document.xml", &document(body))]);
+        index_text(&parse(&bytes, "t.docx").unwrap()).0
+    }
+
+    #[test]
+    fn docx_alternate_content_is_read_once() {
+        let new = |text: &str| {
+            format!(
+                "<w:drawing><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx></w:drawing>"
+            )
+        };
+        let old = |text: &str| format!("<w:pict><w:txbxContent>{text}</w:txbxContent></w:pict>");
+        let either = |branches: &[String]| {
+            let inner: String = branches
+                .iter()
+                .enumerate()
+                .map(|(i, b)| match i + 1 == branches.len() {
+                    true => format!("<mc:Fallback>{b}</mc:Fallback>"),
+                    false => format!(r#"<mc:Choice Requires="wps">{b}</mc:Choice>"#),
+                })
+                .collect();
+            format!("<w:r><mc:AlternateContent>{inner}</mc:AlternateContent></w:r>")
+        };
+        let bx = p(None, "box");
+        let nested = p(None, "outer") + &format!("<w:p>{}</w:p>", either(&[new(&bx), old(&bx)]));
+        for (shape, want) in [
+            (either(&[new(&bx), old(&bx)]), "a box b"),
+            // A drawing without text, whose fallback has some.
+            (either(&[new("<w:p/>"), old(&bx)]), "a box b"),
+            (either(&[new(&p(None, " ")), old(&bx)]), "a   box b"),
+            (either(&[new(&bx), new(&bx), old(&bx)]), "a box b"),
+            (either(&[new(&nested), old(&nested)]), "a outer box  b"),
+            (
+                format!(
+                    "<w:r><mc:AlternateContent><mc:Choice/><mc:Fallback/></mc:AlternateContent><mc:AlternateContent/></w:r>{}",
+                    either(&[new(&bx), old(&bx)])
+                ),
+                "a box b",
+            ),
+        ] {
+            let body = format!(
+                r#"<w:p><w:r><w:t xml:space="preserve">a </w:t></w:r>{shape}<w:r><w:t>b</w:t></w:r></w:p>"#
+            );
+            assert_eq!(docx_text(&body), want);
+        }
+    }
+
+    #[test]
+    fn docx_moved_text_is_read_at_its_new_place() {
+        let run = "<w:r><w:t>moved</w:t></w:r>";
+        let body = [
+            p(None, "first"),
+            format!(
+                r#"<w:p><w:pPr><w:rPr><w:moveFrom w:id="1"/></w:rPr></w:pPr><w:moveFromRangeStart w:id="2"/><w:moveFrom w:id="3">{run}</w:moveFrom><w:moveFromRangeEnd w:id="2"/></w:p>"#
+            ),
+            p(None, "second"),
+            format!(r#"<w:p><w:moveTo w:id="4">{run}</w:moveTo></w:p>"#),
+            p(None, "last"),
+        ]
+        .concat();
+        assert_eq!(docx_text(&body), "first\n\nsecond\nmoved\nlast");
+    }
+
     /// The DOCX shapes the viewer draws: numbering, run formatting, a text box in a paragraph, and
     /// merged, many-paragraph, and nested-table cells.
     pub(crate) fn rich_docx() -> Vec<u8> {
