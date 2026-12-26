@@ -256,7 +256,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 - npm packages are not checked automatically. A manual `pnpm licenses list` on 2026-11-22 found only Apache-2.0, BSD-3-Clause, ISC, MIT, and MPL-2.0.
 - Source files carry no SPDX headers.
 
-## ADR-006. Document parsers: TXT, Markdown, DOCX
+## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -5400,3 +5400,55 @@ ADR-053 lets a page whose OCR failed leave the queue. The code did that for ever
 - A lost page that had some text of its own looks complete to the migration. It is read again only when its file changes.
 - A page that fails each time is read by OCR four times after every rescan.
 - While a document is set aside, each look for the next page reads the whole OCR queue from the database.
+
+## ADR-121. Broken UTF-8 is read as UTF-8, and DOCX text once
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-006 (the TXT decoding order)
+- Concerns: ADR-108 (the viewer's blocks), ADR-089 (migration 0017 reads files again the same way)
+
+### Context
+
+Three parser faults changed what a file says. One broken byte made the strict UTF-8 check fail, so the whole TXT or Markdown file was decoded as CP949 or Windows-1252 and stored as garbled text. In Markdown, the text of a tight list item was joined to the block after it (#307). In DOCX, text boxes and tracked moves were indexed twice.
+
+### Decision
+
+- **Decoding.** After the strict UTF-8 check and before CP949, a file is UTF-8 when it has at least 8 valid continuation bytes for each broken part. A Hangul, kana, or Han character has 2, and "é" has 1. Each broken part becomes U+FFFD.
+- **Markdown.** A list, quote, code block, table, HTML block, heading, or rule starts a new line when the text before it did not end one.
+- **DOCX.** Of the branches of `mc:AlternateContent`, the first with text is read. ECMA-376 Part 3 picks a branch by the namespaces a reader knows, but Word writes the same text box in `mc:Choice` and `mc:Fallback`, and a drawing without text can have a fallback with some. `w:moveFrom` is skipped, as deleted text already is, and `w:moveTo` is read.
+- **Migration 0021** clears the hash of every Markdown and DOCX file, because joined and doubled text leaves no mark in the stored text. It clears a TXT file's hash only when the stored text looks like UTF-8 shown as Windows-1252.
+
+### How the limit was set
+
+The texts of `evals/` and their Hangul words were encoded as CP949 and Windows-1252. The same texts in UTF-8 were cut at a random byte, or had one byte replaced.
+
+| Legacy text that is not valid UTF-8 | Samples | Misread as UTF-8 |
+| --- | --- | --- |
+| CP949: whole files, lines, and cut lines | 113,919 | 0 |
+| CP949: 1 to 4 Hangul words, alone or after English text | 1,360,474 | 0 |
+| CP949: random pairs and triples of syllables | 6,474,625 | 0 |
+| Windows-1252: files, lines, and accented words | 295,478 | 0 |
+
+The highest legacy sample had 5 continuation bytes for each broken part.
+
+| Broken UTF-8 | Samples | Read as UTF-8 |
+| --- | --- | --- |
+| Korean files, cut | 1,691 | 1,664 |
+| Korean files, one bad byte | 206 | 206 |
+| Korean lines, cut | 10,856 | 8,736 |
+| Japanese and Chinese files, cut or one bad byte | 4,333 | 4,332 |
+| English files, one bad byte | 300 | 128 |
+
+The other 172 English samples have too few characters outside ASCII to tell.
+
+### Rejected
+
+- **As many valid characters as broken parts.** It read 338 of 10,485 single CP949 words as UTF-8.
+- **Finding only the affected Markdown and DOCX files.** The stored text has no list markers and does not say where a text box was.
+
+### Known limits
+
+- A broken UTF-8 file with fewer than 8 continuation bytes, such as an English file with one "café", is still read as CP949 or Windows-1252. So is one with many broken parts.
+- After the update every Markdown and DOCX file is read and embedded again, once, in the background. The time on a large library was not measured. The change history does not list these files, because their content is the same. Until a file is read again, the viewer can call it changed when its text differs.
+- The migration does not find a TXT file that was garbled as CP949. In the sample no whole file was, and some single lines were. It is read again when it changes.

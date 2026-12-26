@@ -1269,4 +1269,25 @@ mod tests {
         // A folder's name is not in the title, so its document was left alone.
         assert!(db.stale_vectors(usize::MAX).unwrap().is_none());
     }
+
+    #[test]
+    fn a_file_read_again_after_v21_is_not_listed_as_changed() {
+        let (_d, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "- one\n  - two").unwrap();
+        let (folder, root) = register_folder(&db, dir.path()).unwrap();
+        index(&db, folder, &root, "a.md", &FakeEmbedder);
+        db.write(|c| {
+            c.execute_batch("UPDATE doc_versions SET seen_at = seen_at - 3600")?;
+            c.execute_batch(include_str!(
+                "../storage/migrations/0021_text_extraction.sql"
+            ))
+        })
+        .unwrap();
+
+        let since = crate::storage::documents::now() - 60;
+        let again = index(&db, folder, &root, "a.md", &FakeEmbedder);
+        assert!(again.change != Change::Skip);
+        assert_eq!(db.changes_since(since, None).unwrap(), []);
+    }
 }
