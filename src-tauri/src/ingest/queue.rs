@@ -33,6 +33,8 @@ use crate::storage::documents::{OcrPage, StaleVectors};
 pub const PROGRESS_EVENT: &str = "index://progress";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_RETRIES: u32 = 3;
+/// The wait for a file that keeps changing stops doubling here: 256 s with the default backoff.
+const MAX_CHANGED_DOUBLINGS: u32 = 8;
 /// Documents modified this recently go first in the OCR queue.
 const RECENT_FOR_OCR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -124,9 +126,17 @@ pub struct Services {
     pub embedder: Arc<dyn Embedder>,
 }
 
+/// Why a job was queued again, and how often.
+#[derive(Clone, Copy, Default)]
+struct Tries {
+    failed: u32,
+    /// Runs in a row that ended because the file had changed under them.
+    changed: u32,
+}
+
 struct Entry {
     job: IndexJob,
-    attempts: u32,
+    tries: Tries,
     due: Instant,
 }
 
@@ -260,7 +270,7 @@ impl State {
 
 /// What a parse worker takes next.
 enum Task {
-    File(IndexJob, u32),
+    File(IndexJob, Tries),
     Page(OcrPage),
     Stale(StaleVectors),
 }
@@ -278,7 +288,7 @@ enum PageEnd {
 /// How a job ended, before retries are applied.
 enum Settle {
     Done,
-    /// The file changed under the worker; index it again.
+    /// The file changed under the worker; index it again after a wait.
     Requeue,
     /// Cancelled: nothing was committed.
     Dropped,
@@ -315,7 +325,7 @@ impl Wake for CancelWaker {
 }
 
 enum Work {
-    File(IndexJob, u32, Parsed),
+    File(IndexJob, Tries, Parsed),
     Page(ParsedPage),
     Stale(StaleVectors),
 }
@@ -375,7 +385,8 @@ impl IndexQueue {
     }
 
     /// Adds a job, or merges it into the one already queued for its path (the newer reason
-    /// wins). A path that is running gets this job once it finishes.
+    /// wins). A path that is running gets this job once it finishes. A waiting path keeps its wait,
+    /// unless its file is gone.
     pub fn submit(&self, job: IndexJob) {
         if self.shared.cancel.is_cancelled() {
             return;
@@ -383,7 +394,12 @@ impl IndexQueue {
         let mut st = self.shared.lock();
         let key = job.key();
         match st.slots.get_mut(&key) {
-            Some(Slot::Queued(e)) => e.job.reason = job.reason,
+            Some(Slot::Queued(e)) => {
+                e.job.reason = job.reason;
+                if job.reason == Reason::Delete {
+                    e.due = Instant::now();
+                }
+            }
             Some(Slot::Running { rerun }) => *rerun = Some(job),
             None => {
                 let due = Instant::now();
@@ -391,7 +407,7 @@ impl IndexQueue {
                     key,
                     Entry {
                         job,
-                        attempts: 0,
+                        tries: Tries::default(),
                         due,
                     },
                 );
@@ -589,7 +605,7 @@ impl Shared {
                             st.preparing += 1;
                         }
                         self.changed(st);
-                        return Some(Task::File(e.job, e.attempts));
+                        return Some(Task::File(e.job, e.tries));
                     }
                     continue;
                 }
@@ -686,8 +702,8 @@ impl Shared {
 
     fn parse_loop(&self, i: usize, tx: SyncSender<Work>) {
         while let Some(task) = self.next(i) {
-            let (job, attempts) = match task {
-                Task::File(job, attempts) => (job, attempts),
+            let (job, tries) = match task {
+                Task::File(job, tries) => (job, tries),
                 Task::Page(page) => {
                     self.ocr(page, &tx);
                     continue;
@@ -720,7 +736,7 @@ impl Shared {
                         self.changed(st);
                         // The embed worker settles it. It only exits after every sender
                         // is gone, so a send never fails.
-                        let _ = tx.send(Work::File(job, attempts, parsed));
+                        let _ = tx.send(Work::File(job, tries, parsed));
                         continue;
                     }
                     Err(
@@ -731,7 +747,7 @@ impl Shared {
                     Err(e) => Err(e),
                 },
             };
-            self.settle(job, attempts, result, Stage::Parse);
+            self.settle(job, tries, result, Stage::Parse);
         }
     }
 
@@ -769,12 +785,12 @@ impl Shared {
             drop(st);
             let cancelled = self.cancel.is_cancelled();
             match work {
-                Work::File(job, attempts, parsed) => {
+                Work::File(job, tries, parsed) => {
                     let result = match cancelled {
                         true => Ok(Settle::Dropped),
                         false => self.embed_and_commit(parsed),
                     };
-                    self.settle(job, attempts, result, Stage::Embed);
+                    self.settle(job, tries, result, Stage::Embed);
                 }
                 Work::Page(parsed) => {
                     let page = *parsed.page();
@@ -913,7 +929,7 @@ impl Shared {
     fn settle(
         &self,
         job: IndexJob,
-        attempts: u32,
+        tries: Tries,
         result: Result<Settle, PipelineError>,
         stage: Stage,
     ) {
@@ -934,6 +950,7 @@ impl Shared {
             _ => None,
         };
         let now = Instant::now();
+        let changed = matches!(result, Ok(Settle::Requeue));
         let next = match result {
             Ok(Settle::Done) => {
                 st.done += 1;
@@ -945,16 +962,22 @@ impl Shared {
                     reason: Reason::Reindex,
                     ..job
                 },
-                attempts: 0,
-                due: now,
+                tries: Tries {
+                    failed: 0,
+                    changed: tries.changed + 1,
+                },
+                due: now + self.retry_backoff * 2u32.pow(tries.changed.min(MAX_CHANGED_DOUBLINGS)),
             }),
-            Err(e) if attempts < MAX_RETRIES && e.is_retryable() => {
+            Err(e) if tries.failed < MAX_RETRIES && e.is_retryable() => {
                 // PipelineError messages carry no paths or content.
-                tracing::warn!(error = %e, attempt = attempts + 1, "index job failed; retrying");
+                tracing::warn!(error = %e, attempt = tries.failed + 1, "index job failed; retrying");
                 Some(Entry {
                     job,
-                    attempts: attempts + 1,
-                    due: now + self.retry_backoff * 2u32.pow(attempts),
+                    tries: Tries {
+                        failed: tries.failed + 1,
+                        ..tries
+                    },
+                    due: now + self.retry_backoff * 2u32.pow(tries.failed),
                 })
             }
             Err(e) => {
@@ -963,13 +986,20 @@ impl Shared {
                 None
             }
         };
-        // A job submitted during the run is newer than any retry, so it replaces it.
-        let rerun = rerun.map(|job| Entry {
-            job,
-            attempts: 0,
-            due: now,
-        });
-        if let Some(entry) = rerun.or(next) {
+        let next = match (rerun, next) {
+            // The event of the change that ended this run; it must not cut the wait short.
+            (Some(job), Some(e)) if changed && job.reason != Reason::Delete => {
+                Some(Entry { job, ..e })
+            }
+            // A job submitted during the run is newer than any retry, so it replaces it.
+            (Some(job), _) => Some(Entry {
+                job,
+                tries: Tries::default(),
+                due: now,
+            }),
+            (None, next) => next,
+        };
+        if let Some(entry) = next {
             if !self.cancel.is_cancelled() {
                 st.enqueue(key, entry);
             }
@@ -1014,6 +1044,7 @@ mod tests {
     use crate::rag::error::RagError;
     use crate::security::paths::ScopedPath;
     use crate::storage::db::tests::temp_db;
+    use crate::storage::documents::FailReason;
 
     const WAIT: Duration = Duration::from_secs(20);
 
@@ -1086,6 +1117,16 @@ mod tests {
         cancel: CancellationToken,
         emit: impl Fn(IndexProgress) + Send + 'static,
     ) -> IndexQueue {
+        start_with_backoff(f, embedder, Duration::from_millis(1), cancel, emit)
+    }
+
+    fn start_with_backoff(
+        f: &Fixture,
+        embedder: Arc<dyn Embedder>,
+        retry_backoff: Duration,
+        cancel: CancellationToken,
+        emit: impl Fn(IndexProgress) + Send + 'static,
+    ) -> IndexQueue {
         let svc = Services {
             db: f.db.clone(),
             registry: ParserRegistry::new(),
@@ -1095,7 +1136,7 @@ mod tests {
         };
         let cfg = QueueConfig {
             parse_workers: 4,
-            retry_backoff: Duration::from_millis(1),
+            retry_backoff,
         };
         IndexQueue::start(svc, cfg, cancel, emit).unwrap()
     }
@@ -1653,6 +1694,99 @@ mod tests {
         assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 0);
     }
 
+    fn failures(f: &Fixture) -> Vec<(String, FailReason)> {
+        let failed = f.db.failed_documents(f.folder).unwrap();
+        failed.into_iter().map(|d| (d.rel_path, d.reason)).collect()
+    }
+
+    /// Panics on a text that holds "boom", as a failed string slice would, quoting the text.
+    fn panics_on_boom() -> Arc<EachEmbed<impl Fn(&[&str]) + Send + Sync>> {
+        Arc::new(EachEmbed {
+            calls: AtomicUsize::new(0),
+            on_embed: |texts: &[&str]| {
+                if let Some(t) = texts.iter().find(|t| t.contains("boom")) {
+                    panic!("{t}");
+                }
+            },
+        })
+    }
+
+    #[test]
+    fn a_panic_in_a_parser_fails_that_file_and_the_queue_goes_on() {
+        let f = fixture(&[("a.scan", "saffron 1"), ("b.scan", "cobalt 1")]);
+        let (q, _) = start_scans(&f, 1, Arc::new(FakeEmbedder), |_| Ok(()));
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+
+        // `Scan` panics on a file without a page count. The delete waits for that job.
+        std::fs::write(f.root.join("a.scan"), "broken").unwrap();
+        std::fs::remove_file(f.root.join("b.scan")).unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "cobalt"), (0, 0));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 0), "old text is kept");
+        let crashed = [("a.scan".to_owned(), FailReason::Crashed)];
+        assert_eq!(failures(&f), crashed);
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.failed), (0, 0, 1));
+
+        // The same content is not read again, and the error stays.
+        q.rescan(f.folder, &f.root).unwrap();
+        q.submit(job(&f, "a.scan", Reason::Reindex));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(q.progress().failed, 1);
+        assert_eq!(failures(&f), crashed);
+
+        std::fs::write(f.root.join("a.scan"), "indigo 2").unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "indigo"), (2, 0));
+        assert_eq!(failures(&f), []);
+    }
+
+    #[test]
+    fn a_panic_in_the_embedder_fails_that_file_and_the_queue_goes_on() {
+        let f = fixture(&[("a.txt", "boom"), ("b.txt", "beta")]);
+        let embedder = panics_on_boom();
+        let q = start(&f, embedder.clone(), CancellationToken::new(), |_| {});
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(failures(&f), [("a.txt".to_owned(), FailReason::Crashed)]);
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.done, p.failed), (0, 0, 1, 1));
+        let calls = embedder.calls.load(Ordering::SeqCst);
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(embedder.calls.load(Ordering::SeqCst), calls, "not again");
+
+        // A moved file is embedded again under its new name.
+        std::fs::rename(f.root.join("b.txt"), f.root.join("boom.txt")).unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(q.progress().running, 0);
+        std::fs::write(f.root.join("c.txt"), "gamma").unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "beta").0, 1);
+        assert_eq!(found_and_queued(&f, "gamma").0, 1);
+    }
+
+    #[test]
+    fn a_page_that_panics_leaves_the_queue_and_the_others_go_on() {
+        let f = fixture(&[("a.scan", "saffron 2"), ("b.scan", "boom 1")]);
+        let (q, reads) = start_scans(&f, 1, panics_on_boom(), |page| match page {
+            2 => panic!("the text of page 2"),
+            _ => Ok(()),
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 0));
+        assert_eq!(found_and_queued(&f, "boom"), (0, 0));
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.phase), (0, 0, None));
+    }
+
     #[test]
     fn a_page_the_database_cannot_settle_stays_queued_without_a_loop() {
         let f = fixture(&[("a.scan", "saffron 2")]);
@@ -1737,6 +1871,112 @@ mod tests {
             f.db.read(|c| c.query_row("SELECT text FROM chunks", [], |r| r.get(0)))
                 .unwrap();
         assert!(text.contains("gamma"));
+    }
+
+    /// `FakeEmbedder` that runs `on_embed` in every call and counts the calls.
+    struct EachEmbed<F> {
+        calls: AtomicUsize,
+        on_embed: F,
+    }
+
+    impl<F: Fn(&[&str]) + Send + Sync> Embedder for EachEmbed<F> {
+        fn dim(&self) -> usize {
+            FakeEmbedder.dim()
+        }
+        fn model_id(&self) -> &str {
+            FakeEmbedder.model_id()
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            (self.on_embed)(texts);
+            FakeEmbedder.embed_passages(texts)
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
+            FakeEmbedder.embed_query(text)
+        }
+    }
+
+    /// A queue over `a.txt`, which grows by a word in every embed until the flag is cleared. The
+    /// watcher's event for each write comes while the file is still being embedded.
+    fn start_busy(
+        f: &Fixture,
+        backoff: Duration,
+    ) -> (Arc<IndexQueue>, Arc<AtomicBool>, impl Fn() -> usize) {
+        use std::io::Write;
+        let busy = Arc::new(AtomicBool::new(true));
+        let queue = Arc::new(std::sync::OnceLock::<Weak<IndexQueue>>::new());
+        let (flag, q, path) = (busy.clone(), queue.clone(), f.root.join("a.txt"));
+        let event = job(f, "a.txt", Reason::Reindex);
+        let embedder = Arc::new(EachEmbed {
+            calls: AtomicUsize::new(0),
+            on_embed: move |_: &[&str]| {
+                if flag.load(Ordering::SeqCst) {
+                    let mut log = std::fs::File::options().append(true).open(&path).unwrap();
+                    log.write_all(b" more").unwrap();
+                    q.get()
+                        .and_then(Weak::upgrade)
+                        .unwrap()
+                        .submit(event.clone());
+                }
+            },
+        });
+        let e = embedder.clone();
+        let q = start_with_backoff(f, embedder, backoff, CancellationToken::new(), |_| {});
+        let q = Arc::new(q);
+        let _ = queue.set(Arc::downgrade(&q));
+        (q, busy, move || e.calls.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_file_that_keeps_changing_backs_off_and_is_indexed_once_quiet() {
+        let f = fixture(&[("a.txt", "alpha"), ("b.txt", "beta")]);
+        let first = start(&f, Arc::new(FakeEmbedder), CancellationToken::new(), |_| {});
+        first.submit(job(&f, "a.txt", Reason::New));
+        assert!(first.wait_idle(WAIT));
+        drop(first);
+        std::fs::write(f.root.join("a.txt"), "alpha again").unwrap();
+
+        let (q, busy, embeds) = start_busy(&f, Duration::from_millis(10));
+        q.submit(job(&f, "a.txt", Reason::Reindex));
+        assert!(!q.wait_idle(Duration::from_secs(1)), "still to be indexed");
+        // Waits of 10, 20, 40, ... ms: the eighth embed starts after 1.27 s.
+        assert!(embeds() <= 7, "{} embeds in a second", embeds());
+        assert_eq!(q.progress().queued + q.progress().running, 1);
+        assert_eq!((q.progress().done, q.progress().failed), (0, 0));
+        let stored = || -> String {
+            f.db.read(|c| {
+                c.query_row(
+                    "SELECT c.text FROM chunks c JOIN documents d ON d.id = c.doc_id
+                     WHERE d.rel_path = 'a.txt'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+        };
+        assert_eq!(stored(), "alpha", "the old text is found until then");
+
+        busy.store(false, Ordering::SeqCst);
+        // Other files do not wait for it.
+        q.submit(job(&f, "b.txt", Reason::New));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(q.progress().done, 2);
+        let text = std::fs::read_to_string(f.root.join("a.txt")).unwrap();
+        assert_eq!(stored(), text);
+        assert!(q.rescan(f.folder, &f.root).unwrap().reindex.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_file_does_not_wait_out_its_backoff() {
+        let f = fixture(&[("a.txt", "alpha")]);
+        let (q, _busy, embeds) = start_busy(&f, Duration::from_secs(3600));
+        q.submit(job(&f, "a.txt", Reason::New));
+        assert!(!q.wait_idle(Duration::from_millis(500)));
+        assert_eq!(embeds(), 1);
+        std::fs::remove_file(f.root.join("a.txt")).unwrap();
+        q.submit(job(&f, "a.txt", Reason::Delete));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(count(&f.db, "SELECT count(*) FROM documents"), 0);
     }
 
     #[test]
