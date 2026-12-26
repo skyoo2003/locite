@@ -4,6 +4,7 @@
 //! Reads only directory entries and metadata, never file content.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -258,6 +259,40 @@ fn dataset_dirs(files: &[Seen]) -> HashSet<String> {
         .collect()
 }
 
+/// Directory listings, read once each, to tell whether a file has exactly a stored name. A stat
+/// also finds it under another letter case or Unicode form on some volumes, and `canonicalize`
+/// repeats the name it was asked for on exFAT and FAT.
+#[derive(Default)]
+pub struct Listings(HashMap<PathBuf, Option<HashSet<OsString>>>);
+
+impl Listings {
+    /// Whether every part of `rel` is listed under `root` as spelled. True when a directory on
+    /// the way cannot be read or is a symlink, so a failed read never drops a document.
+    pub fn has(&mut self, root: &Path, rel: &str) -> bool {
+        let mut dir = root.to_path_buf();
+        for name in Path::new(rel) {
+            let names = self.0.entry(dir.clone()).or_insert_with(|| names_in(&dir));
+            match names {
+                Some(names) if !names.contains(name) => return false,
+                Some(_) => dir.push(name),
+                None => return true,
+            }
+        }
+        true
+    }
+}
+
+/// The names in `dir`, or `None` when it cannot be fully read or is a symlink.
+fn names_in(dir: &Path) -> Option<HashSet<OsString>> {
+    if dir.symlink_metadata().ok()?.is_symlink() {
+        return None;
+    }
+    std::fs::read_dir(dir)
+        .ok()?
+        .map(|e| Some(e.ok()?.file_name()))
+        .collect()
+}
+
 /// Files a first scan of `root` (canonical, not yet registered) would index, counted by the
 /// same walk, up to `cap`. `indexed` says whether a lowercase extension has a parser.
 pub fn count(
@@ -402,7 +437,7 @@ fn excludes(root: &Path, user: &str) -> Result<Gitignore, PipelineError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ingest::chunker::{CharApprox, ChunkerConfig};
     use crate::ingest::pipeline::{process_file, register_folder};
@@ -431,6 +466,21 @@ mod tests {
                     .to_owned()
             })
             .collect()
+    }
+
+    /// Whether `dir`'s volume finds a file under another letter case. Prints when it does not,
+    /// because the tests that need it then return early.
+    pub(crate) fn ignores_case(dir: &Path) -> bool {
+        let probe = tempfile::Builder::new()
+            .prefix("probe")
+            .tempfile_in(dir)
+            .unwrap();
+        let name = probe.path().file_name().unwrap().to_str().unwrap();
+        let ignores = dir.join(name.replacen("probe", "PROBE", 1)).exists();
+        if !ignores {
+            println!("this volume tells letter case apart");
+        }
+        ignores
     }
 
     #[test]
