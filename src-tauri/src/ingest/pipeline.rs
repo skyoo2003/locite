@@ -762,6 +762,51 @@ mod tests {
         assert_eq!(count(&db, "SELECT count(*) FROM documents"), 3);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_read_error_clears_once_the_same_content_is_read_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, BODY).unwrap();
+        set_mtime(&file, 1_000);
+        let mode = |m| std::fs::set_permissions(&file, PermissionsExt::from_mode(m)).unwrap();
+        let (reg, cfg) = (ParserRegistry::new(), ChunkerConfig::default());
+        let rescan =
+            || index_folder_once(&db, &reg, dir.path(), &cfg, &CharApprox, &FakeEmbedder).unwrap();
+        let folder = rescan().folder_id;
+        // What the Retry button's job does.
+        let retry = || {
+            let (root, e) = (dir.path(), &FakeEmbedder);
+            process_file(&db, &reg, folder, root, "a.txt", &cfg, &CharApprox, e).unwrap()
+        };
+        // Read again as it was at the failure, and with the mtime of the last good read.
+        for (touched, back, by_retry) in [
+            (2_000, 2_000, false),
+            (3_000, 2_000, false),
+            (3_000, 2_000, true),
+        ] {
+            set_mtime(&file, touched);
+            mode(0o000);
+            assert_eq!(rescan().failed, 1);
+            let listed = db.failed_documents(folder).unwrap();
+            assert_eq!(listed[0].reason, FailReason::ReadFailed);
+            mode(0o644);
+            set_mtime(&file, back);
+            if by_retry {
+                assert_eq!(retry().change, Change::Skip);
+            } else {
+                assert_eq!(rescan().failed, 0);
+            }
+            assert!(
+                db.failed_documents(folder).unwrap().is_empty(),
+                "touched at {touched}, back at {back}, by_retry {by_retry}"
+            );
+        }
+        assert_eq!(count(&db, "SELECT count(*) FROM doc_versions"), 1);
+    }
+
     struct FailEmbedder;
 
     impl Embedder for FailEmbedder {
