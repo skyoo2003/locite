@@ -218,6 +218,7 @@ impl MdBlocks {
             Event::Code(t) => self.run(at..at + t.len(), true),
             Event::SoftBreak | Event::HardBreak => self.run(at..at + 1, false),
             Event::Html(t) => self.html.push_str(t),
+            Event::Rule => self.paragraph(out),
             Event::Start(tag) => self.start(tag, out),
             Event::End(tag) => self.end(tag, out),
             _ => {}
