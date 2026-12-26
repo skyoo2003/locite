@@ -216,8 +216,9 @@ const NEAR_CHARS: usize = 60;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Evidence {
     /// The best reranker logit among the hits, its lead over the next that is not another version
-    /// of its document (infinite with none), and the reranker's gate. The order of the hits weighs more than the logit, so the best may not be
-    /// the first. None without a reranker, whose scores say nothing about relevance.
+    /// of its document (infinite with none), and the reranker's gate. The order of the hits weighs
+    /// more than the logit, so the best may not be the first. None without a reranker, whose scores
+    /// say nothing about relevance.
     pub rerank: Option<(f32, f32, Gate)>,
     /// The best [`near_share`] of the top `EVIDENCE_TEXTS` sources, in the reading
     /// (`query_readings`) that matches best; 1.0 when the query has no terms (only stopwords).

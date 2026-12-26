@@ -83,13 +83,28 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 /// whose normalized name another document in `hits` shares.
 pub fn group(
     hits: &mut [SearchHit],
-    mut vector: impl FnMut(DocId) -> Result<Option<Vec<f32>>, RagError>,
+    vector: impl FnMut(DocId) -> Result<Option<Vec<f32>>, RagError>,
 ) -> Result<(), RagError> {
+    let groups = groups(
+        hits.iter().map(|h| (h.doc_id, h.file_name.as_str())),
+        vector,
+    )?;
+    for h in hits.iter_mut() {
+        h.version_group = groups.get(&h.doc_id).copied().unwrap_or(h.doc_id);
+    }
+    Ok(())
+}
+
+/// The group of each document in `ranked`, which holds the doc id and file name of each result.
+pub fn groups<'a>(
+    ranked: impl Iterator<Item = (i64, &'a str)>,
+    mut vector: impl FnMut(DocId) -> Result<Option<Vec<f32>>, RagError>,
+) -> Result<HashMap<i64, i64>, RagError> {
     // Documents in rank order with their normalized names.
     let mut docs: Vec<(i64, String)> = Vec::new();
-    for h in hits.iter() {
-        if !docs.iter().any(|(id, _)| *id == h.doc_id) {
-            docs.push((h.doc_id, normalized_name(&h.file_name)));
+    for (doc, file_name) in ranked {
+        if !docs.iter().any(|(id, _)| *id == doc) {
+            docs.push((doc, normalized_name(file_name)));
         }
     }
     let mut groups: HashMap<i64, i64> = HashMap::new();
@@ -114,10 +129,7 @@ pub fn group(
         }
         groups.insert(*doc, lead);
     }
-    for h in hits.iter_mut() {
-        h.version_group = groups.get(&h.doc_id).copied().unwrap_or(h.doc_id);
-    }
-    Ok(())
+    Ok(groups)
 }
 
 #[cfg(test)]
