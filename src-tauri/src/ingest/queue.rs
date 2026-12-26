@@ -1044,6 +1044,7 @@ mod tests {
     use crate::rag::error::RagError;
     use crate::security::paths::ScopedPath;
     use crate::storage::db::tests::temp_db;
+    use crate::storage::documents::FailReason;
 
     const WAIT: Duration = Duration::from_secs(20);
 
@@ -1693,6 +1694,99 @@ mod tests {
         assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 0);
     }
 
+    fn failures(f: &Fixture) -> Vec<(String, FailReason)> {
+        let failed = f.db.failed_documents(f.folder).unwrap();
+        failed.into_iter().map(|d| (d.rel_path, d.reason)).collect()
+    }
+
+    /// Panics on a text that holds "boom", as a failed string slice would, quoting the text.
+    fn panics_on_boom() -> Arc<EachEmbed<impl Fn(&[&str]) + Send + Sync>> {
+        Arc::new(EachEmbed {
+            calls: AtomicUsize::new(0),
+            on_embed: |texts: &[&str]| {
+                if let Some(t) = texts.iter().find(|t| t.contains("boom")) {
+                    panic!("{t}");
+                }
+            },
+        })
+    }
+
+    #[test]
+    fn a_panic_in_a_parser_fails_that_file_and_the_queue_goes_on() {
+        let f = fixture(&[("a.scan", "saffron 1"), ("b.scan", "cobalt 1")]);
+        let (q, _) = start_scans(&f, 1, Arc::new(FakeEmbedder), |_| Ok(()));
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+
+        // `Scan` panics on a file without a page count. The delete waits for that job.
+        std::fs::write(f.root.join("a.scan"), "broken").unwrap();
+        std::fs::remove_file(f.root.join("b.scan")).unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "cobalt"), (0, 0));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 0), "old text is kept");
+        let crashed = [("a.scan".to_owned(), FailReason::Crashed)];
+        assert_eq!(failures(&f), crashed);
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.failed), (0, 0, 1));
+
+        // The same content is not read again, and the error stays.
+        q.rescan(f.folder, &f.root).unwrap();
+        q.submit(job(&f, "a.scan", Reason::Reindex));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(q.progress().failed, 1);
+        assert_eq!(failures(&f), crashed);
+
+        std::fs::write(f.root.join("a.scan"), "indigo 2").unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "indigo"), (2, 0));
+        assert_eq!(failures(&f), []);
+    }
+
+    #[test]
+    fn a_panic_in_the_embedder_fails_that_file_and_the_queue_goes_on() {
+        let f = fixture(&[("a.txt", "boom"), ("b.txt", "beta")]);
+        let embedder = panics_on_boom();
+        let q = start(&f, embedder.clone(), CancellationToken::new(), |_| {});
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(failures(&f), [("a.txt".to_owned(), FailReason::Crashed)]);
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.done, p.failed), (0, 0, 1, 1));
+        let calls = embedder.calls.load(Ordering::SeqCst);
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(embedder.calls.load(Ordering::SeqCst), calls, "not again");
+
+        // A moved file is embedded again under its new name.
+        std::fs::rename(f.root.join("b.txt"), f.root.join("boom.txt")).unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(q.progress().running, 0);
+        std::fs::write(f.root.join("c.txt"), "gamma").unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "beta").0, 1);
+        assert_eq!(found_and_queued(&f, "gamma").0, 1);
+    }
+
+    #[test]
+    fn a_page_that_panics_leaves_the_queue_and_the_others_go_on() {
+        let f = fixture(&[("a.scan", "saffron 2"), ("b.scan", "boom 1")]);
+        let (q, reads) = start_scans(&f, 1, panics_on_boom(), |page| match page {
+            2 => panic!("the text of page 2"),
+            _ => Ok(()),
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 0));
+        assert_eq!(found_and_queued(&f, "boom"), (0, 0));
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.phase), (0, 0, None));
+    }
+
     #[test]
     fn a_page_the_database_cannot_settle_stays_queued_without_a_loop() {
         let f = fixture(&[("a.scan", "saffron 2")]);
@@ -1785,7 +1879,7 @@ mod tests {
         on_embed: F,
     }
 
-    impl<F: Fn() + Send + Sync> Embedder for EachEmbed<F> {
+    impl<F: Fn(&[&str]) + Send + Sync> Embedder for EachEmbed<F> {
         fn dim(&self) -> usize {
             FakeEmbedder.dim()
         }
@@ -1794,7 +1888,7 @@ mod tests {
         }
         fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            (self.on_embed)();
+            (self.on_embed)(texts);
             FakeEmbedder.embed_passages(texts)
         }
         fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
@@ -1815,7 +1909,7 @@ mod tests {
         let event = job(f, "a.txt", Reason::Reindex);
         let embedder = Arc::new(EachEmbed {
             calls: AtomicUsize::new(0),
-            on_embed: move || {
+            on_embed: move |_: &[&str]| {
                 if flag.load(Ordering::SeqCst) {
                     let mut log = std::fs::File::options().append(true).open(&path).unwrap();
                     log.write_all(b" more").unwrap();
