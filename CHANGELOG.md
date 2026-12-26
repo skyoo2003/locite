@@ -18,6 +18,9 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
 - A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once ([#326](https://github.com/skyoo2003/locite/pull/326)).
 - A scanned page that could not be read, embedded, or saved is tried again and stays in the queue instead of being left out of search ([#326](https://github.com/skyoo2003/locite/pull/326)).
+- A file that never stops changing, such as a log, no longer keeps the indexer busy; it is tried less and less often and indexed once it goes quiet (PRLINK).
+- A file that could not be read for a moment no longer stays in the list of unreadable files after it is read again, and Retry now works on it (PRLINK).
+- A file that makes the indexer crash is now listed as unreadable instead of stopping all indexing until the app restarts (PRLINK).
 
 ## [0.1.13] - 2026-12-25
 

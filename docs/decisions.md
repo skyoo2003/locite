@@ -3560,7 +3560,7 @@ E2B kept the grid's columns on one line per row. E4B wrote the borderless grid a
 - When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
 - Gemma 4 is slower per page than Qwen3-VL of a similar size.
 
-## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106, ADR-107)
+## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106, ADR-107, ADR-120)
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -5400,3 +5400,40 @@ ADR-053 lets a page whose OCR failed leave the queue. The code did that for ever
 - A lost page that had some text of its own looks complete to the migration. It is read again only when its file changes.
 - A page that fails each time is read by OCR four times after every rescan.
 - While a document is set aside, each look for the next page reads the whole OCR queue from the database.
+
+## ADR-120. The index queue survives a busy file, a failed read, and a panic
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-084 (what marks a file `crashed`)
+- Concerns: ADR-015 (the folder watcher), ADR-118 (which OCR pages leave the queue)
+
+### Context
+
+Three things could stop the queue or leave it wrong.
+
+- A file that changed while it was indexed was queued again at once. A log that grew during each embedding was embedded 91 times in 5 seconds and never stored.
+- An indexed file that could not be read once stayed in the unreadable list. When its content was read again and had not changed, only its size and time were saved. If its old time came back too, neither a scan nor Retry read it at all.
+- TXT, Markdown, DOCX, the chunker, and the embedder run in the app process. A panic there ended the worker thread. Its job was never counted out, so the next delete job waited for it forever and nothing more was indexed.
+
+### Decision
+
+- **A file that keeps changing waits.** The wait starts at 1 second and doubles to at most 256 seconds. Watcher events for the file do not shorten it, but its deletion does. The file stays in the queue and counts as queued. An indexed file keeps its old chunks until a run finds it quiet. The wait is counted apart from retries after an error, so a busy file still has its three retries.
+- **A failed document is always read again.** Its stored size and time are not trusted, so a scan and Retry both hash the file. If the hash matches, the stored chunks are right and the error is cleared. `crashed` and `timed_out` still wait for the file to change or for Retry.
+- **A panic is a crash of that file.** `catch_unwind` surrounds the parser, the chunker, OCR, the embedder, and the storing of chunks, which splits text into keywords. The file is marked `crashed` with its size and time, as when a parse helper dies. An OCR page leaves the queue and keeps its text layer.
+- The panic message can quote the document, so it is dropped. The panic hook saves a crash report with the code location and no message, as before.
+
+### Rejected
+
+- **Giving up on a busy file after some tries.** The watcher's last event can come before the last try ends. Nothing would then index the file until the next rescan.
+- **Clearing only `read_failed`.** A file whose edit failed for another reason and was then undone, with its old time, was stuck in the same way.
+- **One `catch_unwind` around each worker loop.** It does not know which file to mark, so each scan would read that file again.
+
+### Known limits
+
+- A file that goes quiet can wait up to 256 seconds. The wait is about as long as the file had been busy.
+- While a file stays busy, the app shows one file still to be indexed.
+- A busy file that is indexed between two changes is indexed again after each batch of watcher events, at most every 1.5 seconds.
+- A panic in the embedder that has nothing to do with the file still marks the file. It is read again when it changes or on Retry.
+- A moved document whose new name makes the embedder panic is tried again after each index job, as after any embedding error. Other moved documents may wait behind it. Search still finds them.
+- `catch_unwind` needs `panic = "unwind"`, the default. A build with `panic = "abort"` would close the app.
