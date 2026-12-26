@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0017_nfc_text.sql"),
     include_str!("migrations/0018_chunks_grams.sql"),
     include_str!("migrations/0019_broken_pdf_text.sql"),
+    include_str!("migrations/0020_lost_ocr_pages.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -586,6 +587,66 @@ pub(crate) mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(again, ["nul.pdf", "control.pdf", "c1.pdf", "replaced.pdf"]);
+    }
+
+    #[test]
+    fn v20_reads_again_pdfs_and_images_with_a_page_neither_stored_nor_queued() {
+        register_sqlite_vec();
+        let mut c = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..19] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 19).unwrap();
+        c.execute_batch(
+            "INSERT INTO folders(path, label, added_at, status) VALUES ('/r', 'r', 0, 'active')",
+        )
+        .unwrap();
+        // (name, ext, page_count, pages of the stored chunks, queued pages)
+        type Row = (
+            &'static str,
+            &'static str,
+            i64,
+            &'static [Option<i64>],
+            &'static [i64],
+        );
+        let rows: &[Row] = &[
+            ("whole.pdf", "pdf", 2, &[Some(1), Some(1), Some(2)], &[]),
+            ("lost.pdf", "pdf", 3, &[Some(1), Some(1), Some(1)], &[]),
+            ("waiting.pdf", "pdf", 3, &[Some(1), Some(2)], &[2, 3]),
+            ("lost-and-waiting.pdf", "pdf", 3, &[Some(1)], &[2]),
+            ("read.png", "png", 1, &[None], &[]),
+            ("lost.jpg", "jpg", 1, &[], &[]),
+            ("waiting.jpeg", "jpeg", 1, &[], &[1]),
+            ("empty.txt", "txt", 0, &[], &[]),
+        ];
+        for (name, ext, page_count, stored, queued) in rows {
+            c.execute(
+                "INSERT INTO documents(folder_id, rel_path, ext, sha256, status, page_count) VALUES (1, ?1, ?2, x'00', 'indexed', ?3)",
+                rusqlite::params![name, ext, page_count],
+            )
+            .unwrap();
+            let doc = c.last_insert_rowid();
+            for (i, page) in stored.iter().enumerate() {
+                c.execute(
+                    "INSERT INTO chunks(doc_id, chunk_index, page, start_offset, end_offset, text) VALUES (?1, ?2, ?3, 0, 1, 'x')",
+                    rusqlite::params![doc, i as i64, page],
+                )
+                .unwrap();
+            }
+            for page in *queued {
+                c.execute("INSERT INTO ocr_pages VALUES (?1, ?2)", [doc, *page])
+                    .unwrap();
+            }
+        }
+        migrate(&mut c).unwrap();
+        let again: Vec<String> = c
+            .prepare("SELECT rel_path FROM documents WHERE sha256 IS NULL ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(again, ["lost.pdf", "lost-and-waiting.pdf", "lost.jpg"]);
     }
 
     #[test]

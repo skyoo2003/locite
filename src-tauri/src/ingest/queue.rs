@@ -145,6 +145,12 @@ enum Stage {
     Embed,
 }
 
+struct PageRetry {
+    attempts: u32,
+    /// None once the retries are used up: the page waits for the next rescan or app start.
+    due: Option<Instant>,
+}
+
 struct State {
     order: VecDeque<Key>,
     /// Retries waiting for their backoff.
@@ -163,8 +169,12 @@ struct State {
     embed_paused: bool,
     /// OCR pages taken by a worker, until their commit or drop.
     ocr_running: HashSet<(DocId, u32)>,
-    /// Documents whose folder root went missing; their pages wait until the next rescan.
+    /// Documents whose folder root or file went missing; their pages wait for `unblock_pages`.
     ocr_blocked: HashSet<DocId>,
+    /// Counts `unblock_pages`, so a page that began before the last one is not blocked after it.
+    ocr_unblocks: u64,
+    /// Pages that failed for a reason outside the page. They stay queued in the database.
+    ocr_retries: HashMap<OcrPage, PageRetry>,
     /// The OCR queue may hold a page no worker has; false after a look found none.
     ocr_maybe: bool,
     /// A moved document may have chunks whose vectors carry its old name.
@@ -188,6 +198,8 @@ impl Default for State {
             embed_paused: false,
             ocr_running: HashSet::new(),
             ocr_blocked: HashSet::new(),
+            ocr_unblocks: 0,
+            ocr_retries: HashMap::new(),
             // Pages queued by an earlier run wait in the database.
             ocr_maybe: true,
             stale_maybe: true,
@@ -223,6 +235,13 @@ impl State {
         next
     }
 
+    /// Lets the pages of missing files run again: their file may have moved or come back.
+    fn unblock_pages(&mut self) {
+        self.ocr_blocked.clear();
+        self.ocr_unblocks += 1;
+        self.ocr_maybe = true;
+    }
+
     fn progress(&self) -> IndexProgress {
         IndexProgress {
             queued: u32::try_from(self.order.len() + self.delayed.len()).unwrap_or(u32::MAX),
@@ -246,11 +265,12 @@ enum Task {
     Stale(StaleVectors),
 }
 
-/// How an OCR page ended. A failed page leaves the queue and keeps its text layer.
+/// How an OCR page ended. A page whose OCR failed leaves the queue and keeps its text layer.
 enum PageEnd {
     Done,
-    /// The folder root is missing; the page stays queued.
-    Blocked,
+    /// The folder root or the file is missing; the page stays queued. Holds
+    /// `State::ocr_unblocks` from before the look.
+    Blocked(u64),
     /// Cancelled; the page stays queued for the next run.
     Dropped,
 }
@@ -389,10 +409,10 @@ impl IndexQueue {
             root,
         )?;
         {
-            // A rescan follows a root coming back; its blocked pages may run again.
+            // A rescan follows a root coming back; every waiting page may run again.
             let mut st = self.shared.lock();
-            st.ocr_blocked.clear();
-            st.ocr_maybe = true;
+            st.unblock_pages();
+            st.ocr_retries.clear();
             self.shared.changed(st);
         }
         let root: Arc<Path> = root.into();
@@ -550,7 +570,7 @@ impl Shared {
                 return None;
             }
             let now = Instant::now();
-            let next_due = st.promote_due(now);
+            let mut next_due = st.promote_due(now);
             if !st.paused && i < self.budget.get() {
                 let delete_waits = st.preparing > 0
                     && st.order.front().is_some_and(|k| {
@@ -590,7 +610,7 @@ impl Shared {
                     }
                 }
                 if st.ocr_maybe {
-                    match self.claim_page(&st) {
+                    match self.claim_page(&st, now) {
                         Some(page) => {
                             st.ocr_running.insert((page.doc_id, page.page));
                             st.running += 1;
@@ -598,9 +618,14 @@ impl Shared {
                             return Some(Task::Page(page));
                         }
                         None => {
-                            st.ocr_maybe = false;
-                            // `wait_idle` waits for this.
-                            self.wake.notify_all();
+                            let retry = st.ocr_retries.values().filter_map(|r| r.due);
+                            let retry = retry.filter(|&d| d > now).min();
+                            next_due = next_due.into_iter().chain(retry).min();
+                            st.ocr_maybe = retry.is_some();
+                            if !st.ocr_maybe {
+                                // `wait_idle` waits for this.
+                                self.wake.notify_all();
+                            }
                         }
                     }
                 }
@@ -630,17 +655,27 @@ impl Shared {
         }
     }
 
-    /// The first queued OCR page that no worker holds and whose root is not missing.
+    /// The first queued OCR page that no worker holds, whose file is not missing, and that does
+    /// not wait for a retry.
     // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
-    fn claim_page(&self, st: &State) -> Option<OcrPage> {
+    fn claim_page(&self, st: &State, now: Instant) -> Option<OcrPage> {
         let recent = SystemTime::now()
             .checked_sub(RECENT_FOR_OCR)
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
-        let limit = st.ocr_running.len() + st.ocr_blocked.len() + 1;
+        // A blocked document may have any number of pages before the first free one.
+        let limit = match st.ocr_blocked.is_empty() {
+            true => st.ocr_running.len() + st.ocr_retries.len() + 1,
+            false => usize::MAX,
+        };
         match self.svc.db.next_ocr_pages(limit, recent) {
             Ok(pages) => pages.into_iter().find(|p| {
-                !st.ocr_running.contains(&(p.doc_id, p.page)) && !st.ocr_blocked.contains(&p.doc_id)
+                !st.ocr_running.contains(&(p.doc_id, p.page))
+                    && !st.ocr_blocked.contains(&p.doc_id)
+                    && st
+                        .ocr_retries
+                        .get(p)
+                        .is_none_or(|r| r.due.is_some_and(|d| d <= now))
             }),
             Err(e) => {
                 tracing::warn!(error = %e, "OCR queue read failed");
@@ -703,6 +738,7 @@ impl Shared {
     /// OCRs one page and hands it to the embed worker, or settles it here.
     fn ocr(&self, page: OcrPage, tx: &SyncSender<Work>) {
         let svc = &self.svc;
+        let unblocks = self.lock().ocr_unblocks;
         let result = match pipeline::prepare_page(
             &svc.db,
             &svc.registry,
@@ -718,7 +754,7 @@ impl Shared {
                 return;
             }
             Ok(PreparedPage::Gone) => Ok(PageEnd::Done),
-            Ok(PreparedPage::Unavailable) => Ok(PageEnd::Blocked),
+            Ok(PreparedPage::Unavailable) => Ok(PageEnd::Blocked(unblocks)),
             Err(e) => Err(e),
         };
         self.settle_page(page, result, Stage::Parse);
@@ -770,27 +806,47 @@ impl Shared {
     }
 
     fn settle_page(&self, page: OcrPage, result: Result<PageEnd, PipelineError>, stage: Stage) {
-        let blocked = matches!(result, Ok(PageEnd::Blocked));
-        if let Err(e) = result {
+        let retry = match &result {
             // PipelineError messages carry no paths or content.
-            tracing::warn!(
-                error = %e,
-                doc_id = page.doc_id.0,
-                page = page.page,
-                "OCR page failed; keeping its text layer"
-            );
-            if let Err(e) = pipeline::drop_page(&self.svc.db, &page) {
-                tracing::warn!(error = %e, "OCR page could not leave the queue");
+            Err(e) if e.is_page_failure() => {
+                tracing::warn!(
+                    error = %e,
+                    doc_id = page.doc_id.0,
+                    page = page.page,
+                    "OCR page failed; keeping its text layer"
+                );
+                pipeline::drop_page(&self.svc.db, &page)
+                    .inspect_err(
+                        |e| tracing::warn!(error = %e, "OCR page could not leave the queue"),
+                    )
+                    .is_err()
             }
-        }
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    doc_id = page.doc_id.0,
+                    page = page.page,
+                    "OCR page not stored; it stays queued"
+                );
+                true
+            }
+            Ok(_) => false,
+        };
         let mut st = self.lock();
         st.running -= 1;
         if stage == Stage::Embed {
             st.embedding -= 1;
         }
         st.ocr_running.remove(&(page.doc_id, page.page));
-        if blocked {
+        if matches!(result, Ok(PageEnd::Blocked(since)) if since == st.ocr_unblocks) {
             st.ocr_blocked.insert(page.doc_id);
+        }
+        let attempts = st.ocr_retries.remove(&page).map_or(0, |r| r.attempts);
+        if retry {
+            let due = (attempts < MAX_RETRIES)
+                .then(|| Instant::now() + self.retry_backoff * 2u32.pow(attempts));
+            let attempts = attempts + 1;
+            st.ocr_retries.insert(page, PageRetry { attempts, due });
         }
         st.ocr_maybe = !self.cancel.is_cancelled();
         // A model may have come in after the page was embedded without one.
@@ -865,8 +921,10 @@ impl Shared {
         st.running -= 1;
         if stage == Stage::Embed {
             st.embedding -= 1;
-            // The commit may have queued OCR pages.
-            st.ocr_maybe = !self.cancel.is_cancelled();
+        }
+        // The job may have moved a document whose pages wait, or queued new ones.
+        if !self.cancel.is_cancelled() {
+            st.unblock_pages();
         }
         // The job may have moved a document.
         st.stale_maybe = !self.cancel.is_cancelled();
@@ -947,9 +1005,14 @@ impl Shared {
 mod tests {
     use super::*;
     use crate::ingest::chunker::CharApprox;
+    use crate::ingest::error::{OcrError, ParseError};
+    use crate::ingest::parser::{
+        DocKind, DocMeta, Locator, PageInfo, PageOcr, ParsedDocument, Parser, TextUnit,
+    };
     use crate::ingest::pipeline::register_folder;
     use crate::rag::embedder::FakeEmbedder;
     use crate::rag::error::RagError;
+    use crate::security::paths::ScopedPath;
     use crate::storage::db::tests::temp_db;
 
     const WAIT: Duration = Duration::from_secs(20);
@@ -1329,6 +1392,304 @@ mod tests {
             [(0, 1), (1, 2)]
         );
         assert!(order[0].2 < order[1].2);
+    }
+
+    type PageHook = Box<dyn Fn(u32) -> Result<(), ParseError> + Send + Sync>;
+
+    /// Reads "word n" files as n scanned pages whose OCR text is "word pageN". `hook` runs
+    /// before each page is read.
+    struct Scan {
+        hook: PageHook,
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl Parser for Scan {
+        fn supports(&self, ext: &str) -> bool {
+            ext == "scan"
+        }
+        fn parse(&self, path: &ScopedPath) -> Result<ParsedDocument, ParseError> {
+            let body = std::fs::read_to_string(path.as_path()).map_err(ParseError::Io)?;
+            let pages = body.split_once(' ').unwrap().1.parse().unwrap();
+            Ok(ParsedDocument {
+                kind: DocKind::Pdf,
+                units: Vec::new(),
+                meta: DocMeta {
+                    title: None,
+                    created: None,
+                    modified: None,
+                },
+                pages: (1..=pages)
+                    .map(|number| PageInfo {
+                        number,
+                        needs_ocr: true,
+                        has_tables: false,
+                    })
+                    .collect(),
+            })
+        }
+        fn ocr_page(&self, path: &ScopedPath, page: u32) -> Result<PageOcr, ParseError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            (self.hook)(page)?;
+            let body = std::fs::read_to_string(path.as_path()).map_err(ParseError::Io)?;
+            let word = body.split_once(' ').unwrap().0;
+            Ok(PageOcr {
+                unit: Some(TextUnit {
+                    locator: Locator::Page(page),
+                    text: format!("{word} page{page}"),
+                    spans: Vec::new(),
+                }),
+                has_tables: false,
+            })
+        }
+    }
+
+    /// `FakeEmbedder` that fails `left` times on a passage that holds `text`.
+    struct FailOn {
+        text: &'static str,
+        left: AtomicUsize,
+    }
+
+    impl FailOn {
+        fn times(text: &'static str, left: usize) -> Arc<Self> {
+            let left = AtomicUsize::new(left);
+            Arc::new(Self { text, left })
+        }
+    }
+
+    impl Embedder for FailOn {
+        fn dim(&self) -> usize {
+            FakeEmbedder.dim()
+        }
+        fn model_id(&self) -> &str {
+            FakeEmbedder.model_id()
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
+            let take = |n: usize| n.checked_sub(1);
+            if texts.iter().any(|t| t.contains(self.text))
+                && self
+                    .left
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
+                    .is_ok()
+            {
+                return Err(RagError::Tokenizer);
+            }
+            FakeEmbedder.embed_passages(texts)
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
+            FakeEmbedder.embed_query(text)
+        }
+    }
+
+    /// A registry with only `Scan`, and how many times a page was read.
+    fn scans(
+        hook: impl Fn(u32) -> Result<(), ParseError> + Send + Sync + 'static,
+    ) -> (ParserRegistry, Arc<AtomicUsize>) {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let scan = Scan {
+            hook: Box::new(hook),
+            reads: reads.clone(),
+        };
+        (ParserRegistry::new().with_parser(None, scan), reads)
+    }
+
+    /// A queue over `scans`, and its count of reads.
+    fn start_scans(
+        f: &Fixture,
+        parse_workers: usize,
+        embedder: Arc<dyn Embedder>,
+        hook: impl Fn(u32) -> Result<(), ParseError> + Send + Sync + 'static,
+    ) -> (IndexQueue, Arc<AtomicUsize>) {
+        let (registry, reads) = scans(hook);
+        let svc = Services {
+            db: f.db.clone(),
+            registry,
+            chunker: ChunkerConfig::default(),
+            counter: Arc::new(CharApprox),
+            embedder,
+        };
+        let cfg = QueueConfig {
+            parse_workers,
+            retry_backoff: Duration::from_millis(1),
+        };
+        let q = IndexQueue::start(svc, cfg, CancellationToken::new(), |_| {}).unwrap();
+        (q, reads)
+    }
+
+    /// (pages of `word` a search finds, pages still queued in the library)
+    fn found_and_queued(f: &Fixture, word: &str) -> (usize, i64) {
+        let all = crate::storage::vector_store::SearchFilter::default();
+        (
+            f.db.keyword(word, 50, &all).unwrap().len(),
+            count(&f.db, "SELECT count(*) FROM ocr_pages"),
+        )
+    }
+
+    #[test]
+    fn a_scan_renamed_between_two_ocr_pages_keeps_every_page() {
+        let f = fixture(&[("a.scan", "saffron 4")]);
+        let (from, to) = (f.root.join("a.scan"), f.root.join("b.scan"));
+        let (old, new) = (from.clone(), to.clone());
+        let (q, _) = start_scans(&f, 1, Arc::new(FakeEmbedder), move |page| {
+            if page == 2 && old.exists() {
+                std::fs::rename(&old, &new).unwrap();
+            }
+            Ok(())
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT), "pages of a missing file are not work");
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 3));
+
+        // What the watcher submits once its batch closes.
+        q.submit(job(&f, "b.scan", Reason::Reindex));
+        q.submit(job(&f, "a.scan", Reason::Delete));
+        assert!(q.wait_idle(WAIT));
+        assert!(to.exists() && !from.exists());
+        assert_eq!(found_and_queued(&f, "saffron"), (4, 0));
+        assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 0);
+    }
+
+    #[test]
+    fn a_page_that_missed_a_move_settled_before_it_runs_again() {
+        let f = fixture(&[("a.scan", "saffron 2")]);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Mutex::new(Some(gate));
+        let (q, _) = start_scans(&f, 2, Arc::new(FakeEmbedder), move |page| {
+            if page == 1 {
+                if let Some(gate) = gate.lock().unwrap().take() {
+                    entered_tx.send(()).unwrap();
+                    gate.recv().unwrap();
+                }
+            }
+            Ok(())
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        entered.recv_timeout(WAIT).unwrap();
+        let done = q.progress().done;
+        std::fs::rename(f.root.join("a.scan"), f.root.join("b.scan")).unwrap();
+        q.submit(job(&f, "b.scan", Reason::Reindex));
+        let end = Instant::now() + WAIT;
+        while q.progress().done == done {
+            assert!(Instant::now() < end, "the move never settled");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Page 1 now looks for the old path, after the job that could have unblocked it.
+        release.send(()).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (2, 0));
+    }
+
+    #[test]
+    fn pages_of_a_deleted_scan_wait_for_its_delete_and_hold_up_no_other() {
+        // The shorter scan is first in the queue.
+        let f = fixture(&[("a.scan", "saffron 4"), ("b.scan", "cobalt 6")]);
+        let (registry, _) = scans(|_| Ok(()));
+        for name in ["a.scan", "b.scan"] {
+            let cfg = ChunkerConfig::default();
+            let (root, e) = (f.root.as_path(), &FakeEmbedder);
+            pipeline::process_file(&f.db, &registry, f.folder, root, name, &cfg, &CharApprox, e)
+                .unwrap();
+        }
+        std::fs::remove_file(f.root.join("a.scan")).unwrap();
+        let (q, reads) = start_scans(&f, 1, Arc::new(FakeEmbedder), |_| Ok(()));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "cobalt"), (6, 4));
+        assert_eq!(reads.load(Ordering::SeqCst), 6);
+
+        q.submit(job(&f, "a.scan", Reason::Delete));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (0, 0));
+        assert_eq!(count(&f.db, "SELECT count(*) FROM documents"), 1);
+    }
+
+    #[test]
+    fn a_page_whose_embedding_or_read_fails_once_is_tried_again() {
+        let f = fixture(&[("a.scan", "saffron 3")]);
+        let failed = std::sync::atomic::AtomicBool::new(false);
+        let (q, _) = start_scans(&f, 1, FailOn::times("page1", 1), move |page| {
+            if page == 2 && !failed.swap(true, Ordering::SeqCst) {
+                return Err(ParseError::Io(std::io::ErrorKind::PermissionDenied.into()));
+            }
+            Ok(())
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (3, 0));
+    }
+
+    #[test]
+    fn a_page_that_never_embeds_stays_queued_until_a_rescan_and_holds_up_no_other() {
+        let f = fixture(&[("a.scan", "saffron 2"), ("b.scan", "cobalt 3")]);
+        let embedder = FailOn::times("saffron page1", usize::MAX);
+        let (q, reads) = start_scans(&f, 2, embedder.clone(), |_| Ok(()));
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "cobalt"), (3, 1));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 1));
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            4 + 4,
+            "one try, three retries"
+        );
+        assert_eq!(count(&f.db, "SELECT sum(needs_ocr) FROM documents"), 1);
+
+        embedder.left.store(0, Ordering::SeqCst);
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (2, 0));
+    }
+
+    #[test]
+    fn a_page_whose_ocr_fails_leaves_the_queue() {
+        let f = fixture(&[("a.scan", "saffron 2")]);
+        let (q, reads) = start_scans(&f, 1, Arc::new(FakeEmbedder), |page| match page {
+            1 => Err(ParseError::Ocr(OcrError::Engine("test"))),
+            _ => Ok(()),
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 0));
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 0);
+    }
+
+    #[test]
+    fn a_page_the_database_cannot_settle_stays_queued_without_a_loop() {
+        let f = fixture(&[("a.scan", "saffron 2")]);
+        // Stands in for a full disk: neither the text nor the drop can be written.
+        let full = "CREATE TRIGGER full BEFORE DELETE ON ocr_pages
+                    BEGIN SELECT RAISE(ABORT, 'full'); END";
+        f.db.write(|c| c.execute_batch(full)).unwrap();
+        let (q, reads) = start_scans(&f, 1, Arc::new(FakeEmbedder), |page| match page {
+            1 => Err(ParseError::Ocr(OcrError::Engine("test"))),
+            _ => Ok(()),
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (0, 2));
+        assert_eq!(reads.load(Ordering::SeqCst), 2 * 4);
+
+        f.db.write(|c| c.execute_batch("DROP TRIGGER full"))
+            .unwrap();
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 0));
+    }
+
+    #[test]
+    fn index_folder_once_leaves_a_page_that_did_not_embed_for_the_next_run() {
+        let f = fixture(&[("a.scan", "saffron 2")]);
+        let (registry, _) = scans(|_| Ok(()));
+        let embedder = FailOn::times("page1", 1);
+        let run = || {
+            let cfg = ChunkerConfig::default();
+            let e = embedder.as_ref();
+            pipeline::index_folder_once(&f.db, &registry, &f.root, &cfg, &CharApprox, e).unwrap()
+        };
+        run();
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 1));
+        run();
+        assert_eq!(found_and_queued(&f, "saffron"), (2, 0));
     }
 
     #[test]

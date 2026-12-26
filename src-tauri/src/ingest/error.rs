@@ -109,6 +109,15 @@ impl PipelineError {
             Self::Io(_) | Self::Embed(_) | Self::Storage(_) | Self::Unstable => true,
         }
     }
+
+    /// Whether a page waiting for OCR failed because of itself, so that reading it again would
+    /// fail the same way. After any other error the page must stay queued (ADR-118).
+    pub fn is_page_failure(&self) -> bool {
+        matches!(self, Self::Parse(p) if !matches!(
+            p,
+            ParseError::Io(_) | ParseError::HelperUnavailable(_) | ParseError::PdfiumUnavailable
+        ))
+    }
 }
 
 /// Watcher and folder-registration failures. Messages never carry paths.
