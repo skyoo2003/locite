@@ -40,6 +40,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `main/search-results`) |
 | Referenced | N/A. The list is search as you type, which never follows references. Quick search's Ask and Compare do. | — | — |
+| Versions | A row with other versions of its file shows how many, and "Newer" when one of them was modified later. Shown with →, that one is marked "Last modified". A missing or equal date marks none. Only versions among the results are compared, so a newer file that the search did not find is not mentioned. | `search.versions`, `search.newer`, `search.newerVersion`, `search.newestVersion` | `main/search-versions` |
 | Partial | Results under an info banner: "Still indexing N files." | `search.indexing` | `main/search-partial-indexing` |
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
@@ -88,6 +89,7 @@ A chat of questions and cited answers (ADR-076). The input bar stays at the bott
 | Blocked by Air-Gap | No answer model and Air-Gap on: import the model file, with **Open Settings › Models**. | `ask.llmMissingAirGap`, `quick.openModels` | `main/ask-airgap-blocked` |
 | Model missing (answer) | Banner with **Open Settings › Models**. | `ask.llmMissing`, `quick.openModels` | `main/ask-llm-missing` |
 | Model missing (search) | Banner with **Open Settings › Models**. With Air-Gap on, it says to import the file. | `search.modelMissing`, `quick.modelMissingAirGap` | `main/ask-model-missing` |
+| Partial (indexing) | An info banner under the page header while files are still to index. | `search.indexing` | `main/ask-partial-indexing` |
 | Session ended | Info banner under the last turn: idle for 30 minutes, or 10 questions. The next question starts a new chat. Closing the window, Cmd+Q, and a screen lock start over with the empty state. | `ask.ended`, `ask.endedCap` | `main/ask-ended` |
 
 ### Compare, Changes

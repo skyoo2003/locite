@@ -185,12 +185,14 @@ type Props = {
 	/** Null until the list loads. */
 	folders: number | null;
 	airGap: boolean;
+	/** Files still to index, so an answer may miss what they say. */
+	indexing: number;
 	onAddFolder(): void;
 	/** Opens a cited hit in the viewer. */
 	onCite(hit: SearchHit): void;
 };
 
-export function AskPage({ folders, airGap, onAddFolder, onCite }: Props) {
+export function AskPage({ folders, airGap, indexing, onAddFolder, onCite }: Props) {
 	const [s, dispatch] = useReducer(askReducer, null, () =>
 		initialAsk(crypto.randomUUID()),
 	);
@@ -350,6 +352,9 @@ export function AskPage({ folders, airGap, onAddFolder, onCite }: Props) {
 					{t("ask.newChat")}
 				</Button>
 			</header>
+			{indexing > 0 && (
+				<Banner tone="info">{t("search.indexing", { count: indexing })}</Banner>
+			)}
 			<div className="ask-thread" aria-live="polite">
 				{folders === 0 && empty ? (
 					<EmptyState

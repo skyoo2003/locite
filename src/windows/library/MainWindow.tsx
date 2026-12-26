@@ -455,6 +455,7 @@ export function MainWindow() {
 						<AskPage
 							folders={folders ? folders.length : null}
 							airGap={settings?.airGap === true}
+							indexing={pending}
 							onAddFolder={() => void addFolder()}
 							onCite={(hit) =>
 								navigate({

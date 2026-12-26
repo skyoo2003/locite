@@ -678,6 +678,10 @@
 	padding: var(--space-16) var(--space-20) var(--space-8);
 }
 
+.ask-page > .banner {
+	margin: 0 var(--space-20) var(--space-8);
+}
+
 .ask-thread {
 	display: flex;
 	flex: 1;
