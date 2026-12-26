@@ -7,6 +7,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Changed
 
 - The Ask page now says when files are still being indexed, so an answer that misses something is not read as proof that your documents do not have it ([#323](https://github.com/skyoo2003/locite/pull/323)).
+- Results that fold versions of one file together now say when a folded version was modified more recently, and mark it when you show the versions ([#322](https://github.com/skyoo2003/locite/pull/322)).
 
 ## [0.1.13] - 2026-12-25
 

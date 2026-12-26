@@ -23,7 +23,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { Tag } from "../../ui/Tag";
 import { Text } from "../../ui/Text";
 import type { FirstIndex } from "../../lib/firstIndex";
-import { removeFilter, type Sort, versionCount } from "./resultList";
+import { newestVersion, removeFilter, type Sort, versionCount } from "./resultList";
 import { SearchDetail } from "./SearchDetail";
 import { LiveRegion } from "../../ui/LiveRegion";
 import type { LibrarySearch } from "./useLibrarySearch";
@@ -213,6 +213,7 @@ export function SearchPage({
 							>
 								{rows.map((row) => {
 									const open = expanded.has(row.lead.chunkId);
+									const newest = newestVersion(row);
 									return [
 										card(
 											row.lead,
@@ -221,13 +222,14 @@ export function SearchPage({
 														versions: {
 															count: versionCount(row),
 															expanded: open,
+															newer: newest !== null && newest !== row.lead.docId,
 															onToggle: () => toggleVersions(row),
 														},
 													}
 												: undefined,
 										),
 										...(open
-											? row.versions.map((v) => card(v, { nested: true }))
+											? row.versions.map((v) => card(v, { nested: true, newest: v.docId === newest }))
 											: []),
 									];
 								})}

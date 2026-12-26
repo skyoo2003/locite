@@ -50,6 +50,14 @@ export function arrangeRows(hits: SearchHit[], sort: Sort, held: Held[]): Row[] 
 export const versionCount = (row: Row) =>
 	new Set(row.versions.map((v) => v.docId)).size;
 
+/** The doc id of the row's most recently modified version; null when a date is missing or tied. */
+export function newestVersion(row: Row): number | null {
+	const dates = new Map(rowHits(row).map((h) => [h.docId, h.modified]));
+	const [first, second] = [...dates].sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
+	if (!first || !second || [...dates.values()].includes(null)) return null;
+	return first[1] === second[1] ? null : first[0];
+}
+
 /** "Work/Planning", or the folder alone for a file at its top level. */
 export function hitFolder(hit: SearchHit): string {
 	const dir = hit.relPath.slice(0, Math.max(0, hit.relPath.lastIndexOf("/")));

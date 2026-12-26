@@ -4,6 +4,7 @@ import type { SearchHit } from "../../ipc/SearchHit";
 import {
 	foldVersions,
 	hitFolder,
+	newestVersion,
 	removeFilter,
 	sortRows,
 	versionCount,
@@ -63,6 +64,24 @@ describe("foldVersions", () => {
 	it("keeps more passages of the same document as rows", () => {
 		const rows = foldVersions([hit(1, 1, "a.pdf"), hit(2, 1, "a.pdf")]);
 		expect(rows.map((r) => r.versions.length)).toEqual([0, 0]);
+	});
+});
+
+describe("newestVersion", () => {
+	const newest = (...dates: (number | null)[]) => {
+		const [row] = foldVersions(dates.map((d, i) => hit(i, i + 1, "plan.txt", d, 1)));
+		return row && newestVersion(row);
+	};
+
+	it("is the version with the latest date, wherever it ranks", () => {
+		expect(newest(5, 9, 7)).toBe(2);
+		expect(newest(9, 5)).toBe(1);
+	});
+
+	it("is unknown when the dates cannot tell", () => {
+		expect(newest(9, 9, 5)).toBeNull();
+		expect(newest(9, null)).toBeNull();
+		expect(newest(9)).toBeNull();
 	});
 });
 
