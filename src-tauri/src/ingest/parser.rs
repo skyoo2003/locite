@@ -1302,11 +1302,32 @@ pub(crate) mod tests {
     fn md_index_text_is_frozen() {
         let doc = parse(RICH_MD.as_bytes(), "r.md").unwrap();
         let (text, places) = index_text(&doc);
-        assert_eq!(text, "Intro with bold, em, both, code, a link and alt text. Soft line,\nhard line 😀 inline & 한.\n상위\n하위 more\n\nsecond\nIts second paragraph.\nrun  --now\n\n  indented\n\n\n[ ] task\n\n\nthree\nfour\n부모자식\n\nquoted text\ndeeper\nin quote\nName\t값\na\t각\n\tx 🚀\nfirst code\nlast code\n\n~~struck~~ note[^1]\n[^1]: a footnote");
+        assert_eq!(text, "Intro with bold, em, both, code, a link and alt text. Soft line,\nhard line 😀 inline & 한.\n상위\n하위 more\n\nsecond\nIts second paragraph.\nrun  --now\n\n  indented\n\n\n[ ] task\n\n\nthree\nfour\n부모\n자식\n\nquoted text\ndeeper\nin quote\nName\t값\na\t각\n\tx 🚀\nfirst code\nlast code\n\n~~struck~~ note[^1]\n[^1]: a footnote");
         assert_eq!(
             places,
             ["", "Guide one", "Guide one > Same", "Other > Same"]
         );
+    }
+
+    #[test]
+    fn md_block_after_a_tight_items_text_starts_a_line() {
+        for (md, want) in [
+            (
+                "- one\n  - two\n    1. three\n- four",
+                "one\ntwo\nthree\n\n\nfour",
+            ),
+            ("- one\n  > two", "one\ntwo"),
+            ("- one\n  ```\n  two\n  ```", "one\ntwo"),
+            (
+                "- one\n  | two | b |\n  |---|---|\n  | c | d |",
+                "one\ntwo\tb\nc\td",
+            ),
+            ("- one\n  <!-- x -->\n  two", "one\ntwo"),
+            ("- one\n  ***\n  two", "one\ntwo"),
+            ("- one\n  #\n  two", "one\ntwo"),
+        ] {
+            assert_eq!(index_text(&parse(md.as_bytes(), "t.md").unwrap()).0, want);
+        }
     }
 
     #[test]
