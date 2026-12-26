@@ -347,7 +347,8 @@ pub(super) fn read_capped(path: &ScopedPath) -> Result<(Vec<u8>, DocMeta), Parse
     Ok((bytes, meta))
 }
 
-/// BOM, then UTF-16 by NUL bytes, then UTF-8, then CP949, then Windows-1252. `\r\n` becomes `\n`.
+/// BOM, then UTF-16 by NUL bytes, then UTF-8, then UTF-8 with a few broken bytes, then CP949, then
+/// Windows-1252. `\r\n` becomes `\n`.
 fn decode_text(bytes: &[u8]) -> String {
     let text = if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
         enc.decode_without_bom_handling(&bytes[bom_len..]).0
@@ -356,12 +357,25 @@ fn decode_text(bytes: &[u8]) -> String {
         enc.decode_without_bom_handling(bytes).0
     } else if let Ok(s) = std::str::from_utf8(bytes) {
         s.into()
+    } else if is_broken_utf8(bytes) {
+        String::from_utf8_lossy(bytes)
     } else if let Some(s) = EUC_KR.decode_without_bom_handling_and_without_replacement(bytes) {
         s
     } else {
         WINDOWS_1252.decode_without_bom_handling(bytes).0
     };
     text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
+}
+
+/// Legacy text forms valid UTF-8 sequences by accident, but none measured had more than five valid
+/// continuation bytes for each broken part (ADR-121).
+fn is_broken_utf8(bytes: &[u8]) -> bool {
+    let (mut valid, mut broken) = (0, 0);
+    for chunk in bytes.utf8_chunks() {
+        valid += chunk.valid().len() - chunk.valid().chars().count();
+        broken += usize::from(!chunk.invalid().is_empty());
+    }
+    valid >= 8 * broken
 }
 
 // shortcut: only text that is mostly ASCII is detected as BOM-less UTF-16; Hangul-only UTF-16 without a BOM falls through to CP949/1252.
