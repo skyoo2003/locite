@@ -555,6 +555,23 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Layout, Option<String>) {
     let mut title = None;
     let mut heading: Option<(u8, String)> = None;
     for event in pulldown_cmark::Parser::new_ext(text, Options::ENABLE_TABLES) {
+        // A tight list item's text has no end event, so the block after it starts the new line.
+        if matches!(
+            event,
+            MdEvent::Rule
+                | MdEvent::Start(
+                    Tag::List(_)
+                        | Tag::BlockQuote(_)
+                        | Tag::CodeBlock(_)
+                        | Tag::HtmlBlock
+                        | Tag::Table(_)
+                        | Tag::Heading { .. }
+                )
+        ) && !s.body.is_empty()
+            && !s.body.ends_with('\n')
+        {
+            s.body.push('\n');
+        }
         let out = match &mut heading {
             Some((_, h)) => h,
             None => &mut s.body,
