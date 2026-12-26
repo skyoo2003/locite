@@ -14,6 +14,7 @@ import {
 	VersionValuesNote,
 	WithdrawnNote,
 } from "../../components/AnswerText";
+import { nextAskId } from "../../lib/askId";
 import { t } from "../../lib/i18n";
 import { withdrawnCount } from "../../lib/quickSearch";
 import type { Answer } from "../../ipc/Answer";
@@ -73,8 +74,6 @@ type Request =
 
 export type AskPageState = {
 	sessionId: string;
-	/** This page's number for its latest question; replies for older ones are dropped. */
-	askId: number;
 	turns: Turn[];
 	request: Request;
 	draft: string;
@@ -91,7 +90,6 @@ type Action =
 
 export const initialAsk = (sessionId: string): AskPageState => ({
 	sessionId,
-	askId: 0,
 	turns: [],
 	request: { kind: "idle" },
 	draft: "",
@@ -108,7 +106,6 @@ export function askReducer(s: AskPageState, a: Action): AskPageState {
 		case "send":
 			return {
 				...s,
-				askId: a.askId,
 				sessionId: a.sessionId,
 				turns: a.sessionId === s.sessionId ? s.turns : [],
 				draft: "",
@@ -177,7 +174,7 @@ export function askReducer(s: AskPageState, a: Action): AskPageState {
 			}
 		}
 		case "reset":
-			return { ...initialAsk(a.sessionId), askId: s.askId + 1, draft: s.draft };
+			return { ...initialAsk(a.sessionId), draft: s.draft };
 	}
 }
 
@@ -214,7 +211,7 @@ export function AskPage({ folders, airGap, indexing, onAddFolder, onCite }: Prop
 		const fresh = startsFresh(s);
 		const sessionId = fresh ? crypto.randomUUID() : s.sessionId;
 		if (fresh) endSession(s.sessionId);
-		const askId = s.askId + 1;
+		const askId = nextAskId();
 		const turn = fresh ? 0 : s.turns.length;
 		dispatch({ type: "send", askId, sessionId, question });
 		invoke<Answer>("ask", {
