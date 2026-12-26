@@ -1314,6 +1314,49 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_finds_its_chunks_behind_5000_nearer_ones() {
+        let (_dir, db) = temp_db();
+        let (crowd, small) = (folder(&db, "/crowd"), folder(&db, "/small"));
+        let texts: Vec<String> = (0..5000).map(|i| format!("alpha beta n{i}")).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        upsert(&db, doc(&db, crowd, "near.txt", "txt", 1), &refs);
+        let far = doc(&db, small, "far.txt", "txt", 1);
+        // The farther passage has the lower id, so id order is not distance order.
+        upsert(&db, far, &["zulu yankee xray", "alpha yankee xray"]);
+        let indexes = |f: SearchFilter| -> Vec<i64> {
+            db.knn(&query("alpha beta"), 10, &f)
+                .unwrap()
+                .iter()
+                .map(|(id, _)| {
+                    db.read(|c| {
+                        c.query_row(
+                            "SELECT chunk_index FROM chunks WHERE id = ?1 AND doc_id = ?2",
+                            [id.0, far.0],
+                            |r| r.get(0),
+                        )
+                    })
+                    .expect("a chunk of far.txt")
+                })
+                .collect()
+        };
+        let by_doc = indexes(SearchFilter {
+            docs: Some(vec![far.0]),
+            ..Default::default()
+        });
+        let by_folder = indexes(SearchFilter {
+            folders: vec![small],
+            ..Default::default()
+        });
+        db.write(|c| c.execute("UPDATE folders SET enabled = 0 WHERE id = ?1", [crowd]))
+            .unwrap();
+        let crowd_disabled = indexes(SearchFilter::default());
+        assert_eq!(
+            [by_doc, by_folder, crowd_disabled],
+            [vec![1, 0], vec![1, 0], vec![1, 0]]
+        );
+    }
+
+    #[test]
     fn sqlite_vec_max_k_is_4096() {
         let (_dir, db) = temp_db();
         let f = folder(&db, "/f");
