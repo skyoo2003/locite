@@ -130,6 +130,8 @@ export function MainWindow() {
 	const field = useRef<HTMLInputElement>(null);
 	const [askOpened, setAskOpened] = useState(false);
 	if (route.kind === "ask" && !askOpened) setAskOpened(true);
+	const [compareOpened, setCompareOpened] = useState(false);
+	if (route.kind === "compare" && !compareOpened) setCompareOpened(true);
 
 	const loadFolders = useCallback(() => {
 		invoke<FolderInfo[]>("list_folders").then(
@@ -467,8 +469,8 @@ export function MainWindow() {
 						/>
 					</div>
 				)}
-				{/* Kept mounted once used, so back and forward return to the same result. */}
-				{(route.kind === "compare" || compareRequest) && (
+				{/* Kept mounted once opened, so back and forward return to the same run or result. */}
+				{(compareOpened || compareRequest) && (
 					<div className="compare-route" hidden={route.kind !== "compare"}>
 						<ComparePage
 							request={compareRequest}

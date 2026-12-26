@@ -181,11 +181,13 @@ const compareScenario = (
 	state: string,
 	note: string,
 	docIds: number[] | null,
+	setup?: (f: Fixture) => void,
 ): Scenario => ({
 	screen: "main",
 	state,
 	note,
 	setup: (f) => {
+		setup?.(f);
 		f.events.push(
 			{ event: "menu://action", payload: { kind: "navigate", section: "compare" } },
 			{
@@ -1008,6 +1010,28 @@ export const SCENARIOS: Scenario[] = [
 		"Compare: “termination notice period” across three contracts, a source in each column",
 		null,
 	),
+	{
+		...compareScenario(
+			"compare-running",
+			"Compare: the model is writing, with Stop above the loading columns",
+			null,
+			(f) => {
+				f.hang = ["compare"];
+			},
+		),
+		steps: [{ wait: ".compare-running" }],
+	},
+	{
+		...compareScenario(
+			"compare-stopped",
+			"Compare: stopped by the user or by a newer question, ready to run again",
+			null,
+			(f) => {
+				f.fail.compare = "answer_cancelled";
+			},
+		),
+		steps: [{ wait: ".compare-page .banner" }],
+	},
 	{
 		...compareScenario(
 			"compare-conflicts",
