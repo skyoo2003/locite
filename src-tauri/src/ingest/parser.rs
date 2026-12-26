@@ -347,7 +347,8 @@ pub(super) fn read_capped(path: &ScopedPath) -> Result<(Vec<u8>, DocMeta), Parse
     Ok((bytes, meta))
 }
 
-/// BOM, then UTF-16 by NUL bytes, then UTF-8, then CP949, then Windows-1252. `\r\n` becomes `\n`.
+/// BOM, then UTF-16 by NUL bytes, then UTF-8, then UTF-8 with a few broken bytes, then CP949, then
+/// Windows-1252. `\r\n` becomes `\n`.
 fn decode_text(bytes: &[u8]) -> String {
     let text = if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
         enc.decode_without_bom_handling(&bytes[bom_len..]).0
@@ -356,12 +357,25 @@ fn decode_text(bytes: &[u8]) -> String {
         enc.decode_without_bom_handling(bytes).0
     } else if let Ok(s) = std::str::from_utf8(bytes) {
         s.into()
+    } else if is_broken_utf8(bytes) {
+        String::from_utf8_lossy(bytes)
     } else if let Some(s) = EUC_KR.decode_without_bom_handling_and_without_replacement(bytes) {
         s
     } else {
         WINDOWS_1252.decode_without_bom_handling(bytes).0
     };
     text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
+}
+
+/// Legacy text forms valid UTF-8 sequences by accident, but none measured had more than five valid
+/// continuation bytes for each broken part (ADR-121).
+fn is_broken_utf8(bytes: &[u8]) -> bool {
+    let (mut valid, mut broken) = (0, 0);
+    for chunk in bytes.utf8_chunks() {
+        valid += chunk.valid().len() - chunk.valid().chars().count();
+        broken += usize::from(!chunk.invalid().is_empty());
+    }
+    valid >= 8 * broken
 }
 
 // shortcut: only text that is mostly ASCII is detected as BOM-less UTF-16; Hangul-only UTF-16 without a BOM falls through to CP949/1252.
@@ -541,6 +555,23 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Layout, Option<String>) {
     let mut title = None;
     let mut heading: Option<(u8, String)> = None;
     for event in pulldown_cmark::Parser::new_ext(text, Options::ENABLE_TABLES) {
+        // A tight list item's text has no end event, so the block after it starts the new line.
+        if matches!(
+            event,
+            MdEvent::Rule
+                | MdEvent::Start(
+                    Tag::List(_)
+                        | Tag::BlockQuote(_)
+                        | Tag::CodeBlock(_)
+                        | Tag::HtmlBlock
+                        | Tag::Table(_)
+                        | Tag::Heading { .. }
+                )
+        ) && !s.body.is_empty()
+            && !s.body.ends_with('\n')
+        {
+            s.body.push('\n');
+        }
         let out = match &mut heading {
             Some((_, h)) => h,
             None => &mut s.body,
@@ -853,12 +884,28 @@ fn docx_units(
     // Each cell with the columns it spans.
     let mut row: Vec<(StyledText, usize)> = Vec::new();
     let mut cell = StyledText::default();
+    // Pieces of text read so far, and how many there were at each open mc:AlternateContent.
+    let mut texts = 0usize;
+    let mut alternates: Vec<usize> = Vec::new();
 
     let mut r = Reader::from_str(xml);
     loop {
         match r.read_event()? {
             XmlEvent::Eof => break,
             XmlEvent::Start(e) => {
+                let copy = match e.local_name().as_ref() {
+                    // Tracked moves: w:moveTo holds the text at its new place.
+                    "moveFrom" => true,
+                    // The branches are forms of one object, so the first with text is enough.
+                    "Choice" | "Fallback" => {
+                        alternates.last().is_some_and(|before| texts > *before)
+                    }
+                    _ => false,
+                };
+                if copy {
+                    r.read_to_end(e.name())?;
+                    continue;
+                }
                 props.read(&e, para_depth, tbl_depth);
                 props.open(&e);
                 match e.local_name().as_ref() {
@@ -876,6 +923,7 @@ fn docx_units(
                         props.styles.push(Style::default());
                     }
                     "t" => in_t = true,
+                    "AlternateContent" => alternates.push(texts),
                     "tbl" => {
                         if tbl_depth == 0 {
                             s.open.push(Block::plain(BlockBody::Table {
@@ -899,16 +947,24 @@ fn docx_units(
                     _ => {}
                 }
             }
-            XmlEvent::Text(t) if in_t => para.push(&t.xml10_content(), props.style()),
+            XmlEvent::Text(t) if in_t => {
+                let text = t.xml10_content();
+                texts += usize::from(!text.trim().is_empty());
+                para.push(&text, props.style());
+            }
             XmlEvent::GeneralRef(g) if in_t => {
                 let mut text = String::new();
                 push_ref(&mut text, &g)?;
+                texts += 1;
                 para.push(&text, props.style());
             }
             XmlEvent::End(e) => {
                 props.path.pop();
                 match e.local_name().as_ref() {
                     "t" => in_t = false,
+                    "AlternateContent" => {
+                        alternates.pop();
+                    }
                     "r" => {
                         in_run = false;
                         props.styles.pop();
@@ -1144,6 +1200,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn broken_utf8_is_still_read_as_utf8() {
+        let korean = "계약 기간은 2년으로 한다.";
+        let cut = &korean.as_bytes()[..korean.find('다').unwrap() + 2];
+        let english = b"The caf\xc3\xa9\xe2\x80\x99s fa\xc3\xa7ade \xe2\x80\x94 it\xe2\x80\x99s new \xe2\x80\x94 and a \xff.";
+        for (bytes, want) in [
+            (cut, "계약 기간은 2년으로 한\u{fffd}"),
+            (
+                &english[..],
+                "The café’s façade — it’s new — and a \u{fffd}.",
+            ),
+        ] {
+            for name in ["b.txt", "b.md"] {
+                let text = index_text(&parse(bytes, name).unwrap()).0;
+                assert_eq!(text, want, "{name}");
+            }
+        }
+    }
+
+    // "카트", "크", "처", and "É»" are also valid UTF-8 sequences in these encodings.
+    #[test]
+    fn legacy_text_with_accidental_utf8_is_not_read_as_utf8() {
+        for text in [
+            "카트 한 대",
+            "Section 4. Payment\nSee 크기 and 처리.",
+            "가",
+            "카트카트 상자",
+        ] {
+            let (bytes, _, unmappable) = EUC_KR.encode(text);
+            assert!(!unmappable && std::str::from_utf8(&bytes).is_err());
+            assert_eq!(index_text(&parse(&bytes, "k.txt").unwrap()).0, text);
+        }
+        for text in ["«L’ÉTÉ» au café", "“CAFÉ” – déjà vu"] {
+            let bytes = WINDOWS_1252.encode(text).0;
+            assert!(std::str::from_utf8(&bytes).is_err());
+            assert_eq!(index_text(&parse(&bytes, "w.txt").unwrap()).0, text);
+        }
+    }
+
+    #[test]
     fn txt_utf16le_bom_is_decoded() {
         let mut bytes = vec![0xFF, 0xFE];
         bytes.extend(
@@ -1249,11 +1344,32 @@ pub(crate) mod tests {
     fn md_index_text_is_frozen() {
         let doc = parse(RICH_MD.as_bytes(), "r.md").unwrap();
         let (text, places) = index_text(&doc);
-        assert_eq!(text, "Intro with bold, em, both, code, a link and alt text. Soft line,\nhard line 😀 inline & 한.\n상위\n하위 more\n\nsecond\nIts second paragraph.\nrun  --now\n\n  indented\n\n\n[ ] task\n\n\nthree\nfour\n부모자식\n\nquoted text\ndeeper\nin quote\nName\t값\na\t각\n\tx 🚀\nfirst code\nlast code\n\n~~struck~~ note[^1]\n[^1]: a footnote");
+        assert_eq!(text, "Intro with bold, em, both, code, a link and alt text. Soft line,\nhard line 😀 inline & 한.\n상위\n하위 more\n\nsecond\nIts second paragraph.\nrun  --now\n\n  indented\n\n\n[ ] task\n\n\nthree\nfour\n부모\n자식\n\nquoted text\ndeeper\nin quote\nName\t값\na\t각\n\tx 🚀\nfirst code\nlast code\n\n~~struck~~ note[^1]\n[^1]: a footnote");
         assert_eq!(
             places,
             ["", "Guide one", "Guide one > Same", "Other > Same"]
         );
+    }
+
+    #[test]
+    fn md_block_after_a_tight_items_text_starts_a_line() {
+        for (md, want) in [
+            (
+                "- one\n  - two\n    1. three\n- four",
+                "one\ntwo\nthree\n\n\nfour",
+            ),
+            ("- one\n  > two", "one\ntwo"),
+            ("- one\n  ```\n  two\n  ```", "one\ntwo"),
+            (
+                "- one\n  | two | b |\n  |---|---|\n  | c | d |",
+                "one\ntwo\tb\nc\td",
+            ),
+            ("- one\n  <!-- x -->\n  two", "one\ntwo"),
+            ("- one\n  ***\n  two", "one\ntwo"),
+            ("- one\n  #\n  two", "one\ntwo"),
+        ] {
+            assert_eq!(index_text(&parse(md.as_bytes(), "t.md").unwrap()).0, want);
+        }
     }
 
     #[test]
@@ -1288,6 +1404,70 @@ pub(crate) mod tests {
         let (text, places) = index_text(&parse(&bytes, "r.docx").unwrap());
         assert_eq!(text, "before\nitem 😀\n가 b\nc\na\tb\n\td\none\ntwo");
         assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
+    }
+
+    fn docx_text(body: &str) -> String {
+        let bytes = zip_bytes(&[("word/document.xml", &document(body))]);
+        index_text(&parse(&bytes, "t.docx").unwrap()).0
+    }
+
+    #[test]
+    fn docx_alternate_content_is_read_once() {
+        let new = |text: &str| {
+            format!(
+                "<w:drawing><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx></w:drawing>"
+            )
+        };
+        let old = |text: &str| format!("<w:pict><w:txbxContent>{text}</w:txbxContent></w:pict>");
+        let either = |branches: &[String]| {
+            let inner: String = branches
+                .iter()
+                .enumerate()
+                .map(|(i, b)| match i + 1 == branches.len() {
+                    true => format!("<mc:Fallback>{b}</mc:Fallback>"),
+                    false => format!(r#"<mc:Choice Requires="wps">{b}</mc:Choice>"#),
+                })
+                .collect();
+            format!("<w:r><mc:AlternateContent>{inner}</mc:AlternateContent></w:r>")
+        };
+        let bx = p(None, "box");
+        let nested = p(None, "outer") + &format!("<w:p>{}</w:p>", either(&[new(&bx), old(&bx)]));
+        for (shape, want) in [
+            (either(&[new(&bx), old(&bx)]), "a box b"),
+            // A drawing without text, whose fallback has some.
+            (either(&[new("<w:p/>"), old(&bx)]), "a box b"),
+            (either(&[new(&p(None, " ")), old(&bx)]), "a   box b"),
+            (either(&[new(&bx), new(&bx), old(&bx)]), "a box b"),
+            (either(&[new(&nested), old(&nested)]), "a outer box  b"),
+            (
+                format!(
+                    "<w:r><mc:AlternateContent><mc:Choice/><mc:Fallback/></mc:AlternateContent><mc:AlternateContent/></w:r>{}",
+                    either(&[new(&bx), old(&bx)])
+                ),
+                "a box b",
+            ),
+        ] {
+            let body = format!(
+                r#"<w:p><w:r><w:t xml:space="preserve">a </w:t></w:r>{shape}<w:r><w:t>b</w:t></w:r></w:p>"#
+            );
+            assert_eq!(docx_text(&body), want);
+        }
+    }
+
+    #[test]
+    fn docx_moved_text_is_read_at_its_new_place() {
+        let run = "<w:r><w:t>moved</w:t></w:r>";
+        let body = [
+            p(None, "first"),
+            format!(
+                r#"<w:p><w:pPr><w:rPr><w:moveFrom w:id="1"/></w:rPr></w:pPr><w:moveFromRangeStart w:id="2"/><w:moveFrom w:id="3">{run}</w:moveFrom><w:moveFromRangeEnd w:id="2"/></w:p>"#
+            ),
+            p(None, "second"),
+            format!(r#"<w:p><w:moveTo w:id="4">{run}</w:moveTo></w:p>"#),
+            p(None, "last"),
+        ]
+        .concat();
+        assert_eq!(docx_text(&body), "first\n\nsecond\nmoved\nlast");
     }
 
     /// The DOCX shapes the viewer draws: numbering, run formatting, a text box in a paragraph, and
