@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- When an answer gives an amount, a period, a percentage, or a date that another version of the cited file states differently, a line under the answer shows both values and links to that version (PRLINK).
+- When an answer gives an amount, a period, a percentage, or a date that another version of the cited file states differently, a line under the answer shows both values and links to that version ([#325](https://github.com/skyoo2003/locite/pull/325)).
 
 ### Changed
 
