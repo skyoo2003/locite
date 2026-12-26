@@ -5369,3 +5369,55 @@ The criterion, set before the work: at least 0.8 of the notices are right. The e
 - `conflicts_between` finds at most one pair per unit in two passages, so a second changed period in a passage can be missed.
 - A version, or its passage, that the search did not return is not compared.
 - The note does not say which value is right or newer. The chip shows the other version's date.
+
+## ADR-119. A filter that leaves the vector search short runs inside it
+
+- Date: 2026-12-27
+- Status: Accepted
+- Concerns: ADR-001 (sqlite-vec), ADR-049 (Compare), ADR-075 (following references)
+
+### Context
+
+`Db::knn` took the nearest chunks of the whole library, at most 4,096 (sqlite-vec's largest `k`), and applied the filter to those. When 4,096 chunks outside the filter were nearer to the query, the search found nothing by meaning. This affected filters by folder, type, and date, `changed:`, Compare's search in each document, and references to a file. A disabled folder could hide the rest of the library in the same way.
+
+### Decision
+
+1. The first pass is as before: the 4 × `k` nearest chunks of the library, then the filter.
+2. If fewer than `k` pass, a second query runs the filter inside the KNN, as `chunk_id IN (SELECT ...)`. It replaces the loop that fetched 4 times as many chunks each time.
+3. Both queries use the same filter SQL, so chunks of disabled folders stay out of both.
+
+sqlite-vec 0.1.9 supports this: `vec0BestIndex` passes a `rowid IN (...)` constraint to the KNN plan, and `vec0Filter_knn_chunks_iter` skips the other rows before it computes a distance.
+
+### Measured
+
+50,000 synthetic chunks, `k` = 50, median / p95 on an Apple M4. The method is in [benchmarks.md](benchmarks.md#filtered-vector-search-2026-12-27-adr-119).
+
+| Filter (share of chunks) | Before | After |
+| --- | --- | --- |
+| None | 29.2 / 33.4 ms | 29.1 / 33.0 ms |
+| One folder (90%) | 29.2 / 33.8 ms | 28.9 / 32.6 ms |
+| 450 documents (90%) | 29.2 / 33.6 ms | 29.0 / 32.6 ms |
+| One folder (10%) | 95.3 / 109.7 ms | 45.5 / 54.5 ms |
+| One document (0.2%) | 259.1 / 321.5 ms, too few results | 39.0 / 43.4 ms |
+
+The filtered query alone, 3 rounds:
+
+| Filter | Median of each round |
+| --- | --- |
+| None | 64 to 68 ms |
+| 90% | 57 to 67 ms |
+| 10% | 16 to 25 ms |
+| One document | 7 to 11 ms |
+
+**What limits the time.** In the first pass, a 12 s `sample` puts 38% in the scan that computes distances (`vec0Filter_knn_chunks_iter`), 34% in picking the nearest of each block (`min_idx`), and 12% in copying memory. In the filtered query with most chunks passing, about half of a 3 s `sample` is SQLite building the sorted list of allowed ids, mostly SQLCipher wiping the memory that this frees.
+
+### Rejected
+
+- **The filtered query for every search.** It takes about twice as long when no filter is set or most chunks pass.
+- **The filtered query first whenever a filter is set.** One document would take about 8 ms instead of 39, but a wide filter would take twice as long as now. Telling the two apart needs a count and a limit to tune.
+- **Partition or metadata columns in `vec_chunks`.** They need a migration that rewrites every vector, and a filter by document list or phrase would still need the ids.
+
+### Known limits
+
+- A filter that most chunks pass, but few of the nearest 4 × `k` do, pays for both queries: about 95 ms here by adding the two, not measured.
+- A search still reads every vector, so the time grows with the library.
