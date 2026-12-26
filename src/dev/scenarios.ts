@@ -910,6 +910,15 @@ export const SCENARIOS: Scenario[] = [
 		],
 	),
 	askState(
+		"ask-partial-indexing",
+		"An answer while 342 files are still indexing",
+		(f) => {
+			indexing(f);
+			withAnswerModel(f);
+		},
+		[...askMain(BUDGET), { wait: ".ask-answer .source-chip" }],
+	),
+	askState(
 		"ask-weak",
 		"Weak evidence: the warning and Summarize Anyway, no model call",
 		(f) => {

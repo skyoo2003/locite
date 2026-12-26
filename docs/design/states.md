@@ -89,6 +89,7 @@ A chat of questions and cited answers (ADR-076). The input bar stays at the bott
 | Blocked by Air-Gap | No answer model and Air-Gap on: import the model file, with **Open Settings › Models**. | `ask.llmMissingAirGap`, `quick.openModels` | `main/ask-airgap-blocked` |
 | Model missing (answer) | Banner with **Open Settings › Models**. | `ask.llmMissing`, `quick.openModels` | `main/ask-llm-missing` |
 | Model missing (search) | Banner with **Open Settings › Models**. With Air-Gap on, it says to import the file. | `search.modelMissing`, `quick.modelMissingAirGap` | `main/ask-model-missing` |
+| Partial (indexing) | An info banner under the page header while files are still to index. | `search.indexing` | `main/ask-partial-indexing` |
 | Session ended | Info banner under the last turn: idle for 30 minutes, or 10 questions. The next question starts a new chat. Closing the window, Cmd+Q, and a screen lock start over with the empty state. | `ask.ended`, `ask.endedCap` | `main/ask-ended` |
 
 ### Compare, Changes
