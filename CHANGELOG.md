@@ -16,8 +16,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 ### Fixed
 
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
-- A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once (PRLINK).
-- A scanned page that could not be read, embedded, or saved is tried again and stays in the queue instead of being left out of search (PRLINK).
+- A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once ([#326](https://github.com/skyoo2003/locite/pull/326)).
+- A scanned page that could not be read, embedded, or saved is tried again and stays in the queue instead of being left out of search ([#326](https://github.com/skyoo2003/locite/pull/326)).
 
 ## [0.1.13] - 2026-12-25
 
