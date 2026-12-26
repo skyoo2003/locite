@@ -97,7 +97,15 @@ type Props = {
 	onHover?: () => void;
 	onDoubleClick?: () => void;
 	/** Other documents with this file name, folded under the row (library only). */
-	versions?: { count: number; expanded: boolean; onToggle(): void };
+	versions?: {
+		count: number;
+		expanded: boolean;
+		/** One of them was modified after the row's own document. */
+		newer: boolean;
+		onToggle(): void;
+	};
+	/** A version under its row that was modified last, after the row's own document. */
+	newest?: boolean;
 	/** A version shown under its row. */
 	nested?: boolean;
 	/** Marked for Compare (quick search) or a pack (library). ⌘-click marks or unmarks instead
@@ -116,6 +124,7 @@ export function SearchResultCard({
 	onHover,
 	onDoubleClick,
 	versions,
+	newest,
 	nested,
 	marked,
 	onMark,
@@ -151,15 +160,20 @@ export function SearchResultCard({
 					</span>
 					<Marked segments={nameSegments(ext)} as="b" />
 				</span>
-				{/* With versions the row has no room for both; the detail pane shows the location. */}
-				{!versions && <HitLocation hit={hit} />}
+				{/* Beside versions or a badge the location has no room; the detail pane shows it. */}
+				{!versions && !newest && <HitLocation hit={hit} />}
+				{newest && <Badge>{t("search.newestVersion")}</Badge>}
 				{versions && (
 					// Keys: → and ← in the search field. A click toggles without opening the file.
 					// biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handled by the search input
 					// biome-ignore lint/a11y/noStaticElementInteractions: a control inside an option is invalid ARIA
 					<span
 						className="hit-versions"
-						title={versions.expanded ? undefined : t("search.versions")}
+						title={
+							versions.expanded
+								? undefined
+								: t(versions.newer ? "search.newerVersion" : "search.versions")
+						}
 						data-expanded={versions.expanded || undefined}
 						onClick={(e) => {
 							e.stopPropagation();
@@ -178,7 +192,10 @@ export function SearchResultCard({
 						) : (
 							<>
 								<VisuallyHidden.Root>{t("search.versions")}</VisuallyHidden.Root>
-								<Badge>{versions.count}</Badge>
+								<Badge>
+									{versions.count}
+									{versions.newer && ` · ${t("search.newer")}`}
+								</Badge>
 							</>
 						)}
 					</span>
