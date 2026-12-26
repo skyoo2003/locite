@@ -1086,6 +1086,16 @@ mod tests {
         cancel: CancellationToken,
         emit: impl Fn(IndexProgress) + Send + 'static,
     ) -> IndexQueue {
+        start_with_backoff(f, embedder, Duration::from_millis(1), cancel, emit)
+    }
+
+    fn start_with_backoff(
+        f: &Fixture,
+        embedder: Arc<dyn Embedder>,
+        retry_backoff: Duration,
+        cancel: CancellationToken,
+        emit: impl Fn(IndexProgress) + Send + 'static,
+    ) -> IndexQueue {
         let svc = Services {
             db: f.db.clone(),
             registry: ParserRegistry::new(),
@@ -1095,7 +1105,7 @@ mod tests {
         };
         let cfg = QueueConfig {
             parse_workers: 4,
-            retry_backoff: Duration::from_millis(1),
+            retry_backoff,
         };
         IndexQueue::start(svc, cfg, cancel, emit).unwrap()
     }
@@ -1737,6 +1747,112 @@ mod tests {
             f.db.read(|c| c.query_row("SELECT text FROM chunks", [], |r| r.get(0)))
                 .unwrap();
         assert!(text.contains("gamma"));
+    }
+
+    /// `FakeEmbedder` that runs `on_embed` in every call and counts the calls.
+    struct EachEmbed<F> {
+        calls: AtomicUsize,
+        on_embed: F,
+    }
+
+    impl<F: Fn() + Send + Sync> Embedder for EachEmbed<F> {
+        fn dim(&self) -> usize {
+            FakeEmbedder.dim()
+        }
+        fn model_id(&self) -> &str {
+            FakeEmbedder.model_id()
+        }
+        fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, RagError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            (self.on_embed)();
+            FakeEmbedder.embed_passages(texts)
+        }
+        fn embed_query(&self, text: &str) -> Result<Vec<f32>, RagError> {
+            FakeEmbedder.embed_query(text)
+        }
+    }
+
+    /// A queue over `a.txt`, which grows by a word in every embed until the flag is cleared. The
+    /// watcher's event for each write comes while the file is still being embedded.
+    fn start_busy(
+        f: &Fixture,
+        backoff: Duration,
+    ) -> (Arc<IndexQueue>, Arc<AtomicBool>, impl Fn() -> usize) {
+        use std::io::Write;
+        let busy = Arc::new(AtomicBool::new(true));
+        let queue = Arc::new(std::sync::OnceLock::<Weak<IndexQueue>>::new());
+        let (flag, q, path) = (busy.clone(), queue.clone(), f.root.join("a.txt"));
+        let event = job(f, "a.txt", Reason::Reindex);
+        let embedder = Arc::new(EachEmbed {
+            calls: AtomicUsize::new(0),
+            on_embed: move || {
+                if flag.load(Ordering::SeqCst) {
+                    let mut log = std::fs::File::options().append(true).open(&path).unwrap();
+                    log.write_all(b" more").unwrap();
+                    q.get()
+                        .and_then(Weak::upgrade)
+                        .unwrap()
+                        .submit(event.clone());
+                }
+            },
+        });
+        let e = embedder.clone();
+        let q = start_with_backoff(f, embedder, backoff, CancellationToken::new(), |_| {});
+        let q = Arc::new(q);
+        let _ = queue.set(Arc::downgrade(&q));
+        (q, busy, move || e.calls.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_file_that_keeps_changing_backs_off_and_is_indexed_once_quiet() {
+        let f = fixture(&[("a.txt", "alpha"), ("b.txt", "beta")]);
+        let first = start(&f, Arc::new(FakeEmbedder), CancellationToken::new(), |_| {});
+        first.submit(job(&f, "a.txt", Reason::New));
+        assert!(first.wait_idle(WAIT));
+        drop(first);
+        std::fs::write(f.root.join("a.txt"), "alpha again").unwrap();
+
+        let (q, busy, embeds) = start_busy(&f, Duration::from_millis(10));
+        q.submit(job(&f, "a.txt", Reason::Reindex));
+        assert!(!q.wait_idle(Duration::from_secs(1)), "still to be indexed");
+        // Waits of 10, 20, 40, ... ms: the eighth embed starts after 1.27 s.
+        assert!(embeds() <= 7, "{} embeds in a second", embeds());
+        assert_eq!(q.progress().queued + q.progress().running, 1);
+        assert_eq!((q.progress().done, q.progress().failed), (0, 0));
+        let stored = || -> String {
+            f.db.read(|c| {
+                c.query_row(
+                    "SELECT c.text FROM chunks c JOIN documents d ON d.id = c.doc_id
+                     WHERE d.rel_path = 'a.txt'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+        };
+        assert_eq!(stored(), "alpha", "the old text is found until then");
+
+        busy.store(false, Ordering::SeqCst);
+        // Other files do not wait for it.
+        q.submit(job(&f, "b.txt", Reason::New));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(q.progress().done, 2);
+        let text = std::fs::read_to_string(f.root.join("a.txt")).unwrap();
+        assert_eq!(stored(), text);
+        assert!(q.rescan(f.folder, &f.root).unwrap().reindex.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_file_does_not_wait_out_its_backoff() {
+        let f = fixture(&[("a.txt", "alpha")]);
+        let (q, _busy, embeds) = start_busy(&f, Duration::from_secs(3600));
+        q.submit(job(&f, "a.txt", Reason::New));
+        assert!(!q.wait_idle(Duration::from_millis(500)));
+        assert_eq!(embeds(), 1);
+        std::fs::remove_file(f.root.join("a.txt")).unwrap();
+        q.submit(job(&f, "a.txt", Reason::Delete));
+        assert!(q.wait_idle(WAIT));
+        assert_eq!(count(&f.db, "SELECT count(*) FROM documents"), 0);
     }
 
     #[test]
