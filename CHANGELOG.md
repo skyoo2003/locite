@@ -22,6 +22,9 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - A file that never stops changing, such as a log, no longer keeps the indexer busy; it is tried less and less often and indexed once it goes quiet ([#328](https://github.com/skyoo2003/locite/pull/328)).
 - A file that could not be read for a moment no longer stays in the list of unreadable files after it is read again, and Retry now works on it ([#328](https://github.com/skyoo2003/locite/pull/328)).
 - A file that makes the indexer crash is now listed as unreadable instead of stopping all indexing until the app restarts ([#328](https://github.com/skyoo2003/locite/pull/328)).
+- A TXT or Markdown file in UTF-8 with a few broken bytes, such as one cut off in the middle of a character, is no longer indexed and shown as garbled text ([#329](https://github.com/skyoo2003/locite/pull/329)).
+- In Markdown, a list item and the nested list, quote, code block, or table right after it are no longer joined into one word ([#329](https://github.com/skyoo2003/locite/pull/329)).
+- The text of a DOCX text box and text moved with tracked changes are no longer indexed and shown twice ([#329](https://github.com/skyoo2003/locite/pull/329)).
 
 ## [0.1.13] - 2026-12-25
 

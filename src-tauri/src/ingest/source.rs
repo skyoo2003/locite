@@ -267,6 +267,15 @@ mod tests {
     }
 
     #[test]
+    fn a_citation_points_at_the_block_after_a_tight_items_text() {
+        let v = text_view("t.md", "- one\n  - two\n- three\n  ***\n  four", "two");
+        assert_eq!(
+            drawn(v),
+            ["-• p one", "--• p [two]", "-• p three", "- p four"]
+        );
+    }
+
+    #[test]
     fn a_citation_may_start_inside_a_list_or_a_table() {
         let from_list = "second paragraph.\nrun  --now\n\n  indented\n\n\n[ ] ta";
         assert_eq!(
