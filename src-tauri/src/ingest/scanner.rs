@@ -402,7 +402,7 @@ fn excludes(root: &Path, user: &str) -> Result<Gitignore, PipelineError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ingest::chunker::{CharApprox, ChunkerConfig};
     use crate::ingest::pipeline::{process_file, register_folder};
@@ -431,6 +431,21 @@ mod tests {
                     .to_owned()
             })
             .collect()
+    }
+
+    /// Whether `dir`'s volume finds a file under another letter case. Prints when it does not,
+    /// because the tests that need it then return early.
+    pub(crate) fn ignores_case(dir: &Path) -> bool {
+        let probe = tempfile::Builder::new()
+            .prefix("probe")
+            .tempfile_in(dir)
+            .unwrap();
+        let name = probe.path().file_name().unwrap().to_str().unwrap();
+        let ignores = dir.join(name.replacen("probe", "PROBE", 1)).exists();
+        if !ignores {
+            println!("this volume tells letter case apart");
+        }
+        ignores
     }
 
     #[test]

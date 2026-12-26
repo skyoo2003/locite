@@ -550,6 +550,7 @@ pub fn index_folder_once(
 mod tests {
     use super::*;
     use crate::ingest::chunker::CharApprox;
+    use crate::ingest::scanner::tests::ignores_case;
     use crate::rag::embedder::{FakeEmbedder, RecordingEmbedder};
     use crate::storage::db::tests::temp_db;
     use std::fs::File;
@@ -1156,6 +1157,103 @@ mod tests {
         let o = index(&db, to, &to_root, "kiwi.txt", &FakeEmbedder);
         assert_eq!(o.change, Change::New);
         assert_eq!(db.document_file(doc).unwrap().unwrap().folder_id, folder);
+    }
+
+    /// Renames that some volumes, such as the macOS default, resolve to the same file: letter
+    /// case, a directory's letter case, and Unicode form.
+    const RESPELLED: [(&str, &str, &str, &str); 3] = [
+        ("kiwi.txt", "KIWI.txt", "kiwi.txt", "KIWI.txt"),
+        ("Docs", "docs", "Docs/kiwi.txt", "docs/kiwi.txt"),
+        (
+            "caf\u{e9}.txt",
+            "cafe\u{301}.txt",
+            "caf\u{e9}.txt",
+            "cafe\u{301}.txt",
+        ),
+    ];
+
+    #[test]
+    fn a_name_respelled_keeps_its_document() {
+        for (from, to, old, new) in RESPELLED {
+            let (_db_dir, db) = temp_db();
+            let dir = tempfile::tempdir().unwrap();
+            if !ignores_case(dir.path()) {
+                return;
+            }
+            std::fs::create_dir(dir.path().join("Docs")).unwrap();
+            std::fs::write(dir.path().join(old), BODY).unwrap();
+            let (folder, root) = register_folder(&db, dir.path()).unwrap();
+            let doc = index(&db, folder, &root, old, &FakeEmbedder).doc_id;
+
+            std::fs::rename(root.join(from), root.join(to)).unwrap();
+            let o = index(&db, folder, &root, new, &FakeEmbedder);
+            assert_eq!((o.doc_id, o.change), (doc, Change::Moved), "{new}");
+            assert_eq!(rel_paths(&db), [new]);
+        }
+    }
+
+    #[test]
+    fn a_rescan_after_a_respelled_name_keeps_the_document_and_its_history() {
+        let reg = ParserRegistry::new();
+        let cfg = ChunkerConfig::default();
+        for (from, to, old, new) in RESPELLED {
+            let (_db_dir, db) = temp_db();
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            if !ignores_case(root) {
+                return;
+            }
+            let run =
+                || index_folder_once(&db, &reg, root, &cfg, &CharApprox, &FakeEmbedder).unwrap();
+            std::fs::create_dir(root.join("Docs")).unwrap();
+            std::fs::write(root.join(old), BODY).unwrap();
+            assert_eq!(run().new, 1);
+
+            std::fs::rename(root.join(from), root.join(to)).unwrap();
+            let report = run();
+            assert_eq!((report.moved, report.new, report.removed), (1, 0, 0));
+            assert_eq!(rel_paths(&db), [new]);
+            // Its first index and the move.
+            assert_eq!(count(&db, "SELECT count(*) FROM doc_versions"), 2);
+        }
+    }
+
+    #[test]
+    fn a_duplicate_left_by_an_earlier_case_rename_goes_at_the_next_scan() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, _) = indexed(&db);
+        if !ignores_case(&root) {
+            return;
+        }
+        std::fs::rename(root.join("kiwi.txt"), root.join("KIWI.txt")).unwrap();
+        db.insert_pending_document(folder, "KIWI.txt", "txt")
+            .unwrap();
+        index(&db, folder, &root, "KIWI.txt", &FakeEmbedder);
+        assert_eq!(rel_paths(&db), ["KIWI.txt", "kiwi.txt"]);
+
+        let cfg = ChunkerConfig::default();
+        let reg = ParserRegistry::new();
+        index_folder_once(&db, &reg, &root, &cfg, &CharApprox, &FakeEmbedder).unwrap();
+        assert_eq!(rel_paths(&db), ["KIWI.txt"]);
+    }
+
+    /// Needs a case-sensitive volume: Linux, or TMPDIR on such a disk image.
+    #[test]
+    fn names_that_differ_only_in_case_are_two_documents_where_they_are_two_files() {
+        let (_db_dir, db) = temp_db();
+        let (_dir, folder, root, doc) = indexed(&db);
+        if ignores_case(&root) {
+            println!("skipped: this volume ignores letter case");
+            return;
+        }
+        std::fs::hard_link(root.join("kiwi.txt"), root.join("KIWI.txt")).unwrap();
+        std::fs::copy(root.join("kiwi.txt"), root.join("Kiwi.txt")).unwrap();
+        for rel in ["KIWI.txt", "Kiwi.txt"] {
+            let o = index(&db, folder, &root, rel, &FakeEmbedder);
+            assert_eq!(o.change, Change::New, "{rel}");
+        }
+        assert_eq!(rel_paths(&db), ["KIWI.txt", "Kiwi.txt", "kiwi.txt"]);
+        assert_eq!(db.document_file(doc).unwrap().unwrap().rel_path, "kiwi.txt");
     }
 
     #[test]

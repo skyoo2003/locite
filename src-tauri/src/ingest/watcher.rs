@@ -518,6 +518,7 @@ mod tests {
     use crate::ingest::chunker::{CharApprox, ChunkerConfig};
     use crate::ingest::parser::ParserRegistry;
     use crate::ingest::queue::{QueueConfig, Services};
+    use crate::ingest::scanner::tests::ignores_case;
     use crate::rag::embedder::{FakeEmbedder, RecordingEmbedder};
     use crate::rag::hybrid::{NoopReranker, SearchMode, SearchService};
     use crate::storage::db::tests::temp_db;
@@ -734,6 +735,74 @@ mod tests {
         std::fs::rename(root.join("new.txt"), root.join("renamed.txt")).unwrap();
         let again = e.kept("renamed", "quince", id, "renamed.txt", doc, before);
         assert_eq!(again, ["renamed\na quince jam"]);
+    }
+
+    #[test]
+    fn a_name_respelled_keeps_its_document() {
+        let e = env();
+        let dir = tempfile::tempdir().unwrap();
+        if !ignores_case(dir.path()) {
+            return;
+        }
+        let (root, id, doc, _) = notes(&e, dir.path());
+        for (from, to, rel) in [
+            ("a.txt", "A.txt", "A.txt"),
+            ("A.txt", "sub/caf\u{e9}.txt", "sub/caf\u{e9}.txt"),
+            (
+                "sub/caf\u{e9}.txt",
+                "sub/cafe\u{301}.txt",
+                "sub/cafe\u{301}.txt",
+            ),
+            ("sub", "Sub", "Sub/cafe\u{301}.txt"),
+        ] {
+            let before = e.embedded.passages();
+            std::fs::rename(root.join(from), root.join(to)).unwrap();
+            e.kept(to, "apricot", id, rel, doc, before);
+        }
+    }
+
+    /// Drives the actor by hand, because FSEvents does not always report both names.
+    #[test]
+    fn a_respelled_name_reported_by_one_path_keeps_its_document() {
+        for (from, to, rel) in [("a.txt", "A.txt", "A.txt"), ("sub", "SUB", "SUB/b.txt")] {
+            for reported in [from, to] {
+                let e = env();
+                let dir = tempfile::tempdir().unwrap();
+                if !ignores_case(dir.path()) {
+                    return;
+                }
+                let root = dir.path();
+                std::fs::create_dir(root.join("sub")).unwrap();
+                std::fs::write(root.join("a.txt"), "a quince jam").unwrap();
+                std::fs::write(root.join("sub/b.txt"), "the apricot harvest").unwrap();
+                // Registered without a watcher, so only the actor below sees the rename.
+                let id = add_folder(&e.db, None, root).unwrap().folder.id;
+                let root: Arc<Path> = root.canonicalize().unwrap().into();
+                e.queue.rescan(id, &root).unwrap();
+                assert!(e.queue.wait_idle(TIMEOUT));
+                let old = if from == "sub" { "sub/b.txt" } else { from };
+                let doc = e.doc(id, old).unwrap();
+                let status = FolderStatus::Active;
+                let folder = Folder {
+                    root: root.clone(),
+                    status,
+                };
+                let mut actor = Actor {
+                    db: e.db.clone(),
+                    queue: e.queue.clone(),
+                    watcher: notify::recommended_watcher(|_| {}).unwrap(),
+                    folders: HashMap::from([(id, folder)]),
+                };
+
+                std::fs::rename(root.join(from), root.join(to)).unwrap();
+                let event = Event::new(notify::EventKind::Any).add_path(root.join(reported));
+                actor.on_events(&[event]);
+
+                assert!(e.queue.wait_idle(TIMEOUT));
+                assert_eq!(e.doc(id, rel), Some(doc), "{from} to {to}, {reported}");
+                assert_eq!(e.doc(id, old), None, "{from} to {to}, {reported}");
+            }
+        }
     }
 
     #[test]
