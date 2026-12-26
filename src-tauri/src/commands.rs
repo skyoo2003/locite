@@ -34,6 +34,7 @@ use crate::rag::pack::{self, Pack, PackItem};
 use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::related::{self, RelatedDoc};
+use crate::rag::revisions;
 use crate::rag::synthesizer::{self, Answer, AnswerSentence, AnswerStatus, EvidenceLevel};
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
@@ -509,7 +510,8 @@ pub async fn ask<R: Runtime>(
         if let Some(s) = &scheduler {
             s.set_answering(true);
         }
-        let r = ask_turn(
+        let mut hits = Vec::new();
+        let mut r = ask_turn(
             llm.as_ref(),
             &history,
             &query,
@@ -524,6 +526,7 @@ pub async fn ask<R: Runtime>(
                     &cancel,
                 )?;
                 let searched = rewritten.then(|| searched.to_owned());
+                hits.clone_from(&g.results.hits);
                 let _ = app.emit_to(
                     label.as_str(),
                     synthesizer::RESULTS_EVENT,
@@ -550,6 +553,13 @@ pub async fn ask<R: Runtime>(
                 );
             },
         );
+        if let Ok(answer) = &mut r {
+            match revisions::version_values(&db, &hits, &answer.sentences) {
+                Ok(values) => answer.version_values = values,
+                // The answer stands without the note.
+                Err(e) => tracing::warn!(error = %e, "comparing versions failed"),
+            }
+        }
         if asks.end(&label, ask_id) {
             if let Some(s) = &scheduler {
                 s.set_answering(false);

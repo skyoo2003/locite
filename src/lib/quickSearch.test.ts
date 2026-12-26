@@ -125,7 +125,7 @@ describe("footerHints", () => {
 });
 
 describe("askOutcome", () => {
-	const answer: Answer = { sentences: [], dropped: 0, status: "not_found" };
+	const answer: Answer = { sentences: [], dropped: 0, versionValues: [], status: "not_found" };
 	it("shows the answer, install guidance, or an error, and ignores a cancel", () => {
 		expect(askOutcome({ answer })).toEqual({ kind: "done", answer, withdrawn: 0 });
 		expect(askOutcome({ error: { code: "llm_missing", message: "" } })).toEqual({
@@ -159,10 +159,10 @@ describe("withdrawnCount", () => {
 	it("counts the streamed sentences the checked answer left out", () => {
 		const a = { text: "A.", citations: [1] };
 		const b = { text: "B.", citations: [2] };
-		const ok: Answer = { sentences: [a], dropped: 1, status: "ok" };
+		const ok: Answer = { sentences: [a], dropped: 1, versionValues: [], status: "ok" };
 		expect(withdrawnCount([a, b], ok)).toBe(1);
 		expect(askOutcome({ answer: ok }, [a, b])).toEqual({ kind: "done", answer: ok, withdrawn: 1 });
-		expect(withdrawnCount([a, b], { sentences: [], dropped: 0, status: "not_found" })).toBe(2);
+		expect(withdrawnCount([a, b], { sentences: [], dropped: 0, versionValues: [], status: "not_found" })).toBe(2);
 	});
 });
 

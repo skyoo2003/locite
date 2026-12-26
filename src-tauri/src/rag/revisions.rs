@@ -3,15 +3,17 @@
 //! versions of one document when their normalized names match and their document vectors are
 //! at least `MIN_COSINE` alike. Search folds a group's documents under its best-ranked one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::error::RagError;
-use super::hybrid::SearchHit;
-use crate::storage::db::DocId;
+use super::hybrid::{pieces, shared, SearchHit, SAME_SHARE};
+use super::synthesizer::{self, AnswerSentence};
+use crate::storage::db::{Db, DocId};
 
 /// Below this, two same-named files are different documents (a template filled in twice).
 pub const MIN_COSINE: f32 = 0.92;
@@ -132,10 +134,105 @@ pub fn groups<'a>(
     Ok(groups)
 }
 
+/// A value that an answer takes from a cited passage and that another version of the passage's
+/// document states differently (ADR-117).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct VersionValue {
+    /// The value as the cited passage writes it ("30 days").
+    pub cited: String,
+    /// The value as the other version writes it.
+    pub other: String,
+    /// The other version's passage, one of the answer's results.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub other_chunk_id: i64,
+}
+
+/// The values in `sentences` that other versions of the cited documents state differently, going
+/// by `hits`, the answer's results. A cited passage is compared only with the closest passage of
+/// each other version, and only when they share enough text: any other passage is about something
+/// else more often than not (ADR-117).
+pub fn version_values(
+    db: &Db,
+    hits: &[SearchHit],
+    sentences: &[AnswerSentence],
+) -> Result<Vec<VersionValue>, RagError> {
+    let cited: HashSet<i64> = sentences.iter().flat_map(|s| s.citations.clone()).collect();
+    let groups: HashSet<i64> = hits
+        .iter()
+        .filter(|h| cited.contains(&h.chunk_id))
+        .map(|h| h.version_group)
+        .collect();
+    let versions: Vec<SearchHit> = hits
+        .iter()
+        .filter(|h| groups.contains(&h.version_group))
+        .cloned()
+        .collect();
+    if versions.iter().all(|h| h.doc_id == versions[0].doc_id) {
+        return Ok(Vec::new());
+    }
+    let texts = synthesizer::read_sources(db, &versions)?;
+    let passages: Vec<_> = versions
+        .iter()
+        .filter_map(|h| {
+            let s = texts.iter().find(|s| s.chunk_id.0 == h.chunk_id)?;
+            Some((h, s.text.as_str(), pieces(&s.text)))
+        })
+        .collect();
+    let mut out: Vec<VersionValue> = Vec::new();
+    for (hit, text, own) in passages.iter().filter(|p| cited.contains(&p.0.chunk_id)) {
+        let stated: Vec<_> = sentences
+            .iter()
+            .filter(|s| s.citations.contains(&hit.chunk_id))
+            .flat_map(|s| synthesizer::mentions(&s.text))
+            .collect();
+        let mut closest: Vec<(f32, &SearchHit, &str)> = Vec::new();
+        for (other, theirs, p) in &passages {
+            if other.version_group != hit.version_group || other.doc_id == hit.doc_id {
+                continue;
+            }
+            let share = shared(own, p);
+            if share < SAME_SHARE {
+                continue;
+            }
+            // `shared` counts on the shorter text, so a short text inside `text` would come first.
+            let alike = share * own.len().min(p.len()) as f32 / own.len().max(p.len()) as f32;
+            match closest.iter_mut().find(|c| c.1.doc_id == other.doc_id) {
+                Some(c) if c.0 >= alike => {}
+                Some(c) => *c = (alike, *other, *theirs),
+                None => closest.push((alike, *other, *theirs)),
+            }
+        }
+        for (_, other, theirs) in closest {
+            for (a, b) in synthesizer::conflicts_between(text, theirs) {
+                if !stated
+                    .iter()
+                    .any(|m| m.unit == a.unit && synthesizer::same(m.value, a.value))
+                {
+                    continue;
+                }
+                let value = VersionValue {
+                    cited: text[a.span].to_owned(),
+                    other: theirs[b.span].to_owned(),
+                    other_chunk_id: other.chunk_id,
+                };
+                if !out.contains(&value) {
+                    out.push(value);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rag::embedder::FakeEmbedder;
+    use crate::rag::hybrid::tests::add_doc;
     use crate::rag::hybrid::MatchKind;
+    use crate::storage::db::tests::temp_db;
 
     #[test]
     fn version_markers_normalize_away() {
@@ -261,6 +358,52 @@ mod tests {
         let mut hits = [hit(1, "minutes.md"), hit(2, "agenda.md")];
         group(&mut hits, |_| panic!("no vector needed")).unwrap();
         assert_eq!((hits[0].version_group, hits[1].version_group), (1, 2));
+    }
+
+    #[test]
+    fn a_stated_value_is_compared_with_the_closest_passage_of_each_other_version() {
+        let (_dir, db) = temp_db();
+        let f = db.upsert_folder("/f", "f").unwrap();
+        let notice = "The tenant gives the landlord written notice of 30 days before moving out. \
+                      The deposit is paid back within 14 days.";
+        // Alike in words, but about another clause.
+        let repair =
+            "The landlord gives the tenant written notice of 7 days before a repair visit.";
+        let mut hits = Vec::new();
+        for (doc, texts) in [
+            ("lease.txt", vec![notice.to_owned()]),
+            (
+                "lease_v1.txt",
+                vec![repair.into(), notice.replace("30", "60")],
+            ),
+            ("lease_v2.txt", vec![repair.into(), notice.into()]),
+            ("letter.txt", vec![notice.replace("30", "90")]),
+        ] {
+            let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let d = add_doc(&db, f, doc, &texts, &FakeEmbedder);
+            for c in db.chunk_ids(d).unwrap() {
+                hits.push(SearchHit {
+                    chunk_id: c.0,
+                    version_group: if doc == "letter.txt" { 2 } else { 1 },
+                    ..hit(d.0, doc)
+                });
+            }
+        }
+        let says = |text: &str| {
+            let s = AnswerSentence {
+                text: text.into(),
+                citations: vec![hits[0].chunk_id],
+            };
+            version_values(&db, &hits, &[s]).unwrap()
+        };
+        let differs = VersionValue {
+            cited: "30 days".into(),
+            other: "60 days".into(),
+            other_chunk_id: hits[2].chunk_id,
+        };
+        assert_eq!(says("The notice is 30 days."), [differs]);
+        assert_eq!(says("The deposit comes back within 14 days."), []);
+        assert_eq!(version_values(&db, &hits, &[]).unwrap(), []);
     }
 
     #[test]

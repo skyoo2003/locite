@@ -19,6 +19,7 @@ use super::embedder::{IdleSlot, MODEL_IDLE};
 use super::error::RagError;
 use super::hybrid::SearchHit;
 use super::models::{CatalogFile, CatalogModel, ModelKind};
+use super::revisions::VersionValue;
 use crate::ingest::chunker::title;
 use crate::security::paths::ScopedPath;
 use crate::storage::analyzer::{analyze, query_readings, query_terms, Term, STOPWORDS};
@@ -73,6 +74,8 @@ pub struct Answer {
     /// support as an answer to the question.
     pub dropped: u32,
     pub status: AnswerStatus,
+    /// Values in the sentences that another version of a cited document states differently.
+    pub version_values: Vec<VersionValue>,
 }
 
 impl Answer {
@@ -81,6 +84,7 @@ impl Answer {
             sentences: Vec::new(),
             dropped: 0,
             status,
+            version_values: Vec::new(),
         }
     }
 }
@@ -111,7 +115,7 @@ pub fn distinct_sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagE
     Ok(out)
 }
 
-fn read_sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagError> {
+pub(super) fn read_sources(db: &Db, hits: &[SearchHit]) -> Result<Vec<Source>, RagError> {
     let ids: Vec<ChunkId> = hits.iter().map(|h| ChunkId(h.chunk_id)).collect();
     let mut details = db.chunk_details(&ids)?;
     Ok(hits
@@ -810,6 +814,7 @@ impl<'a> Validator<'a> {
             sentences: self.sentences,
             dropped: self.dropped,
             status,
+            version_values: Vec::new(),
         }
     }
 
@@ -2010,7 +2015,7 @@ fn anchored(text: &str, terms: &[Term], m: &Mention, other: &str) -> bool {
         .any(|t| other.contains(&text[t.start..t.end].to_lowercase()) || other.contains(&t.text))
 }
 
-fn same(a: f64, b: f64) -> bool {
+pub(super) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
 }
 
