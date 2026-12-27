@@ -1932,7 +1932,7 @@ mod tests {
             &ingest::parser::ParserRegistry::new(),
             &[
                 ("plan.txt", b"The launch date moved to March."),
-                ("notes.txt", b"Launch party notes."),
+                ("notes.txt", b"Launch party notes for March."),
             ],
         );
         let main = window(&app, "main");
@@ -1944,7 +1944,7 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(list(), serde_json::json!([]));
-        let [(chunk, _)] = chunks_with(&app, &["March"]).try_into().unwrap();
+        let [(chunk, _)] = chunks_with(&app, &["moved"]).try_into().unwrap();
         let doc = view(&main, chunk).unwrap()["docId"].as_i64().unwrap();
         let db = app.state::<Arc<storage::db::Db>>();
         db.set_favorite(storage::db::DocId(doc), true, 1).unwrap();
@@ -1952,7 +1952,10 @@ mod tests {
         let got = list();
         assert_eq!(got.as_array().unwrap().len(), 1);
         assert_eq!(got[0]["fileName"], "notes.txt");
-        assert_eq!(got[0]["sharedTerms"], serde_json::json!(["launch"]));
+        assert_eq!(
+            got[0]["sharedTerms"],
+            serde_json::json!(["launch", "march"])
+        );
         assert_eq!(got[0]["seedName"], "plan.txt");
         assert_eq!(got[0]["seedIsFavorite"], true);
     }

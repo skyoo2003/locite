@@ -3,6 +3,7 @@
 //! empty Search page. Each is related (ADR-055) to one of a few seed documents and says which.
 
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 use super::error::RagError;
 use super::related::{self, RelatedDoc};
@@ -14,6 +15,8 @@ use crate::storage::doc_terms::DocProfile;
 const SEEDS: usize = 3;
 const PER_SEED: usize = 2;
 const SHOWN: usize = 6;
+/// Different shared keywords that make a reason. One is too often an everyday word.
+const MIN_KEYWORDS: usize = 2;
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -64,8 +67,24 @@ impl Identity {
     }
 }
 
+/// How many of `terms` are different words. One that begins another is the same word: the keyword
+/// index holds a Korean verb as "올리" and "올린다", which only match letter by letter (NFD).
+fn different(terms: &[String]) -> usize {
+    let mut seen: Vec<String> = Vec::new();
+    for term in terms {
+        let term: String = term.to_lowercase().nfd().collect();
+        if !seen
+            .iter()
+            .any(|s| s.starts_with(&term) || term.starts_with(s.as_str()))
+        {
+            seen.push(term);
+        }
+    }
+    seen.len()
+}
+
 /// Up to 6 documents related to the 3 opened last and the 3 newest favorites, one per seed in
-/// turn and 2 per seed at most. Each shares a keyword with its seed or is named by it, and none is
+/// turn and 2 per seed at most. Each shares 2 keywords with its seed or is named by it, and none is
 /// a recent document, a favorite, or a copy or version of one or of another suggestion. `now` is
 /// in Unix seconds.
 pub fn suggested_docs(db: &Db, now: i64) -> Result<Vec<SuggestedDoc>, RagError> {
@@ -104,9 +123,9 @@ pub fn suggested_docs(db: &Db, now: i64) -> Result<Vec<SuggestedDoc>, RagError> 
             let profile = all.iter().find(|p| p.doc_id == seed.id)?;
             let docs = related::related(profile, &all, named, all.len());
             // The same folder, a near date, or a similar vector alone is no reason to show.
-            let explained = docs
-                .into_iter()
-                .filter(|d| !d.shared_terms.is_empty() || d.referenced_by.is_some());
+            let explained = docs.into_iter().filter(|d| {
+                different(&d.shared_terms) >= MIN_KEYWORDS || d.referenced_by.is_some()
+            });
             Some((seed, explained))
         })
         .collect();
@@ -212,15 +231,15 @@ mod tests {
         let (_dir, db) = temp_db();
         let f = folder(&db, "/f");
         let mut content = 0;
-        let mut topic = |dir: &str, word: &str| {
+        let mut topic = |dir: &str, word: &str, word2: &str| {
             [1, 2, 3, 4].map(|i| {
                 content += 1;
                 let rel = format!("{dir}{i}/{word}{i}.txt");
-                add(&db, f, &rel, &format!("{word} {word}report"), content)
+                add(&db, f, &rel, &format!("{word} {word2}"), content)
             })
         };
-        let garden = topic("g", "garden");
-        let budget = topic("b", "budget");
+        let garden = topic("g", "garden", "soil");
+        let budget = topic("b", "budget", "invoice");
         assert_eq!(names(&db), [], "nothing opened and no favorite");
         open(&db, garden[0], NOW);
         open(&db, budget[0], NOW + 1);
@@ -265,7 +284,13 @@ mod tests {
         for (i, word) in words.iter().enumerate() {
             let docs = ["one", "two", "three"].map(|n| {
                 content += 1;
-                add(&db, f, &format!("{word}{n}/{word} {n}.txt"), word, content)
+                add(
+                    &db,
+                    f,
+                    &format!("{word}{n}/{word} {n}.txt"),
+                    &format!("{word} ticket{word}"),
+                    content,
+                )
             });
             let at = NOW + i as i64;
             if i < 4 {
@@ -285,13 +310,13 @@ mod tests {
     fn copies_and_versions_of_what_is_listed_or_suggested_are_left_out() {
         let (_dir, db) = temp_db();
         let f = folder(&db, "/f");
-        let seed = add(&db, f, "a/plan.txt", "garden", 1);
-        let listed = add(&db, f, "b/seeds.txt", "garden", 2);
+        let seed = add(&db, f, "a/plan.txt", "garden soil", 1);
+        let listed = add(&db, f, "b/seeds.txt", "garden soil", 2);
         // Copies: the same content under another name.
-        add(&db, f, "c/other.txt", "garden", 1);
-        add(&db, f, "c/again.txt", "garden", 2);
+        add(&db, f, "c/other.txt", "garden soil", 1);
+        add(&db, f, "c/again.txt", "garden soil", 2);
         // Versions: the same name but for its marker, and the same vector.
-        let version = add(&db, f, "d/seeds v2.txt", "garden garden", 2);
+        let version = add(&db, f, "d/seeds v2.txt", "garden garden soil", 2);
         db.write(|c| {
             c.execute(
                 "UPDATE doc_versions SET sha256 = zeroblob(32) WHERE doc_id = ?1",
@@ -300,9 +325,9 @@ mod tests {
         })
         .unwrap();
         // The same name with other content is another document.
-        add(&db, f, "e/plan v2.txt", "garden", 3);
-        add(&db, f, "e/copy of e.txt", "garden", 3);
-        add(&db, f, "g/tools.txt", "garden", 4);
+        add(&db, f, "e/plan v2.txt", "garden soil", 3);
+        add(&db, f, "e/copy of e.txt", "garden soil", 3);
+        add(&db, f, "g/tools.txt", "garden soil", 4);
         open(&db, seed, NOW);
         db.set_favorite(listed, true, NOW).unwrap();
         assert_eq!(
@@ -313,6 +338,24 @@ mod tests {
         db.write(|c| c.execute("UPDATE documents SET sha256 = NULL", []))
             .unwrap();
         assert_eq!(names(&db).len(), 2);
+    }
+
+    #[test]
+    fn one_shared_word_is_no_reason_however_many_forms_of_it_are_shared() {
+        let terms = |t: &[&str]| t.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        assert_eq!(different(&terms(&["올리", "올린다"])), 1);
+        assert_eq!(different(&terms(&["Confidential", "confidentiality"])), 1);
+        assert_eq!(different(&terms(&["예산", "검토"])), 2);
+        assert_eq!(different(&[]), 0);
+
+        let (_dir, db) = temp_db();
+        let f = folder(&db, "/f");
+        let seed = add(&db, f, "a/plan.txt", "garden soil", 1);
+        add(&db, f, "b/party.txt", "garden music", 2);
+        open(&db, seed, NOW);
+        assert_eq!(names(&db), []);
+        add(&db, f, "c/tools.txt", "garden soil hammer", 3);
+        assert_eq!(names(&db), pairs(&[("tools.txt", "plan.txt")]));
     }
 
     #[test]
@@ -344,8 +387,8 @@ mod tests {
     fn a_favorite_suggests_with_history_off_and_no_vectors_and_not_from_a_disabled_folder() {
         let (_dir, db) = temp_db();
         let (f, off) = (folder(&db, "/f"), folder(&db, "/off"));
-        let a = add(&db, f, "plan.txt", "garden", 0);
-        let b = add(&db, f, "tools.txt", "garden", 0);
+        let a = add(&db, f, "plan.txt", "garden soil", 0);
+        let b = add(&db, f, "tools.txt", "garden soil", 0);
         for (doc, content) in [(a, 7u8), (b, 8)] {
             db.write(|c| {
                 c.execute(
@@ -355,7 +398,7 @@ mod tests {
             })
             .unwrap();
         }
-        add(&db, off, "hidden.txt", "garden", 3);
+        add(&db, off, "hidden.txt", "garden soil", 3);
         db.set_folder_enabled(off, false).unwrap();
         open(&db, b, NOW);
         db.set_open_history(false).unwrap();

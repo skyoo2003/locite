@@ -835,8 +835,8 @@ export const SCENARIOS: Scenario[] = [
 			f.suggested = [
 				...suggestedFixture(1, false, [[15, ["budget", "field"]]]),
 				...suggestedFixture(2, false, [[7, ["예산", "검토"]]]),
-				...suggestedFixture(3, false, [[23, ["budget"]]]),
-				...suggestedFixture(4, true, [[21, ["days"]]]),
+				...suggestedFixture(3, false, [[23, ["budget", "review"]]]),
+				...suggestedFixture(4, true, [[21, ["days", "claim"]]]),
 			];
 		},
 		steps: [
@@ -851,9 +851,9 @@ export const SCENARIOS: Scenario[] = [
 		setup: (f) => {
 			favorites(f);
 			f.suggested = [
-				...suggestedFixture(3, true, [[29, ["budget"]]]),
+				...suggestedFixture(3, true, [[29, ["budget", "review"]]]),
 				...suggestedFixture(1, true, [[15, ["budget", "field"]]]),
-				...suggestedFixture(4, true, [[21, ["days"]]]),
+				...suggestedFixture(4, true, [[21, ["days", "claim"]]]),
 			];
 		},
 		steps: [{ wait: ".doc-list + .doc-list" }],
