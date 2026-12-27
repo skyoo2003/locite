@@ -11,6 +11,8 @@ const en = {
   "search.firstRunNote":
     "Its documents are indexed on this Mac, and nothing leaves it.",
   "search.indexing": "Still indexing {count, plural, one {# file} other {# files}}. Results may be incomplete.",
+  "search.scansFailed":
+    "{count, plural, one {# scanned page} other {# scanned pages}} could not be read. Results may be incomplete.",
   "search.scans":
     "Still reading scans, {count, plural, one {# page} other {# pages}} left. Results may be incomplete.",
   "search.modelMissing": "This needs the search model. Install it in Settings › Models.",
@@ -266,6 +268,7 @@ const en = {
   "folders.progress.runningFailed":
     "Indexing: {pending} left, {done} done, {failed} failed.",
   "folders.progress.scans": "Reading scans, {count, plural, one {# page} other {# pages}} left.",
+  "folders.progress.scansFailed": "{count, plural, one {# scanned page} other {# scanned pages}} could not be read.",
   "folders.progress.scansPaused": "Paused, {count, plural, one {# page} other {# pages}} left to read in scans.",
   "folders.progress.upToDate": "Up to date.",
   "folders.progress.upToDateFailed": "Up to date, {failed} failed.",
@@ -509,7 +512,9 @@ const en = {
   "footer.upToDate": "Up to date",
   "footer.indexing": "Indexing {done}/{total}",
   "footer.paused": "Paused {done}/{total}",
-  "footer.scans": "Reading scans, {count, plural, one {# page} other {# pages}} left",
+  "footer.scans": "{count, plural, one {# scan page} other {# scan pages}} left",
+  "footer.scansFailed": "{count, plural, one {# scan page} other {# scan pages}} not read",
+  "footer.retryScans": "Try Again",
   "footer.scansPaused": "Paused, {count, plural, one {# page} other {# pages}} left",
   "footer.details": "Indexing details",
   "footer.openSettings": "Folders & Indexing Settings…",
@@ -660,6 +665,7 @@ const ko: Record<MessageKey, string> = {
   "search.noResults": "폴더에서 일치하는 구절을 찾지 못했습니다.",
   "search.indexing":
     "파일 {count}개를 아직 색인하는 중입니다. 결과가 일부만 보일 수 있습니다.",
+  "search.scansFailed": "스캔 {count}쪽을 읽지 못했습니다. 결과가 일부만 보일 수 있습니다.",
   "search.scans": "스캔 {count}쪽을 아직 읽는 중입니다. 결과가 일부만 보일 수 있습니다.",
   "search.modelMissing": "검색 모델이 필요합니다. 설정 › 모델에서 설치하세요.",
   "search.keywordOnly": "키워드가 일치하는 결과만 보여 줍니다. 의미로도 검색하려면 검색 모델을 설치하세요.",
@@ -915,6 +921,7 @@ const ko: Record<MessageKey, string> = {
   "folders.progress.runningFailed":
     "색인 중입니다. {pending}개 남았고 {done}개 끝냈으며 {failed}개는 실패했습니다.",
   "folders.progress.scans": "스캔을 읽는 중입니다. {count}쪽 남았습니다.",
+  "folders.progress.scansFailed": "스캔 {count}쪽을 읽지 못했습니다.",
   "folders.progress.scansPaused": "멈췄습니다. 스캔 {count}쪽이 남았습니다.",
   "folders.progress.upToDate": "모두 최신 상태입니다.",
   "folders.progress.upToDateFailed":
@@ -1164,6 +1171,8 @@ const ko: Record<MessageKey, string> = {
   "footer.indexing": "색인 중 {done}/{total}",
   "footer.paused": "멈춤 {done}/{total}",
   "footer.scans": "스캔 읽는 중, {count}쪽 남음",
+  "footer.scansFailed": "스캔 {count}쪽 읽지 못함",
+  "footer.retryScans": "다시 시도",
   "footer.scansPaused": "멈춤, {count}쪽 남음",
   "footer.details": "색인 상세",
   "footer.openSettings": "폴더 및 색인 설정…",

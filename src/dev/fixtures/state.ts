@@ -234,6 +234,7 @@ export function baseFixture(): Fixture {
 				done: DOCUMENTS.length,
 				failed: 2,
 				ocrPages: 0,
+				ocrFailed: 0,
 				paused: false,
 				phase: null,
 			},

@@ -5754,7 +5754,7 @@ Related documents (ADR-055) appear only next to a search result, so finding one 
 - A document indexed before its profile was written is suggested only after the background job of ADR-055 reaches it, unless a seed names it.
 - With 2,000 documents and 6 seeds, the list takes about 55 ms ([benchmarks.md](benchmarks.md)). The time grows with the number of documents, and it is spent each time the page or the window gets focus.
 
-## ADR-128. The progress counts scanned pages apart from files
+## ADR-128. The progress counts scanned pages apart from files (Amended by ADR-129)
 
 - Date: 2026-12-27
 - Status: Accepted
@@ -5799,3 +5799,29 @@ Not measured: typed search in the app while pages are read, battery power, other
 
 - The count can be a second old. After a folder is turned on again or a drive returns, "Up to date" can stay for that second.
 - A page that fails every retry keeps "1 page left" until the next rescan or app start.
+
+## ADR-129. Scanned pages that failed every retry are counted apart
+
+- Date: 2026-12-28
+- Status: Accepted
+- Amends: ADR-128 (pages set aside counted as left to read, and the first-index view had no time left)
+
+### Context
+
+ADR-118 sets a page aside after its retries, until a rescan or the next app start. ADR-128 counted such a page as left to read. The app then said "Reading scans, 1 page left" with a spinning ring while nothing was read, and the first-index view never ended.
+
+### Decision
+
+- **`IndexProgress.ocr_failed` counts the pages set aside**, and `ocr_pages` leaves them out. The app says "3 scan pages not read", never "Up to date", because a search cannot find them.
+- **The worker that finds no page to read counts them.** That look has already read every queued page, so it costs no query, and a page whose document was removed or changed is not in it. Until that look, a page set aside counts as left.
+- **Try Again** in the footer's popover (`retry_scans`) runs them again at once. A rescan and an app start do so as before.
+- **The first-index view shows the time left for pages**, from their pace, with the rules it uses for files. A pause or a new file starts the pace over. Only this view shows it, as for files.
+
+### Rejected
+
+- **Retrying forever with a longer wait.** A page that never embeds would be read by OCR again and again, on battery too.
+- **A list of the pages.** What fails here is mostly the disk, the helper, or the model, not the page. Pages that OCR cannot read leave the queue (ADR-118).
+
+### Known limits
+
+- The pace includes time when a search or an answer holds indexing, so the time left is then too long.
