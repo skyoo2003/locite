@@ -46,7 +46,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 ## Privacy
 
 - **Two connections, both on your click.** Locite goes online only to download a model from `huggingface.co` or to check for updates on `github.com`. Air-Gap mode is on by default and lifts only until that one task ends.
-- **An encrypted index.** One SQLCipher database holds the index, with its key in the macOS Keychain. It also keeps which documents you opened in the last 90 days, which you can turn off or clear in Settings › Privacy. There are no unencrypted caches or temp files.
+- **An encrypted index.** One SQLCipher database holds the index, with its key in the macOS Keychain. It also keeps which documents you opened in the last 90 days, which you can turn off or clear in Settings › Privacy. Only if you turn it on there, it also keeps the text of searches you opened a document from. There are no unencrypted caches or temp files.
 - **Registered folders only.** Paths that climb out with `..` and symlinks that point outside are not followed.
 - **Clean logs.** Document text, queries, file names, and keys never go into the logs.
 - **Check it yourself.** Every official build comes from this repository alone, and the [Air-Gap check](docs/airgap-verification.md) takes about 15 minutes.

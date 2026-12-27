@@ -24,7 +24,8 @@ import { Tag } from "../../ui/Tag";
 import { Text } from "../../ui/Text";
 import type { FirstIndex } from "../../lib/firstIndex";
 import { newestVersion, removeFilter, type Sort, versionCount } from "./resultList";
-import { RecentDocs } from "./RecentDocs";
+import { DocList } from "./DocList";
+import { RecentDocs, recentRow } from "./RecentDocs";
 import { SearchDetail } from "./SearchDetail";
 import { LiveRegion } from "../../ui/LiveRegion";
 import type { LibrarySearch } from "./useLibrarySearch";
@@ -59,6 +60,7 @@ export function SearchPage({
 	const {
 		update,
 		results,
+		opened,
 		rows,
 		hits,
 		expanded,
@@ -165,6 +167,16 @@ export function SearchPage({
 						{t("search.clearFilters")}
 					</Button>
 				</div>
+			)}
+			{results && opened.length > 0 && (
+				<DocList
+					key={results.query}
+					title={t("opened.title")}
+					heading="h2"
+					rows={opened.map(recentRow)}
+					openMethod={search.openMethod}
+					query={results.query}
+				/>
 			)}
 			{results && hits.length === 0 && (
 				<EmptyState

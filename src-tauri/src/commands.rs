@@ -691,13 +691,15 @@ const VIEWER_EVENT: &str = "viewer://open";
 /// from the DB and is checked again by `ScopedPath`, so a row pointing outside its folder is
 /// rejected. A missing file is queued for reindexing, which drops its document.
 /// `InApp` shows the library window and sends it a `ViewerRequest` with `terms`. A document that
-/// opened goes into the open history; `terms` never do.
+/// opened goes into the open history, and with `query`, the search text its hit was opened from,
+/// into the search history if that is on; `terms` go into neither.
 #[tauri::command]
 pub async fn open_source<R: Runtime>(
     app: AppHandle<R>,
     chunk_id: i64,
     mode: OpenMode,
     terms: Option<Vec<String>>,
+    query: Option<String>,
 ) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app
@@ -707,6 +709,11 @@ pub async fn open_source<R: Runtime>(
         if mode.opens() {
             if let Err(e) = db.record_open(ChunkId(chunk_id), now()) {
                 tracing::warn!(chunk_id, error = %e, "open not recorded");
+            }
+            if let Some(query) = query {
+                if let Err(e) = db.record_query_open(&query, ChunkId(chunk_id), now()) {
+                    tracing::warn!(chunk_id, error = %e, "search not recorded");
+                }
             }
         }
         Ok(())
@@ -1041,6 +1048,26 @@ pub async fn recent_docs<R: Runtime>(app: AppHandle<R>) -> Result<Vec<RecentDoc>
     })
     .await
     .map_err(|_| AppError::internal("recent documents task failed"))?
+}
+
+/// The documents opened from a search for `query` before, newest first; none while search history
+/// is off.
+#[tauri::command]
+pub async fn opened_before<R: Runtime>(
+    app: AppHandle<R>,
+    query: String,
+) -> Result<Vec<RecentDoc>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?
+            .opened_before(&query, now())
+            .map_err(|e| {
+                tracing::warn!(error = %e, "documents opened before failed");
+                AppError::internal("documents opened before could not be read")
+            })
+    })
+    .await
+    .map_err(|_| AppError::internal("documents opened before task failed"))?
 }
 
 /// A hit's chunk joined with up to `before` and `after` neighbors (3 at most), for a preview.
@@ -1519,6 +1546,9 @@ pub struct Settings {
     pub pii_warning: bool,
     /// Keep when each document was last opened, for the library's Recently opened list.
     pub open_history: bool,
+    /// Keep the text of a search a document was opened from, for the library's "Opened before
+    /// from this search". Off by default.
+    pub query_history: bool,
     /// Where Enter opens a result; ⌥Enter uses the other one.
     pub open_method: OpenMethod,
 }
@@ -1591,6 +1621,10 @@ pub fn get_settings<R: Runtime>(
         pii_warning: !flag(&db, PII_WARNING_OFF_SETTING),
         open_history: db.open_history_on().unwrap_or_else(|e| {
             tracing::warn!(error = %e, "open history setting not read");
+            false
+        }),
+        query_history: db.query_history_on().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "search history setting not read");
             false
         }),
         open_method: saved(&db, OPEN_METHOD_SETTING),
@@ -1733,10 +1767,24 @@ pub fn set_open_history<R: Runtime>(
     Ok(get_settings(app, db, net))
 }
 
+/// Turning it off deletes the searches.
 #[tauri::command]
-pub fn clear_open_history(db: State<'_, Arc<Db>>) -> Result<(), AppError> {
-    db.clear_open_history()
-        .map_err(|_| AppError::internal("open history could not be cleared"))
+pub fn set_query_history<R: Runtime>(
+    app: AppHandle<R>,
+    on: bool,
+    db: State<'_, Arc<Db>>,
+    net: State<'_, net::Client>,
+) -> Result<Settings, AppError> {
+    db.set_query_history(on)
+        .map_err(|_| AppError::internal("failed to save setting"))?;
+    Ok(get_settings(app, db, net))
+}
+
+/// Clears the open history and the search history.
+#[tauri::command]
+pub fn clear_history(db: State<'_, Arc<Db>>) -> Result<(), AppError> {
+    db.clear_history()
+        .map_err(|_| AppError::internal("history could not be cleared"))
 }
 
 #[tauri::command]
@@ -2245,9 +2293,9 @@ pub async fn export_diagnostics<R: Runtime>(app: AppHandle<R>) -> Result<bool, A
     .map_err(|_| AppError::internal("diagnostics task failed"))?
 }
 
-/// Deletes the index DB (folders, indexed text, vectors, keyword index, change history, and
-/// settings) and its keychain key, then restarts into an empty index. Source files, models,
-/// and logs stay.
+/// Deletes the index DB (folders, indexed text, vectors, keyword index, change history, open
+/// and search history, and settings) and its keychain key, then restarts into an empty index.
+/// Source files, models, and logs stay.
 #[tauri::command]
 pub async fn delete_all_indexes<R: Runtime>(app: AppHandle<R>) -> Result<(), AppError> {
     let failed = || AppError {

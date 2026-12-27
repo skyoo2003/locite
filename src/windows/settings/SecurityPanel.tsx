@@ -102,7 +102,7 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 				<Banner tone="error">{error ?? airGap.error}</Banner>
 			)}
 			<PiiWarningRow />
-			<OpenHistoryRows />
+			<HistoryRows />
 		</SettingsGroup>
 	);
 }
@@ -143,24 +143,25 @@ function PiiWarningRow() {
 	);
 }
 
-/** Whether the library lists opened documents, and Clear for that list. */
-function OpenHistoryRows() {
-	const [on, setOn] = useState<boolean | null>(null);
+/** Whether opened documents and the searches they came from are kept, and Clear for both. */
+function HistoryRows() {
+	const [saved, setSaved] = useState<Settings | null>(null);
 	const [status, setStatus] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	useEffect(() => {
 		invoke<Settings>("get_settings").then(
-			(s) => setOn(s.openHistory),
+			setSaved,
 			() => {},
 		);
 	}, []);
-	const toggle = async (next: boolean) => {
+	const toggle = async (
+		command: "set_open_history" | "set_query_history",
+		on: boolean,
+	) => {
 		setError(null);
 		setStatus(null);
 		try {
-			setOn(
-				(await invoke<Settings>("set_open_history", { on: next })).openHistory,
-			);
+			setSaved(await invoke<Settings>(command, { on }));
 		} catch {
 			setError(t("pii.saveFailed"));
 		}
@@ -169,7 +170,7 @@ function OpenHistoryRows() {
 		setError(null);
 		setStatus(null);
 		try {
-			await invoke("clear_open_history");
+			await invoke("clear_history");
 			setStatus(t("history.cleared"));
 		} catch {
 			setError(t("history.clearFailed"));
@@ -181,13 +182,28 @@ function OpenHistoryRows() {
 				<Switch
 					label={t("history.label")}
 					className="form-switch-only"
-					checked={on ?? true}
-					disabled={on === null}
-					onCheckedChange={(v) => void toggle(v)}
+					checked={saved?.openHistory ?? true}
+					disabled={saved === null}
+					onCheckedChange={(v) => void toggle("set_open_history", v)}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={t("history.queryLabel")}
+				note={t("history.queryNote")}
+			>
+				<Switch
+					label={t("history.queryLabel")}
+					className="form-switch-only"
+					checked={saved?.queryHistory ?? false}
+					disabled={saved === null}
+					onCheckedChange={(v) => void toggle("set_query_history", v)}
 				/>
 			</SettingsRow>
 			<SettingsRow label={<span role="status">{status}</span>}>
-				<Button disabled={!on} onClick={() => void clear()}>
+				<Button
+					disabled={!saved?.openHistory && !saved?.queryHistory}
+					onClick={() => void clear()}
+				>
 					{t("history.clear")}
 				</Button>
 			</SettingsRow>

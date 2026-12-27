@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Search state for the library window. The toolbar field drives it, and the Search page shows it.
+import { listen } from "@tauri-apps/api/event";
 import {
 	type KeyboardEvent,
 	useEffect,
 	useEffectEvent,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
+import { FOLDERS_EVENT } from "../../lib/folders";
 import { t } from "../../lib/i18n";
 import type { OpenMethod } from "../../ipc/OpenMethod";
+import type { RecentDoc } from "../../ipc/RecentDoc";
 import type { RerankedEvent } from "../../ipc/RerankedEvent";
 import type { SearchHit } from "../../ipc/SearchHit";
 import type { SearchResults } from "../../ipc/SearchResults";
@@ -26,6 +30,7 @@ import {
 	cancelRerank,
 	type HitCommand,
 	onReranked,
+	openedBefore,
 	runSearch,
 	searchErrorKey,
 } from "../../lib/searchCommands";
@@ -40,11 +45,14 @@ import {
 	visibleHits,
 } from "./resultList";
 
+/** Results with the query that found them, which the field may have moved on from. */
+type Shown = SearchResults & { query: string };
+
 export type LibrarySearch = ReturnType<typeof useLibrarySearch>;
 
 /** `openMethod`: where Return and a double-click open a hit; ⌥Return uses the other one. */
 export function useLibrarySearch(query: string, openMethod: OpenMethod) {
-	const [update, setUpdate] = useState<SearchUpdate<SearchResults>>({
+	const [update, setUpdate] = useState<SearchUpdate<Shown>>({
 		kind: "idle",
 	});
 	// By chunk id, so sorting or opening versions keeps the hit the user is reading.
@@ -63,13 +71,25 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 	const [actionError, setActionError] = useState<string | null>(null);
 	// Chunk ids marked for a pack, cleared with each new result.
 	const [marks, setMarks] = useState<ReadonlySet<number>>(new Set());
+	/** Documents opened before from the search shown. */
+	const [opened, setOpened] = useState<RecentDoc[]>([]);
+	const openedLoad = useRef(0);
 
 	const searcher = useMemo(
 		() =>
 			createSearcher(
-				runSearch,
+				// Both at once, so the list above the results never pushes them down later.
+				async (q: string, id) => {
+					const [results, opened] = await Promise.all([
+						runSearch(q, id),
+						openedBefore(q),
+					]);
+					return { shown: { ...results, query: q }, opened };
+				},
 				(u) => {
-					setUpdate(u);
+					setUpdate(u.kind === "done" ? { ...u, result: u.result.shown } : u);
+					openedLoad.current++;
+					setOpened(u.kind === "done" ? u.result.opened : []);
 					setSelectedId(null);
 					setExpanded(new Set());
 					setMarks(new Set());
@@ -137,6 +157,28 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 	});
 	useEffect(() => onReranked(applyReranked), []);
 
+	// Settings, another window, may have cleared the history, and a folder may be off. What was
+	// opened since the search waits for the next one, so the results stay where they are.
+	const refreshOpened = useEffectEvent(() => {
+		if (!results || opened.length === 0) return;
+		const n = ++openedLoad.current;
+		void openedBefore(results.query).then((docs) => {
+			if (n === openedLoad.current)
+				setOpened((old) =>
+					docs.filter((d) => old.some((o) => o.docId === d.docId)),
+				);
+		});
+	});
+	useEffect(() => {
+		const refresh = () => refreshOpened();
+		window.addEventListener("focus", refresh);
+		const folders = listen(FOLDERS_EVENT, refresh);
+		return () => {
+			window.removeEventListener("focus", refresh);
+			void folders.then((f) => f());
+		};
+	}, []);
+
 	const rowOf = (hit: SearchHit): Row | undefined =>
 		rows.find((r) => rowHits(r).includes(hit));
 
@@ -169,7 +211,7 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 
 	const act = async (cmd: HitCommand, hit: SearchHit) => {
 		try {
-			await actOnHit(cmd, hit, openMethod);
+			await actOnHit(cmd, hit, openMethod, results?.query);
 			setActionError(null);
 			setStatus(null);
 		} catch (e) {
@@ -248,6 +290,7 @@ export function useLibrarySearch(query: string, openMethod: OpenMethod) {
 	return {
 		update,
 		results,
+		opened,
 		rows,
 		hits,
 		expanded,

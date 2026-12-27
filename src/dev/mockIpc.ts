@@ -88,7 +88,12 @@ export type Commands = {
 	}) => Answer | Promise<Answer>;
 	cancel_ask: (a: { askId: number }) => boolean;
 	end_ask_session: (a: { sessionId: string }) => null;
-	open_source: (a: { chunkId: number; mode: OpenMode; terms?: string[] }) => null;
+	open_source: (a: {
+		chunkId: number;
+		mode: OpenMode;
+		terms?: string[];
+		query?: string;
+	}) => null;
 	source_view: (a: { chunkId: number }) => SourceView;
 	read_source_bytes: (a: { chunkId: number }) => Promise<ArrayBuffer>;
 	get_open_method: () => OpenMethod;
@@ -106,6 +111,7 @@ export type Commands = {
 	}) => ExpandedContext;
 	related_docs: (a: { docId: number; k?: number }) => RelatedDoc[];
 	recent_docs: () => RecentDoc[];
+	opened_before: (a: { query: string }) => RecentDoc[];
 	parse_filter: (a: { token: string }) => FilterChip | null;
 	suggest_filters: (a: { utcOffsetMinutes: number }) => FilterSuggestion[];
 	run_palette_command: (a: { command: PaletteCommand }) => null;
@@ -137,7 +143,8 @@ export type Commands = {
 	set_theme: (a: { theme: Theme }) => Settings;
 	set_pii_warning: (a: { on: boolean }) => Settings;
 	set_open_history: (a: { on: boolean }) => Settings;
-	clear_open_history: () => null;
+	set_query_history: (a: { on: boolean }) => Settings;
+	clear_history: () => null;
 	set_text_size: (a: { size: TextSize }) => Settings;
 	set_accent: (a: { accent: Accent }) => Settings;
 	get_appearance: () => Appearance;
@@ -222,6 +229,8 @@ export type Fixture = {
 	related: (docId: number) => RelatedDoc[];
 	/** `recent_docs`, newest first. */
 	recent: RecentDoc[];
+	/** `opened_before` for any query, while search history is on. */
+	openedBefore: RecentDoc[];
 	sponsorQr: SponsorLink;
 	update: AvailableUpdate | null;
 	/** What the folder picker "picks"; null is a cancelled picker. */
@@ -452,6 +461,7 @@ function handlers(f: Fixture): Commands {
 		},
 		related_docs: ({ docId }) => f.related(docId),
 		recent_docs: () => [...f.recent],
+		opened_before: () => (f.settings.queryHistory ? [...f.openedBefore] : []),
 		parse_filter: ({ token }) => mockFilter(token),
 		suggest_filters: () =>
 			[
@@ -553,8 +563,13 @@ function handlers(f: Fixture): Commands {
 			if (!on) f.recent = [];
 			return settings({ openHistory: on });
 		},
-		clear_open_history: () => {
+		set_query_history: ({ on }) => {
+			if (!on) f.openedBefore = [];
+			return settings({ queryHistory: on });
+		},
+		clear_history: () => {
 			f.recent = [];
+			f.openedBefore = [];
 			return null;
 		},
 		set_accent: ({ accent }) => appearanceChanged(settings({ accent })),

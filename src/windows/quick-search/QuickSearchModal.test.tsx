@@ -74,7 +74,7 @@ it("searches, moves, previews, cites, and opens without a mouse", async () => {
 	await user.keyboard("{Enter}");
 	await waitFor(() => expect(calls("hide_window")).toHaveLength(1));
 	expect(calls("open_source")).toEqual([
-		{ chunkId: 30, mode: "in_app", terms: ["budget"] },
+		{ chunkId: 30, mode: "in_app", terms: ["budget"], query: "budget" },
 	]);
 	expect((field as HTMLInputElement).value).toBe("");
 });
@@ -195,6 +195,45 @@ it("follows the open method from Settings, and ⌥Return opens the other way", a
 	expect(calls("open_source").map((a) => (a as { mode: string }).mode)).toEqual(
 		["open", "in_app"],
 	);
+});
+
+it("opens a hit with the search that listed it, chips included, not newer text in the field", async () => {
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("ext:pdf ");
+	await screen.findByRole("button", { name: /ext:pdf/ });
+	await user.keyboard("budget");
+	await waitFor(
+		() =>
+			expect(calls("search").at(-1)).toMatchObject({ query: "ext:pdf budget" }),
+		{ timeout: 2000 },
+	);
+	await screen.findAllByRole("option");
+	const searched = calls("search").length;
+	await user.keyboard("s{Enter}");
+	await waitFor(() => expect(calls("open_source")).toHaveLength(1));
+	expect(calls("search")).toHaveLength(searched);
+	expect(calls("open_source")[0]).toMatchObject({ query: "ext:pdf budget" });
+});
+
+it("opens an answer's source without its question", async () => {
+	const f = baseFixture();
+	f.models = f.models.map((m) => (m.kind === "llm" ? llm(true) : m));
+	installMockIpc("quick-search", f);
+	invoke = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await typeBudget(user);
+	await user.keyboard("{Tab}{Enter}");
+	await waitFor(() => expect(document.querySelector(".source-chip")).toBeTruthy());
+	// Back in search mode the cards are still the answer's.
+	await user.keyboard("{Tab}{Enter}");
+	await waitFor(() => expect(calls("open_source")).toHaveLength(1));
+	expect(calls("open_source")[0]?.query).toBeUndefined();
 });
 
 it("Esc hides the panel", async () => {

@@ -293,6 +293,18 @@
 	padding-inline: var(--space-32);
 }
 
+/* Above the results: one line per document, so they keep most of the page. */
+.library-search > .doc-list {
+	padding: var(--space-8) var(--space-16);
+	border-bottom: 1px solid var(--border-subtle);
+}
+
+.library-search > .doc-list .doc-list-row {
+	flex-flow: row wrap;
+	align-items: baseline;
+	column-gap: var(--space-8);
+}
+
 .search-detail mark {
 	background: var(--highlight-mark);
 	color: var(--fg-primary);

@@ -66,7 +66,7 @@ History is an array of routes plus an index. Back/forward (toolbar, ⌘[ / ⌘])
 
 | Item | Content | Uses |
 |---|---|---|
-| Search | Toolbar field drives a result list (`List` + `SearchResultCard` on D3 parts), filter chips, the same states as quick search (empty, loading, no results, partial, model missing, error). Return opens, ⌘C on a selected row with no text selection copies the citation, through the PII preview when it holds sensitive details, and ⇧⌘C copies it masked. With no query, the hint and under it Recently opened: up to 8 documents, each opening as a result does (ADR-124). | `search`, `recent_docs`, `open_source`, `preview_copy`, `commit_copy` |
+| Search | Toolbar field drives a result list (`List` + `SearchResultCard` on D3 parts), filter chips, the same states as quick search (empty, loading, no results, partial, model missing, error). Return opens, ⌘C on a selected row with no text selection copies the citation, through the PII preview when it holds sensitive details, and ⇧⌘C copies it masked. With no query, the hint and under it Recently opened: up to 8 documents, each opening as a result does (ADR-124). With search history on, up to 3 documents opened before from the same search, above the results (ADR-125). | `search`, `recent_docs`, `opened_before`, `open_source`, `preview_copy`, `commit_copy` |
 | Ask | See open decision 1 | — |
 | Compare | See open decision 1 | — |
 | Changes | See open decision 1 | — |
@@ -91,7 +91,7 @@ Tabs in the toolbar, icon over label, in this order. Each pane reuses today's pa
 | General | Software Update: check, install (`SecurityPanel` update part). Data: export diagnostics, delete all indexes with an `Alert` (`DataPanel`). |
 | Folders & Indexing | Folder table with add, remove (`Alert`), enable; exclude patterns; schedule: mode, allowed hours, low power (`FolderAndSchedulePanel`). |
 | Models | One group per role (search, ranking, answer, page reading, where Apple Vision is the built-in first row) with each model's license and size, the model in use per role, download with progress, cancel, import from a kit (`SecurityPanel` model part). |
-| Privacy | Air-Gap switch with what it blocks, link to "How to verify Air-Gap", the copy warning, and Remember opened documents with Clear History (ADR-124) (`SecurityPanel` Air-Gap part). |
+| Privacy | Air-Gap switch with what it blocks, link to "How to verify Air-Gap", the copy warning, Remember opened documents (ADR-124), Remember searches you opened a document from (off by default, ADR-125), and Clear History for both (`SecurityPanel` Air-Gap part). |
 | Shortcuts | Quick-search shortcut recorder and conflict state (`ShortcutSetting`), then a read-only list of the app's shortcuts (the same table as Help › Keyboard Shortcuts). |
 | Appearance | Theme, accent (`ThemeSetting`). |
 | Sponsor | Channels and QR when Air-Gap is on (`SponsorPanel`). |
@@ -101,9 +101,9 @@ General carries Software Update and Data because neither has another home in the
 
 ### Capability split
 
-`settings-window.json` (window `settings`): `list_folders`, `add_watched_folder`, `remove_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `folder_skips`, `folder_skipped_files`, `set_folder_index_datasets`, `retry_document`, `set_exclude_patterns`, `get_index_status`, `get_schedule`, `set_schedule`, `get_settings`, `set_air_gap`, `set_open_history`, `clear_open_history`, `set_shortcut`, `set_theme`, `set_accent`, `get_appearance`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`, event listen/unlisten.
+`settings-window.json` (window `settings`): `list_folders`, `add_watched_folder`, `remove_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `folder_skips`, `folder_skipped_files`, `set_folder_index_datasets`, `retry_document`, `set_exclude_patterns`, `get_index_status`, `get_schedule`, `set_schedule`, `get_settings`, `set_air_gap`, `set_open_history`, `set_query_history`, `clear_history`, `set_shortcut`, `set_theme`, `set_accent`, `get_appearance`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`, event listen/unlisten.
 
-`main-window.json` keeps: `search`, `recent_docs`, `open_source`, `preview_copy`, `commit_copy`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `pack_preview`, `export_pack_markdown` (ADR-070), `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
+`main-window.json` keeps: `search`, `recent_docs`, `opened_before`, `open_source`, `preview_copy`, `commit_copy`, `list_folders`, `add_watched_folder`, `set_folder_enabled`, `list_failed_documents`, `retry_document`, `get_index_status`, `get_schedule` (footer popover), `get_settings`, `get_appearance`, `dismiss_sponsor_banner`, `pack_preview`, `export_pack_markdown` (ADR-070), `open_settings` (new), `set_menu_context` (new), event listen/unlisten.
 
 Main loses: `remove_watched_folder`, `set_exclude_patterns`, `set_schedule`, `set_air_gap`, `set_shortcut`, `set_theme`, `set_accent`, `open_sponsor`, `list_models`, `download_model`, `cancel_model_download`, `import_model_file`, `check_for_update`, `install_update`, `export_diagnostics`, `delete_all_indexes`, `get_about`, `read_legal_text`. A compromised main webview can no longer turn Air-Gap off or delete the index.
 

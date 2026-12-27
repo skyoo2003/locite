@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Absolute rule 5 end to end: index, watch, fail, search, and panic over files whose names
-//! and text carry a marker, through the app's real log setup and crash hook, then export
-//! diagnostics. The marker and the folder's path must appear in no log, crash report, or zip
+//! Absolute rule 5 end to end: index, watch, fail, search, open with search history on, and
+//! panic over files whose names and text carry a marker, through the app's real log setup and
+//! crash hook, then export diagnostics. The marker and the folder's path must appear in no log, crash report, or zip
 //! entry. Its own test binary, because the log subscriber and the panic hook are process-wide.
 
 use std::io::Read;
@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use locite_lib::commands::{self, OpenMode};
 use locite_lib::diagnostics::{self, AppState, CRASH_DIR};
 use locite_lib::ingest::chunker::{ChunkerConfig, TokenCounter};
 use locite_lib::ingest::isolate::{HelperCommand, HELPER_ARG};
@@ -21,6 +22,7 @@ use locite_lib::rag::hybrid::{NoopReranker, SearchMode, SearchService};
 use locite_lib::storage::db::Db;
 use locite_lib::storage::keychain::DbKey;
 use locite_lib::storage::vector_store::SearchFilter;
+use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
 const MARK: &str = "zqxprivacymarker";
@@ -136,6 +138,33 @@ fn no_document_text_name_or_path_reaches_logs_crash_reports_or_diagnostics() {
         .unwrap();
     assert!(!hits.hits.is_empty(), "the fixture was indexed");
 
+    // Search history (ADR-125): the DB keeps the query, and nothing else may, also when
+    // recording it or reading it back fails.
+    db.set_query_history(true).unwrap();
+    let app = tauri::test::mock_app();
+    app.manage(db.clone());
+    let query = format!("{MARK} query kept");
+    let open = || {
+        tauri::async_runtime::block_on(commands::open_source(
+            app.handle().clone(),
+            hits.hits[0].chunk_id,
+            OpenMode::InApp,
+            None,
+            Some(query.clone()),
+        ))
+    };
+    let before = || {
+        tauri::async_runtime::block_on(commands::opened_before(app.handle().clone(), query.clone()))
+    };
+    open().unwrap();
+    assert_eq!(before().unwrap().len(), 1, "the search was kept");
+    db.write(|c| c.execute_batch("ALTER TABLE query_opens RENAME TO hidden"))
+        .unwrap();
+    open().unwrap();
+    let error = format!("{:?}", before().unwrap_err());
+    db.write(|c| c.execute_batch("ALTER TABLE hidden RENAME TO query_opens"))
+        .unwrap();
+
     // A panic message can quote anything the code formats into it, here a path and text.
     let path = root.join(format!("{MARK}-plan.txt"));
     let panicked = std::thread::Builder::new()
@@ -161,7 +190,14 @@ fn no_document_text_name_or_path_reaches_logs_crash_reports_or_diagnostics() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
 
     let root_str = root.display().to_string();
-    let secrets = [MARK, root_str.as_str(), "launch plan", "budget notes"];
+    let secrets = [
+        MARK,
+        root_str.as_str(),
+        "launch plan",
+        "budget notes",
+        "query kept",
+    ];
+    assert_clean("the error shown", error.as_bytes(), &secrets);
     let written = files(logs.path());
     let log_text: String = written
         .iter()
@@ -172,6 +208,8 @@ fn no_document_text_name_or_path_reaches_logs_crash_reports_or_diagnostics() {
         "index job failed",
         "folder status",
         "panic; crash report saved",
+        "search not recorded",
+        "documents opened before failed",
     ] {
         assert!(log_text.contains(want), "no `{want}` in logs:\n{log_text}");
     }

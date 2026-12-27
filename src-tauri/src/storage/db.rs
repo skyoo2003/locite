@@ -35,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0020_lost_ocr_pages.sql"),
     include_str!("migrations/0021_text_extraction.sql"),
     include_str!("migrations/0022_open_history.sql"),
+    include_str!("migrations/0023_query_opens.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -193,7 +194,7 @@ impl Db {
     }
 
     /// Adds one to `counters.search_count`, the only counter kept (it drives the sponsor
-    /// milestone). The query itself is never stored.
+    /// milestone). It takes no query; `open_history` is the one place that may keep one.
     pub fn increment_search_count(&self) -> Result<(), StorageError> {
         self.write(|c| {
             c.execute(

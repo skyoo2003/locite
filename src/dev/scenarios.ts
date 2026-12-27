@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every screen × state the harness can show. A state is the backend fixture plus the user steps
 // that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
-import { DOCUMENTS, recentFixture } from "./fixtures/documents";
+import { DOCUMENTS, openedBeforeFixture, recentFixture } from "./fixtures/documents";
 import { llm, models } from "./fixtures/state";
 import { CONTRACT_VIEWS, contractFile, NOTES_STALE_VIEW, NOTES_VIEW } from "./fixtures/viewer";
 import type { SourceView } from "../ipc/SourceView";
@@ -106,6 +106,10 @@ const firstRun = (f: Fixture) => {
 const keywordOnly = (f: Fixture) => {
 	const search = f.search;
 	f.search = (q) => ({ ...search(q), keywordOnly: true });
+};
+const searchHistory = (f: Fixture) => {
+	f.settings.queryHistory = true;
+	f.openedBefore = openedBeforeFixture();
 };
 const airGapOff = (f: Fixture) => {
 	f.settings.airGap = false;
@@ -803,6 +807,24 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "main",
+		state: "search-opened-before",
+		note: "Search history on: the documents opened from this search before, above the results",
+		setup: searchHistory,
+		steps: [...query(BUDGET), results, { wait: ".library-search > .doc-list" }],
+	},
+	{
+		screen: "main",
+		state: "search-no-results-opened-before",
+		note: "Search history on: nothing matches now, but documents were opened from this search",
+		setup: searchHistory,
+		steps: [
+			...query({ en: "zebra crossing", ko: "얼룩말" }),
+			{ wait: ".library-search .empty-state" },
+			{ wait: ".library-search > .doc-list" },
+		],
+	},
+	{
+		screen: "main",
 		state: "search-keyboard",
 		note: "Arrow Down twice from the toolbar field",
 		steps: [
@@ -1392,6 +1414,10 @@ export const SCENARIOS: Scenario[] = [
 		],
 	}),
 	pane("privacy", "Privacy: on"),
+	pane("privacy", "Search history on", {
+		state: "privacy-search-history",
+		setup: searchHistory,
+	}),
 	pane("privacy", "Air-Gap off", {
 		state: "privacy-airgap-off",
 		setup: airGapOff,

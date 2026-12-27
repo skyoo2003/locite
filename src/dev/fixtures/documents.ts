@@ -466,6 +466,9 @@ export function recentFixture(): RecentDoc[] {
 	}));
 }
 
+/** The documents opened from a search before. */
+export const openedBeforeFixture = () => recentFixture().slice(0, 3);
+
 /** The change history relative to now, so "Past 7 days" always holds the first four. */
 export function changeFixtures(): DocChange[] {
 	const now = Math.floor(Date.now() / 1000);

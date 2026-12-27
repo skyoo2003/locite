@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-opened-before"
+description = "Enables the opened_before command without any pre-configured scope."
+commands.allow = ["opened_before"]
+
+[[permission]]
+identifier = "deny-opened-before"
+description = "Denies the opened_before command without any pre-configured scope."
+commands.deny = ["opened_before"]

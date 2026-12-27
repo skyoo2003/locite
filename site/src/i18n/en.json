@@ -156,7 +156,7 @@
 	"p_lede": "Neither the app nor this site collects any information about you.",
 	"p_app": "The app",
 	"p_app1": "Your documents, the text extracted from them, embeddings, search queries, and file paths stay on your Mac. They are never sent over the network.",
-	"p_app2": "The index is stored in one SQLCipher-encrypted database. Its key is kept in the macOS Keychain. The same database keeps which documents you opened in the app in the last 90 days, for the recently opened list. You can turn this off or clear it in Settings › Privacy.",
+	"p_app2": "The index is stored in one SQLCipher-encrypted database. Its key is kept in the macOS Keychain. The same database keeps which documents you opened in the app in the last 90 days, for the recently opened list. You can turn this off or clear it in Settings › Privacy. A second setting there, off by default, also keeps the text of searches you opened a document from, in the same database for 90 days, so that repeating a search shows those documents. Turning it off deletes that text.",
 	"p_app3": "The app makes network requests in only two cases, and only when you start the request: downloading a model from <code>huggingface.co</code>, and checking for updates on <code>github.com</code>. If Air-Gap Mode is on, starting one turns it off for that step only, then back on. Neither request contains anything about your documents.",
 	"p_app4": "There is no telemetry. The app has no analytics, crash reporting, usage statistics, or accounts.",
 	"p_app5": "Logs stay on your Mac and never contain document text, queries, file names, or keys.",
