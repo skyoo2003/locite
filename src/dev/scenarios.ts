@@ -6,6 +6,7 @@ import {
 	favoriteFixture,
 	openedBeforeFixture,
 	recentFixture,
+	suggestedFixture,
 } from "./fixtures/documents";
 import { llm, models } from "./fixtures/state";
 import { CONTRACT_VIEWS, contractFile, NOTES_STALE_VIEW, NOTES_VIEW } from "./fixtures/viewer";
@@ -821,6 +822,39 @@ export const SCENARIOS: Scenario[] = [
 		setup: (f) => {
 			favorites(f);
 			f.recent = recentFixture();
+		},
+		steps: [{ wait: ".doc-list + .doc-list" }],
+	},
+	{
+		screen: "main",
+		state: "search-similar",
+		note: "Opens on Search: hint, favorites, recent documents, then documents similar to them",
+		setup: (f) => {
+			favorites(f);
+			f.recent = recentFixture();
+			f.suggested = [
+				...suggestedFixture(1, false, [[15, ["budget", "field"]]]),
+				...suggestedFixture(2, false, [[7, ["예산", "검토"]]]),
+				...suggestedFixture(3, false, [[23, ["budget"]]]),
+				...suggestedFixture(4, true, [[21, ["days"]]]),
+			];
+		},
+		steps: [
+			{ wait: ".doc-list + .doc-list + .doc-list" },
+			{ focus: ".doc-list:last-child li:last-child button" },
+		],
+	},
+	{
+		screen: "main",
+		state: "search-similar-favorites",
+		note: "Opens on Search: nothing opened, so only favorites and documents similar to them",
+		setup: (f) => {
+			favorites(f);
+			f.suggested = [
+				...suggestedFixture(3, true, [[29, ["budget"]]]),
+				...suggestedFixture(1, true, [[15, ["budget", "field"]]]),
+				...suggestedFixture(4, true, [[21, ["days"]]]),
+			];
 		},
 		steps: [{ wait: ".doc-list + .doc-list" }],
 	},

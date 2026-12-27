@@ -23,6 +23,7 @@ import type { RecentDoc } from "../ipc/RecentDoc";
 import type { RelatedDoc } from "../ipc/RelatedDoc";
 import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
+import type { SuggestedDoc } from "../ipc/SuggestedDoc";
 import type { Appearance } from "../ipc/Appearance";
 import type { ExpandedContext } from "../ipc/ExpandedContext";
 import type { FilterChip } from "../ipc/FilterChip";
@@ -113,6 +114,7 @@ export type Commands = {
 	}) => ExpandedContext;
 	related_docs: (a: { docId: number; k?: number }) => RelatedDoc[];
 	recent_docs: () => RecentDoc[];
+	suggested_docs: () => SuggestedDoc[];
 	opened_before: (a: { query: string }) => RecentDoc[];
 	favorites: () => FavoriteDoc[];
 	set_favorite: (a: { docId: number; on: boolean }) => null;
@@ -235,6 +237,8 @@ export type Fixture = {
 	favorites: FavoriteDoc[];
 	/** `recent_docs`, newest first. */
 	recent: RecentDoc[];
+	/** `suggested_docs`. */
+	suggested: SuggestedDoc[];
 	/** `opened_before` for any query, while search history is on. */
 	openedBefore: RecentDoc[];
 	sponsorQr: SponsorLink;
@@ -467,6 +471,7 @@ function handlers(f: Fixture): Commands {
 		},
 		related_docs: ({ docId }) => f.related(docId),
 		recent_docs: () => [...f.recent],
+		suggested_docs: () => [...f.suggested],
 		opened_before: () => (f.settings.queryHistory ? [...f.openedBefore] : []),
 		favorites: () => [...f.favorites],
 		set_favorite: ({ docId, on }) => {

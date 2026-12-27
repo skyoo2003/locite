@@ -145,7 +145,7 @@ pub fn related(
 }
 
 /// Each document `doc`'s chunks name by file, once, with the first passage that names it.
-fn named_documents(db: &Db, doc: DocId) -> Result<Vec<(DocId, ReferencedBy)>, RagError> {
+fn named_documents(db: &Db, doc: DocId) -> Result<Named, RagError> {
     let chunks = db.chunk_ids(doc)?;
     let refs: Vec<_> = db
         .references(&chunks, &SearchFilter::default())?
@@ -173,35 +173,44 @@ fn named_documents(db: &Db, doc: DocId) -> Result<Vec<(DocId, ReferencedBy)>, Ra
         .collect())
 }
 
-/// Up to `k` documents related to `doc`. A document indexed before its profile was written,
-/// the subject or one it names, gets it now. `None` when `doc` is gone, chunkless, or in a
-/// disabled folder.
-pub fn related_docs(db: &Db, doc: DocId, k: usize) -> Result<Option<Vec<RelatedDoc>>, RagError> {
+/// The documents one document names by file, each with the passage that names it.
+pub(super) type Named = Vec<(DocId, ReferencedBy)>;
+
+/// Every profile, and what each of `docs` names. A document indexed before its profile was
+/// written, one of `docs` or one they name, gets it now.
+pub(super) fn profiles_and_names(
+    db: &Db,
+    docs: &[DocId],
+) -> Result<(Vec<DocProfile>, Vec<Named>), RagError> {
+    let named = docs
+        .iter()
+        .map(|doc| named_documents(db, *doc))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut all = db.doc_profiles()?;
-    if !all.iter().any(|p| p.doc_id == doc) && db.refresh_doc_terms(doc)? {
-        all = db.doc_profiles()?;
-    }
-    if !all.iter().any(|p| p.doc_id == doc) {
-        return Ok(None);
-    }
-    let named = named_documents(db, doc)?;
     let mut profiled = false;
-    for (d, _) in &named {
-        if !all.iter().any(|p| p.doc_id == *d) {
-            profiled |= db.refresh_doc_terms(*d)?;
+    for doc in docs.iter().chain(named.iter().flatten().map(|(d, _)| d)) {
+        if !all.iter().any(|p| p.doc_id == *doc) {
+            profiled |= db.refresh_doc_terms(*doc)?;
         }
     }
     if profiled {
         all = db.doc_profiles()?;
     }
+    Ok((all, named))
+}
+
+/// Up to `k` documents related to `doc`. `None` when `doc` is gone, chunkless, or in a
+/// disabled folder.
+pub fn related_docs(db: &Db, doc: DocId, k: usize) -> Result<Option<Vec<RelatedDoc>>, RagError> {
+    let (all, named) = profiles_and_names(db, &[doc])?;
     Ok(all
         .iter()
         .find(|p| p.doc_id == doc)
-        .map(|subject| related(subject, &all, &named, k)))
+        .map(|subject| related(subject, &all, &named[0], k)))
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::storage::db::ChunkId;
 
@@ -380,7 +389,7 @@ mod tests {
 
     /// 2,000 documents with profiles, as direct SQL: one chunk each, a pseudo-random unit
     /// vector, 20 terms out of a 400-word vocabulary, and dates across a year.
-    fn seed(db: &Db, n: i64) {
+    pub fn seed(db: &Db, n: i64) {
         use crate::storage::vector_store::{to_blob, DIM};
         let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
         let mut next = move || {

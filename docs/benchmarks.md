@@ -85,6 +85,14 @@ PDFs and images are parsed and OCR'd in helper processes. On the beta set, index
 
 Embedding the query, keyword search, and ranking are not included. ADR-119 says what limits the time.
 
+## Similar documents on the empty Search page (2026-12-27, ADR-127)
+
+- Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1. No other heavy job ran (load average 1.6 at the start).
+- Library: synthetic, 2,000 documents of one chunk each, with random 384-dimension vectors and 20 keywords out of 400. 8 opened documents and 8 favorites, so 6 seeds.
+- Command: `cargo test --release --lib -- --ignored --nocapture --test-threads=1 suggestions_from_six`, 3 times. Each run calls `suggested_docs` 15 times.
+
+The medians of the 3 runs were 53, 53, and 59 ms, and single calls took 43 to 74 ms. Scoring the 6 seeds against every document takes 44 to 49 ms of that, and reading the profiles 5 ms. IPC and rendering are not included.
+
 ## Typed search latency (2026-12-20, ADR-096)
 
 - Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power, with no other eval or build running.

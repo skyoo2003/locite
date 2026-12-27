@@ -40,7 +40,7 @@ pub struct RecentDoc {
 
 // `documents.sha256` is NULL while a file waits to be read again, so the content hash comes from
 // the last version.
-const LAST_SHA: &str = "(SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.id
+pub(super) const LAST_SHA: &str = "(SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.id
      ORDER BY v.seen_at DESC, v.id DESC LIMIT 1)";
 
 // `query_opens` holds no hash, so the content at the open is the version last seen by then.

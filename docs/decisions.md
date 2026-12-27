@@ -5714,3 +5714,41 @@ Recently opened lists 8 documents and forgets them after 90 days. A document the
 - Turning a folder off hides its favorites until it is on again. A document from it that is still open in the viewer shows its star as off.
 - The list has no limit and no order but the newest first.
 - There is no undo. A row removed by mistake has to be found and marked again.
+
+## ADR-127. The empty Search page suggests documents similar to the opened and favorite ones
+
+- Date: 2026-12-27
+- Status: Accepted
+- Concerns: ADR-055 (related documents), ADR-075 (file references), ADR-113 and ADR-116 (copies and versions), ADR-124 (open history), ADR-126 (favorites)
+
+### Context
+
+Related documents (ADR-055) appear only next to a search result, so finding one still takes a search. Recently opened and Favorites lead back to documents the user already knows. Nothing pointed to a document that goes with them.
+
+### Decision
+
+1. **Seeds.** The 3 documents opened last, then the 3 newest favorites that are not among those 3. Each seed is scored on its own with the score and weights of ADR-055, and each suggestion names its seed.
+2. **Only with a reason a person can check.** A suggestion shares at least one top keyword with its seed, or its seed names it by file. The same folder, a near date, or similar vectors change the order but are never enough alone. So no similarity threshold had to be invented, and the list works with no search model installed.
+3. **Nothing the page already shows.** Every recent document and every favorite is left out. So is a copy (the same content hash) or a version (the rule search folds by, ADR-113) of a listed document or of a suggestion already picked.
+4. **Seeds take turns.** One document per seed in each round, 2 per seed at most, 6 in all. A document that is left out gives its place to its seed's next one. Ties in the score go by document id, so the same library gives the same list.
+5. **Worked out when the page asks.** `suggested_docs` reads the profiles once for all seeds. No score is stored, and there is no background job.
+6. **No switch of its own.** The seeds come from open history and favorites. With history off and no favorites there are no seeds and no suggestions. The note at the history switch now says that opened documents are also used for this.
+7. **Last on the page.** The list takes the longest to load, so it stands under Recently opened. Once there is a list, the page starts at the top instead of centering, so a list that arrives later moves nothing above it.
+
+### Rejected
+
+- **One averaged profile of everything opened.** The average of a contract and a recipe is close to neither, and the reason could not name a document.
+- **Diversity re-ranking (MMR) and time decay.** Turns between seeds already mix topics, and both would add weights that nothing here can tune.
+- **A minimum vector similarity.** It would be a guess per model, and "similar content" is a reason that nobody can check.
+- **A minimum number of opened documents.** One opened document or one favorite is enough to say what a suggestion is similar to.
+- **Counting what was shown or clicked, and using suggestions in search or Ask.** The first records behavior for a number nobody would act on. The second would move users off the ranking that the evals measure.
+
+### Known limits
+
+- 3 seeds from each list, 2 suggestions per seed, and 6 in all are choices, not measurements.
+- Whether real users find the suggestions useful was not measured.
+- A document in another language than its seed is rarely suggested, because the two share no keywords.
+- One shared keyword is enough, and it can be a common word, above all in a small library. In a look at 14 suggestions over 51 public eval documents, 9 made sense, such as other licenses for a license. The other 5 rested on one everyday word ("person", "without", and their like in Korean and Chinese). The keyword is shown, so the user can see how thin the reason is.
+- Two versions of a file are recognized by their names and vectors. Without a search model there are no vectors, so a version can be suggested, though an exact copy cannot.
+- A document indexed before its profile was written is suggested only after the background job of ADR-055 reaches it, unless a seed names it.
+- With 2,000 documents and 6 seeds, the list takes about 55 ms ([benchmarks.md](benchmarks.md)). The time grows with the number of documents, and it is spent each time the page or the window gets focus.

@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
 import { APP_NAME } from "../../brand";
-import { FOLDERS_EVENT } from "../../lib/folders";
 import { locale, t } from "../../lib/i18n";
 import type { OpenMethod } from "../../ipc/OpenMethod";
 import type { RecentDoc } from "../../ipc/RecentDoc";
 import { Button } from "../../ui/Button";
 import { DocList, type DocRow } from "./DocList";
+import { useDocs } from "./useDocs";
 
 const dateTime = new Intl.DateTimeFormat(locale, {
 	dateStyle: "medium",
@@ -33,26 +31,7 @@ export const recentRow = (doc: RecentDoc): DocRow => ({
 
 /** The documents opened last; nothing when there are none. */
 export function RecentDocs({ openMethod }: { openMethod: OpenMethod }) {
-	const [docs, setDocs] = useState<RecentDoc[]>([]);
-	useEffect(() => {
-		let latest = 0;
-		const load = () => {
-			const n = ++latest;
-			const show = (d: RecentDoc[]) => {
-				if (n === latest) setDocs(d);
-			};
-			invoke<RecentDoc[]>("recent_docs").then(show, () => show([]));
-		};
-		load();
-		// Settings, another window, may have cleared the list.
-		window.addEventListener("focus", load);
-		const folders = listen(FOLDERS_EVENT, load);
-		return () => {
-			latest = -1;
-			window.removeEventListener("focus", load);
-			void folders.then((f) => f());
-		};
-	}, []);
+	const docs = useDocs<RecentDoc>("recent_docs");
 	if (docs.length === 0) return null;
 	return (
 		<DocList

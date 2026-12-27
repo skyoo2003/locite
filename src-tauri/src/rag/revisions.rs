@@ -80,6 +80,11 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
     }
 }
 
+/// Whether two documents of the same normalized name, with these vectors, are versions of one.
+pub fn alike(a: &[f32], b: &[f32]) -> bool {
+    cosine(a, b) >= MIN_COSINE
+}
+
 /// Sets each hit's `version_group` to the doc id of the best-ranked document it is a version of
 /// (its own when none). `vector` returns a document's vector; it is called only for documents
 /// whose normalized name another document in `hits` shares.
@@ -123,7 +128,7 @@ pub fn groups<'a>(
                 }
             }
             if let (Some(Some(a)), Some(Some(b))) = (vectors.get(doc), vectors.get(earlier)) {
-                if cosine(a, b) >= MIN_COSINE {
+                if alike(a, b) {
                     lead = groups.get(earlier).copied().unwrap_or(*earlier);
                     break;
                 }

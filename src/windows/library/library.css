@@ -278,7 +278,7 @@
 	fill: currentColor;
 }
 
-/* The hint and the lists under it, centered as one while they fit. */
+/* The hint, centered while it is alone, and the lists under it. */
 .search-start {
 	flex: 1;
 	min-height: 0;
@@ -291,6 +291,11 @@
 	align-items: center;
 	justify-content: center;
 	min-height: 100%;
+}
+
+/* A list that loads later adds to the end and moves nothing above it. */
+.search-start > div:has(.doc-list) {
+	justify-content: flex-start;
 }
 
 .search-start .empty-state {

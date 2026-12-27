@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use super::db::{Db, DocId};
 use super::documents::now;
 use super::error::StorageError;
+use super::open_history::LAST_SHA;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -181,6 +182,18 @@ const GONE_SQL: &str = "
     WHERE f.enabled = 1 AND (:folder IS NULL OR g.folder_id = :folder) AND g.deleted_at >= :since";
 
 impl Db {
+    /// The hash of `doc`'s content when it was last indexed.
+    pub fn content_hash(&self, doc: DocId) -> Result<Option<Vec<u8>>, StorageError> {
+        self.read(|c| {
+            c.prepare_cached(&format!(
+                "SELECT {LAST_SHA} FROM documents d WHERE d.id = ?1"
+            ))?
+            .query_row([doc.0], |r| r.get(0))
+            .optional()
+            .map(Option::flatten)
+        })
+    }
+
     /// Documents of enabled folders (or only `folder`) that are new, changed, renamed, or
     /// deleted since `since` (Unix seconds), newest first. A document edited and then put back
     /// as it was is not listed.

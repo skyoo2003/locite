@@ -11,6 +11,7 @@ import type { RecentDoc } from "../../ipc/RecentDoc";
 import type { RelatedDoc } from "../../ipc/RelatedDoc";
 import type { DocChange } from "../../ipc/DocChange";
 import type { SearchHit } from "../../ipc/SearchHit";
+import type { SuggestedDoc } from "../../ipc/SuggestedDoc";
 import type { SearchResults } from "../../ipc/SearchResults";
 
 type Doc = Omit<SearchHit, "chunkId" | "highlights" | "score" | "matchKind" | "reranked">;
@@ -475,6 +476,29 @@ export function recentFixture(): RecentDoc[] {
 		openedAt: now - (i * 20 + 1) * 3600,
 		changedSince: i === 1,
 	}));
+}
+
+/** Documents similar to `seedId`, as `suggested_docs` lists them. */
+export function suggestedFixture(
+	seedId: number,
+	seedIsFavorite: boolean,
+	docs: [docId: number, sharedTerms: string[]][],
+): SuggestedDoc[] {
+	const seed = DOCUMENTS.find((d) => d.docId === seedId);
+	return docs.flatMap(([docId, sharedTerms], i) =>
+		DOCUMENTS.filter((d) => d.docId === docId).map((d) => ({
+			docId,
+			chunkId: docId * 10,
+			fileName: d.fileName,
+			modified: d.modified,
+			score: 0.8 - i / 10,
+			sameFolder: false,
+			sharedTerms,
+			referencedBy: null,
+			seedName: seed?.fileName ?? "",
+			seedIsFavorite,
+		})),
+	);
 }
 
 /** The documents opened from a search before. */

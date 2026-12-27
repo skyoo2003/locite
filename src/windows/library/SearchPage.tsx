@@ -28,6 +28,7 @@ import { DocList } from "./DocList";
 import { FavoriteDocs, type Favorites } from "./Favorites";
 import { RecentDocs, recentRow } from "./RecentDocs";
 import { SearchDetail } from "./SearchDetail";
+import { SimilarDocs } from "./SimilarDocs";
 import { LiveRegion } from "../../ui/LiveRegion";
 import type { LibrarySearch } from "./useLibrarySearch";
 
@@ -118,6 +119,7 @@ export function SearchPage({
 						onEmptied={() => onQueryChange(query)}
 					/>
 					<RecentDocs openMethod={search.openMethod} />
+					<SimilarDocs favorites={favorites} openMethod={search.openMethod} />
 				</div>
 			</div>
 		);

@@ -37,7 +37,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 - **Quick search** from any app with `Cmd+Shift+Space`. Open the file, show it in Finder, or copy a citation without the mouse.
 - **Ask a question.** Press Tab in quick search, and a local model answers from your documents, and from the articles, annexes, and files they point to, with a citation on every sentence. When your documents don't cover it, the answer says so. The library window's Ask tab answers too, and takes follow-up questions.
 - **Compare and track changes.** See what 2 to 5 documents say about one question side by side, with possible conflicts flagged. See which documents were added, changed, renamed, or deleted since a date or a point you marked.
-- **Read the source.** A result opens at the cited page with the passage highlighted, next to related documents. The empty Search page lists your favorites and the documents you opened last.
+- **Read the source.** A result opens at the cited page with the passage highlighted, next to related documents. The empty Search page lists your favorites, the documents you opened last, and others similar to them.
 - **Copy and share safely.** Emails, phone numbers, card numbers, keys, and other personal data are masked before a citation is copied or exported as Markdown.
 - **Filter as you type** with `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `changed:7d`, and `"exact phrase"`.
 - **Index in the background.** Indexing waits while you search and slows down on battery or when the Mac runs hot.
