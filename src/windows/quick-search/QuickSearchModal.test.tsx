@@ -831,3 +831,19 @@ it("the preview's buttons reveal and copy while the field keeps focus", async ()
 	await user.click(screen.getByRole("button", { name: "Copy Citation" }));
 	expect(await screen.findByRole("group", { name: "Copy" })).toBeDefined();
 });
+
+it("keeps the banner up while only scanned pages are left", async () => {
+	const f = baseFixture();
+	f.index.progress = { ...f.index.progress, queued: 0, running: 0, ocrPages: 143 };
+	installMockIpc("quick-search", f);
+	const user = userEvent.setup();
+	render(<QuickSearchModal />);
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	expect(
+		screen.getByText("Still reading scans, 143 pages left. Results may be incomplete."),
+	).toBeTruthy();
+	expect(screen.getByText("Reading scans, 143 pages left")).toBeTruthy();
+	await act(() => emit("index://progress", { ...f.index.progress, ocrPages: 0 }));
+	expect(screen.queryByText(/Reading scans|reading scans/)).toBeNull();
+});

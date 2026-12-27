@@ -385,3 +385,22 @@ it("marks results with ⌘X or ⌘-click and exports them in list order", async 
 	await user.keyboard(" plan");
 	await waitFor(() => expect(screen.queryByRole("button", { name: /^Export \d/ })).toBeNull());
 });
+
+it("keeps the banner up on Search and Ask while only scanned pages are left", async () => {
+	const f = baseFixture();
+	f.index.progress = { ...f.index.progress, queued: 0, running: 0, ocrPages: 143 };
+	install(f);
+	const user = userEvent.setup();
+	render(<MainWindow />);
+	field().focus();
+	await user.keyboard("budget");
+	await screen.findAllByRole("option", {}, { timeout: 2000 });
+	const text = "Still reading scans, 143 pages left. Results may be incomplete.";
+	expect(screen.getAllByText(text)).toHaveLength(1);
+	await user.click(screen.getByText("Ask", { selector: "nav *" }));
+	await screen.findByRole("heading", { level: 1, name: "Ask" });
+	expect(screen.getByText(text)).toBeTruthy();
+
+	await act(() => emit("index://progress", { ...f.index.progress, ocrPages: 0 }));
+	expect(screen.queryByText(text)).toBeNull();
+});

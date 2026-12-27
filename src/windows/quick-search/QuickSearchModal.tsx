@@ -17,6 +17,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { partialText } from "../../lib/firstIndex";
 import { type MessageKey, t } from "../../lib/i18n";
 import type { Answer } from "../../ipc/Answer";
 import type { AnswerResultsEvent } from "../../ipc/AnswerResultsEvent";
@@ -135,7 +136,7 @@ export function QuickSearchModal() {
 	/** Results marked for Compare, one per document, in the order marked. */
 	const [marked, setMarked] = useState<SearchHit[]>([]);
 	const [preview, setPreview] = useState(false);
-	const [pending, setPending] = useState(0);
+	const [progress, setProgress] = useState<IndexProgress | null>(null);
 	const [airGap, setAirGap] = useState<boolean | null>(null);
 	// Settings is another window, so this is read again each time the panel shows.
 	const [openMethod, setOpenMethod] = useState<OpenMethod>("viewer");
@@ -302,20 +303,19 @@ export function QuickSearchModal() {
 	}, []);
 
 	useEffect(() => {
-		const count = (p: IndexProgress) => p.queued + p.running;
 		invoke<IndexStatus>("get_index_status").then(
-			(s) => setPending(count(s.progress)),
+			(s) => setProgress(s.progress),
 			() => {},
 		);
 		// Unknown until it answers; the dot stays hidden rather than guess.
 		invoke<boolean>("get_air_gap").then(setAirGap, () => {});
-		const progress = listen<IndexProgress>(PROGRESS_EVENT, (e) =>
-			setPending(count(e.payload)),
+		const indexing = listen<IndexProgress>(PROGRESS_EVENT, (e) =>
+			setProgress(e.payload),
 		);
 		const air = listen<boolean>(AIR_GAP_EVENT, (e) => setAirGap(e.payload));
 		const keys = listen(SHORTCUTS_EVENT, () => setSheet((open) => !open));
 		return () => {
-			void progress.then((f) => f());
+			void indexing.then((f) => f());
 			void air.then((f) => f());
 			void keys.then((f) => f());
 		};
@@ -345,7 +345,10 @@ export function QuickSearchModal() {
 	/** Q&A: the chat layout as soon as Tab switches, with the Air-Gap status in its header. */
 	const chat = ask !== null;
 	const partial =
-		pending > 0 && (body.kind === "hits" || body.kind === "noResults");
+		progress && (body.kind === "hits" || body.kind === "noResults")
+			? partialText(progress)
+			: null;
+	const files = progress ? progress.queued + progress.running : 0;
 
 	useEffect(() => {
 		const el = list.current;
@@ -765,7 +768,7 @@ export function QuickSearchModal() {
 					)}
 					{partial && (
 						<Banner tone="info" className="quick-banner">
-							{t("search.indexing", { count: pending })}
+							{partial}
 						</Banner>
 					)}
 					{keywordOnly && !chat && (
@@ -886,7 +889,9 @@ export function QuickSearchModal() {
 					)}
 					{partial && (
 						<span className="quick-status">
-							{t("quick.indexing", { count: pending })}
+							{files
+								? t("quick.indexing", { count: files })
+								: t("footer.scans", { count: progress?.ocrPages ?? 0 })}
 						</span>
 					)}
 				</footer>

@@ -49,6 +49,14 @@ pub struct Parsed {
     pages: Vec<PageInfo>,
 }
 
+impl Parsed {
+    /// How many pages the commit puts in the OCR queue.
+    pub fn ocr_pages(&self) -> u32 {
+        let pages = self.pages.iter().filter(|p| p.needs_ocr).count();
+        u32::try_from(pages).unwrap_or(u32::MAX)
+    }
+}
+
 pub enum Prepared {
     Skip(Outcome),
     Ready(Parsed),

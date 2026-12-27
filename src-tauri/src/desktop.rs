@@ -696,7 +696,7 @@ pub fn set_tray_index<R: Runtime>(app: &AppHandle<R>, progress: Option<IndexProg
     };
     let _ = tray.index.set_text(index_label(lang(), progress));
     update_tray_state(app, move |s| {
-        s.indexing = progress.is_some_and(|p| p.queued + p.running > 0);
+        s.indexing = progress.is_some_and(|p| p.queued + p.running + p.ocr_pages > 0);
         s.paused = progress.is_some_and(|p| p.paused);
     });
 }

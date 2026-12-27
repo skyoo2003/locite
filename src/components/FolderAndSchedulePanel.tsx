@@ -46,8 +46,12 @@ function errorText(e: unknown): string {
 
 export function progressText(indexing: boolean, p: IndexProgress | null): string {
 	if (!indexing || !p) return t("folders.progress.waiting");
-	if (p.paused) return t("folders.progress.paused");
 	const pending = p.queued + p.running;
+	if (!pending && p.ocrPages)
+		return t(p.paused ? "folders.progress.scansPaused" : "folders.progress.scans", {
+			count: p.ocrPages,
+		});
+	if (p.paused) return t("folders.progress.paused");
 	if (!pending)
 		return p.failed
 			? t("folders.progress.upToDateFailed", { failed: p.failed })
