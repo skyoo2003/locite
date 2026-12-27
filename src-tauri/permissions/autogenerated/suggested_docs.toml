@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-suggested-docs"
+description = "Enables the suggested_docs command without any pre-configured scope."
+commands.allow = ["suggested_docs"]
+
+[[permission]]
+identifier = "deny-suggested-docs"
+description = "Denies the suggested_docs command without any pre-configured scope."
+commands.deny = ["suggested_docs"]

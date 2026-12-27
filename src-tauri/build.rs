@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "expand_context",
     "related_docs",
     "recent_docs",
+    "suggested_docs",
     "opened_before",
     "favorites",
     "set_favorite",

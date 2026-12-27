@@ -6,6 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- The empty Search page now suggests up to 6 documents similar to those you opened last or marked as a favorite, and says for each one what it is similar to and why ([#336](https://github.com/skyoo2003/locite/pull/336)).
 - A star in a result and in the viewer now marks a document as a favorite, and the empty Search page lists your favorites above the documents you opened last ([#335](https://github.com/skyoo2003/locite/pull/335)).
 - With a new switch in Settings › Privacy, off by default, repeating a search in the library lists the documents you opened from it before, and Clear History now clears those searches too ([#334](https://github.com/skyoo2003/locite/pull/334)).
 - The empty Search page now lists the last 8 documents you opened and says which changed since, kept only in the encrypted index on your Mac, with a switch and Clear History in Settings › Privacy ([#333](https://github.com/skyoo2003/locite/pull/333)).

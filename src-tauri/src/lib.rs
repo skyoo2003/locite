@@ -36,6 +36,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::expand_context,
         commands::related_docs,
         commands::recent_docs,
+        commands::suggested_docs,
         commands::opened_before,
         commands::favorites,
         commands::set_favorite,
@@ -663,6 +664,7 @@ mod tests {
             "read_source_bytes",
             "related_docs",
             "recent_docs",
+            "suggested_docs",
             "opened_before",
             "favorites",
             "set_favorite",
@@ -716,6 +718,7 @@ mod tests {
             "read_source_bytes",
             "related_docs",
             "recent_docs",
+            "suggested_docs",
             "opened_before",
             "favorites",
             "set_favorite",
@@ -791,6 +794,7 @@ mod tests {
             "read_source_bytes",
             "related_docs",
             "recent_docs",
+            "suggested_docs",
             "opened_before",
             "favorites",
             "set_favorite",
@@ -1920,6 +1924,40 @@ mod tests {
             .read(|c| c.query_row("SELECT count(*) FROM query_opens", [], |r| r.get(0)))
             .unwrap();
         assert_eq!(kept, 0, "an open that failed is not kept");
+    }
+
+    #[test]
+    fn a_favorite_suggests_a_similar_document_and_says_which_it_is_similar_to() {
+        let (app, _db_dir, _dir, _root) = indexed_app_with(
+            &ingest::parser::ParserRegistry::new(),
+            &[
+                ("plan.txt", b"The launch date moved to March."),
+                ("notes.txt", b"Launch party notes for March."),
+            ],
+        );
+        let main = window(&app, "main");
+        let list = || {
+            let none = tauri::ipc::InvokeBody::Json(serde_json::json!({}));
+            invoke_with(&main, "suggested_docs", none)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap()
+        };
+        assert_eq!(list(), serde_json::json!([]));
+        let [(chunk, _)] = chunks_with(&app, &["moved"]).try_into().unwrap();
+        let doc = view(&main, chunk).unwrap()["docId"].as_i64().unwrap();
+        let db = app.state::<Arc<storage::db::Db>>();
+        db.set_favorite(storage::db::DocId(doc), true, 1).unwrap();
+        db.refresh_stale_doc_terms(10).unwrap();
+        let got = list();
+        assert_eq!(got.as_array().unwrap().len(), 1);
+        assert_eq!(got[0]["fileName"], "notes.txt");
+        assert_eq!(
+            got[0]["sharedTerms"],
+            serde_json::json!(["launch", "march"])
+        );
+        assert_eq!(got[0]["seedName"], "plan.txt");
+        assert_eq!(got[0]["seedIsFavorite"], true);
     }
 
     #[test]

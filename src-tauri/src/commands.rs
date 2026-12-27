@@ -35,6 +35,7 @@ use crate::rag::query_parser;
 use crate::rag::query_parser::{FilterChip, FilterSuggestion};
 use crate::rag::related::{self, RelatedDoc};
 use crate::rag::revisions;
+use crate::rag::suggested::{self, SuggestedDoc};
 use crate::rag::synthesizer::{self, Answer, AnswerSentence, AnswerStatus, EvidenceLevel};
 use crate::security::error::SecurityError;
 use crate::security::paths::ScopedPath;
@@ -1051,6 +1052,23 @@ pub async fn recent_docs<R: Runtime>(app: AppHandle<R>) -> Result<Vec<RecentDoc>
     .map_err(|_| AppError::internal("recent documents task failed"))?
 }
 
+/// Documents similar to those opened last and to the favorites, for the library's empty Search
+/// page.
+#[tauri::command]
+pub async fn suggested_docs<R: Runtime>(app: AppHandle<R>) -> Result<Vec<SuggestedDoc>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app
+            .try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?;
+        suggested::suggested_docs(&db, now()).map_err(|e| {
+            tracing::warn!(error = %e, "similar documents failed");
+            AppError::internal("similar documents could not be read")
+        })
+    })
+    .await
+    .map_err(|_| AppError::internal("similar documents task failed"))?
+}
+
 /// The documents opened from a search for `query` before, newest first; none while search history
 /// is off.
 #[tauri::command]
@@ -1583,7 +1601,8 @@ pub struct Settings {
     pub onboarding: desktop::OnboardingStep,
     /// Preview a copy that holds personal details or secrets, and ask what to mask.
     pub pii_warning: bool,
-    /// Keep when each document was last opened, for the library's Recently opened list.
+    /// Keep when each document was last opened, for the library's Recently opened and Similar
+    /// documents lists.
     pub open_history: bool,
     /// Keep the text of a search a document was opened from, for the library's "Opened before
     /// from this search". Off by default.

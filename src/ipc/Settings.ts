@@ -33,7 +33,8 @@ sponsorBanner: boolean, onboarding: OnboardingStep,
  */
 piiWarning: boolean, 
 /**
- * Keep when each document was last opened, for the library's Recently opened list.
+ * Keep when each document was last opened, for the library's Recently opened and Similar
+ * documents lists.
  */
 openHistory: boolean, 
 /**

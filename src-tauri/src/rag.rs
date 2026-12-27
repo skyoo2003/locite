@@ -12,5 +12,6 @@ pub mod ranking;
 pub mod related;
 pub mod reranker;
 pub mod revisions;
+pub mod suggested;
 pub mod synthesizer;
 pub mod vision;
