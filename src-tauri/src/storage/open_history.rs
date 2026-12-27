@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Open history (ADR-124): when each document was last opened from the app, one `doc_opens` row
+//! per document, for the library's Recently opened list. On unless `OPEN_HISTORY_OFF_SETTING`
+//! is set. All calls block.
+
+use rusqlite::params;
+use serde::Serialize;
+
+use super::db::{upsert_setting, ChunkId, Db};
+use super::error::StorageError;
+use super::vector_store::folder_label;
+
+const OPEN_HISTORY_OFF_SETTING: &str = "open_history_off";
+const KEEP_SECS: i64 = 90 * 86_400;
+const SHOWN: i64 = 8;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct RecentDoc {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub doc_id: i64,
+    /// The document's first chunk, which opening it starts at.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub chunk_id: i64,
+    pub file_name: String,
+    pub folder_label: String,
+    /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub opened_at: i64,
+    /// Its indexed content differs from what it was when opened.
+    pub changed_since: bool,
+}
+
+// `documents.sha256` is NULL while a file waits to be read again, so the content hash comes from
+// the last version.
+const LAST_SHA: &str = "(SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.id
+     ORDER BY v.seen_at DESC, v.id DESC LIMIT 1)";
+
+impl Db {
+    /// Records that `chunk`'s document was opened at `now` (Unix seconds) and drops rows past
+    /// 90 days. The insert reads the switch itself, so an open racing it leaves no row.
+    pub fn record_open(&self, chunk: ChunkId, now: i64) -> Result<(), StorageError> {
+        self.write(|c| {
+            let tx = c.transaction()?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO doc_opens(doc_id, opened_at, sha256)
+                     SELECT d.id, ?2, {LAST_SHA}
+                     FROM chunks c JOIN documents d ON d.id = c.doc_id
+                     WHERE c.id = ?1
+                       AND coalesce((SELECT value FROM settings WHERE key = ?3), '0') = '0'
+                     ON CONFLICT(doc_id) DO UPDATE SET opened_at = excluded.opened_at,
+                         sha256 = excluded.sha256"
+                ),
+                params![chunk.0, now, OPEN_HISTORY_OFF_SETTING],
+            )?;
+            tx.execute(
+                "DELETE FROM doc_opens WHERE opened_at < ?1",
+                [now - KEEP_SECS],
+            )?;
+            tx.commit()
+        })
+    }
+
+    /// The last 8 documents opened in the 90 days before `now`, newest first, that can still be
+    /// opened: indexed, with a chunk, in an enabled folder.
+    pub fn recent_docs(&self, now: i64) -> Result<Vec<RecentDoc>, StorageError> {
+        self.read(|c| {
+            c.prepare_cached(&format!(
+                // An edit from before the open that was indexed after it is not a change; mtime is
+                // in nanoseconds.
+                "SELECT d.id, c.id, d.rel_path, f.label, f.path, o.opened_at,
+                        coalesce(o.sha256 <> {LAST_SHA}
+                                 AND d.mtime > o.opened_at * 1000000000, 0)
+                 FROM doc_opens o
+                 JOIN documents d ON d.id = o.doc_id
+                 JOIN folders f ON f.id = d.folder_id
+                 JOIN chunks c ON c.id = (SELECT id FROM chunks WHERE doc_id = d.id
+                                          ORDER BY chunk_index LIMIT 1)
+                 WHERE f.enabled = 1 AND d.status = 'indexed' AND o.opened_at >= ?1
+                 ORDER BY o.opened_at DESC, d.id DESC LIMIT ?2"
+            ))?
+            .query_map([now - KEEP_SECS, SHOWN], |r| {
+                let rel_path: String = r.get(2)?;
+                let path: String = r.get(4)?;
+                Ok(RecentDoc {
+                    doc_id: r.get(0)?,
+                    chunk_id: r.get(1)?,
+                    file_name: rel_path.rsplit('/').next().unwrap_or_default().to_owned(),
+                    folder_label: folder_label(r.get(3)?, &path),
+                    opened_at: r.get(5)?,
+                    changed_since: r.get(6)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    /// Whether opens are recorded, by the rule `record_open` applies.
+    pub fn open_history_on(&self) -> Result<bool, StorageError> {
+        Ok(self
+            .setting(OPEN_HISTORY_OFF_SETTING)?
+            .is_none_or(|v| v == "0"))
+    }
+
+    /// Turning it off deletes the history in the same transaction.
+    pub fn set_open_history(&self, on: bool) -> Result<(), StorageError> {
+        self.write(|c| {
+            let tx = c.transaction()?;
+            upsert_setting(&tx, OPEN_HISTORY_OFF_SETTING, if on { "0" } else { "1" })?;
+            if !on {
+                tx.execute("DELETE FROM doc_opens", [])?;
+            }
+            tx.commit()
+        })
+    }
+
+    pub fn clear_open_history(&self) -> Result<(), StorageError> {
+        self.write(|c| c.execute("DELETE FROM doc_opens", []))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ingest::chunker::Chunk;
+    use crate::ingest::hash::{FileStat, FileState};
+    use crate::storage::db::tests::temp_db;
+    use crate::storage::db::DocId;
+    use crate::storage::vector_store::DIM;
+
+    const NOW: i64 = 1_800_000_000;
+    const DAY: i64 = 86_400;
+
+    fn folder(db: &Db) -> i64 {
+        db.upsert_folder("/f", "Work").unwrap()
+    }
+
+    /// Indexes `doc` as content `sha`, last edited at `edited` (Unix seconds).
+    fn index(db: &Db, doc: DocId, sha: u8, edited: i64) {
+        let state = FileState {
+            stat: FileStat {
+                size: 1,
+                mtime_ns: edited * 1_000_000_000,
+            },
+            sha256: [sha; 32],
+        };
+        let chunk = Chunk {
+            doc_id: doc,
+            chunk_index: 0,
+            page: None,
+            section_path: None,
+            start_offset: 0,
+            end_offset: 1,
+            bbox: None,
+            text: "x".into(),
+            sha256: [sha; 32],
+        };
+        db.replace_chunks(doc, &state, &[], &[chunk], &[vec![1.0; DIM]])
+            .unwrap();
+    }
+
+    fn add(db: &Db, folder: i64, rel: &str, sha: u8) -> DocId {
+        let doc = db.insert_pending_document(folder, rel, "txt").unwrap();
+        index(db, doc, sha, NOW - DAY);
+        doc
+    }
+
+    fn open(db: &Db, doc: DocId, at: i64) {
+        let chunk = db
+            .read(|c| {
+                c.query_row("SELECT id FROM chunks WHERE doc_id = ?1", [doc.0], |r| {
+                    r.get(0)
+                })
+            })
+            .unwrap();
+        db.record_open(ChunkId(chunk), at).unwrap();
+    }
+
+    fn names(db: &Db, now: i64) -> Vec<String> {
+        let docs = db.recent_docs(now).unwrap();
+        docs.into_iter().map(|d| d.file_name).collect()
+    }
+
+    fn rows(db: &Db) -> i64 {
+        db.read(|c| c.query_row("SELECT count(*) FROM doc_opens", [], |r| r.get(0)))
+            .unwrap()
+    }
+
+    #[test]
+    fn the_last_eight_documents_are_listed_newest_first_once_each() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db);
+        let docs: Vec<DocId> = (0..9)
+            .map(|i| add(&db, f, &format!("Sub/{i}.txt"), i))
+            .collect();
+        for (doc, at) in docs.iter().zip(NOW..) {
+            open(&db, *doc, at);
+        }
+        open(&db, docs[2], NOW + 100);
+        assert_eq!(rows(&db), 9);
+        let got = db.recent_docs(NOW + 100).unwrap();
+        assert_eq!(
+            (got[0].file_name.as_str(), got[0].folder_label.as_str()),
+            ("2.txt", "Work")
+        );
+        assert_eq!((got[0].opened_at, got[0].changed_since), (NOW + 100, false));
+        assert_eq!(
+            names(&db, NOW + 100),
+            ["2.txt", "8.txt", "7.txt", "6.txt", "5.txt", "4.txt", "3.txt", "1.txt"]
+        );
+    }
+
+    #[test]
+    fn a_document_that_cannot_be_opened_is_left_out() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db);
+        let (kept, gone) = (add(&db, f, "a.txt", 1), add(&db, f, "b.txt", 2));
+        open(&db, kept, NOW);
+        open(&db, gone, NOW + 1);
+        db.delete_document(gone).unwrap();
+        assert_eq!(names(&db, NOW + 1), ["a.txt"]);
+        assert_eq!(rows(&db), 1);
+        db.set_folder_enabled(f, false).unwrap();
+        assert!(names(&db, NOW + 1).is_empty());
+        db.set_folder_enabled(f, true).unwrap();
+        assert_eq!(names(&db, NOW + 1), ["a.txt"]);
+    }
+
+    #[test]
+    fn only_content_edited_after_the_open_counts_as_changed() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db);
+        let doc = add(&db, f, "a.txt", 1);
+        let changed = || db.recent_docs(NOW + DAY).unwrap()[0].changed_since;
+        open(&db, doc, NOW);
+        // Edited before the open and indexed after it: the user saw this content.
+        index(&db, doc, 2, NOW - 1);
+        assert!(!changed());
+        index(&db, doc, 3, NOW + 60);
+        assert!(changed());
+        // Put back as it was.
+        index(&db, doc, 1, NOW + 120);
+        assert!(!changed());
+        // A migration that has files read again clears the hash; nothing changed.
+        db.write(|c| c.execute("UPDATE documents SET sha256 = NULL", []))
+            .unwrap();
+        open(&db, doc, NOW);
+        assert!(!changed());
+        index(&db, doc, 4, NOW + 180);
+        assert!(changed());
+        open(&db, doc, NOW + 240);
+        assert!(!changed());
+    }
+
+    #[test]
+    fn a_moved_document_keeps_its_row_and_is_not_changed() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db);
+        let doc = add(&db, f, "a.txt", 1);
+        index(&db, doc, 1, NOW + 60);
+        open(&db, doc, NOW);
+        let from = db.move_candidates(None, &[1; 32], "txt").unwrap().remove(0);
+        assert!(db.relink_document(&from, f, "New/b.txt", None).unwrap());
+        let got = db.recent_docs(NOW).unwrap();
+        assert_eq!(
+            (got[0].file_name.as_str(), got[0].changed_since),
+            ("b.txt", false)
+        );
+    }
+
+    #[test]
+    fn opens_are_forgotten_after_90_days() {
+        let (_dir, db) = temp_db();
+        let f = folder(&db);
+        let (a, b) = (add(&db, f, "a.txt", 1), add(&db, f, "b.txt", 2));
+        open(&db, a, NOW);
+        assert_eq!(names(&db, NOW + 90 * DAY), ["a.txt"]);
+        // Not listed even before the next open deletes the row.
+        assert!(names(&db, NOW + 90 * DAY + 1).is_empty());
+        assert_eq!(rows(&db), 1);
+        open(&db, b, NOW + 90 * DAY + 1);
+        assert_eq!(rows(&db), 1);
+    }
+
+    #[test]
+    fn off_deletes_the_history_and_records_nothing() {
+        let (_dir, db) = temp_db();
+        let doc = add(&db, folder(&db), "a.txt", 1);
+        assert!(db.open_history_on().unwrap());
+        open(&db, doc, NOW);
+        db.set_open_history(false).unwrap();
+        assert!(!db.open_history_on().unwrap());
+        assert_eq!(rows(&db), 0);
+        open(&db, doc, NOW);
+        assert_eq!(rows(&db), 0);
+        db.set_open_history(true).unwrap();
+        open(&db, doc, NOW);
+        assert_eq!(rows(&db), 1);
+        db.clear_open_history().unwrap();
+        assert_eq!(rows(&db), 0);
+        assert!(db.open_history_on().unwrap());
+        // A value the app never writes records nothing either.
+        db.set_setting(OPEN_HISTORY_OFF_SETTING, "?").unwrap();
+        open(&db, doc, NOW);
+        assert_eq!(rows(&db), 0);
+    }
+}

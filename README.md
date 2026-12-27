@@ -37,7 +37,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 - **Quick search** from any app with `Cmd+Shift+Space`. Open the file, show it in Finder, or copy a citation without the mouse.
 - **Ask a question.** Press Tab in quick search, and a local model answers from your documents, and from the articles, annexes, and files they point to, with a citation on every sentence. When your documents don't cover it, the answer says so. The library window's Ask tab answers too, and takes follow-up questions.
 - **Compare and track changes.** See what 2 to 5 documents say about one question side by side, with possible conflicts flagged. See which documents were added, changed, renamed, or deleted since a date or a point you marked.
-- **Read the source.** A result opens at the cited page with the passage highlighted, next to related documents.
+- **Read the source.** A result opens at the cited page with the passage highlighted, next to related documents. The empty Search page lists the documents you opened last.
 - **Copy and share safely.** Emails, phone numbers, card numbers, keys, and other personal data are masked before a citation is copied or exported as Markdown.
 - **Filter as you type** with `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `changed:7d`, and `"exact phrase"`.
 - **Index in the background.** Indexing waits while you search and slows down on battery or when the Mac runs hot.
@@ -46,7 +46,7 @@ Locite runs on Apple Silicon Macs ([SUPPORT.md](SUPPORT.md)). It is an early rel
 ## Privacy
 
 - **Two connections, both on your click.** Locite goes online only to download a model from `huggingface.co` or to check for updates on `github.com`. Air-Gap mode is on by default and lifts only until that one task ends.
-- **An encrypted index.** One SQLCipher database holds the index, with its key in the macOS Keychain. There are no unencrypted caches or temp files.
+- **An encrypted index.** One SQLCipher database holds the index, with its key in the macOS Keychain. It also keeps which documents you opened in the last 90 days, which you can turn off or clear in Settings › Privacy. There are no unencrypted caches or temp files.
 - **Registered folders only.** Paths that climb out with `..` and symlinks that point outside are not followed.
 - **Clean logs.** Document text, queries, file names, and keys never go into the logs.
 - **Check it yourself.** Every official build comes from this repository alone, and the [Air-Gap check](docs/airgap-verification.md) takes about 15 minutes.

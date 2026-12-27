@@ -24,6 +24,7 @@ import { Tag } from "../../ui/Tag";
 import { Text } from "../../ui/Text";
 import type { FirstIndex } from "../../lib/firstIndex";
 import { newestVersion, removeFilter, type Sort, versionCount } from "./resultList";
+import { RecentDocs } from "./RecentDocs";
 import { SearchDetail } from "./SearchDetail";
 import { LiveRegion } from "../../ui/LiveRegion";
 import type { LibrarySearch } from "./useLibrarySearch";
@@ -98,11 +99,16 @@ export function SearchPage({
 	if (!query.trim() && firstIndex) return <FirstIndexing state={firstIndex} />;
 	if (!query.trim())
 		return (
-			<EmptyState
-				icon={TextSearch}
-				title={t("search.placeholder")}
-				description={t("search.hint")}
-			/>
+			<div className="search-start">
+				<div>
+					<EmptyState
+						icon={TextSearch}
+						title={t("search.placeholder")}
+						description={t("search.hint")}
+					/>
+					<RecentDocs openMethod={search.openMethod} />
+				</div>
+			</div>
 		);
 
 	const filters = results?.filters ?? [];

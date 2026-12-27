@@ -17,6 +17,7 @@ import type { CopySource } from "../ipc/CopySource";
 import type { DocChange } from "../ipc/DocChange";
 import type { Snapshot } from "../ipc/Snapshot";
 import type { PiiKind } from "../ipc/PiiKind";
+import type { RecentDoc } from "../ipc/RecentDoc";
 import type { RelatedDoc } from "../ipc/RelatedDoc";
 import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
@@ -104,6 +105,7 @@ export type Commands = {
 		after: number;
 	}) => ExpandedContext;
 	related_docs: (a: { docId: number; k?: number }) => RelatedDoc[];
+	recent_docs: () => RecentDoc[];
 	parse_filter: (a: { token: string }) => FilterChip | null;
 	suggest_filters: (a: { utcOffsetMinutes: number }) => FilterSuggestion[];
 	run_palette_command: (a: { command: PaletteCommand }) => null;
@@ -134,6 +136,8 @@ export type Commands = {
 	set_shortcut: (a: { shortcut: string }) => Settings;
 	set_theme: (a: { theme: Theme }) => Settings;
 	set_pii_warning: (a: { on: boolean }) => Settings;
+	set_open_history: (a: { on: boolean }) => Settings;
+	clear_open_history: () => null;
 	set_text_size: (a: { size: TextSize }) => Settings;
 	set_accent: (a: { accent: Accent }) => Settings;
 	get_appearance: () => Appearance;
@@ -216,6 +220,8 @@ export type Fixture = {
 	context: (chunkId: number, level: number) => ExpandedContext | null;
 	/** `related_docs` for a document. */
 	related: (docId: number) => RelatedDoc[];
+	/** `recent_docs`, newest first. */
+	recent: RecentDoc[];
 	sponsorQr: SponsorLink;
 	update: AvailableUpdate | null;
 	/** What the folder picker "picks"; null is a cancelled picker. */
@@ -445,6 +451,7 @@ function handlers(f: Fixture): Commands {
 			return ctx;
 		},
 		related_docs: ({ docId }) => f.related(docId),
+		recent_docs: () => [...f.recent],
 		parse_filter: ({ token }) => mockFilter(token),
 		suggest_filters: () =>
 			[
@@ -542,6 +549,14 @@ function handlers(f: Fixture): Commands {
 			settings({ shortcut, shortcutRegistered: true }),
 		set_theme: ({ theme }) => appearanceChanged(settings({ theme })),
 		set_pii_warning: ({ on }) => settings({ piiWarning: on }),
+		set_open_history: ({ on }) => {
+			if (!on) f.recent = [];
+			return settings({ openHistory: on });
+		},
+		clear_open_history: () => {
+			f.recent = [];
+			return null;
+		},
 		set_accent: ({ accent }) => appearanceChanged(settings({ accent })),
 		set_text_size: ({ size }) => appearanceChanged(settings({ textSize: size })),
 		get_appearance: appearance,

@@ -27,6 +27,33 @@ it("the copy warning switch saves through set_pii_warning", async () => {
 	expect(sets.map(([, a]) => a)).toEqual([{ on: false }]);
 });
 
+it("the opened documents switch saves, and Clear says what it did", async () => {
+	const f = baseFixture();
+	installMockIpc("settings", f);
+	const invoke: MockInstance = vi.spyOn(
+		(window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
+			.__TAURI_INTERNALS__,
+		"invoke",
+	);
+	const user = userEvent.setup();
+	render(<AirGapPanel airGap={{ on: true, set: () => {}, error: null }} />);
+	const sw = screen.getByRole("switch", { name: "Remember opened documents" });
+	const clear = screen.getByRole("button", { name: "Clear History" });
+	await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+	await waitFor(() => expect(clear).toHaveProperty("disabled", false));
+	await user.click(clear);
+	expect(await screen.findByText("History cleared.")).toBeTruthy();
+	f.fail.clear_open_history = "internal";
+	await user.click(clear);
+	expect(await screen.findByText(/Could not clear the history/)).toBeTruthy();
+	expect(screen.queryByText("History cleared.")).toBeNull();
+	await user.click(sw);
+	await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("false"));
+	expect(clear).toHaveProperty("disabled", true);
+	const sets = invoke.mock.calls.filter(([c]) => c === "set_open_history");
+	expect(sets.map(([, a]) => a)).toEqual([{ on: false }]);
+});
+
 it("models are grouped by role, and Use This Model picks an answer model without a restart", async () => {
 	const f = baseFixture();
 	const qwen = {

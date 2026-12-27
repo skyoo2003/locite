@@ -102,6 +102,7 @@ export function AirGapPanel({ airGap }: { airGap: AirGap }) {
 				<Banner tone="error">{error ?? airGap.error}</Banner>
 			)}
 			<PiiWarningRow />
+			<OpenHistoryRows />
 		</SettingsGroup>
 	);
 }
@@ -136,6 +137,59 @@ function PiiWarningRow() {
 					disabled={on === null}
 					onCheckedChange={(v) => void toggle(v)}
 				/>
+			</SettingsRow>
+			{error && <Banner tone="error">{error}</Banner>}
+		</>
+	);
+}
+
+/** Whether the library lists opened documents, and Clear for that list. */
+function OpenHistoryRows() {
+	const [on, setOn] = useState<boolean | null>(null);
+	const [status, setStatus] = useState<string | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	useEffect(() => {
+		invoke<Settings>("get_settings").then(
+			(s) => setOn(s.openHistory),
+			() => {},
+		);
+	}, []);
+	const toggle = async (next: boolean) => {
+		setError(null);
+		setStatus(null);
+		try {
+			setOn(
+				(await invoke<Settings>("set_open_history", { on: next })).openHistory,
+			);
+		} catch {
+			setError(t("pii.saveFailed"));
+		}
+	};
+	const clear = async () => {
+		setError(null);
+		setStatus(null);
+		try {
+			await invoke("clear_open_history");
+			setStatus(t("history.cleared"));
+		} catch {
+			setError(t("history.clearFailed"));
+		}
+	};
+	return (
+		<>
+			<SettingsRow label={t("history.label")} note={t("history.note")}>
+				<Switch
+					label={t("history.label")}
+					className="form-switch-only"
+					checked={on ?? true}
+					disabled={on === null}
+					onCheckedChange={(v) => void toggle(v)}
+				/>
+			</SettingsRow>
+			<SettingsRow label={<span role="status">{status}</span>}>
+				<Button disabled={!on} onClick={() => void clear()}>
+					{t("history.clear")}
+				</Button>
 			</SettingsRow>
 			{error && <Banner tone="error">{error}</Banner>}
 		</>

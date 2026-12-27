@@ -6,6 +6,7 @@ import type { ConflictFlag } from "../../ipc/ConflictFlag";
 import type { ConflictSide } from "../../ipc/ConflictSide";
 import type { ExpandedContext } from "../../ipc/ExpandedContext";
 import type { QueryFilter } from "../../ipc/QueryFilter";
+import type { RecentDoc } from "../../ipc/RecentDoc";
 import type { RelatedDoc } from "../../ipc/RelatedDoc";
 import type { DocChange } from "../../ipc/DocChange";
 import type { SearchHit } from "../../ipc/SearchHit";
@@ -450,6 +451,19 @@ export function relatedFixture(docId: number): RelatedDoc[] {
 			sharedTerms: [...words(d.snippet)].filter((w) => mine.has(w)).slice(0, 3),
 			referencedBy: null,
 		}));
+}
+
+/** The documents opened last, relative to now; the second changed since. */
+export function recentFixture(): RecentDoc[] {
+	const now = Math.floor(Date.now() / 1000);
+	return DOCUMENTS.slice(0, 5).map((d, i) => ({
+		docId: d.docId,
+		chunkId: d.docId * 10,
+		fileName: d.fileName,
+		folderLabel: d.folderLabel,
+		openedAt: now - (i * 20 + 1) * 3600,
+		changedSince: i === 1,
+	}));
 }
 
 /** The change history relative to now, so "Past 7 days" always holds the first four. */

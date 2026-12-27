@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-open-history"
+description = "Enables the set_open_history command without any pre-configured scope."
+commands.allow = ["set_open_history"]
+
+[[permission]]
+identifier = "deny-set-open-history"
+description = "Denies the set_open_history command without any pre-configured scope."
+commands.deny = ["set_open_history"]

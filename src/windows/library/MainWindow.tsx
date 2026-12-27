@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SponsorBanner } from "./SponsorBanner";
-import { addError } from "../../lib/folders";
+import { addError, FOLDERS_EVENT } from "../../lib/folders";
 import { t } from "../../lib/i18n";
 import type { AddedFolder } from "../../ipc/AddedFolder";
 import type { CompareRequest } from "../../ipc/CompareRequest";
@@ -28,7 +28,7 @@ import type { MenuAction } from "../../ipc/MenuAction";
 import type { MenuContext } from "../../ipc/MenuContext";
 import type { Settings } from "../../ipc/Settings";
 import type { ViewerRequest } from "../../ipc/ViewerRequest";
-import { hitTerms } from "../../lib/searchCommands";
+import { actOnHit, hitTerms } from "../../lib/searchCommands";
 import { formatShortcut } from "../../lib/shortcut";
 import { AirGapIndicator } from "../../ui/AirGapIndicator";
 import { Banner } from "../../ui/Banner";
@@ -76,8 +76,6 @@ const AIR_GAP_EVENT = "settings://air-gap";
 const COMPARE_EVENT = "compare://request";
 // Must match `commands::VIEWER_EVENT`: a result opened in the viewer, from either window.
 const VIEWER_EVENT = "viewer://open";
-// Must match `commands::FOLDERS_EVENT`: a folder added, removed, or turned on or off anywhere.
-const FOLDERS_EVENT = "folders://changed";
 
 const SECTIONS: SidebarItem[] = [
 	{ id: "search", label: t("nav.search"), icon: Search },
@@ -459,12 +457,15 @@ export function MainWindow() {
 							airGap={settings?.airGap === true}
 							indexing={pending}
 							onAddFolder={() => void addFolder()}
+							// Through Rust, which keeps the open history. When it refuses, the viewer says why.
 							onCite={(hit) =>
-								navigate({
-									kind: "viewer",
-									chunkId: hit.chunkId,
-									terms: hitTerms(hit),
-								})
+								void actOnHit("open", hit, "viewer").catch(() =>
+									navigate({
+										kind: "viewer",
+										chunkId: hit.chunkId,
+										terms: hitTerms(hit),
+									}),
+								)
 							}
 						/>
 					</div>

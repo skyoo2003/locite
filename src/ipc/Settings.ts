@@ -33,6 +33,10 @@ sponsorBanner: boolean, onboarding: OnboardingStep,
  */
 piiWarning: boolean, 
 /**
+ * Keep when each document was last opened, for the library's Recently opened list.
+ */
+openHistory: boolean, 
+/**
  * Where Enter opens a result; ⌥Enter uses the other one.
  */
 openMethod: OpenMethod, };

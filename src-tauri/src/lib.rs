@@ -35,6 +35,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::commit_copy,
         commands::expand_context,
         commands::related_docs,
+        commands::recent_docs,
         commands::parse_filter,
         commands::suggest_filters,
         commands::changes_since,
@@ -64,6 +65,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_shortcut,
         commands::set_theme,
         commands::set_pii_warning,
+        commands::set_open_history,
+        commands::clear_open_history,
         commands::set_open_method,
         commands::get_open_method,
         commands::set_accent,
@@ -628,6 +631,8 @@ mod tests {
             "set_shortcut",
             "set_theme",
             "set_pii_warning",
+            "set_open_history",
+            "clear_open_history",
             "set_open_method",
             "get_open_method",
             "set_accent",
@@ -652,6 +657,7 @@ mod tests {
             "source_view",
             "read_source_bytes",
             "related_docs",
+            "recent_docs",
             "get_open_method",
             "preview_copy",
             "commit_copy",
@@ -694,10 +700,13 @@ mod tests {
             "set_schedule",
             "set_theme",
             "set_pii_warning",
+            "set_open_history",
+            "clear_open_history",
             "set_open_method",
             "source_view",
             "read_source_bytes",
             "related_docs",
+            "recent_docs",
             "set_accent",
             "set_text_size",
             "dismiss_sponsor_banner",
@@ -761,11 +770,14 @@ mod tests {
             "pack_preview",
             "export_pack_markdown",
             "set_pii_warning",
+            "set_open_history",
+            "clear_open_history",
             "set_open_method",
             "get_open_method",
             "source_view",
             "read_source_bytes",
             "related_docs",
+            "recent_docs",
             "expand_context",
             "check_for_update",
             "install_update",
@@ -1776,6 +1788,59 @@ mod tests {
     }
 
     #[test]
+    fn an_opened_document_is_listed_until_the_history_is_cleared_or_turned_off() {
+        let (app, _db_dir, _dir, root) = indexed_app();
+        app.manage(
+            net::Client::new(Arc::new(
+                security::airgap::AirGapGuard::load(&app.state::<Arc<storage::db::Db>>()).unwrap(),
+            ))
+            .unwrap(),
+        );
+        let (main, settings) = (window(&app, "main"), window(&app, "settings"));
+        let [(chunk, _)] = chunks_with(&app, &["launch"]).try_into().unwrap();
+        let call = |w: &WebviewWindow<MockRuntime>, cmd: &str, args: serde_json::Value| {
+            invoke_with(w, cmd, tauri::ipc::InvokeBody::Json(args))
+                .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+        };
+        let open = || {
+            let args = serde_json::json!({ "chunkId": chunk, "mode": "in_app" });
+            call(&main, "open_source", args)
+        };
+        let recent = || call(&main, "recent_docs", serde_json::json!({})).unwrap();
+        let none = serde_json::json!([]);
+        assert_eq!(recent(), none);
+        open().unwrap();
+        assert_eq!(recent()[0]["fileName"], "plan.txt");
+        assert_eq!(recent()[0]["chunkId"], chunk);
+        assert_eq!(recent()[0]["changedSince"], false);
+        call(&settings, "clear_open_history", serde_json::json!({})).unwrap();
+        assert_eq!(recent(), none);
+
+        open().unwrap();
+        let on = || {
+            call(&settings, "get_settings", serde_json::json!({})).unwrap()["openHistory"].clone()
+        };
+        assert_eq!(on(), true);
+        let off = serde_json::json!({ "on": false });
+        let s = call(&settings, "set_open_history", off).unwrap();
+        assert_eq!(s["openHistory"], false);
+        assert_eq!(recent(), none);
+        open().unwrap();
+        assert_eq!(recent(), none);
+
+        let s = call(
+            &settings,
+            "set_open_history",
+            serde_json::json!({ "on": true }),
+        )
+        .unwrap();
+        assert_eq!(s["openHistory"], true);
+        std::fs::remove_file(root.join("plan.txt")).unwrap();
+        open().expect_err("the file is gone");
+        assert_eq!(recent(), none);
+    }
+
+    #[test]
     fn pdf_view_carries_the_indexed_hash_so_an_edit_shows() {
         use ingest::pdf::tests::{build, parser, text};
         let bytes = build(&[&|d, p| {
@@ -1938,6 +2003,11 @@ mod tests {
             tauri::ipc::InvokeBody::Json(serde_json::json!({ "chunkId": chunk, "mode": "open" }));
         let err = invoke_with(&quick, "open_source", body).expect_err("missing root");
         assert_eq!(err["code"], "source_not_found", "got {err}");
+        let recorded: i64 = app
+            .state::<Arc<storage::db::Db>>()
+            .read(|c| c.query_row("SELECT count(*) FROM doc_opens", [], |r| r.get(0)))
+            .unwrap();
+        assert_eq!(recorded, 0, "an open that failed is not kept");
     }
 
     #[test]
