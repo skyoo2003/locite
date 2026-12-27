@@ -6,5 +6,6 @@ pub mod documents;
 pub mod error;
 pub mod history;
 pub mod keychain;
+pub mod open_history;
 pub mod references;
 pub mod vector_store;

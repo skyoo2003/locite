@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { FolderPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { addError } from "../lib/folders";
+import { addError, FOLDERS_EVENT } from "../lib/folders";
 import { t } from "../lib/i18n";
 import type { AddedFolder } from "../ipc/AddedFolder";
 import type { AppError } from "../ipc/AppError";
@@ -30,8 +30,6 @@ const EXCLUDE_EXAMPLES = ["drafts/", "*.bak"] as const;
 
 // Must match `ingest::queue::PROGRESS_EVENT`.
 const PROGRESS_EVENT = "index://progress";
-// Must match `commands::FOLDERS_EVENT`: a folder added, removed, or turned on or off anywhere.
-const FOLDERS_EVENT = "folders://changed";
 
 function errorText(e: unknown): string {
 	switch ((e as Partial<AppError>)?.code) {

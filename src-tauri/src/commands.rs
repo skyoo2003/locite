@@ -42,9 +42,10 @@ use crate::security::pii_guard::{self, MaskStyle, PiiKind};
 use crate::sponsor::{self, SponsorLink};
 use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::{
-    ChunkSource, DocFile, FailedDocument, FolderInfo, SkipCount, SkipReason,
+    now, ChunkSource, DocFile, FailedDocument, FolderInfo, SkipCount, SkipReason,
 };
 use crate::storage::history::{ChangeKind, DocChange, Snapshot};
+use crate::storage::open_history::RecentDoc;
 use crate::storage::vector_store::{ExpandedContext, SearchFilter};
 use crate::update::{self, error::UpdateError, AvailableUpdate};
 
@@ -665,6 +666,13 @@ pub enum OpenMode {
     InApp,
 }
 
+impl OpenMode {
+    /// Whether the open history keeps it: Reveal shows the file without opening it.
+    fn opens(self) -> bool {
+        !matches!(self, Self::Reveal)
+    }
+}
+
 /// What the library's viewer opens: a chunk, and the query's terms to mark in it.
 // No Debug, because the terms come from a query.
 #[derive(Clone, Serialize)]
@@ -682,7 +690,8 @@ const VIEWER_EVENT: &str = "viewer://open";
 /// Opens the file behind a search hit. The webview passes only the chunk id; the path comes
 /// from the DB and is checked again by `ScopedPath`, so a row pointing outside its folder is
 /// rejected. A missing file is queued for reindexing, which drops its document.
-/// `InApp` shows the library window and sends it a `ViewerRequest` with `terms`.
+/// `InApp` shows the library window and sends it a `ViewerRequest` with `terms`. A document that
+/// opened goes into the open history; `terms` never do.
 #[tauri::command]
 pub async fn open_source<R: Runtime>(
     app: AppHandle<R>,
@@ -694,35 +703,51 @@ pub async fn open_source<R: Runtime>(
         let db = app
             .try_state::<Arc<Db>>()
             .ok_or_else(|| AppError::internal("storage is not open"))?;
-        let file = db
-            .chunk_file(ChunkId(chunk_id))
-            .map_err(|_| AppError::internal("source could not be read"))?
-            .ok_or_else(source_not_found)?;
-        let path = scoped_source(&app, chunk_id, &file)?;
-        if let OpenMode::InApp = mode {
-            desktop::show_main(&app);
-            let request = ViewerRequest {
-                chunk_id,
-                terms: terms.unwrap_or_default(),
-            };
-            return app
-                .emit_to(desktop::MAIN, VIEWER_EVENT, request)
-                .map_err(|_| AppError::internal("viewer could not be opened"));
+        show_source(&app, &db, chunk_id, mode, terms)?;
+        if mode.opens() {
+            if let Err(e) = db.record_open(ChunkId(chunk_id), now()) {
+                tracing::warn!(chunk_id, error = %e, "open not recorded");
+            }
         }
-        let mut open = Command::new("/usr/bin/open");
-        if let OpenMode::Reveal = mode {
-            open.arg("-R");
-        }
-        // The path is canonical and absolute, so `open` cannot read it as a flag.
-        let ok = open.arg(path.as_path()).status().is_ok_and(|s| s.success());
-        if ok {
-            Ok(())
-        } else {
-            Err(AppError::internal("source could not be opened"))
-        }
+        Ok(())
     })
     .await
     .map_err(|_| AppError::internal("open source task failed"))?
+}
+
+fn show_source<R: Runtime>(
+    app: &AppHandle<R>,
+    db: &Db,
+    chunk_id: i64,
+    mode: OpenMode,
+    terms: Option<Vec<String>>,
+) -> Result<(), AppError> {
+    let file = db
+        .chunk_file(ChunkId(chunk_id))
+        .map_err(|_| AppError::internal("source could not be read"))?
+        .ok_or_else(source_not_found)?;
+    let path = scoped_source(app, chunk_id, &file)?;
+    if let OpenMode::InApp = mode {
+        desktop::show_main(app);
+        let request = ViewerRequest {
+            chunk_id,
+            terms: terms.unwrap_or_default(),
+        };
+        return app
+            .emit_to(desktop::MAIN, VIEWER_EVENT, request)
+            .map_err(|_| AppError::internal("viewer could not be opened"));
+    }
+    let mut open = Command::new("/usr/bin/open");
+    if let OpenMode::Reveal = mode {
+        open.arg("-R");
+    }
+    // The path is canonical and absolute, so `open` cannot read it as a flag.
+    let ok = open.arg(path.as_path()).status().is_ok_and(|s| s.success());
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::internal("source could not be opened"))
+    }
 }
 
 /// `file` checked against its folder. A missing file is queued for reindexing.
@@ -1000,6 +1025,22 @@ pub async fn related_docs<R: Runtime>(
     })
     .await
     .map_err(|_| AppError::internal("related documents task failed"))?
+}
+
+/// The documents opened last, newest first, for the library's empty Search page.
+#[tauri::command]
+pub async fn recent_docs<R: Runtime>(app: AppHandle<R>) -> Result<Vec<RecentDoc>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?
+            .recent_docs(now())
+            .map_err(|e| {
+                tracing::warn!(error = %e, "recent documents failed");
+                AppError::internal("recent documents could not be read")
+            })
+    })
+    .await
+    .map_err(|_| AppError::internal("recent documents task failed"))?
 }
 
 /// A hit's chunk joined with up to `before` and `after` neighbors (3 at most), for a preview.
@@ -1476,6 +1517,8 @@ pub struct Settings {
     pub onboarding: desktop::OnboardingStep,
     /// Preview a copy that holds personal details or secrets, and ask what to mask.
     pub pii_warning: bool,
+    /// Keep when each document was last opened, for the library's Recently opened list.
+    pub open_history: bool,
     /// Where Enter opens a result; ⌥Enter uses the other one.
     pub open_method: OpenMethod,
 }
@@ -1546,6 +1589,10 @@ pub fn get_settings<R: Runtime>(
         air_gap: net.guard().is_enabled(),
         onboarding: desktop::onboarding_step(&db),
         pii_warning: !flag(&db, PII_WARNING_OFF_SETTING),
+        open_history: db.open_history_on().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "open history setting not read");
+            false
+        }),
         open_method: saved(&db, OPEN_METHOD_SETTING),
         shortcut_registered: desktop::is_registered(&app, &shortcut),
         shortcut,
@@ -1671,6 +1718,25 @@ pub fn set_pii_warning<R: Runtime>(
 ) -> Result<Settings, AppError> {
     save(&db, PII_WARNING_OFF_SETTING, if on { "0" } else { "1" })?;
     Ok(get_settings(app, db, net))
+}
+
+/// Turning it off deletes the history.
+#[tauri::command]
+pub fn set_open_history<R: Runtime>(
+    app: AppHandle<R>,
+    on: bool,
+    db: State<'_, Arc<Db>>,
+    net: State<'_, net::Client>,
+) -> Result<Settings, AppError> {
+    db.set_open_history(on)
+        .map_err(|_| AppError::internal("failed to save setting"))?;
+    Ok(get_settings(app, db, net))
+}
+
+#[tauri::command]
+pub fn clear_open_history(db: State<'_, Arc<Db>>) -> Result<(), AppError> {
+    db.clear_open_history()
+        .map_err(|_| AppError::internal("open history could not be cleared"))
 }
 
 #[tauri::command]
@@ -2220,9 +2286,16 @@ pub fn read_legal_text(which: crate::about::LegalText) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::wait_while;
+    use super::{wait_while, OpenMode};
     use std::cell::Cell;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn open_history_keeps_opens_and_not_reveals() {
+        assert!(OpenMode::Open.opens());
+        assert!(OpenMode::InApp.opens());
+        assert!(!OpenMode::Reveal.opens());
+    }
 
     #[test]
     fn a_search_waits_for_a_loading_model_and_not_for_a_missing_one() {

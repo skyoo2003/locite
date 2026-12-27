@@ -37,6 +37,8 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Partial, first indexing | As above, plus "You can already search". | `first.canSearch` | `main/first-indexing-partial` |
 | First indexing finished | Toast: "Indexing finished. N documents are ready to search." | `first.done`, `first.doneBody` | `main/first-indexing-done` |
 | Empty | Search hint with the filter syntax. | `search.placeholder`, `search.hint` | `main/search-empty` |
+| Empty, documents opened before | The hint, then "Recently opened": up to 8 documents with the folder, when each was opened, and whether its content changed since. A line says the list is kept only on this Mac, with **Open Settings › Privacy**. If the list cannot be read, only the hint shows. | `recent.*` | `main/search-recent` |
+| Empty, a recent document is gone | A line under the list says the file was moved or deleted. | `search.sourceNotFound` | — (same component as Related documents) |
 | No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `main/search-results`) |
 | Referenced | N/A. The list is search as you type, which never follows references. Quick search's Ask and Compare do. | — | — |
@@ -146,6 +148,8 @@ Compare and Changes shipped in 0.1.4. Their harness states are `main/compare-emp
 | Models | Integrity check failed | "The file did not pass its integrity check, so it was not installed." | `models.error.hashMismatch` | `settings/models-hash-mismatch` |
 | Models | Other errors | Not in the catalog, cancelled, download stopped. | `models.error.*` | — |
 | Privacy | On, off | Switch and what each state allows. | `security.airGapOn`, `security.airGapOff` | `settings/privacy`, `settings/privacy-airgap-off` |
+| Privacy | Opened documents | The switch, a note on what is kept and that turning it off deletes it, and **Clear History**, which is off while the switch is. | `history.label`, `history.note`, `history.clear` | `settings/privacy` |
+| Privacy | History cleared | "History cleared." beside the button, or a banner when it failed. | `history.cleared`, `history.clearFailed` | — |
 | Shortcuts | Conflict | "{keys} is in use by another app…" | `shortcut.unregistered` | `settings/shortcuts-conflict` |
 | Appearance | — | No waiting or error state beyond the shared ones. | — | `settings/appearance` |
 | Sponsor | Blocked by Air-Gap | A QR code and the address instead of opening the browser. | `sponsor.qrHint` | `settings/sponsor-qr` |

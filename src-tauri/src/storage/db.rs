@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0019_broken_pdf_text.sql"),
     include_str!("migrations/0020_lost_ocr_pages.sql"),
     include_str!("migrations/0021_text_extraction.sql"),
+    include_str!("migrations/0022_open_history.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -90,7 +91,7 @@ pub fn destroy(path: &Path, keys: &dyn KeyProvider) -> Result<(), StorageError> 
     keys.delete()
 }
 
-fn upsert_setting(c: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+pub(super) fn upsert_setting(c: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
     c.execute(
         "INSERT INTO settings(key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -191,7 +192,7 @@ impl Db {
         Ok(())
     }
 
-    /// Adds one to `counters.search_count`, the only usage number kept (it drives the sponsor
+    /// Adds one to `counters.search_count`, the only counter kept (it drives the sponsor
     /// milestone). The query itself is never stored.
     pub fn increment_search_count(&self) -> Result<(), StorageError> {
         self.write(|c| {

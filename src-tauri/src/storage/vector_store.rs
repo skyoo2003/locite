@@ -161,6 +161,16 @@ struct FilterParams {
     docs: Option<String>,
 }
 
+/// The name a folder goes by: its label, else its directory's name.
+pub(super) fn folder_label(label: Option<String>, path: &str) -> String {
+    label.unwrap_or_else(|| {
+        Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+}
+
 fn json_list<T: serde::Serialize>(v: &[T]) -> rusqlite::Result<Option<String>> {
     if v.is_empty() {
         return Ok(None);
@@ -407,12 +417,6 @@ impl Db {
             .query_map([ids], |r| {
                 let label: Option<String> = r.get(6)?;
                 let path: String = r.get(7)?;
-                let folder_label = label.unwrap_or_else(|| {
-                    Path::new(&path)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                });
                 Ok((
                     ChunkId(r.get(0)?),
                     ChunkDetail {
@@ -421,7 +425,7 @@ impl Db {
                         page: r.get(3)?,
                         section_path: r.get(4)?,
                         rel_path: r.get(5)?,
-                        folder_label,
+                        folder_label: folder_label(label, &path),
                         mtime: r.get(8)?,
                     },
                 ))

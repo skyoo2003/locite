@@ -5608,3 +5608,37 @@ Nothing could stop a compare. The answer model writes one text at a time, so aft
 - One search, or loading the model, is not interrupted. The run stops right after it.
 - Starting a compare stops an answer being written on the Ask page, whose question goes back into its field.
 - Stopping "Summarize Anyway" does not bring back the result that was shown before it.
+
+## ADR-124. The app remembers which documents were opened, on this Mac only
+
+- Date: 2026-12-27
+- Status: Accepted
+- Concerns: ADR-026 (the library window), ADR-055 (related documents), ADR-059 (a moved file keeps its document)
+
+### Context
+
+The empty Search page showed only a hint. To get back to a document read yesterday, the user had to remember words from it and search again. macOS keeps recent items per app, but a document read in Locite's viewer is in none of those lists.
+
+### Decision
+
+1. **One row per document.** Migration 0022 adds `doc_opens(doc_id, opened_at, sha256)` to the encrypted DB. Opening a document again replaces its row. The row holds no path, no query, and no passage, and it goes with the document.
+2. **`open_source` records, after it succeeds.** Every window opens through it, in the viewer or in the default app. Show in Finder does not count as an open. The library's Ask citations went to the viewer without Rust, so they now call `open_source` too. A failed record is logged by chunk id and never fails the open.
+3. **On by default.** The list is of use only if it is there when the user first looks for it. The rows stay on the Mac, in the same encrypted DB that already holds the documents' text, so they give a reader of that DB little more than it had. Settings › Privacy has the switch and Clear History, and the list links there.
+4. **Off means nothing is left.** Turning it off saves `open_history_off` and deletes every row in one transaction. The insert reads the setting in its own statement, so an open that races the switch leaves no row. A value it does not know records nothing.
+5. **8 documents, 90 days.** `recent_docs` lists only what can be opened: indexed, with a passage, in an enabled folder. Each open deletes the rows older than 90 days, and the list never shows them.
+6. **"Changed since you opened it"** needs two things: the last indexed content hash differs from the one at the open, and the file's modification time is later than the open. The hash alone would also mark an edit made before the open and indexed after it. A move keeps the hash, and an edit that was undone brings it back, so neither counts. The hash comes from `doc_versions`, because a migration can clear `documents.sha256`.
+
+### Rejected
+
+- **An event log, one row per open.** It would allow counts and "often opened", which nothing uses, and it would record when the user works.
+- **A separate command that records an open.** Each place that opens a document would have to call it, and one that forgets fails silently.
+- **A new tab.** The list matters when there is no query, and that page was almost empty.
+- **Off by default.** A user would have to know the list exists to turn it on.
+
+### Known limits
+
+- Only opens from the app are known. A file opened in Finder is not listed.
+- The user's own edits count as changes.
+- Removing a folder removes its history. Turning a folder off hides it until the folder is on again.
+- A row that expired stays in the DB until the next open, though it is never shown.
+- 8 documents and 90 days are choices, not measurements.
