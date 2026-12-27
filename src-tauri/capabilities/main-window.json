@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Main window (library): search, ask the answer model with follow-ups and end that conversation, the change history and its snapshots, read a hit in context and the documents related to it, list the recently opened documents and those opened before from the same search, show a result in the in-app viewer (its place in the file, and the bytes of a PDF or image), and cite sources through the PII preview, folders and their failed files, index status, Air-Gap and theme read-only, sponsor banner, pack export, open Settings, menu context.",
+  "description": "Main window (library): search, ask the answer model with follow-ups and end that conversation, the change history and its snapshots, read a hit in context and the documents related to it, list the recently opened documents and those opened before from the same search, list and mark favorites, show a result in the in-app viewer (its place in the file, and the bytes of a PDF or image), and cite sources through the PII preview, folders and their failed files, index status, Air-Gap and theme read-only, sponsor banner, pack export, open Settings, menu context.",
   "windows": [
     "main"
   ],
@@ -19,6 +19,8 @@
     "allow-related-docs",
     "allow-recent-docs",
     "allow-opened-before",
+    "allow-favorites",
+    "allow-set-favorite",
     "allow-open-source",
     "allow-source-view",
     "allow-read-source-bytes",

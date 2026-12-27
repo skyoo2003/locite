@@ -405,6 +405,7 @@ fn file_id_sql(id: Option<FileId>) -> (Option<i64>, Option<i64>) {
 
 /// Where a chunk sits in its file, for the in-app viewer. No Debug, because it holds text.
 pub struct ChunkSource {
+    pub doc_id: i64,
     pub file: DocFile,
     pub ext: String,
     pub page: Option<u32>,
@@ -1282,7 +1283,7 @@ impl Db {
                 "SELECT d.folder_id, f.path, d.rel_path, f.enabled, d.mtime, d.ext, c.page,
                         c.section_path, c.start_offset, c.end_offset, c.bbox_json, c.text,
                         (SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.id
-                         ORDER BY v.id DESC LIMIT 1)
+                         ORDER BY v.id DESC LIMIT 1), d.id
                  FROM chunks c
                  JOIN documents d ON d.id = c.doc_id
                  JOIN folders f ON f.id = d.folder_id
@@ -1292,6 +1293,7 @@ impl Db {
                     let bbox: Option<String> = r.get(10)?;
                     let sha: Option<Vec<u8>> = r.get(12)?;
                     Ok(ChunkSource {
+                        doc_id: r.get(13)?,
                         file: DocFile {
                             folder_id: r.get(0)?,
                             root: r.get(1)?,

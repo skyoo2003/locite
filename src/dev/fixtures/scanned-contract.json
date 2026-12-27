@@ -1,5 +1,6 @@
 [
   {
+    "docId": 1,
     "fileName": "contract.pdf",
     "kind": "pdf",
     "page": 1,
@@ -44,6 +45,7 @@
     "sha256": "20d6aa521f4ced93d1ab649181fb4b503e958dc4480d6e7869e348abc20ce565"
   },
   {
+    "docId": 1,
     "fileName": "contract.pdf",
     "kind": "pdf",
     "page": 2,

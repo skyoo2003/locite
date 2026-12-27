@@ -47,6 +47,14 @@ const LAST_SHA: &str = "(SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.
 const SHA_AT_OPEN: &str = "(SELECT v.sha256 FROM doc_versions v WHERE v.doc_id = d.id
      AND v.seen_at <= o.opened_at ORDER BY v.seen_at DESC, v.id DESC LIMIT 1)";
 
+/// Joins `o.doc_id` to its document `d`, folder `f`, and first chunk `c`, and keeps what search
+/// can find: a document with a chunk, in an enabled folder. Ends inside the WHERE clause.
+pub(super) const SEARCHABLE: &str = "JOIN documents d ON d.id = o.doc_id
+     JOIN folders f ON f.id = d.folder_id
+     JOIN chunks c ON c.id = (SELECT id FROM chunks WHERE doc_id = d.id
+                              ORDER BY chunk_index LIMIT 1)
+     WHERE f.enabled = 1";
+
 /// The form a query is stored and looked up in, so case, spacing, and Unicode form do not
 /// matter. `None` when it is empty or too long to keep.
 fn normalize(query: &str) -> Option<String> {
@@ -70,12 +78,8 @@ fn list(
         // nanoseconds.
         "SELECT d.id, c.id, d.rel_path, f.label, f.path, o.opened_at,
                 coalesce({sha} <> {LAST_SHA} AND d.mtime > o.opened_at * 1000000000, 0)
-         FROM {opens} o
-         JOIN documents d ON d.id = o.doc_id
-         JOIN folders f ON f.id = d.folder_id
-         JOIN chunks c ON c.id = (SELECT id FROM chunks WHERE doc_id = d.id
-                                  ORDER BY chunk_index LIMIT 1)
-         WHERE f.enabled = 1 AND d.status = 'indexed' AND o.opened_at >= ?1 {filter}
+         FROM {opens} o {SEARCHABLE}
+           AND d.status = 'indexed' AND o.opened_at >= ?1 {filter}
          ORDER BY o.opened_at DESC, d.id DESC LIMIT ?2"
     ))?
     .query_map(params, recent_doc)?
@@ -232,7 +236,7 @@ impl Db {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::ingest::chunker::Chunk;
     use crate::ingest::hash::{FileStat, FileState};
@@ -240,10 +244,10 @@ mod tests {
     use crate::storage::db::DocId;
     use crate::storage::vector_store::DIM;
 
-    const NOW: i64 = 1_800_000_000;
-    const DAY: i64 = 86_400;
+    pub const NOW: i64 = 1_800_000_000;
+    pub const DAY: i64 = 86_400;
 
-    fn folder(db: &Db) -> i64 {
+    pub fn folder(db: &Db) -> i64 {
         db.upsert_folder("/f", "Work").unwrap()
     }
 
@@ -271,7 +275,7 @@ mod tests {
             .unwrap();
     }
 
-    fn add(db: &Db, folder: i64, rel: &str, sha: u8) -> DocId {
+    pub fn add(db: &Db, folder: i64, rel: &str, sha: u8) -> DocId {
         let doc = db.insert_pending_document(folder, rel, "txt").unwrap();
         index(db, doc, sha, NOW - DAY);
         doc

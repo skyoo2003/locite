@@ -44,6 +44,7 @@ use crate::storage::db::{ChunkId, Db, DocId};
 use crate::storage::documents::{
     now, ChunkSource, DocFile, FailedDocument, FolderInfo, SkipCount, SkipReason,
 };
+use crate::storage::favorites::FavoriteDoc;
 use crate::storage::history::{ChangeKind, DocChange, Snapshot};
 use crate::storage::open_history::RecentDoc;
 use crate::storage::vector_store::{ExpandedContext, SearchFilter};
@@ -1068,6 +1069,44 @@ pub async fn opened_before<R: Runtime>(
     })
     .await
     .map_err(|_| AppError::internal("documents opened before task failed"))?
+}
+
+/// The documents the user marked as favorites, newest first, for the library's empty Search page
+/// and its star buttons.
+#[tauri::command]
+pub async fn favorites<R: Runtime>(app: AppHandle<R>) -> Result<Vec<FavoriteDoc>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?
+            .favorites()
+            .map_err(|e| {
+                tracing::warn!(error = %e, "favorites failed");
+                AppError::internal("favorites could not be read")
+            })
+    })
+    .await
+    .map_err(|_| AppError::internal("favorites task failed"))?
+}
+
+#[tauri::command]
+pub async fn set_favorite<R: Runtime>(
+    app: AppHandle<R>,
+    doc_id: i64,
+    on: bool,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.try_state::<Arc<Db>>()
+            .ok_or_else(|| AppError::internal("storage is not open"))?
+            .set_favorite(DocId(doc_id), on, now())
+            .map_err(|e| {
+                tracing::warn!(doc_id, error = %e, "favorite not saved");
+                AppError::internal("favorite could not be saved")
+            })?
+            .then_some(())
+            .ok_or_else(source_not_found)
+    })
+    .await
+    .map_err(|_| AppError::internal("favorite task failed"))?
 }
 
 /// A hit's chunk joined with up to `before` and `after` neighbors (3 at most), for a preview.
@@ -2294,7 +2333,7 @@ pub async fn export_diagnostics<R: Runtime>(app: AppHandle<R>) -> Result<bool, A
 }
 
 /// Deletes the index DB (folders, indexed text, vectors, keyword index, change history, open
-/// and search history, and settings) and its keychain key, then restarts into an empty index.
+/// and search history, favorites, and settings) and its keychain key, then restarts into an empty index.
 /// Source files, models, and logs stay.
 #[tauri::command]
 pub async fn delete_all_indexes<R: Runtime>(app: AppHandle<R>) -> Result<(), AppError> {

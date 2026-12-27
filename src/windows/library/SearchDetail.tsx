@@ -16,6 +16,7 @@ import { Popover } from "../../ui/Popover";
 import { SourceChip } from "../../ui/SourceChip";
 import { Text } from "../../ui/Text";
 import type { HitCommand } from "../../lib/searchCommands";
+import { FavoriteButton, type Favorites } from "./Favorites";
 import { RelatedDocs } from "./RelatedDocs";
 import { hitFolder } from "./resultList";
 
@@ -29,6 +30,7 @@ type Props = {
 	guard: CopyGuard;
 	/** Where a related document opens. */
 	openMethod: OpenMethod;
+	favorites: Favorites;
 };
 
 const kind = (fileName: string) => {
@@ -46,6 +48,7 @@ export function SearchDetail({
 	onCopy,
 	guard,
 	openMethod,
+	favorites,
 }: Props) {
 	const date = hitDate(hit);
 	return (
@@ -110,6 +113,7 @@ export function SearchDetail({
 						/>
 					)}
 				</Popover>
+				<FavoriteButton docId={hit.docId} favorites={favorites} />
 			</div>
 			<HitContext
 				hit={hit}

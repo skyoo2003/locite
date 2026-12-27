@@ -88,7 +88,7 @@ it("Remove asks first, then drops the folder through remove_watched_folder", asy
 		await screen.findByRole("button", { name: `Remove ${first.label}` }),
 	);
 	await screen.findByText(
-		`Remove ${first.label} from the index? Files on disk stay.`,
+		`Remove ${first.label} from the index? Files on disk stay. Favorites in this folder are deleted.`,
 	);
 	expect(fixture.folders.some((f) => f.id === first.id)).toBe(true);
 	await userEvent.click(screen.getByRole("button", { name: "Remove" }));

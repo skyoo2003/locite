@@ -77,6 +77,7 @@ const notes = (cited: boolean): Block[] => [
 
 export const NOTES_VIEW: SourceView = {
 	kind: "text",
+	docId: 1,
 	fileName: "office-move.md",
 	blocks: notes(true),
 	scrollTo: null,

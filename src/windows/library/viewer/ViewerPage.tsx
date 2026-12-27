@@ -15,6 +15,7 @@ import { Banner } from "../../../ui/Banner";
 import { Button } from "../../../ui/Button";
 import { EmptyState } from "../../../ui/EmptyState";
 import { Text } from "../../../ui/Text";
+import { FavoriteButton, type Favorites } from "../Favorites";
 import { type Rect, sha256Hex, toViewportRect } from "./geometry";
 import { markTerms } from "./marks";
 import type { PdfDoc, PdfPage } from "./pdf";
@@ -42,9 +43,11 @@ async function load(chunkId: number): Promise<Loaded> {
 export function ViewerPage({
 	chunkId,
 	terms,
+	favorites,
 }: {
 	chunkId: number;
 	terms: string[];
+	favorites: Favorites;
 }) {
 	const [state, setState] = useState<State>({ kind: "loading" });
 	useEffect(() => {
@@ -101,6 +104,7 @@ export function ViewerPage({
 				<Text as="h1" variant="title3" selectable>
 					{view.fileName}
 				</Text>
+				<FavoriteButton docId={view.docId} favorites={favorites} />
 				{fallback}
 			</header>
 			{stale && (

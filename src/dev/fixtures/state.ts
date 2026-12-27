@@ -267,6 +267,7 @@ export function baseFixture(): Fixture {
 		],
 		context: contextFixture,
 		related: relatedFixture,
+		favorites: [],
 		recent: [],
 		openedBefore: [],
 		sponsorQr: { kind: "qr", url: SPONSOR_URLS[0], svg: QR_SVG },

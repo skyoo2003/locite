@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every screen × state the harness can show. A state is the backend fixture plus the user steps
 // that lead to it. /__harness lists them and `pnpm ui:snap` photographs each one.
-import { DOCUMENTS, openedBeforeFixture, recentFixture } from "./fixtures/documents";
+import {
+	DOCUMENTS,
+	favoriteFixture,
+	openedBeforeFixture,
+	recentFixture,
+} from "./fixtures/documents";
 import { llm, models } from "./fixtures/state";
 import { CONTRACT_VIEWS, contractFile, NOTES_STALE_VIEW, NOTES_VIEW } from "./fixtures/viewer";
 import type { SourceView } from "../ipc/SourceView";
@@ -110,6 +115,9 @@ const keywordOnly = (f: Fixture) => {
 const searchHistory = (f: Fixture) => {
 	f.settings.queryHistory = true;
 	f.openedBefore = openedBeforeFixture();
+};
+const favorites = (f: Fixture) => {
+	f.favorites = [3, 1, 4].flatMap(favoriteFixture);
 };
 const airGapOff = (f: Fixture) => {
 	f.settings.airGap = false;
@@ -798,6 +806,36 @@ export const SCENARIOS: Scenario[] = [
 			f.recent = recentFixture();
 		},
 		steps: [{ wait: ".doc-list-row" }],
+	},
+	{
+		screen: "main",
+		state: "search-favorites",
+		note: "Opens on Search: hint, then the favorites, each with its star on",
+		setup: favorites,
+		steps: [{ wait: ".doc-list-row" }],
+	},
+	{
+		screen: "main",
+		state: "search-favorites-recent",
+		note: "Opens on Search: hint, favorites, then recently opened documents",
+		setup: (f) => {
+			favorites(f);
+			f.recent = recentFixture();
+		},
+		steps: [{ wait: ".doc-list + .doc-list" }],
+	},
+	{
+		screen: "main",
+		state: "search-favorite-on",
+		note: "The selected hit's document is a favorite: its star is on",
+		setup: (f) => {
+			f.favorites = DOCUMENTS.flatMap((d) => favoriteFixture(d.docId));
+		},
+		steps: [
+			...query(BUDGET),
+			results,
+			{ wait: ".search-detail .favorite[aria-pressed=true]" },
+		],
 	},
 	{
 		screen: "main",

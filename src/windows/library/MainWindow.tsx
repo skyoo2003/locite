@@ -59,6 +59,7 @@ import { AskPage } from "./AskPage";
 import { ChangesPage } from "./ChangesPage";
 import { ComparePage } from "./ComparePage";
 import { type PackDraft, PackSheet } from "./PackSheet";
+import { useFavorites } from "./Favorites";
 import { SearchPage } from "./SearchPage";
 import { ShortcutTable } from "../../components/ShortcutTable";
 import { useLibrarySearch } from "./useLibrarySearch";
@@ -121,6 +122,9 @@ export function MainWindow() {
 		/** The folder list did not load: offer to read everything again. */
 		retry?: boolean;
 	} | null>(null);
+	const favorites = useFavorites((text) =>
+		setNotice(text === null ? null : { tone: "error", text }),
+	);
 	// Whether the library was empty when this window first read it. Only then is indexing "first".
 	const [firstRun, setFirstRun] = useState<boolean | null>(null);
 	const start = useRef<Sample | null>(null);
@@ -441,6 +445,7 @@ export function MainWindow() {
 							field.current?.focus();
 						}}
 						search={search}
+						favorites={favorites}
 						pending={pending}
 						onAddFolder={
 							folders?.length === 0 ? () => void addFolder() : undefined
@@ -489,6 +494,7 @@ export function MainWindow() {
 						key={route.chunkId}
 						chunkId={route.chunkId}
 						terms={route.terms}
+						favorites={favorites}
 					/>
 				)}
 				{route.kind === "folder" && (

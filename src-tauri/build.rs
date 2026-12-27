@@ -24,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "related_docs",
     "recent_docs",
     "opened_before",
+    "favorites",
+    "set_favorite",
     "parse_filter",
     "suggest_filters",
     "changes_since",

@@ -5681,3 +5681,36 @@ That rule protects something real. A document says what a user has. A search say
 - Deleted rows may remain in free pages of the encrypted file until SQLite reuses them.
 - A row that expired stays in the DB until the next open, though it is never shown.
 - "Changed since you opened it" compares with the last version indexed by the time of the open, since the row holds no content hash.
+
+## ADR-126. The user can mark a document as a favorite
+
+- Date: 2026-12-27
+- Status: Accepted
+- Concerns: ADR-124 (open history), ADR-059 (a moved file keeps its document), ADR-095 (the ranking), ADR-026 (the library window)
+
+### Context
+
+Recently opened lists 8 documents and forgets them after 90 days. A document the user returns to all year, such as a contract or a style guide, drops off that list as soon as 8 others are opened, and then it has to be searched for again. What the user opened last does not say what matters to them. Only the user can say that.
+
+### Decision
+
+1. **One row per document.** Migration 0024 adds `doc_favorites(doc_id, added_at)` to the encrypted DB. The row holds no path and no name, and it goes with the document. Marking a document again keeps its first time.
+2. **Favorites are the user's own data, not history.** The history switches, Clear History, and the 90-day expiry never touch them.
+3. **The list shows what search can find:** a document with a passage, in an enabled folder. Recently opened also asks that the last read of the file succeeded. Favorites do not, because a file that could not be read again keeps its passages and stays in the results. If the list left it out, its star would show as off there and could not be turned off.
+4. **A star where a document is read, and a list where there is no query.** The star is in the search detail and in the viewer, so a document opened from any list can be marked. The empty Search page lists every favorite above Recently opened, newest first, and the star on a row removes it. The window holds one copy of the list, which every star reads, so the two cannot disagree.
+5. **One reaction.** There is no separate "like". On one person's Mac a like has no audience, and next to a favorite it would only ask the user which of the two to press. A favorite already does something the user can see.
+6. **Ranking does not change.** Search and Ask order results as before. A boost would put the same documents first for queries they do not answer, and move users off the ranking that the evals measure.
+7. **Data loss is said before it happens.** The question before a folder is removed and the list before Delete All Indexes both name favorites.
+
+### Rejected
+
+- **Pinning rows in Recently opened.** Clear History and the switch would then have to keep part of what they promise to delete.
+- **Favorites by path or content hash,** so that they survive removing a folder. It would keep a trace of files the user took out of the app.
+- **Collections, tags, and a favorites filter.** A list is enough to get back to a document.
+
+### Known limits
+
+- A favorite is lost when its document leaves the index: the file is deleted or excluded, its folder is removed, or all indexes are deleted. Adding the folder again does not bring it back. A file renamed or moved between registered folders keeps it.
+- Turning a folder off hides its favorites until it is on again. A document from it that is still open in the viewer shows its star as off.
+- The list has no limit and no order but the newest first.
+- There is no undo. A row removed by mistake has to be found and marked again.

@@ -31,6 +31,7 @@ beforeEach(() => {
 
 const pdf = async (indexed: string): Promise<SourceView> => ({
 	kind: "pdf",
+	docId: 1,
 	fileName: "contract.pdf",
 	page: 2,
 	rects: [[0.1, 0.25, 0.6, 0.5]],
@@ -40,7 +41,10 @@ const pdf = async (indexed: string): Promise<SourceView> => ({
 const open = (view: SourceView) => {
 	f.sources[5] = { view, file: async () => BYTES.slice().buffer };
 	installMockIpc("main", f);
-	return render(<ViewerPage chunkId={5} terms={["notice"]} />);
+	const favorites = { docs: [], load: async () => {}, set: async () => true };
+	return render(
+		<ViewerPage chunkId={5} terms={["notice"]} favorites={favorites} />,
+	);
 };
 
 const spyOnScroll = () => {

@@ -237,11 +237,17 @@
 	list-style: none;
 }
 
+.doc-list li {
+	display: flex;
+	align-items: center;
+}
+
 .doc-list-row {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
-	width: 100%;
+	flex: 1;
+	min-width: 0;
 	padding: var(--space-4) var(--space-8);
 	border: 0;
 	border-radius: var(--radius-control);
@@ -268,7 +274,11 @@
 	line-height: var(--text-callout-line);
 }
 
-/* The hint and the recently opened list, centered as one while they fit. */
+.favorite[aria-pressed="true"] svg {
+	fill: currentColor;
+}
+
+/* The hint and the lists under it, centered as one while they fit. */
 .search-start {
 	flex: 1;
 	min-height: 0;
