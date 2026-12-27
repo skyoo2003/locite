@@ -652,7 +652,7 @@ Run-to-run spread was below 1% for every number (stddev at most 2 t/s on pp, 0.3
 ## ADR-019. Index scheduler
 
 - Date: 2026-11-25
-- Status: Accepted
+- Status: Accepted. Amended 2026-12-28: a search in the library window holds indexing for 5 s, not until quick search closes.
 
 ### Decision
 
@@ -660,7 +660,7 @@ Run-to-run spread was below 1% for every number (stddev at most 2 t/s on pp, 0.3
 - Precedence, first match wins: user Paused, user Run now, outside allowed hours, thermal serious or worse, Low Power Mode, on battery at 20% or less, search open (Interactive), 5 minutes without input (Idle), else Normal. Manual controls beat everything, including allowed hours. Low power beats Interactive, so a search on a low battery never starts work the user asked to stop.
 - Plans, with `max` the parse workers spawned (`cores / 2`): Paused and outside hours run nothing (the queue is paused, so progress reads "paused"); Run now and Idle run `max` with embedding; Normal runs `max / 2` (at least 1) with embedding; Interactive runs 1 parse worker with embedding held; LowPower runs nothing or 1 worker with embedding, per the `low_power` setting. Charging at a low charge is not low power.
 - Query first. `IndexQueue::set_embedding(false)` holds parsed documents before the embedder. Inside `BertEmbedder`, passage batches wait while any query embeds (`QueryFirst`), so a document that was already embedding when search opened yields between batches of 32.
-- Signals: `search://focus` events are sent to the scheduler thread at once. Power, idle time, and the local clock are polled every 5 s and on each event. Power is IOKit `IOPSCopyPowerSourcesInfo` (internal battery state and charge) and `NSProcessInfo` (`isLowPowerModeEnabled`, `thermalState`). Idle is `CGEventSourceSecondsSinceLastEventType`. It needs no Accessibility permission. An ad-hoc signed app bundle with `AXIsProcessTrusted() == false` read live values that matched IOKit's `HIDIdleTime`. Allowed hours use `NSCalendar` local time.
+- Signals: `search://focus` events, sent when quick search opens and closes, reach the scheduler thread at once. So does each search in any window. It counts as search open until 5 s pass without another one, because the library window has no close that ends its searches. Power, idle time, and the local clock are polled every 5 s and on each event. Power is IOKit `IOPSCopyPowerSourcesInfo` (internal battery state and charge) and `NSProcessInfo` (`isLowPowerModeEnabled`, `thermalState`). Idle is `CGEventSourceSecondsSinceLastEventType`. It needs no Accessibility permission. An ad-hoc signed app bundle with `AXIsProcessTrusted() == false` read live values that matched IOKit's `HIDIdleTime`. Allowed hours use `NSCalendar` local time.
 - Settings (`mode`, `allowedHours`, `lowPower`) are JSON in the `index_schedule` setting. Invalid saved JSON falls back to the defaults. `set_schedule` rejects an empty or out-of-range time range with `schedule_invalid`. The tray's Pause item now toggles the saved mode, so the panel, the tray, and a relaunch agree.
 
 ### New crates

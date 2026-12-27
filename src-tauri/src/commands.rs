@@ -100,7 +100,9 @@ pub async fn search<R: Runtime>(
 ) -> Result<SearchResults, AppError> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
     // Each search means the user is typing; the indexer yields while they do.
-    let _ = app.emit(desktop::FOCUS_EVENT, true);
+    if let Some(s) = app.try_state::<Arc<Scheduler>>() {
+        s.searched();
+    }
     let task = app.clone();
     let (results, refinement) = tauri::async_runtime::spawn_blocking(move || {
         let Parsed {
