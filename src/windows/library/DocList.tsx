@@ -22,12 +22,15 @@ export function DocList({
 	heading,
 	rows,
 	openMethod,
+	query,
 	children,
 }: {
 	title: string;
 	heading: "h2" | "h3";
 	rows: DocRow[];
 	openMethod: OpenMethod;
+	/** The search the list is for, which opening a row keeps in the search history. */
+	query?: string;
 	children?: ReactNode;
 }) {
 	const [error, setError] = useState<string | null>(null);
@@ -37,6 +40,7 @@ export function DocList({
 			chunkId,
 			mode: openMode("open", openMethod),
 			terms,
+			query,
 		}).then(
 			() => setError(null),
 			(e) => setError(t(searchErrorKey(e))),

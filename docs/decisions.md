@@ -5642,3 +5642,42 @@ The empty Search page showed only a hint. To get back to a document read yesterd
 - Removing a folder removes its history. Turning a folder off hides it until the folder is on again.
 - A row that expired stays in the DB until the next open, though it is never shown.
 - 8 documents and 90 days are choices, not measurements.
+
+## ADR-125. With the user's consent, a search is kept with the document opened from it
+
+- Date: 2026-12-27
+- Status: Accepted
+- Concerns: absolute rules 4 and 5 in CLAUDE.md, ADR-124 (open history), ADR-026 (the library window)
+
+### Context
+
+People repeat searches. The second time, they look through the results again for the document they opened the first time. Locite could not help, because absolute rule 5 said that "query strings are never stored anywhere".
+
+That rule protects something real. A document says what a user has. A search says what they were looking for, and when.
+
+### Decision
+
+1. **Rule 5 gets one exception.** A query string is stored in exactly one place, the SQLCipher DB, only while the user has turned the setting on, only with a document opened from that search, and never in logs, diagnostics, or anywhere else. Rule 4 now names open history and saved searches among what only the DB holds.
+2. **How it was approved.** Sung-Kyu Yoo, the lead maintainer, decided on 2026-12-27 to allow this one exception. GOVERNANCE.md asks for an issue before an absolute rule changes. The lead maintainer decided to skip it this time, because the project has no active outside community yet. The process in GOVERNANCE.md is unchanged and applies to the next rule change.
+3. **Off by default.** The DB was already encrypted. Encryption protects a stolen file, not a Mac that is unlocked with someone else at the keyboard, and to that person a list of searches tells more than a list of files. So the user turns it on, after reading that the search text itself is kept.
+4. **One row per search and document.** Migration 0023 adds `query_opens(query, doc_id, opened_at)`. The query is stored in NFC, lowercased, trimmed, and with runs of whitespace as one space. The lookup uses the same function. An empty query, or one longer than 200 characters, is not kept. The row goes with its document.
+5. **Only an open records.** `open_source` takes the query that the shown results came from, not newer text in the field, and records it after the document opened. Show in Finder, a failed open, a selection, and a search with nothing opened record nothing. Ask, Compare, Changes, Related documents, Recently opened, and the viewer pass no query. Opening a document from the new list counts as opening it from that search.
+6. **The setting is `query_history`, on only at "1".** The insert and the lookup read it in their own statements, so an open that races the switch leaves no row. It does not depend on the open history switch. Turning it off deletes every row in the same transaction. Clear History empties both tables in one transaction.
+7. **90 days.** Each recorded open deletes older rows of both tables, and the lookup never returns them.
+8. **The library shows up to 3 documents above the results.** The list is read along with the search and shown with it, so it never pushes the results down later. When the window gets focus again it can lose rows, after Clear History for example, but it gains none until the next search. It does not change the results, their order, or their selection. Quick search shows nothing new, because it floats over other apps.
+
+### Rejected
+
+- **Storing impressions or click-through rates.** The first result is selected automatically, and results change with every pause in typing, so neither says what the user chose. One person's log is also too thin to estimate position bias.
+- **Ranking opened documents higher.** What was opened once would be shown higher and opened again, a feedback loop. It would also move users off the ranking that the evals measure.
+- **Storing a hash of the query.** Common words can be guessed and hashed until one matches.
+- **Storing an embedding of the query.** Text can be partly recovered from its embedding (Morris et al. 2023, arXiv:2310.06816). It would look safer than text without being so.
+- **Memory only.** It would be forgotten on quit, and searches are repeated days later.
+
+### Known limits
+
+- Only the same words match, in the same order, after the normalization above. In quick search, filter chips come first in the text, so a filter typed last in the library does not match.
+- 90 days, 3 documents, and 200 characters are choices that were not tested.
+- Deleted rows may remain in free pages of the encrypted file until SQLite reuses them.
+- A row that expired stays in the DB until the next open, though it is never shown.
+- "Changed since you opened it" compares with the last version indexed by the time of the open, since the row holds no content hash.

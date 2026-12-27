@@ -9,8 +9,8 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 1. Do not write code that sends document content, chunks, embeddings, queries, or file paths over the network.
 2. All outbound HTTP goes through the single `net::Client`, and every request first calls `security::airgap::AirGapGuard::check(NetPurpose)`. Only two purposes are allowed: ModelDownload and UpdateCheck. Each request starts at exactly one allowed host (ModelDownload: `huggingface.co`; UpdateCheck: `github.com`). Only a redirect may continue elsewhere: a ModelDownload redirect to a Hugging Face CDN host (`*.hf.co`, ADR-017), an UpdateCheck redirect to exactly `release-assets.githubusercontent.com` (ADR-022). Every hop passes the guard again. Updates are signed and checked only when the user asks; tauri-plugin-updater's own HTTP client is never called. There is no telemetry. Sponsorship is handled only through the external browser or a QR code; the app makes no requests for it.
 3. File reads are allowed only on paths validated by `security::paths::ScopedPath`. Paths outside registered folders, `..`, and symlink escapes are forbidden.
-4. Paths, snippets, metadata, vectors, the FTS index, and change history are stored only in the single SQLCipher DB. Plaintext caches and temp files are forbidden.
-5. Logs never contain document bodies, snippets, queries, file names, or keys. Use doc_id when identification is needed. Counters such as search counts may be logged, but query strings are never stored anywhere.
+4. Paths, snippets, metadata, vectors, the FTS index, change history, open history, and saved searches are stored only in the single SQLCipher DB. Plaintext caches and temp files are forbidden.
+5. Logs never contain document bodies, snippets, queries, file names, or keys. Use doc_id when identification is needed. Counters such as search counts may be logged. Query strings are stored in exactly one place, the single SQLCipher DB, only while the user has turned the search history setting on (it is off by default), only with a document opened from that search, and never in logs, diagnostics, or anywhere else (ADR-125).
 6. Keys and tokens are handled only as `Zeroizing`/`SecretBox` and never implement Debug/Display.
 7. Sentences in an LLM answer that lack a citation are never shown to the user. When evidence is insufficient, return 「제공된 로컬 문서에서 확인되지 않음」 ("Not found in the provided local documents").
 8. Every feature works the same for every user. No feature locks, usage limits, upgrade prompts, payment code, or license checks. Sponsoring changes nothing in the app. Thanks stay outside it (README list with consent, roadmap votes).
@@ -21,7 +21,7 @@ A Zero-Cloud RAG desktop app that indexes, searches, and summarizes documents in
 
 - ingest/: file → ParsedDocument → Vec<Chunk>. The parsers, OCR, and the chunker know nothing about the DB or models. Only `pipeline`, `queue`, `scanner`, `scheduler`, and `watcher` call `Db` methods or the embedder.
 - rag/: embedding, hybrid (vector + keyword + reranker), synthesizer (cited Q&A and guards), pack (excerpt export). Reads and writes model files only, never user documents.
-- storage/: SQLCipher connection, schema and migrations, FTS, change history, keychain. Also the chunk index queries (`vector_store`). All SQL outside tests lives here.
+- storage/: SQLCipher connection, schema and migrations, FTS, change history, open and search history, keychain. Also the chunk index queries (`vector_store`). All SQL outside tests lives here.
 - security/: AirGapGuard, ScopedPath, pii_guard.
 - `scripts/check-boundaries.sh` enforces the ingest/, rag/, and storage/ lines in CI. Change it and `docs/architecture.md` with them.
 - commands.rs: IPC entry points only. Keep the order: service call → AppError conversion.

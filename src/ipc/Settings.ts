@@ -37,6 +37,11 @@ piiWarning: boolean,
  */
 openHistory: boolean, 
 /**
+ * Keep the text of a search a document was opened from, for the library's "Opened before
+ * from this search". Off by default.
+ */
+queryHistory: boolean, 
+/**
  * Where Enter opens a result; ⌥Enter uses the other one.
  */
 openMethod: OpenMethod, };

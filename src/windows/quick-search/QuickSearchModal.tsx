@@ -201,7 +201,11 @@ export function QuickSearchModal() {
 			setReordered(false);
 			setUpdate({
 				kind: "done",
-				result: { query: askedQuery.current, results: payload.results },
+				result: {
+					query: askedQuery.current,
+					results: payload.results,
+					asked: true,
+				},
 			});
 			setSelected((i) =>
 				Math.max(0, Math.min(i, payload.results.hits.length - 1)),
@@ -370,8 +374,9 @@ export function QuickSearchModal() {
 
 	const act = async (cmd: HitCommand, hit: SearchHit) => {
 		setCopyChoice(false);
+		const shown = body.kind === "hits" && !body.shown.asked ? body.shown : null;
 		try {
-			await actOnHit(cmd, hit, openMethod);
+			await actOnHit(cmd, hit, openMethod, shown?.query);
 			setActionError(null);
 			if (cmd !== "reveal") hide();
 		} catch (e) {
@@ -977,7 +982,7 @@ function PanelBody({
 }: BodyProps) {
 	switch (body.kind) {
 		case "tips":
-			// Usage tips only. Queries are never stored, so there are no recent ones to show.
+			// Usage tips only, never past searches: this panel floats over other apps.
 			return (
 				<ul className="quick-tips">
 					<li>

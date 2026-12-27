@@ -11,7 +11,12 @@ import { accelKeys, type ShortcutKeys } from "../ui/KeyboardShortcut";
 import { SHORTCUTS } from "../ui/shortcuts";
 
 /** Results with the query that produced them, so the panel can tell they are out of date. */
-export type Shown = { query: string; results: SearchResults };
+export type Shown = {
+	query: string;
+	results: SearchResults;
+	/** The sources of an answer, not the results of a search. */
+	asked?: true;
+};
 
 export type Body =
 	| { kind: "tips" }

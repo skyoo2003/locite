@@ -36,6 +36,7 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::expand_context,
         commands::related_docs,
         commands::recent_docs,
+        commands::opened_before,
         commands::parse_filter,
         commands::suggest_filters,
         commands::changes_since,
@@ -66,7 +67,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_theme,
         commands::set_pii_warning,
         commands::set_open_history,
-        commands::clear_open_history,
+        commands::set_query_history,
+        commands::clear_history,
         commands::set_open_method,
         commands::get_open_method,
         commands::set_accent,
@@ -632,7 +634,8 @@ mod tests {
             "set_theme",
             "set_pii_warning",
             "set_open_history",
-            "clear_open_history",
+            "set_query_history",
+            "clear_history",
             "set_open_method",
             "get_open_method",
             "set_accent",
@@ -658,6 +661,7 @@ mod tests {
             "read_source_bytes",
             "related_docs",
             "recent_docs",
+            "opened_before",
             "get_open_method",
             "preview_copy",
             "commit_copy",
@@ -701,12 +705,14 @@ mod tests {
             "set_theme",
             "set_pii_warning",
             "set_open_history",
-            "clear_open_history",
+            "set_query_history",
+            "clear_history",
             "set_open_method",
             "source_view",
             "read_source_bytes",
             "related_docs",
             "recent_docs",
+            "opened_before",
             "set_accent",
             "set_text_size",
             "dismiss_sponsor_banner",
@@ -771,13 +777,15 @@ mod tests {
             "export_pack_markdown",
             "set_pii_warning",
             "set_open_history",
-            "clear_open_history",
+            "set_query_history",
+            "clear_history",
             "set_open_method",
             "get_open_method",
             "source_view",
             "read_source_bytes",
             "related_docs",
             "recent_docs",
+            "opened_before",
             "expand_context",
             "check_for_update",
             "install_update",
@@ -1813,7 +1821,7 @@ mod tests {
         assert_eq!(recent()[0]["fileName"], "plan.txt");
         assert_eq!(recent()[0]["chunkId"], chunk);
         assert_eq!(recent()[0]["changedSince"], false);
-        call(&settings, "clear_open_history", serde_json::json!({})).unwrap();
+        call(&settings, "clear_history", serde_json::json!({})).unwrap();
         assert_eq!(recent(), none);
 
         open().unwrap();
@@ -1838,6 +1846,72 @@ mod tests {
         std::fs::remove_file(root.join("plan.txt")).unwrap();
         open().expect_err("the file is gone");
         assert_eq!(recent(), none);
+    }
+
+    #[test]
+    fn a_repeated_search_lists_what_was_opened_from_it_only_while_search_history_is_on() {
+        let (app, _db_dir, _dir, root) = indexed_app();
+        app.manage(
+            net::Client::new(Arc::new(
+                security::airgap::AirGapGuard::load(&app.state::<Arc<storage::db::Db>>()).unwrap(),
+            ))
+            .unwrap(),
+        );
+        let (main, settings) = (window(&app, "main"), window(&app, "settings"));
+        let quick = window(&app, "quick-search");
+        let [(chunk, _)] = chunks_with(&app, &["launch"]).try_into().unwrap();
+        let call = |w: &WebviewWindow<MockRuntime>, cmd: &str, args: serde_json::Value| {
+            invoke_with(w, cmd, tauri::ipc::InvokeBody::Json(args))
+                .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+        };
+        let open = |w, query: Option<&str>| {
+            let args = serde_json::json!({ "chunkId": chunk, "mode": "in_app", "query": query });
+            call(w, "open_source", args)
+        };
+        let before = |query: &str| {
+            let docs = call(
+                &main,
+                "opened_before",
+                serde_json::json!({ "query": query }),
+            )
+            .unwrap();
+            let names = docs.as_array().unwrap().iter();
+            names
+                .map(|d| d["fileName"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let switch = |on: bool| {
+            let args = serde_json::json!({ "on": on });
+            call(&settings, "set_query_history", args).unwrap()["queryHistory"].clone()
+        };
+        let s = call(&settings, "get_settings", serde_json::json!({})).unwrap();
+        assert_eq!(s["queryHistory"], false, "off by default");
+        open(&main, Some("launch date")).unwrap();
+        assert_eq!(switch(true), true);
+        assert!(before("launch date").is_empty(), "nothing from before");
+
+        open(&main, None).unwrap();
+        open(&quick, Some("Launch  Date")).unwrap();
+        assert_eq!(before(" launch date"), ["plan.txt"]);
+        assert!(before("launch").is_empty());
+        call(&settings, "clear_history", serde_json::json!({})).unwrap();
+        assert!(before("launch date").is_empty());
+
+        open(&main, Some("launch date")).unwrap();
+        assert_eq!(switch(false), false);
+        assert_eq!(switch(true), true);
+        assert!(
+            before("launch date").is_empty(),
+            "turning it off deleted it"
+        );
+
+        std::fs::remove_file(root.join("plan.txt")).unwrap();
+        open(&main, Some("launch date")).expect_err("the file is gone");
+        let kept: i64 = app
+            .state::<Arc<storage::db::Db>>()
+            .read(|c| c.query_row("SELECT count(*) FROM query_opens", [], |r| r.get(0)))
+            .unwrap();
+        assert_eq!(kept, 0, "an open that failed is not kept");
     }
 
     #[test]

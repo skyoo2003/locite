@@ -8,7 +8,7 @@ import { locale, t } from "../../lib/i18n";
 import type { OpenMethod } from "../../ipc/OpenMethod";
 import type { RecentDoc } from "../../ipc/RecentDoc";
 import { Button } from "../../ui/Button";
-import { DocList } from "./DocList";
+import { DocList, type DocRow } from "./DocList";
 
 const dateTime = new Intl.DateTimeFormat(locale, {
 	dateStyle: "medium",
@@ -24,6 +24,12 @@ const note = (doc: RecentDoc) =>
 	]
 		.filter(Boolean)
 		.join(" · ");
+
+export const recentRow = (doc: RecentDoc): DocRow => ({
+	...doc,
+	note: note(doc),
+	terms: [],
+});
 
 /** The documents opened last; nothing when there are none. */
 export function RecentDocs({ openMethod }: { openMethod: OpenMethod }) {
@@ -52,7 +58,7 @@ export function RecentDocs({ openMethod }: { openMethod: OpenMethod }) {
 		<DocList
 			title={t("recent.title")}
 			heading="h2"
-			rows={docs.map((doc) => ({ ...doc, note: note(doc), terms: [] }))}
+			rows={docs.map(recentRow)}
 			openMethod={openMethod}
 		>
 			<p className="doc-list-note">

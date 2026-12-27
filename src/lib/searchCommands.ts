@@ -6,6 +6,7 @@ import type { MessageKey } from "./i18n";
 import type { AppError } from "../ipc/AppError";
 import type { OpenMethod } from "../ipc/OpenMethod";
 import type { OpenMode } from "../ipc/OpenMode";
+import type { RecentDoc } from "../ipc/RecentDoc";
 import type { RerankedEvent } from "../ipc/RerankedEvent";
 import type { SearchHit } from "../ipc/SearchHit";
 import type { SearchResults } from "../ipc/SearchResults";
@@ -66,10 +67,21 @@ export const hitTerms = (hit: SearchHit) => [
 	),
 ];
 
-/** Opens or reveals a hit. Rejects with the AppError. Copies go through `copyGuard`. */
-export const actOnHit = (cmd: HitCommand, hit: SearchHit, method: OpenMethod) =>
+/** The documents opened from a search for `query` before; none when they cannot be read. */
+export const openedBefore = (query: string) =>
+	invoke<RecentDoc[]>("opened_before", { query }).catch((): RecentDoc[] => []);
+
+/** Opens or reveals a hit. Rejects with the AppError. Copies go through `copyGuard`.
+ * `query`: the search that listed the hit, for the search history; only search results have one. */
+export const actOnHit = (
+	cmd: HitCommand,
+	hit: SearchHit,
+	method: OpenMethod,
+	query?: string,
+) =>
 	invoke("open_source", {
 		chunkId: hit.chunkId,
 		mode: openMode(cmd, method),
 		terms: hitTerms(hit),
+		query,
 	});

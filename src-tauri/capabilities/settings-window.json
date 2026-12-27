@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-window",
-  "description": "Settings window: folders, exclude patterns, schedule, Air-Gap, the copy warning, the open history switch and Clear, where results open, shortcut, theme, accent, and text size, sponsor, models, updates, diagnostics, delete all indexes, About.",
+  "description": "Settings window: folders, exclude patterns, schedule, Air-Gap, the copy warning, the open history and search history switches and Clear for both, where results open, shortcut, theme, accent, and text size, sponsor, models, updates, diagnostics, delete all indexes, About.",
   "windows": [
     "settings"
   ],
@@ -25,7 +25,8 @@
     "allow-set-theme",
     "allow-set-pii-warning",
     "allow-set-open-history",
-    "allow-clear-open-history",
+    "allow-set-query-history",
+    "allow-clear-history",
     "allow-set-open-method",
     "allow-set-accent",
     "allow-set-text-size",
