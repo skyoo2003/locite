@@ -23,6 +23,7 @@ export function DocList({
 	rows,
 	openMethod,
 	query,
+	action,
 	children,
 }: {
 	title: string;
@@ -31,6 +32,8 @@ export function DocList({
 	openMethod: OpenMethod;
 	/** The search the list is for, which opening a row keeps in the search history. */
 	query?: string;
+	/** A control at the end of each row. */
+	action?(row: DocRow): ReactNode;
 	children?: ReactNode;
 }) {
 	const [error, setError] = useState<string | null>(null);
@@ -61,6 +64,7 @@ export function DocList({
 							<span className="doc-list-name">{row.fileName}</span>
 							<span className="doc-list-note">{row.note}</span>
 						</button>
+						{action?.(row)}
 					</li>
 				))}
 			</ul>

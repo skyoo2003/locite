@@ -37,6 +37,8 @@ fn builder<R: Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::related_docs,
         commands::recent_docs,
         commands::opened_before,
+        commands::favorites,
+        commands::set_favorite,
         commands::parse_filter,
         commands::suggest_filters,
         commands::changes_since,
@@ -662,6 +664,8 @@ mod tests {
             "related_docs",
             "recent_docs",
             "opened_before",
+            "favorites",
+            "set_favorite",
             "get_open_method",
             "preview_copy",
             "commit_copy",
@@ -713,6 +717,8 @@ mod tests {
             "related_docs",
             "recent_docs",
             "opened_before",
+            "favorites",
+            "set_favorite",
             "set_accent",
             "set_text_size",
             "dismiss_sponsor_banner",
@@ -786,6 +792,8 @@ mod tests {
             "related_docs",
             "recent_docs",
             "opened_before",
+            "favorites",
+            "set_favorite",
             "expand_context",
             "check_for_update",
             "install_update",
@@ -1912,6 +1920,34 @@ mod tests {
             .read(|c| c.query_row("SELECT count(*) FROM query_opens", [], |r| r.get(0)))
             .unwrap();
         assert_eq!(kept, 0, "an open that failed is not kept");
+    }
+
+    #[test]
+    fn a_favorite_is_listed_until_it_is_unmarked_and_survives_clear_history() {
+        let (app, _db_dir, _dir, _root) = indexed_app();
+        let (main, settings) = (window(&app, "main"), window(&app, "settings"));
+        let [(chunk, _)] = chunks_with(&app, &["launch"]).try_into().unwrap();
+        let doc = view(&main, chunk).unwrap()["docId"].clone();
+        let call = |w: &WebviewWindow<MockRuntime>, cmd: &str, args: serde_json::Value| {
+            invoke_with(w, cmd, tauri::ipc::InvokeBody::Json(args))
+                .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+        };
+        let set = |doc: &serde_json::Value, on: bool| {
+            let args = serde_json::json!({ "docId": doc, "on": on });
+            call(&main, "set_favorite", args)
+        };
+        let list = || call(&main, "favorites", serde_json::json!({})).unwrap();
+        let none = serde_json::json!([]);
+        assert_eq!(list(), none);
+        set(&doc, true).unwrap();
+        call(&settings, "clear_history", serde_json::json!({})).unwrap();
+        assert_eq!(list()[0]["docId"], doc);
+        assert_eq!(list()[0]["chunkId"], chunk);
+        assert_eq!(list()[0]["fileName"], "plan.txt");
+        set(&doc, false).unwrap();
+        assert_eq!(list(), none);
+        let err = set(&serde_json::json!(999), true).expect_err("no such document");
+        assert_eq!(err["code"], "source_not_found", "got {err}");
     }
 
     #[test]

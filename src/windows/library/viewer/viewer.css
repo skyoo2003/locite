@@ -24,6 +24,10 @@
 	border-bottom: 1px solid var(--border-subtle);
 }
 
+.viewer-header .favorite {
+	margin-inline-start: auto;
+}
+
 .viewer-stale {
 	margin: var(--space-12) var(--space-20) 0;
 }

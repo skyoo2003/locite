@@ -37,6 +37,9 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Partial, first indexing | As above, plus "You can already search". | `first.canSearch` | `main/first-indexing-partial` |
 | First indexing finished | Toast: "Indexing finished. N documents are ready to search." | `first.done`, `first.doneBody` | `main/first-indexing-done` |
 | Empty | Search hint with the filter syntax. | `search.placeholder`, `search.hint` | `main/search-empty` |
+| Empty, with favorites | The hint, then "Favorites": every favorite, newest first, with its folder and a filled star that removes it. Removing one with the keyboard moves focus to the next star, and after the last one to the search field. It stands above "Recently opened". With none, or when they cannot be read, nothing shows. | `favorites.title`, `favorites.row` | `main/search-favorites`, `main/search-favorites-recent` |
+| Favorite, on and off | A "Favorite" toggle after Copy Citation, and in the viewer's header. The star is filled when on, and VoiceOver reads the pressed state. | `favorites.toggle` | `main/search-favorite-on`, `main/search-results`, `main/viewer-text` |
+| Favorite not saved | A banner above the page says so. The star and the list stay as they were. | `favorites.saveFailed` | — |
 | Empty, documents opened before | The hint, then "Recently opened": up to 8 documents with the folder, when each was opened, and whether its content changed since. A line says the list is kept only on this Mac, with **Open Settings › Privacy**. If the list cannot be read, only the hint shows. | `recent.*` | `main/search-recent` |
 | Empty, a recent document is gone | A line under the list says the file was moved or deleted. | `search.sourceNotFound` | — (same component as Related documents) |
 | No results | Neutral empty state. With filters, **Clear All**. | `search.noResults`, `search.clearFilters` | `main/search-no-results` |

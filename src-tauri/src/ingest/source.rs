@@ -26,6 +26,8 @@ use crate::storage::documents::ChunkSource;
 pub enum SourceView {
     /// `rects` are normalized to the page as displayed (crop box, /Rotate applied).
     Pdf {
+        #[cfg_attr(test, ts(type = "number"))]
+        doc_id: i64,
         file_name: String,
         page: u32,
         rects: Vec<[f32; 4]>,
@@ -35,11 +37,15 @@ pub enum SourceView {
     },
     /// `rects` are normalized to the image's stored pixels, before any EXIF orientation.
     Image {
+        #[cfg_attr(test, ts(type = "number"))]
+        doc_id: i64,
         file_name: String,
         rects: Vec<[f32; 4]>,
         sha256: String,
     },
     Text {
+        #[cfg_attr(test, ts(type = "number"))]
+        doc_id: i64,
         file_name: String,
         /// The whole file as it is now. No run is cited when stale.
         blocks: Vec<Block>,
@@ -80,12 +86,14 @@ pub fn view(path: &ScopedPath, src: &ChunkSource) -> Result<SourceView, ParseErr
     let sha256 = src.sha256.map(|s| hex(&s)).unwrap_or_default();
     Ok(match kind_of(&src.ext) {
         ViewKind::Pdf => SourceView::Pdf {
+            doc_id: src.doc_id,
             file_name,
             page: src.page.unwrap_or(1),
             rects: src.rects.clone(),
             sha256,
         },
         ViewKind::Image => SourceView::Image {
+            doc_id: src.doc_id,
             file_name,
             rects: src.rects.clone(),
             sha256,
@@ -107,6 +115,7 @@ pub fn view(path: &ScopedPath, src: &ChunkSource) -> Result<SourceView, ParseErr
                 .filter(|_| stale)
                 .and_then(|(block, _)| u32::try_from(*block).ok());
             SourceView::Text {
+                doc_id: src.doc_id,
                 file_name,
                 blocks: cite(&doc, &text, layout, if stale { 0..0 } else { chunk }),
                 scroll_to,
@@ -184,6 +193,7 @@ mod tests {
         let start = text[..text.find(cited).unwrap()].chars().count();
         let name = path.as_path().file_name().unwrap().to_str().unwrap();
         ChunkSource {
+            doc_id: 1,
             file: DocFile {
                 folder_id: 1,
                 root: String::new(),

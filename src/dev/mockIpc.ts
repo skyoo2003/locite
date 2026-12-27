@@ -4,6 +4,7 @@
 // VITE_MOCK_IPC=1). CI fails if MOCK_MARKER appears in dist/.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
+import { favoriteFixture } from "./fixtures/documents";
 import type { About } from "../ipc/About";
 import type { Accent } from "../ipc/Accent";
 import type { AddedFolder } from "../ipc/AddedFolder";
@@ -17,6 +18,7 @@ import type { CopySource } from "../ipc/CopySource";
 import type { DocChange } from "../ipc/DocChange";
 import type { Snapshot } from "../ipc/Snapshot";
 import type { PiiKind } from "../ipc/PiiKind";
+import type { FavoriteDoc } from "../ipc/FavoriteDoc";
 import type { RecentDoc } from "../ipc/RecentDoc";
 import type { RelatedDoc } from "../ipc/RelatedDoc";
 import type { RerankedEvent } from "../ipc/RerankedEvent";
@@ -112,6 +114,8 @@ export type Commands = {
 	related_docs: (a: { docId: number; k?: number }) => RelatedDoc[];
 	recent_docs: () => RecentDoc[];
 	opened_before: (a: { query: string }) => RecentDoc[];
+	favorites: () => FavoriteDoc[];
+	set_favorite: (a: { docId: number; on: boolean }) => null;
 	parse_filter: (a: { token: string }) => FilterChip | null;
 	suggest_filters: (a: { utcOffsetMinutes: number }) => FilterSuggestion[];
 	run_palette_command: (a: { command: PaletteCommand }) => null;
@@ -227,6 +231,8 @@ export type Fixture = {
 	context: (chunkId: number, level: number) => ExpandedContext | null;
 	/** `related_docs` for a document. */
 	related: (docId: number) => RelatedDoc[];
+	/** `favorites`, newest first. */
+	favorites: FavoriteDoc[];
 	/** `recent_docs`, newest first. */
 	recent: RecentDoc[];
 	/** `opened_before` for any query, while search history is on. */
@@ -462,6 +468,12 @@ function handlers(f: Fixture): Commands {
 		related_docs: ({ docId }) => f.related(docId),
 		recent_docs: () => [...f.recent],
 		opened_before: () => (f.settings.queryHistory ? [...f.openedBefore] : []),
+		favorites: () => [...f.favorites],
+		set_favorite: ({ docId, on }) => {
+			const rest = f.favorites.filter((d) => d.docId !== docId);
+			f.favorites = on ? [...favoriteFixture(docId), ...rest] : rest;
+			return null;
+		},
 		parse_filter: ({ token }) => mockFilter(token),
 		suggest_filters: () =>
 			[

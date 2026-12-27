@@ -25,6 +25,7 @@ import { Text } from "../../ui/Text";
 import type { FirstIndex } from "../../lib/firstIndex";
 import { newestVersion, removeFilter, type Sort, versionCount } from "./resultList";
 import { DocList } from "./DocList";
+import { FavoriteDocs, type Favorites } from "./Favorites";
 import { RecentDocs, recentRow } from "./RecentDocs";
 import { SearchDetail } from "./SearchDetail";
 import { LiveRegion } from "../../ui/LiveRegion";
@@ -42,6 +43,7 @@ type Props = {
 	firstIndex?: FirstIndex | null;
 	/** Opens the export sheet with the marked results. */
 	onExportMarks(): void;
+	favorites: Favorites;
 };
 
 const filterLabel = (f: QueryFilter) => `${t(`filter.${f.key}`)}: ${f.value}`;
@@ -56,6 +58,7 @@ export function SearchPage({
 	onAddFolder,
 	firstIndex,
 	onExportMarks,
+	favorites,
 }: Props) {
 	const {
 		update,
@@ -107,6 +110,12 @@ export function SearchPage({
 						icon={TextSearch}
 						title={t("search.placeholder")}
 						description={t("search.hint")}
+					/>
+					<FavoriteDocs
+						favorites={favorites}
+						openMethod={search.openMethod}
+						// This focuses the search field.
+						onEmptied={() => onQueryChange(query)}
 					/>
 					<RecentDocs openMethod={search.openMethod} />
 				</div>
@@ -262,6 +271,7 @@ export function SearchPage({
 							onCopy={() => void search.copy(current)}
 							guard={search.guard}
 							openMethod={search.openMethod}
+							favorites={favorites}
 						/>
 					)}
 				</div>

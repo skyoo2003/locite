@@ -4,6 +4,7 @@ pub mod db;
 pub mod doc_terms;
 pub mod documents;
 pub mod error;
+pub mod favorites;
 pub mod history;
 pub mod keychain;
 pub mod open_history;

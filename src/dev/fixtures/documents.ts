@@ -5,6 +5,7 @@ import type { CompareResult } from "../../ipc/CompareResult";
 import type { ConflictFlag } from "../../ipc/ConflictFlag";
 import type { ConflictSide } from "../../ipc/ConflictSide";
 import type { ExpandedContext } from "../../ipc/ExpandedContext";
+import type { FavoriteDoc } from "../../ipc/FavoriteDoc";
 import type { QueryFilter } from "../../ipc/QueryFilter";
 import type { RecentDoc } from "../../ipc/RecentDoc";
 import type { RelatedDoc } from "../../ipc/RelatedDoc";
@@ -451,6 +452,16 @@ export function relatedFixture(docId: number): RelatedDoc[] {
 			sharedTerms: [...words(d.snippet)].filter((w) => mine.has(w)).slice(0, 3),
 			referencedBy: null,
 		}));
+}
+
+/** As `favorites` lists a document. */
+export function favoriteFixture(docId: number): FavoriteDoc[] {
+	return DOCUMENTS.filter((d) => d.docId === docId).map((d) => ({
+		docId,
+		chunkId: docId * 10,
+		fileName: d.fileName,
+		folderLabel: d.folderLabel,
+	}));
 }
 
 /** The documents opened last, relative to now; the second changed since. */
