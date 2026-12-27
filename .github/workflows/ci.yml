@@ -74,6 +74,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          # A pull request reads main's cache. Its own copies would push main's out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: pnpm install --frozen-lockfile
       # Pinned, SHA-256-checked PDFium. tauri-build copies it for the bundle, and the PDF tests load it.
       - run: bash scripts/fetch-pdfium.sh
@@ -110,6 +112,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          # A pull request reads main's cache. Its own copies would push main's out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # tauri-build bundles its license files.
       - run: bash scripts/fetch-pdfium.sh
       # generate_context!() needs the folder, not a frontend.
