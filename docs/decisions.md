@@ -275,7 +275,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 | --- | --- | --- | --- |
 | `encoding_rs` 0.8 | BOM sniffing and CP949, UTF-16, and Windows-1252 decoding for TXT and Markdown | (Apache-2.0 OR MIT) AND BSD-3-Clause | None |
 | `pulldown-cmark` 0.13 (`default-features = false`) | Markdown events for heading sections. No `html` or `getopts`. | MIT | None |
-| `quick-xml` 0.42 (no features) | Streaming XML for DOCX `document.xml`, `styles.xml`, and `core.xml` | MIT | None |
+| `quick-xml` 0.43 (no features) | Streaming XML for DOCX `document.xml`, `styles.xml`, and `core.xml` | MIT | None |
 | `zip` 9 (`default-features = false`, `deflate-flate2`) | Reads DOCX containers. No aes, bzip2, zstd, lzma, time, or chrono. Pulls `typed-path`, `constant_time_eq`, and `nix` (fs, macOS). | MIT | None |
 | `flate2` 1 (`default-features = false`, `rust_backend`) | Pins zip's deflate to the pure-Rust `miniz_oxide` backend. Already in the tree through `png`. | MIT OR Apache-2.0 | None |
 
