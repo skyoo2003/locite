@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the parse helper needs from the OS: a parent-death watch, lower priority, a network
-//! block, and, in the parent, a helper's resident memory and the machine's physical memory.
+//! block, and, in the parent, a helper's memory and the machine's physical memory.
 
 /// The parent's pid, which the helper compares with `getppid()`.
 pub const PARENT_ENV: &str = "LOCITE_HELPER_PARENT";
@@ -211,23 +211,22 @@ pub fn deny_network() -> bool {
     true
 }
 
-/// A process's resident memory in bytes, or `None` when it is gone or unknown.
-pub fn rss(pid: u32) -> Option<u64> {
+/// The memory a process uses in bytes, or `None` when it is gone or unknown. On macOS this is the
+/// physical footprint: Vision's shared buffers add to the resident size with every page it reads,
+/// though the process holds no more memory.
+pub fn memory(pid: u32) -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
-        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
-        // SAFETY: proc_taskinfo is plain data; proc_pidinfo writes at most `size` bytes to it.
-        let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
-        let n = unsafe {
-            libc::proc_pidinfo(
+        // SAFETY: rusage_info_v4 is plain data, and proc_pid_rusage fills one for RUSAGE_INFO_V4.
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        let r = unsafe {
+            libc::proc_pid_rusage(
                 pid as libc::c_int,
-                libc::PROC_PIDTASKINFO,
-                0,
-                (&mut info as *mut libc::proc_taskinfo).cast(),
-                size,
+                libc::RUSAGE_INFO_V4,
+                (&mut info as *mut libc::rusage_info_v4).cast(),
             )
         };
-        (n == size).then_some(info.pti_resident_size)
+        (r == 0).then_some(info.ri_phys_footprint)
     }
     #[cfg(target_os = "linux")]
     {

@@ -134,7 +134,9 @@ pub fn read_request(r: &mut impl Read) -> Result<Option<Request>, WireError> {
     if tag > 2 || (payload.len() - head) as u64 > MAX_FILE_BYTES {
         return Err(WireError::Malformed);
     }
-    let bytes = payload.split_off(head);
+    // Moved down in place: a copy would be a second buffer of the file's size.
+    payload.drain(..head);
+    let bytes = payload;
     Ok(Some(match tag {
         0 => Request::Parse { kind, bytes },
         1 => Request::OcrPage { kind, page, bytes },
@@ -219,7 +221,9 @@ fn read_frame(r: &mut impl Read) -> Result<Option<Vec<u8>>, WireError> {
     if len > MAX_FRAME {
         return Err(WireError::Malformed);
     }
-    let mut buf = Vec::new();
+    // The whole size at once. A buffer that grows leaves freed blocks of every size behind, which
+    // malloc keeps: a helper reading a long scan reached 1 GB that way.
+    let mut buf = Vec::with_capacity(len as usize);
     r.take(u64::from(len)).read_to_end(&mut buf)?;
     if buf.len() != len as usize {
         return Err(WireError::Malformed);
