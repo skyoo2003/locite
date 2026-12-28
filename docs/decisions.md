@@ -5769,7 +5769,7 @@ Related documents (ADR-055) appear only next to a search result, so finding one 
 
 - **`ocr_pages` is a field of its own**: pages waiting and in OCR. `running` counts files only. A page read again in a new helper (ADR-106) is one page, because the count comes from the table.
 - **The table is counted at most once a second**, on the progress thread and outside the state lock, after a change. A running count cannot stay exact: removing a folder, turning it off, and unplugging its drive all change the queue outside `IndexQueue`.
-- **A stored document's pages are added at once.** Otherwise the last file could settle up to a second before its pages are counted, and the app would say "Up to date" in between.
+- **A stored document's pages are added at once.** Otherwise the last file could settle up to a second before its pages are counted, and the app would say "Up to date" in between. A count that overlaps a store is thrown away and done again a second later, or the pages would count twice.
 - **The count uses the filter of `next_ocr_pages`**, so a disabled folder or a missing drive does not hold the app at "Reading scans". `IndexQueue::recount_pages` covers the two changes that bring no job: a removed folder and a drive that went away.
 - **Pages set aside after their retries count.** They are not searchable, so "Up to date" would be wrong.
 - **The first-index view stays until the pages are read**, without a time estimate. Before, it could say "Indexing finished" over an unread scan.
