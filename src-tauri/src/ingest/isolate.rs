@@ -5,7 +5,7 @@
 //! A helper is the app's own binary started with [`HELPER_ARG`]. The parent opens each file
 //! through `ScopedPath` and sends its bytes; the helper is given no path, opens no file and no
 //! DB, holds no key, and has no network: a sandbox profile on macOS, a seccomp filter on
-//! Linux. A watchdog in the parent kills a helper that outgrows `Limits::rss_bytes` or
+//! Linux. A watchdog in the parent kills a helper that outgrows `Limits::memory_bytes` or
 //! overruns its request's deadline.
 
 pub mod sys;
@@ -81,19 +81,19 @@ pub struct Limits {
     pub parse: Duration,
     /// Longest one page's OCR may take.
     pub ocr: Duration,
-    /// A helper over this resident size is killed.
-    pub rss_bytes: u64,
+    /// A helper that uses more memory than this is killed.
+    pub memory_bytes: u64,
     /// How often the watchdog looks.
     pub tick: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        const MIN_RSS: u64 = 2 << 30;
+        const MIN_MEMORY: u64 = 2 << 30;
         Self {
             parse: Duration::from_secs(2 * 60),
             ocr: Duration::from_secs(15 * 60),
-            rss_bytes: sys::physical_memory().map_or(MIN_RSS, |m| (m / 4).max(MIN_RSS)),
+            memory_bytes: sys::physical_memory().map_or(MIN_MEMORY, |m| (m / 4).max(MIN_MEMORY)),
             tick: Duration::from_secs(1),
         }
     }
@@ -301,7 +301,7 @@ impl HelperPool {
             }
             let kill = if watch.deadline.is_some_and(|d| now >= d) {
                 Some(Kill::TimedOut)
-            } else if sys::rss(h.pid).is_some_and(|r| r > self.limits.rss_bytes) {
+            } else if sys::memory(h.pid).is_some_and(|r| r > self.limits.memory_bytes) {
                 Some(Kill::OutOfMemory)
             } else {
                 None
@@ -491,6 +491,9 @@ pub(crate) mod tests {
 
     pub const CRASH: &[u8] = b"LOCITE-TEST-CRASH";
     const GROW: &[u8] = b"LOCITE-TEST-GROW";
+    /// Maps the file whose path follows it and reads every page of it.
+    #[cfg(target_os = "macos")]
+    const MAP: &[u8] = b"LOCITE-TEST-MAP";
     const SLEEP: &[u8] = b"LOCITE-TEST-SLEEP";
     const PROBE: &[u8] = b"LOCITE-TEST-PROBE";
     /// Makes the folder whose path follows it.
@@ -502,6 +505,30 @@ pub(crate) mod tests {
 
     fn has(bytes: &[u8], marker: &[u8]) -> bool {
         bytes.windows(marker.len()).any(|w| w == marker)
+    }
+
+    /// Holds a whole file in resident memory for longer than a few watchdog ticks.
+    #[cfg(target_os = "macos")]
+    fn map_and_wait(path: &str) {
+        use std::os::fd::AsRawFd;
+        let file = std::fs::File::open(path).unwrap();
+        let len = file.metadata().unwrap().len() as usize;
+        // SAFETY: a new read-only mapping of an open file, read only within its length.
+        unsafe {
+            let map = libc::mmap(
+                std::ptr::null_mut(),
+                len,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            );
+            assert_ne!(map, libc::MAP_FAILED);
+            for at in (0..len).step_by(4096) {
+                std::ptr::read_volatile(map.cast::<u8>().add(at));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
 
     /// The test helper: crashes, grows, sleeps, or loses its OCR for good on a marker; otherwise
@@ -516,6 +543,10 @@ pub(crate) mod tests {
             loop {
                 hoard.push(vec![1u8; 16 << 20]);
             }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(path) = bytes.strip_prefix(MAP) {
+            map_and_wait(std::str::from_utf8(path).unwrap());
         }
         if has(bytes, SLEEP) {
             std::thread::sleep(Duration::from_secs(3600));
@@ -643,7 +674,7 @@ pub(crate) mod tests {
         Limits {
             parse: Duration::from_secs(2),
             ocr: Duration::from_secs(2),
-            rss_bytes: 512 << 20,
+            memory_bytes: 512 << 20,
             tick: Duration::from_millis(50),
         }
     }
@@ -676,6 +707,20 @@ pub(crate) mod tests {
         assert!(matches!(parse(&pool, GROW), Err(ParseError::Crashed)));
         assert!(t.elapsed() < Duration::from_secs(30));
         assert_eq!(parse(&pool, b"after").unwrap(), "after");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_helper_is_not_killed_for_resident_memory_it_only_shares() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len(1 << 30).unwrap();
+        let limits = Limits {
+            parse: Duration::from_secs(60),
+            ..fast_limits()
+        };
+        let pool = HelperPool::new(test_command(), limits);
+        let bytes = [MAP, file.path().to_str().unwrap().as_bytes()].concat();
+        assert!(parse(&pool, &bytes).is_ok());
     }
 
     #[test]
