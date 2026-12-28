@@ -13,7 +13,7 @@ This directory is the maintained source for verifying Locite's user-facing behav
 ## Driving conventions
 
 - Prefer AX roles and accessible names (`AXComboBox desc=Search`, `AXRadioButton title=Privacy`, `AXSwitch title=Air-Gap mode`) over coordinates. Identify windows by the `windows.js` label, never by title (every window is `Locite`).
-- Confirm that the frontmost pid is ours before every keystroke.
+- Send keys with `key.js`, which reaches our process only. Before a System Events keystroke, confirm that the frontmost pid is ours.
 - Leave the app as you found it: popup hidden, no setting changed. Undo any mutation and prove that the undo worked too.
 
 ## Proof and skip reporting
@@ -31,4 +31,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [App launch](./app-launch.md): onboarding or main opens (or nothing, after setup), and the encrypted DB and log are created. Status: drivable.
 - [Quick search popup](./quick-search.md): the global shortcut shows the popup, the user types, Escape clears and hides it, and Tab switches to Ask. Status: drivable, proven by `journey-quick-search.sh` (including the shortcut toggle).
 - [Air-Gap toggle](./air-gap.md): turn network access for model downloads and update checks on or off in Settings > Privacy. Status: drivable, proven by `journey-air-gap.sh` (English UI).
-- [Search results and citations](./search-results.md): run a query, open the source in the viewer, reveal it, copy a citation, export marked excerpts, ask a question and a follow-up. Status: drivable, proven by `journey-fixtures.sh` on the committed fixtures (English UI, answer model for the Ask steps).
+- [Search results and citations](./search-results.md): run a query, open the source in the viewer, reveal it, copy a citation, export marked excerpts, ask a question and a follow-up. Status: drivable, proven by `journey-fixtures.sh` on the committed fixtures (English UI, answer model for the Ask steps, a normal terminal).
+- [Compare](./compare.md): ask one question of 2 to 5 documents side by side, and stop it with Stop or Escape. Status: drivable. Stopping a running compare is proven by step 9b of `journey-fixtures.sh`. A finished compare has no scripted check.

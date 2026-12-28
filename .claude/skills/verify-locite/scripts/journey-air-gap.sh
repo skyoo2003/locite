@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Air-Gap journey: flip the Settings > Privacy switch, relaunch, check it persisted, then restore it
 # the same way. Settings opens with Cmd+, from the quick-search popup, the only window a script can bring
-# frontmost while the app is an Accessory. Needs the default Cmd+Shift+Space shortcut and an English UI
+# forward while the app is an Accessory. Needs the default Cmd+Shift+Space shortcut and an English UI
 # (launch.sh -- -AppleLanguages '(en)'); its relaunches reuse those args.
 # Usage: journey-air-gap.sh   (needs a live instance from launch.sh; relaunches twice with --no-build)
 # Evidence -> the starting run dir: air-gap.txt, air-gap-*.png, air-gap-*-ax.txt
@@ -15,18 +15,15 @@ fail() { log "FAIL: $*"; exit 1; }
 SWITCH="AXCheckBox/AXSwitch title=Air-Gap mode value="
 PRIVACY="Privacy"
 shown() { osascript -l JavaScript "$SCRIPTS/windows.js" "$(pid)" | awk -v l="$1" '$1==l {print $2}'; }
-# Same parsing as journey-quick-search.sh: newer macOS prints `pid = N` instead of `"pid"=N`.
-front() { lsappinfo info -only pid "$(lsappinfo front)" | grep -oE '"?pid"? ?= ?[0-9]+' | grep -oE '[0-9]+$' | head -1; }
-front_is_us() { for _ in 1 2 3 4 5 6; do [ "$(front)" = "$(pid)" ] && return 0; sleep 0.5; done; return 1; }
-# Shows settings on the Privacy tab: popup (shortcut) -> Cmd+, -> AX press on the tab. Keystrokes only go out
-# while our pid is frontmost.
+wait_shown() { for _ in 1 2 3 4 5 6; do [ "$(shown "$1")" = 1 ] && return 0; sleep 0.5; done; return 1; }
+# Shows settings on the Privacy tab: popup (shortcut) -> Cmd+, -> AX press on the tab. Cmd+, goes to
+# our process only (key.js).
 open_privacy() {
   if [ "$(shown settings)" != 1 ]; then
     osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
-    front_is_us || fail "$APP_SLUG not frontmost after the shortcut; refusing to send Cmd+,"
-    osascript -e 'tell application "System Events" to keystroke "," using command down'
-    for _ in 1 2 3 4 5 6; do [ "$(shown settings)" = 1 ] && break; sleep 0.5; done
-    [ "$(shown settings)" = 1 ] || fail "settings window did not open"
+    wait_shown quick-search || fail "popup not shown"
+    key_to 680 43 cmd || fail "the popup does not have the focus"
+    wait_shown settings || fail "settings window did not open"
   fi
   ax_until "$EV/air-gap-tabs-ax.txt" "AXRadioButton title=$PRIVACY" 10 || fail "no '$PRIVACY' tab; the journey needs an English UI: launch.sh -- -AppleLanguages '(en)'"
   osascript -l JavaScript "$SCRIPTS/press.js" "$(pid)" AXRadioButton "$PRIVACY" >/dev/null || fail "could not press the $PRIVACY tab"
@@ -61,6 +58,6 @@ log "step 4: relaunch, the original value must persist"; relaunch; open_privacy
 shot final; log "  final: switch shows $orig"
 [ -n "$tab" ] && osascript -l JavaScript "$SCRIPTS/press.js" "$(pid)" AXRadioButton "$tab" >/dev/null
 # The final relaunch started with settings hidden, so close the one this journey opened.
-front_is_us && osascript -e 'tell application "System Events" to keystroke "w" using command down'
+key_to 680 13 cmd || true
 sleep 0.7; [ "$(shown settings)" = 0 ] || log "  note: settings window left open"
 log "PASS: air-gap toggle/persist/restore ($orig -> $flipped -> $orig)"
