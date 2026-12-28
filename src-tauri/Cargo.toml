@@ -31,7 +31,7 @@ zeroize = "1.9.2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tauri-plugin-global-shortcut = "2"
 encoding_rs = "0.8"
-quick-xml = "0.42"
+quick-xml = "0.43"
 pulldown-cmark = { version = "0.13", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe", "image_025"] }
