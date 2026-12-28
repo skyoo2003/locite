@@ -223,7 +223,9 @@ fn read_frame(r: &mut impl Read) -> Result<Option<Vec<u8>>, WireError> {
     }
     // The whole size at once. A buffer that grows leaves freed blocks of every size behind, which
     // malloc keeps: a helper reading a long scan reached 1 GB that way.
-    let mut buf = Vec::with_capacity(len as usize);
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len as usize)
+        .map_err(|_| WireError::Malformed)?;
     r.take(u64::from(len)).read_to_end(&mut buf)?;
     if buf.len() != len as usize {
         return Err(WireError::Malformed);
