@@ -182,6 +182,8 @@ struct State {
     failed: u32,
     /// The last count of the OCR queue, plus the pages stored since.
     ocr_pages: u32,
+    /// Goes up before and after the embed worker stores a document, so it is odd in between.
+    stores: u64,
     paused: bool,
     /// Parsed documents wait for the embedder while this is set.
     embed_paused: bool,
@@ -213,6 +215,7 @@ impl Default for State {
             done: 0,
             failed: 0,
             ocr_pages: 0,
+            stores: 0,
             paused: false,
             embed_paused: false,
             ocr_running: HashSet::new(),
@@ -920,14 +923,17 @@ impl Shared {
             return Ok(Settle::Dropped);
         }
         let pages = parsed.ocr_pages();
-        Ok(match pipeline::commit(&self.svc.db, parsed, &embeddings)? {
-            Commit::Done(_) => {
-                // Added before the job settles, so the progress never reads "up to date" between.
-                let mut st = self.lock();
-                st.ocr_pages = st.ocr_pages.saturating_add(pages);
-                Settle::Done
-            }
-            Commit::Gone(_) | Commit::Unavailable => Settle::Done,
+        self.lock().stores += 1;
+        let commit = pipeline::commit(&self.svc.db, parsed, &embeddings);
+        let mut st = self.lock();
+        st.stores += 1;
+        if matches!(commit, Ok(Commit::Done(_))) {
+            // Added before the job settles, so the progress never reads "up to date" between.
+            st.ocr_pages = st.ocr_pages.saturating_add(pages);
+        }
+        drop(st);
+        Ok(match commit? {
+            Commit::Done(_) | Commit::Gone(_) | Commit::Unavailable => Settle::Done,
             Commit::Changed => Settle::Requeue,
         })
     }
@@ -1032,18 +1038,24 @@ impl Shared {
         self.changed(st);
     }
 
-    /// Counts the OCR queue, outside the state lock.
-    fn count_pages(&self) {
-        let before = self.lock().ocr_pages;
+    /// Counts the OCR queue, outside the state lock. False when a document was being stored: the
+    /// count may or may not hold its pages, which the store adds itself, so it is not used.
+    fn count_pages(&self) -> bool {
+        let stores = self.lock().stores;
+        if stores % 2 == 1 {
+            return false;
+        }
         match self.svc.db.count_ocr_pages() {
             Ok(n) => {
                 let mut st = self.lock();
-                // Pages stored during the query may not be in it. The next count settles it.
-                let added = st.ocr_pages.saturating_sub(before);
-                st.ocr_pages = n.saturating_add(added);
+                if st.stores != stores {
+                    return false;
+                }
+                st.ocr_pages = n;
             }
             Err(e) => tracing::warn!(error = %e, "OCR queue count failed"),
         }
+        true
     }
 
     /// Blocks until something changed or a count is due, emits, then sleeps out the interval.
@@ -1071,9 +1083,8 @@ impl Shared {
             drop(st);
             recount |= changed;
             if recount && !stop && counted.elapsed() >= PAGE_COUNT_INTERVAL {
-                self.count_pages();
+                recount = !self.count_pages();
                 counted = Instant::now();
-                recount = false;
             }
             let progress = self.lock().progress();
             if changed || last != Some(progress) {
@@ -1806,6 +1817,27 @@ mod tests {
         drop(release);
         assert!(q.wait_idle(WAIT));
         wait_pages(&q, 0);
+    }
+
+    #[test]
+    fn a_count_during_a_store_does_not_count_its_pages_twice() {
+        let f = fixture(&[("a.scan", "saffron 3")]);
+        let (release, hook) = gated();
+        let (q, _) = start_scans(&f, 1, Arc::new(FakeEmbedder), hook);
+        q.rescan(f.folder, &f.root).unwrap();
+        wait_done(&q, 1);
+        // The table has the pages, and the store has not added them yet.
+        {
+            let mut st = q.shared.lock();
+            st.stores += 1;
+            st.ocr_pages = 0;
+        }
+        assert!(!q.shared.count_pages());
+        assert_eq!(q.progress().ocr_pages, 0, "left to the store");
+        q.shared.lock().stores += 1;
+        assert!(q.shared.count_pages());
+        assert_eq!(q.progress().ocr_pages, 3);
+        drop(release);
     }
 
     #[test]
