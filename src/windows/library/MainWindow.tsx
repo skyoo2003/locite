@@ -495,6 +495,7 @@ export function MainWindow() {
 							onPackChange={setComparePack}
 							onExportPack={setPackDraft}
 							openMethod={openMethod}
+							visible={route.kind === "compare"}
 						/>
 					</div>
 				)}

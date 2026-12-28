@@ -5579,7 +5579,7 @@ On APFS in a debug build, one listing against a stat of every file in the direct
 - `take_over` lists the directory again for each respelled file, so changing the case of thousands of names in one directory takes longer.
 - A registered folder whose own name changes case keeps its old name in the app. Its documents are not affected.
 
-## ADR-123. A compare is stopped like a question
+## ADR-123. A compare is stopped like a question (Amended by ADR-130)
 
 - Date: 2026-12-27
 - Status: Accepted
@@ -5825,3 +5825,34 @@ ADR-118 sets a page aside after its retries, until a rescan or the next app star
 ### Known limits
 
 - The pace includes time when a search or an answer holds indexing, so the time left is then too long.
+
+## ADR-130. Escape stops a compare on the page that shows it
+
+- Date: 2026-12-29
+- Status: Accepted
+- Amends: ADR-123 (what stops a compare)
+
+### Context
+
+ADR-123 gave a running compare a Stop button but no key. In the question field, Escape cleared the question and left the compare running.
+
+### Decision
+
+- **While a compare runs, Escape stops it and keeps the question.** It works wherever the focus is, because nothing on the page has the focus after a request from quick search. With no compare running, Escape clears the field as before.
+- **Only the visible Compare page listens.** ADR-123 keeps a compare running while another page is open, so Escape there must not stop it. A sheet or menu above the page takes Escape first.
+- **Opening another page still does not stop a compare**, as ADR-123 decided. This was asked again and kept: a new question stops the compare anyway, so the model is free when it is needed.
+
+### Checked with the answer model
+
+Phi-4-mini on the three synthetic contracts of the unit tests, debug build, one run, with another job running on the Mac. A full compare took 17.5 s. It was cancelled at 7 points from 5% to 90% of that time.
+
+| Measure | Result |
+| --- | --- |
+| Cancel to the end of the compare | 12 to 574 ms |
+| A question right after a cancelled compare | 3.3 to 4.1 s |
+| The same question with no compare before it | 3.2 to 4.4 s |
+
+### Not measured
+
+- Search latency. No search, model, or IPC code changes.
+- Escape in the running app. The page tests cover it.

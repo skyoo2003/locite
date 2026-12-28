@@ -263,6 +263,50 @@ it("stops a running compare calmly, with the question ready to run again", async
 	expect(screen.queryByText(/^The comparison was stopped/)).toBeNull();
 });
 
+it("stops a running compare on Escape and keeps the question, wherever the focus is", async () => {
+	holdCompare();
+	const user = userEvent.setup();
+	render(<Compare request={request()} />);
+	await screen.findByRole("button", { name: "Stop" });
+	expect(document.activeElement).toBe(document.body);
+	await user.keyboard("{Escape}");
+	expect(await screen.findByText(/^The comparison was stopped/)).toBeTruthy();
+
+	const question = screen.getByRole("searchbox");
+	expect(document.activeElement).toBe(question);
+	await user.keyboard("{Enter}");
+	await screen.findByRole("button", { name: "Stop" });
+	await user.keyboard("{Escape}");
+	expect(await screen.findByText(/^The comparison was stopped/)).toBeTruthy();
+	expect(question).toHaveProperty("value", "termination notice period");
+	const ids = (calls("compare") as { askId: number }[]).map(({ askId }) => ({ askId }));
+	expect(calls("cancel_ask")).toEqual(ids);
+
+	// With nothing to stop, Escape clears the field as it does elsewhere.
+	await user.keyboard("{Escape}");
+	expect(question).toHaveProperty("value", "");
+	expect(calls("cancel_ask")).toHaveLength(2);
+});
+
+it("drops the result of a compare that a newer one replaced", async () => {
+	const replies: Array<() => Promise<void>> = [];
+	invoke.mockImplementation((cmd, args, ...rest) => {
+		if (cmd !== "compare") return mockInvoke(cmd, args, ...rest);
+		return new Promise((resolve) => {
+			replies.push(async () => resolve(await mockInvoke(cmd, args, ...rest)));
+		});
+	});
+	const { rerender } = render(<Compare request={request([101, 104])} />);
+	await waitFor(() => expect(replies).toHaveLength(1));
+	rerender(<Compare request={request()} />);
+	await waitFor(() => expect(replies).toHaveLength(2));
+	await act(async () => replies[0]?.());
+	expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+	await act(async () => replies[1]?.());
+	await screen.findByRole("group", { name: "Documents" });
+	expect(columns()).toHaveLength(3);
+});
+
 it("keeps a typed compare running on another tab, and says on return that a question stopped it", async () => {
 	const stop = holdCompare();
 	const user = userEvent.setup();
@@ -276,6 +320,9 @@ it("keeps a typed compare running on another tab, and says on return that a ques
 	);
 	await screen.findByRole("button", { name: "Stop" });
 	await go("changes");
+	// WebKit takes the focus off a hidden field; happy-dom leaves it there.
+	act(() => (document.activeElement as HTMLElement).blur());
+	await user.keyboard("{Escape}");
 	expect(calls("cancel_ask")).toEqual([]);
 	await act(async () => stop());
 	await go("compare");

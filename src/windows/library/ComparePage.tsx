@@ -7,6 +7,7 @@ import {
 	type KeyboardEvent,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -77,6 +78,8 @@ type Props = {
 	onExportPack(draft: PackDraft): void;
 	/** Where a hit opens; Settings picks it. */
 	openMethod?: OpenMethod;
+	/** False while another page covers this one, which keeps its run. */
+	visible?: boolean;
 };
 
 /** Each run of the same request (a new event) runs again; `request` is a new object each time. */
@@ -85,6 +88,7 @@ export function ComparePage({
 	onPackChange,
 	onExportPack,
 	openMethod = "viewer",
+	visible = true,
 }: Props) {
 	const [question, setQuestion] = useState(request?.query ?? "");
 	const [run, setRun] = useState<Run>({ kind: "idle" });
@@ -164,6 +168,21 @@ export function ComparePage({
 		// The Stop button goes away; from the field, Return runs the question again.
 		field.current?.focus();
 	};
+	const running = run.kind === "running";
+	const escapeStops = running && visible;
+	const onEscape = useEffectEvent((e: globalThis.KeyboardEvent) => {
+		// A sheet or menu above the page takes Escape first.
+		if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+		e.preventDefault();
+		stop();
+	});
+	// On the window: after a request from quick search, nothing on the page has the focus.
+	useEffect(() => {
+		if (!escapeStops) return;
+		const onKey = (e: globalThis.KeyboardEvent) => onEscape(e);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [escapeStops]);
 
 	const submit = () => {
 		const query = question.trim();
@@ -283,11 +302,18 @@ export function ComparePage({
 						clearLabel={t("ui.clear")}
 						value={question}
 						onChange={setQuestion}
+						onKeyDown={(e) => {
+							if (!escapeStops || e.key !== "Escape" || e.nativeEvent.isComposing)
+								return;
+							// Stops the run instead of clearing the question.
+							e.preventDefault();
+							stop();
+						}}
 					/>
 					<Button
 						type="submit"
 						variant="primary"
-						disabled={!question.trim() || run.kind === "running"}
+						disabled={!question.trim() || running}
 					>
 						{t("compare.run")}
 					</Button>
@@ -307,7 +333,7 @@ export function ComparePage({
 			{run.kind === "stopped" && (
 				<Banner tone="neutral">{t("compare.stopped")}</Banner>
 			)}
-			{run.kind === "running" && (
+			{running && (
 				<>
 					<div className="compare-running">
 						<div role="status">
