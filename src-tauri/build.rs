@@ -45,6 +45,7 @@ const COMMANDS: &[&str] = &[
     "folder_skipped_files",
     "set_folder_index_datasets",
     "retry_document",
+    "retry_scans",
     "set_exclude_patterns",
     "get_index_status",
     "get_schedule",

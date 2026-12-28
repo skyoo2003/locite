@@ -13,6 +13,7 @@ import {
 	useState,
 } from "react";
 import { APP_NAME } from "../../brand";
+import { progressText } from "../../components/FolderAndSchedulePanel";
 import { type Qr, QrLink } from "../../components/QrLink";
 import { SearchResultCard } from "../../components/SearchResultCard";
 import { addError } from "../../lib/folders";
@@ -499,12 +500,14 @@ function TryIt({
 				</Text>
 			) : (
 				progress &&
-				progress.finished < progress.total && (
+				(progress.finished < progress.total || status?.progress.ocrPages !== 0) && (
 					<Text as="p" tone="secondary">
-						{t("onb.try.indexing", {
-							done: progress.finished,
-							total: progress.total,
-						})}
+						{progress.finished < progress.total
+							? t("onb.try.indexing", {
+									done: progress.finished,
+									total: progress.total,
+								})
+							: progressText(true, status?.progress ?? null)}
 					</Text>
 				)
 			)}

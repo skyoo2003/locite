@@ -7906,7 +7906,7 @@ Used by:
   ident_case 1.0.1
   image 0.25.10
   itoa 1.0.19
-  libc 0.2.191
+  libc 0.2.192
   llama-cpp-2 0.1.161
   llama-cpp-sys-2 0.1.161
   miniz_oxide 0.8.9
@@ -7927,7 +7927,7 @@ Used by:
   osakit 0.3.1
   paste 1.0.15
   pastey 0.2.3
-  pdfium-render 0.9.7
+  pdfium-render 0.9.8
   pin-project-lite 0.2.19
   proc-macro2 1.0.107
   quote 1.0.47
@@ -7962,9 +7962,9 @@ Used by:
   tauri-utils 2.11.1
   tauri 2.13.1
   thiserror-impl 1.0.69
-  thiserror-impl 2.0.21
+  thiserror-impl 2.0.24
   thiserror 1.0.69
-  thiserror 2.0.21
+  thiserror 2.0.24
   time-core 0.1.9
   time-macros 0.2.32
   time 0.3.55
@@ -8283,7 +8283,7 @@ DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
 Creative Commons Zero v1.0 Universal (CC0-1.0)
 Used by:
-  notify 9.0.0
+  notify 9.0.1
 
 Creative Commons CC0 1.0 Universal
 
@@ -9834,12 +9834,12 @@ Used by:
   block2 0.6.2
   dpi 0.1.2
   libm 0.2.16
-  lindera-dictionary 7.4.2
-  lindera-ipadic 7.4.2
-  lindera-jieba 7.4.2
-  lindera-ko-dic 7.4.2
-  lindera-segmenter 7.4.2
-  lindera 7.4.2
+  lindera-dictionary 7.4.3
+  lindera-ipadic 7.4.3
+  lindera-jieba 7.4.3
+  lindera-ko-dic 7.4.3
+  lindera-segmenter 7.4.3
+  lindera 7.4.3
   minisign-verify 0.3.0
   objc2-encode 4.1.0
   objc2-foundation 0.3.2
@@ -9870,7 +9870,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 Used by:
   tokio-util 0.7.20
-  tokio 1.54.2
+  tokio 1.55.0
 
 MIT License
 
@@ -10069,7 +10069,7 @@ THE SOFTWARE.
 MIT License (MIT)
 Used by:
   tracing-core 0.1.36
-  zip 9.10.0
+  zip 9.10.1
 
 The MIT License (MIT)
 
@@ -13609,7 +13609,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-lucide-react 1.94.0 (ISC)
+lucide-react 1.96.0 (ISC)
 
 ISC License
 

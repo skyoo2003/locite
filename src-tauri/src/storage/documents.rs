@@ -824,6 +824,19 @@ impl Db {
             .collect())
     }
 
+    /// How many pages `next_ocr_pages` would return without a limit.
+    pub fn count_ocr_pages(&self) -> Result<u32, StorageError> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT count(*) FROM ocr_pages o
+                 JOIN documents d ON d.id = o.doc_id
+                 JOIN folders f ON f.id = d.folder_id
+                 WHERE f.enabled = 1 AND f.status = 'active' AND d.sha256 IS NOT NULL",
+            )?
+            .query_row([], |r| r.get(0))
+        })
+    }
+
     /// Takes `page` off the OCR queue. Non-empty `chunks` replace the page's chunks (an
     /// image's chunks have no page) and go between the pages around it, so offsets and
     /// `chunk_index` keep reading order. Returns false, writing nothing, when the page left
@@ -1445,6 +1458,7 @@ mod tests {
             [(recent, 3), (tables, 1), (tables, 2), (small, 1), (big, 1)]
         );
         assert_eq!(db.next_ocr_pages(1, 50).unwrap().len(), 1);
+        assert_eq!(db.count_ocr_pages().unwrap(), 5);
     }
 
     #[test]

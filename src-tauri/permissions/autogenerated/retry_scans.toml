@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-scans"
+description = "Enables the retry_scans command without any pre-configured scope."
+commands.allow = ["retry_scans"]
+
+[[permission]]
+identifier = "deny-retry-scans"
+description = "Denies the retry_scans command without any pre-configured scope."
+commands.deny = ["retry_scans"]

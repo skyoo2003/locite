@@ -108,6 +108,8 @@ it("shows the progress from get_index_status, follows index://progress, and stop
 			running: 1,
 			done: 5,
 			failed: 2,
+			ocrPages: 0,
+			ocrFailed: 0,
 			paused: false,
 			phase: "reading",
 		},
@@ -126,6 +128,12 @@ it("shows the progress from get_index_status, follows index://progress, and stop
 		emit("index://progress", { ...fixture.index.progress, paused: true }),
 	);
 	await screen.findByText("Indexing paused.");
+
+	const pages = { ...fixture.index.progress, queued: 0, running: 0, ocrPages: 143 };
+	await act(() => emit("index://progress", pages));
+	await screen.findByText("Reading scans, 143 pages left.");
+	await act(() => emit("index://progress", { ...pages, paused: true }));
+	await screen.findByText("Paused, 143 pages left to read in scans.");
 
 	unmount();
 	// unlisten resolves a tick after unmount.

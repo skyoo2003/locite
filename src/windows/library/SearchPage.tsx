@@ -37,7 +37,8 @@ type Props = {
 	/** Edits the toolbar field's text, as a chip's × or Clear All does. */
 	onQueryChange(query: string): void;
 	search: LibrarySearch;
-	pending: number;
+	/** Says what is still to index, over the results. */
+	partial: string | null;
 	/** Set only when no folder is registered. The empty query then invites adding one. */
 	onAddFolder?: () => void;
 	/** Set while an empty library indexes for the first time. The page shows it in place of the hint. */
@@ -55,7 +56,7 @@ export function SearchPage({
 	query,
 	onQueryChange,
 	search,
-	pending,
+	partial,
 	onAddFolder,
 	firstIndex,
 	onExportMarks,
@@ -153,9 +154,7 @@ export function SearchPage({
 	return (
 		<div className="library-search">
 			{error && <Banner tone="error">{error}</Banner>}
-			{pending > 0 && (
-				<Banner tone="info">{t("search.indexing", { count: pending })}</Banner>
-			)}
+			{partial && <Banner tone="info">{partial}</Banner>}
 			{results?.keywordOnly && (
 				<Banner tone="info">{t("search.keywordOnly")}</Banner>
 			)}
@@ -310,6 +309,23 @@ function FirstIndexing({ state }: { state: FirstIndex }) {
 					>
 						{t("quick.openModels")}
 					</Button>
+				}
+			/>
+		);
+	if (state.phase === "scans")
+		return (
+			<EmptyState
+				icon={Hourglass}
+				title={t("first.title")}
+				description={t(
+					state.eta === null ? "folders.progress.scansPaused" : "folders.progress.scans",
+					{ count: state.pages },
+				)}
+				action={
+					<div className="first-index">
+						{state.eta && <Text tone="secondary">{state.eta}</Text>}
+						{state.canSearch && <Text>{t("first.canSearch")}</Text>}
+					</div>
 				}
 			/>
 		);

@@ -40,7 +40,13 @@ import { Sidebar, type SidebarItem } from "../../ui/Sidebar";
 import { SplitView } from "../../ui/SplitView";
 import { Toast, ToastProvider } from "../../ui/Toast";
 import { Toolbar } from "../../ui/Toolbar";
-import { counts, firstIndex, type Sample } from "../../lib/firstIndex";
+import {
+	counts,
+	firstIndex,
+	partialText,
+	type Sample,
+	type ScanSample,
+} from "../../lib/firstIndex";
 import { FolderPage } from "./FolderPage";
 import {
 	current,
@@ -128,6 +134,7 @@ export function MainWindow() {
 	// Whether the library was empty when this window first read it. Only then is indexing "first".
 	const [firstRun, setFirstRun] = useState<boolean | null>(null);
 	const start = useRef<Sample | null>(null);
+	const scanStart = useRef<ScanSample | null>(null);
 	const [finished, setFinished] = useState<number | null>(null);
 	const field = useRef<HTMLInputElement>(null);
 	const [askOpened, setAskOpened] = useState(false);
@@ -298,11 +305,16 @@ export function MainWindow() {
 	}, []);
 
 	const pending = status ? status.progress.queued + status.progress.running : 0;
+	const partial = status ? partialText(status.progress) : null;
 	if (status?.indexing && pending > 0 && !start.current)
 		start.current = { at: Date.now(), finished: counts(status).finished };
+	const pages = status?.progress.ocrPages ?? 0;
+	// A pause or a new file starts the pace over.
+	if (pending || !pages || status?.progress.paused) scanStart.current = null;
+	else scanStart.current ??= { at: Date.now(), pages };
 	const first =
 		folders?.length && firstRun
-			? firstIndex(status, start.current, Date.now())
+			? firstIndex(status, start.current, Date.now(), scanStart.current)
 			: null;
 
 	// The first indexing just ended. Say so once, and then the page shows the usual hint.
@@ -446,7 +458,7 @@ export function MainWindow() {
 						}}
 						search={search}
 						favorites={favorites}
-						pending={pending}
+						partial={partial}
 						onAddFolder={
 							folders?.length === 0 ? () => void addFolder() : undefined
 						}
@@ -460,7 +472,7 @@ export function MainWindow() {
 						<AskPage
 							folders={folders ? folders.length : null}
 							airGap={settings?.airGap === true}
-							indexing={pending}
+							partial={partial}
 							onAddFolder={() => void addFolder()}
 							// Through Rust, which keeps the open history. When it refuses, the viewer says why.
 							onCite={(hit) =>

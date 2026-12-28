@@ -17,6 +17,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `quick-search/results`) |
 | Referenced | After a question, a passage that a higher hit names (an article, annex, table, defined term, or another file) follows that hit among the cards. Its location line reads "p.3 · Referenced in p.12" in place of the folder, with the citing file's name when the citing passage is in another file. Answer chips show the same text. Results as you type never follow references. | `reference.from` | — (no fixture hit carries a reference yet) |
 | Partial | Results, and "Indexing N files" in the footer. | `quick.indexing` | `quick-search/partial-indexing` |
+| Partial, scans left | Results under "Still reading scans, N pages left.", and "N scan pages left" in the footer. | `search.scans`, `footer.scans` | `quick-search/partial-scans` |
 | Error | Error banner. Typing again retries. | `search.failed` | `quick-search/error` |
 | Error: source moved | Banner. The hit leaves the results. | `search.sourceNotFound` | `quick-search/source-missing` |
 | Blocked by Air-Gap | No model and Air-Gap on. The line says to import the file instead, with ↵ to Settings › Models. | `quick.modelMissingAirGap`, `quick.openModels` | `quick-search/airgap-blocked` |
@@ -35,6 +36,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Empty, first indexing, model not loaded | "Indexing your documents", what to do if the search model is missing, and **Open Settings › Models**. | `first.title`, `first.phase.model` | `main/first-indexing-model` |
 | Empty, first indexing | Progress bar, "N of M documents", the phase, and the time left. | `first.counts`, `first.phase.reading`, `first.eta.*` | `main/first-indexing` |
 | Partial, first indexing | As above, plus "You can already search". | `first.canSearch` | `main/first-indexing-partial` |
+| Partial, first indexing, scans left | Every file is in. "Reading scans, N pages left.", the time left, and "You can already search", with no bar. Paused: no time left. | `folders.progress.scans`, `folders.progress.scansPaused`, `first.canSearch` | `main/first-indexing-scans` |
 | First indexing finished | Toast: "Indexing finished. N documents are ready to search." | `first.done`, `first.doneBody` | `main/first-indexing-done` |
 | Empty | Search hint with the filter syntax. | `search.placeholder`, `search.hint` | `main/search-empty` |
 | Empty, with favorites | The hint, then "Favorites": every favorite, newest first, with its folder and a filled star that removes it. Removing one with the keyboard moves focus to the next star, and after the last one to the search field. It stands above "Recently opened". With none, or when they cannot be read, nothing shows. | `favorites.title`, `favorites.row` | `main/search-favorites`, `main/search-favorites-recent` |
@@ -48,7 +50,7 @@ Screenshots are at `out/ui-snapshots/{screen}/{state}-{light|dark}-{en|ko}.png`.
 | Reordered | The same list in the deeper order, with the selected hit still selected (DESIGN.md, "Results that reorder"). Nothing else on screen changes. VoiceOver reads the line. | `search.reordered` | — (looks like `main/search-results`) |
 | Referenced | N/A. The list is search as you type, which never follows references. Quick search's Ask and Compare do. | — | — |
 | Versions | A row with other versions of its file shows how many, and "Newer" when one of them was modified later. Shown with →, that one is marked "Last modified". A missing or equal date marks none. Only versions among the results are compared, so a newer file that the search did not find is not mentioned. | `search.versions`, `search.newer`, `search.newerVersion`, `search.newestVersion` | `main/search-versions` |
-| Partial | Results under an info banner: "Still indexing N files." | `search.indexing` | `main/search-partial-indexing` |
+| Partial | Results under an info banner: "Still indexing N files." Once only scanned pages are left, "Still reading scans, N pages left." | `search.indexing`, `search.scans` | `main/search-partial-indexing` |
 | Error | Error banner over the list. | `search.failed`, `search.sourceNotFound`, `search.clipboardFailed` | — (same component as quick search's `error`) |
 | Blocked by Air-Gap | N/A. Search never uses the network. Air-Gap blocks only downloads and update checks. | — | — |
 | Model missing | Banner after a query. | `search.modelMissing` | `main/search-model-missing` |
@@ -96,7 +98,7 @@ A chat of questions and cited answers (ADR-076). The input bar stays at the bott
 | Blocked by Air-Gap | No answer model and Air-Gap on: import the model file, with **Open Settings › Models**. | `ask.llmMissingAirGap`, `quick.openModels` | `main/ask-airgap-blocked` |
 | Model missing (answer) | Banner with **Open Settings › Models**. | `ask.llmMissing`, `quick.openModels` | `main/ask-llm-missing` |
 | Model missing (search) | Banner with **Open Settings › Models**. With Air-Gap on, it says to import the file. | `search.modelMissing`, `quick.modelMissingAirGap` | `main/ask-model-missing` |
-| Partial (indexing) | An info banner under the page header while files are still to index. | `search.indexing` | `main/ask-partial-indexing` |
+| Partial (indexing) | An info banner under the page header while files are still to index, or scanned pages still to read. | `search.indexing`, `search.scans` | `main/ask-partial-indexing` |
 | Session ended | Info banner under the last turn: idle for 30 minutes, or 10 questions. The next question starts a new chat. Closing the window, Cmd+Q, and a screen lock start over with the empty state. | `ask.ended`, `ask.endedCap` | `main/ask-ended` |
 
 ### Compare, Changes
@@ -123,7 +125,9 @@ Compare and Changes shipped in 0.1.4. Their harness states are `main/compare-emp
 | No folders | "No folders yet", with an empty ring that does not spin. | `footer.noFolders` | `main/first-run` |
 | Waiting | "Waiting for the search model", with a spinning ring. | `footer.waiting` | `main/first-indexing-model` |
 | Indexing | Ring and "Indexing N/M". The popover adds the schedule. | `footer.indexing`, `schedule.*` | `main/indexing` |
-| Paused | "Paused N/M". | `footer.paused` | `main/indexing-paused` |
+| Reading scans | Every file is in, and pages still wait for OCR. Spinning ring and "N scan pages left". The popover says "Reading scans, N pages left." | `footer.scans`, `folders.progress.scans` | `main/reading-scans` |
+| Scans not read | Only pages that failed every retry are left. Empty ring and "N scan pages not read". The popover has **Try Again**. Results show "N scanned pages could not be read." | `footer.scansFailed`, `folders.progress.scansFailed`, `search.scansFailed`, `footer.retryScans` | `main/scans-failed` |
+| Paused | "Paused N/M", or "Paused, N pages left" with an empty ring once only scanned pages are left. | `footer.paused`, `footer.scansPaused`, `folders.progress.scansPaused` | `main/indexing-paused` |
 | Error | The folder list did not load. An error banner shows **Try Again**, which reads folders, settings, and the index status again. | `folders.listFailed`, `error.retry` | `main/backend-error` |
 | Adding a folder failed | Error banner near the top of the content. | `folders.error.*` | `main/add-folder-error` |
 | Broad folder added | Info banner: "This is a large folder… You can search while it runs." | `folders.broadPath` | `main/add-folder-broad-path` |
@@ -180,6 +184,7 @@ It opens at launch on a fresh install, until it is done. **Help › Getting Star
 | Get the search model | Imported | "The file passed its integrity check." and what was installed. | `onb.model.hashOk`, `models.installed` | `onboarding/model-imported` |
 | Get the search model | Integrity check failed | The hash mismatch message. Nothing is installed. | `models.error.hashMismatch` | `onboarding/model-hash-mismatch` |
 | Try it | Indexing | The shortcut with **Change…**, a search field, and "N of M documents indexed". | `onb.try.*` | `onboarding/try` |
+| Try it | Scans left | Every file is in. "Reading scans, N pages left." stands in place of the document count. | `folders.progress.scans`, `folders.progress.scansPaused` | `onboarding/try-scans` |
 | Try it | Results | Up to 5 passages from what is indexed so far. | — | `onboarding/try-results` |
 | Try it | Model missing | "Search finds keywords only until the search model is installed. Go back a step to get it." | `onb.try.noModel` | `onboarding/try-no-model` |
 | Try it | Shortcut in use | "No shortcut yet", with **Change…** to pick another. | `onb.try.noShortcut`, `shortcut.inUse` | `onboarding/try-shortcut-conflict` |
