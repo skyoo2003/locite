@@ -148,8 +148,11 @@ export function SearchResultCard({
 			data-marked={marked || undefined}
 			onClick={(e) => (e.metaKey && onMark ? onMark() : onOpen())}
 			onDoubleClick={onDoubleClick}
-			// Move, not enter, because results arriving under a still pointer must not steal the selection.
-			onMouseMove={selected ? undefined : onHover}
+			// Results arriving or scrolling under a still pointer must not steal the selection. WebKit
+			// sends a move then too, but one with no movement.
+			onMouseMove={(e) => {
+				if (!selected && (e.movementX || e.movementY)) onHover?.();
+			}}
 		>
 			<Icon className="hit-icon" size={14} strokeWidth={1.5} aria-hidden />
 			{marked && <VisuallyHidden.Root>{markedLabel}</VisuallyHidden.Root>}
