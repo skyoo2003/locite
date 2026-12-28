@@ -76,6 +76,8 @@ pub struct IndexProgress {
     pub failed: u32,
     /// Scanned pages that wait for OCR or are in it. Up to a second old.
     pub ocr_pages: u32,
+    /// Scanned pages set aside after their retries, until a rescan, a restart, or `retry_pages`.
+    pub ocr_failed: u32,
     pub paused: bool,
     /// What the running jobs are doing; None when nothing runs.
     pub phase: Option<IndexPhase>,
@@ -180,8 +182,10 @@ struct State {
     preparing: u32,
     done: u32,
     failed: u32,
-    /// The last count of the OCR queue, plus the pages stored since.
+    /// The last count of the OCR queue, plus the pages stored since. Pages set aside are in it.
     ocr_pages: u32,
+    /// Queued pages set aside, as of the last look that found no page to read.
+    ocr_failed: u32,
     /// Goes up before and after the embed worker stores a document, so it is odd in between.
     stores: u64,
     paused: bool,
@@ -215,6 +219,7 @@ impl Default for State {
             done: 0,
             failed: 0,
             ocr_pages: 0,
+            ocr_failed: 0,
             stores: 0,
             paused: false,
             embed_paused: false,
@@ -264,7 +269,16 @@ impl State {
         self.ocr_maybe = true;
     }
 
+    /// Lets every waiting page run again, those set aside too.
+    fn retry_pages(&mut self) {
+        self.unblock_pages();
+        self.ocr_retries.clear();
+        self.ocr_failed = 0;
+    }
+
     fn progress(&self) -> IndexProgress {
+        // The count can be newer, after a folder was removed.
+        let ocr_failed = self.ocr_failed.min(self.ocr_pages);
         IndexProgress {
             queued: u32::try_from(self.order.len() + self.delayed.len()).unwrap_or(u32::MAX),
             running: self
@@ -272,7 +286,8 @@ impl State {
                 .saturating_sub(u32::try_from(self.ocr_running.len()).unwrap_or(u32::MAX)),
             done: self.done,
             failed: self.failed,
-            ocr_pages: self.ocr_pages,
+            ocr_pages: self.ocr_pages - ocr_failed,
+            ocr_failed,
             paused: self.paused,
             phase: match (self.running, self.embedding) {
                 (0, _) => None,
@@ -443,8 +458,7 @@ impl IndexQueue {
         {
             // A rescan follows a root coming back; every waiting page may run again.
             let mut st = self.shared.lock();
-            st.unblock_pages();
-            st.ocr_retries.clear();
+            st.retry_pages();
             self.shared.changed(st);
         }
         let root: Arc<Path> = root.into();
@@ -480,6 +494,13 @@ impl IndexQueue {
                 true
             }
         });
+        self.shared.changed(st);
+    }
+
+    /// Tries the pages set aside after their retries again.
+    pub fn retry_pages(&self) {
+        let mut st = self.shared.lock();
+        st.retry_pages();
         self.shared.changed(st);
     }
 
@@ -647,7 +668,7 @@ impl Shared {
                     }
                 }
                 if st.ocr_maybe {
-                    match self.claim_page(&st, now) {
+                    match self.claim_page(&mut st, now) {
                         Some(page) => {
                             st.ocr_running.insert((page.doc_id, page.page));
                             st.running += 1;
@@ -693,9 +714,9 @@ impl Shared {
     }
 
     /// The first queued OCR page that no worker holds, whose file is not missing, and that does
-    /// not wait for a retry.
+    /// not wait for a retry. Without one, counts the pages set aside.
     // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
-    fn claim_page(&self, st: &State, now: Instant) -> Option<OcrPage> {
+    fn claim_page(&self, st: &mut State, now: Instant) -> Option<OcrPage> {
         let recent = SystemTime::now()
             .checked_sub(RECENT_FOR_OCR)
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -706,14 +727,29 @@ impl Shared {
             false => usize::MAX,
         };
         match self.svc.db.next_ocr_pages(limit, recent) {
-            Ok(pages) => pages.into_iter().find(|p| {
-                !st.ocr_running.contains(&(p.doc_id, p.page))
-                    && !st.ocr_blocked.contains(&p.doc_id)
-                    && st
-                        .ocr_retries
-                        .get(p)
-                        .is_none_or(|r| r.due.is_some_and(|d| d <= now))
-            }),
+            Ok(pages) => {
+                let next = pages.iter().find(|p| {
+                    !st.ocr_running.contains(&(p.doc_id, p.page))
+                        && !st.ocr_blocked.contains(&p.doc_id)
+                        && st
+                            .ocr_retries
+                            .get(p)
+                            .is_none_or(|r| r.due.is_some_and(|d| d <= now))
+                });
+                if next.is_none() {
+                    // `limit` leaves room for a free page, so these are all the pages there are.
+                    let aside =
+                        |p: &&OcrPage| st.ocr_retries.get(p).is_some_and(|r| r.due.is_none());
+                    let failed = pages.iter().filter(aside).count();
+                    let failed = u32::try_from(failed).unwrap_or(u32::MAX);
+                    if st.ocr_failed != failed {
+                        st.ocr_failed = failed;
+                        self.dirty.store(true, Ordering::Relaxed);
+                        self.wake.notify_all();
+                    }
+                }
+                next.copied()
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "OCR queue read failed");
                 None
@@ -1848,8 +1884,39 @@ mod tests {
         });
         q.rescan(f.folder, &f.root).unwrap();
         assert!(q.wait_idle(WAIT));
-        wait_pages(&q, 1);
+        wait_pages(&q, 0);
+        assert_eq!(q.progress().ocr_failed, 1, "set aside, not waiting");
         assert_eq!(found_and_queued(&f, "saffron"), (1, 1));
+
+        f.db.delete_folder(f.folder).unwrap();
+        q.recount_pages();
+        let end = Instant::now() + WAIT;
+        while q.progress().ocr_failed != 0 {
+            assert!(
+                Instant::now() < end,
+                "a removed page still counts as failed"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn pages_set_aside_are_read_when_the_user_asks() {
+        let f = fixture(&[("a.scan", "saffron 3")]);
+        // The first try and three retries fail.
+        let embedder = FailOn::times("page2", 1 + MAX_RETRIES as usize);
+        let (q, _) = start_scans(&f, 1, embedder, |_| Ok(()));
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        wait_pages(&q, 0);
+        assert_eq!(q.progress().ocr_failed, 1);
+
+        q.retry_pages();
+        assert_eq!(q.progress().ocr_failed, 0);
+        assert!(q.wait_idle(WAIT));
+        wait_pages(&q, 0);
+        assert_eq!(q.progress().ocr_failed, 0);
+        assert_eq!(found_and_queued(&f, "saffron"), (3, 0));
     }
 
     #[test]

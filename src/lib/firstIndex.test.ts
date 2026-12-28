@@ -5,7 +5,7 @@ import { etaText, firstIndex, partialText } from "./firstIndex";
 
 const status = (done: number, queued: number, paused = false): IndexStatus => ({
 	indexing: true,
-	progress: { queued, running: 0, done, failed: 0, ocrPages: 0, paused, phase: null },
+	progress: { queued, running: 0, done, failed: 0, ocrPages: 0, ocrFailed: 0, paused, phase: null },
 });
 
 describe("first indexing", () => {
@@ -25,9 +25,21 @@ describe("first indexing", () => {
 		expect(firstIndex(s, null, 0)).toEqual({
 			phase: "scans",
 			pages: 143,
-			paused: false,
 			canSearch: true,
+			eta: "Estimating the time left…",
 		});
+		// 60 pages in a minute, 143 left.
+		expect(firstIndex(s, null, 60_000, { at: 0, pages: 203 })).toMatchObject({
+			eta: "About 2 minutes left",
+		});
+		s.progress.paused = true;
+		expect(firstIndex(s, null, 60_000)).toMatchObject({ eta: null });
+	});
+
+	it("ends when the only pages left failed every retry", () => {
+		const s = status(15, 0);
+		s.progress.ocrFailed = 3;
+		expect(firstIndex(s, null, 0)).toBeNull();
 	});
 
 	it("says search works once a document is in", () => {
@@ -72,5 +84,8 @@ describe("the banner over results", () => {
 		expect(text(0, 143)).toBe("Still reading scans, 143 pages left. Results may be incomplete.");
 		expect(text(0, 1, true)).toBe("Still reading scans, 1 page left. Results may be incomplete.");
 		expect(text(0, 0)).toBeNull();
+		expect(partialText({ ...status(9, 0).progress, ocrFailed: 3 })).toBe(
+			"3 scanned pages could not be read. Results may be incomplete.",
+		);
 	});
 });

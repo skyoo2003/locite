@@ -103,6 +103,7 @@ const firstRun = (f: Fixture) => {
 			done: 0,
 			failed: 0,
 			ocrPages: 0,
+			ocrFailed: 0,
 			paused: false,
 			phase: null,
 		},
@@ -131,6 +132,7 @@ const indexing = (f: Fixture) => {
 		done: 1200,
 		failed: 2,
 		ocrPages: 0,
+		ocrFailed: 0,
 		paused: false,
 		phase: "reading",
 	};
@@ -147,6 +149,7 @@ const paused = (f: Fixture) => {
 		done: 1200,
 		failed: 0,
 		ocrPages: 0,
+		ocrFailed: 0,
 		paused: true,
 		phase: null,
 	};
@@ -178,6 +181,7 @@ const firstIndexing = (done: number, queued: number) => (f: Fixture) => {
 			done,
 			failed: 0,
 			ocrPages: 0,
+			ocrFailed: 0,
 			paused: false,
 			phase: "reading",
 		},
@@ -1288,6 +1292,7 @@ export const SCENARIOS: Scenario[] = [
 					done: 120,
 					failed: 0,
 					ocrPages: 0,
+					ocrFailed: 0,
 					paused: false,
 					phase: null,
 				},
@@ -1313,6 +1318,16 @@ export const SCENARIOS: Scenario[] = [
 		state: "reading-scans",
 		note: "Sidebar footer while only scanned pages are left, details open",
 		setup: scans,
+		steps: [{ click: ".index-footer" }, { wait: ".index-footer-details" }],
+	},
+	{
+		screen: "main",
+		state: "scans-failed",
+		note: "Sidebar footer when scanned pages failed every retry, details open",
+		setup: (f) => {
+			scans(f);
+			f.index.progress = { ...f.index.progress, ocrPages: 0, ocrFailed: 3 };
+		},
 		steps: [{ click: ".index-footer" }, { wait: ".index-footer-details" }],
 	},
 	{

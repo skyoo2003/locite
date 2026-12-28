@@ -137,6 +137,7 @@ export type Commands = {
 	folder_skipped_files: (a: { folderId: number; reason: SkipReason }) => string[];
 	set_folder_index_datasets: (a: { folderId: number; enabled: boolean }) => null;
 	retry_document: (a: { docId: number }) => null;
+	retry_scans: () => null;
 	set_exclude_patterns: (a: { patterns: string }) => Settings;
 	get_index_status: () => IndexStatus;
 	get_schedule: () => ScheduleStatus;
@@ -390,6 +391,7 @@ function handlers(f: Fixture): Commands {
 				done: some ? 40 : 0,
 				failed: 0,
 				ocrPages: 0,
+				ocrFailed: 0,
 				paused: false,
 				phase: some ? "reading" : null,
 			},
@@ -555,6 +557,7 @@ function handlers(f: Fixture): Commands {
 			return null;
 		},
 		retry_document: () => null,
+		retry_scans: () => null,
 		set_exclude_patterns: ({ patterns }) =>
 			settings({ excludePatterns: patterns }),
 		get_index_status: () => f.index,

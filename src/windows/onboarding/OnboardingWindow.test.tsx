@@ -29,6 +29,7 @@ beforeEach(() => {
 			done: 0,
 			failed: 0,
 			ocrPages: 0,
+			ocrFailed: 0,
 			paused: false,
 			phase: null,
 		},

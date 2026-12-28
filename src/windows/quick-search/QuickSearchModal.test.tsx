@@ -843,7 +843,7 @@ it("keeps the banner up while only scanned pages are left", async () => {
 	expect(
 		screen.getByText("Still reading scans, 143 pages left. Results may be incomplete."),
 	).toBeTruthy();
-	expect(screen.getByText("Reading scans, 143 pages left")).toBeTruthy();
+	expect(screen.getByText("143 scan pages left")).toBeTruthy();
 	await act(() => emit("index://progress", { ...f.index.progress, ocrPages: 0 }));
 	expect(screen.queryByText(/Reading scans|reading scans/)).toBeNull();
 });

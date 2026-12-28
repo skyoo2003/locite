@@ -109,6 +109,7 @@ it("shows the progress from get_index_status, follows index://progress, and stop
 			done: 5,
 			failed: 2,
 			ocrPages: 0,
+			ocrFailed: 0,
 			paused: false,
 			phase: "reading",
 		},

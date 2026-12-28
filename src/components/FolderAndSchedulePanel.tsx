@@ -51,6 +51,8 @@ export function progressText(indexing: boolean, p: IndexProgress | null): string
 		return t(p.paused ? "folders.progress.scansPaused" : "folders.progress.scans", {
 			count: p.ocrPages,
 		});
+	if (!pending && p.ocrFailed)
+		return t("folders.progress.scansFailed", { count: p.ocrFailed });
 	if (p.paused) return t("folders.progress.paused");
 	if (!pending)
 		return p.failed

@@ -33,6 +33,8 @@ export function footerText(
 			// A paused ring stands still.
 			fraction: p.paused ? 0 : undefined,
 		};
+	if (total === done && p.ocrFailed)
+		return { label: t("footer.scansFailed", { count: p.ocrFailed }), fraction: 0 };
 	if (total === done) return { label: t("footer.upToDate"), fraction: 1 };
 	const label = t(p.paused ? "footer.paused" : "footer.indexing", {
 		done,
@@ -89,6 +91,11 @@ export function IndexFooter({
 					<p>
 						{progressText(status?.indexing ?? false, status?.progress ?? null)}
 					</p>
+					{!!status?.progress.ocrFailed && (
+						<Button size="small" onClick={() => void invoke("retry_scans").catch(() => {})}>
+							{t("footer.retryScans")}
+						</Button>
+					)}
 					<p>{scheduleText(schedule?.current ?? null)}</p>
 					<Button
 						size="small"

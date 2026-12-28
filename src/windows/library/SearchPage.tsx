@@ -318,10 +318,15 @@ function FirstIndexing({ state }: { state: FirstIndex }) {
 				icon={Hourglass}
 				title={t("first.title")}
 				description={t(
-					state.paused ? "folders.progress.scansPaused" : "folders.progress.scans",
+					state.eta === null ? "folders.progress.scansPaused" : "folders.progress.scans",
 					{ count: state.pages },
 				)}
-				action={state.canSearch && <Text>{t("first.canSearch")}</Text>}
+				action={
+					<div className="first-index">
+						{state.eta && <Text tone="secondary">{state.eta}</Text>}
+						{state.canSearch && <Text>{t("first.canSearch")}</Text>}
+					</div>
+				}
 			/>
 		);
 	const done = t("first.counts", { done: state.finished, total: state.total });

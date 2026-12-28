@@ -1511,6 +1511,15 @@ pub fn retry_document<R: Runtime>(
     Ok(())
 }
 
+/// Reads the scanned pages again that were set aside after their retries.
+#[tauri::command]
+pub fn retry_scans<R: Runtime>(app: AppHandle<R>) -> Result<(), AppError> {
+    app.try_state::<Arc<IndexQueue>>()
+        .ok_or_else(AppError::model_missing)?
+        .retry_pages();
+    Ok(())
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]

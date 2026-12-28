@@ -891,7 +891,9 @@ export function QuickSearchModal() {
 						<span className="quick-status">
 							{files
 								? t("quick.indexing", { count: files })
-								: t("footer.scans", { count: progress?.ocrPages ?? 0 })}
+								: progress?.ocrPages
+									? t("footer.scans", { count: progress.ocrPages })
+									: t("footer.scansFailed", { count: progress?.ocrFailed ?? 0 })}
 						</span>
 					)}
 				</footer>

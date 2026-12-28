@@ -230,7 +230,7 @@ pub fn s(lang: Lang, key: S) -> String {
     text.into()
 }
 
-/// "Indexing 11/18", "Indexing paused 3/8", "Reading scans, 143 pages left", or "Up to date".
+/// "Indexing 11/18", "Indexing paused 3/8", "Reading scans, 143 pages left", "3 scan pages not read", or "Up to date".
 pub fn index_label(lang: Lang, progress: Option<IndexProgress>) -> String {
     let Some(p) = progress else {
         return s(lang, S::IndexNotStarted);
@@ -245,6 +245,14 @@ pub fn index_label(lang: Lang, progress: Option<IndexProgress>) -> String {
             (true, Lang::Ko) => format!("멈춤, {n}쪽 남음"),
             (false, Lang::En) => format!("Reading scans, {n} {pages} left"),
             (false, Lang::Ko) => format!("스캔 읽는 중, {n}쪽 남음"),
+        };
+    }
+    if total == finished && p.ocr_failed > 0 {
+        let n = p.ocr_failed;
+        return match (n, lang) {
+            (1, Lang::En) => "1 scan page not read".into(),
+            (_, Lang::En) => format!("{n} scan pages not read"),
+            (_, Lang::Ko) => format!("스캔 {n}쪽 읽지 못함"),
         };
     }
     match (p.paused, total > finished, lang) {
@@ -323,6 +331,7 @@ mod tests {
             done,
             failed,
             ocr_pages: 0,
+            ocr_failed: 0,
             paused,
             phase: None,
         };
@@ -345,6 +354,17 @@ mod tests {
             en(scans(1, p(0, 0, 9, 1, false))),
             "Reading scans, 1 page left"
         );
+        let failed = |ocr_pages| {
+            let p = p(0, 0, 9, 0, false);
+            Some(IndexProgress {
+                ocr_pages,
+                ocr_failed: 3,
+                ..p
+            })
+        };
+        assert_eq!(en(failed(0)), "3 scan pages not read");
+        assert_eq!(en(failed(2)), "Reading scans, 2 pages left");
+        assert_eq!(index_label(Lang::Ko, failed(0)), "스캔 3쪽 읽지 못함");
         assert_eq!(
             en(scans(143, p(0, 0, 9, 0, true))),
             "Paused, 143 pages left"
