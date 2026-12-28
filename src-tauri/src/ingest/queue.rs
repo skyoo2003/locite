@@ -1856,24 +1856,22 @@ mod tests {
     }
 
     #[test]
-    fn a_count_during_a_store_does_not_count_its_pages_twice() {
-        let f = fixture(&[("a.scan", "saffron 3")]);
+    fn counting_while_documents_are_stored_never_shows_more_pages_than_there_are() {
+        let names: Vec<String> = (0..60).map(|i| format!("{i}.scan")).collect();
+        let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "saffron 3")).collect();
+        let f = fixture(&files);
         let (release, hook) = gated();
-        let (q, _) = start_scans(&f, 1, Arc::new(FakeEmbedder), hook);
+        let (q, _) = start_scans(&f, 2, Arc::new(FakeEmbedder), hook);
         q.rescan(f.folder, &f.root).unwrap();
-        wait_done(&q, 1);
-        // The table has the pages, and the store has not added them yet.
-        {
-            let mut st = q.shared.lock();
-            st.stores += 1;
-            st.ocr_pages = 0;
+        let mut most = 0;
+        while q.progress().done < 60 {
+            let _ = q.shared.count_pages();
+            most = most.max(q.progress().ocr_pages);
         }
-        assert!(!q.shared.count_pages());
-        assert_eq!(q.progress().ocr_pages, 0, "left to the store");
-        q.shared.lock().stores += 1;
-        assert!(q.shared.count_pages());
-        assert_eq!(q.progress().ocr_pages, 3);
+        wait_pages(&q, 180);
+        // First, or a failed assert would leave the queue waiting for the hook.
         drop(release);
+        assert!(most <= 180, "{most} pages shown, 180 in the library");
     }
 
     #[test]
