@@ -47,6 +47,7 @@ const open = (view: SourceView) => {
 	);
 };
 
+// The scroll runs in an effect, which can come after the text a test waits for, so wait for it too.
 const spyOnScroll = () => {
 	const scrolled: Element[] = [];
 	vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
@@ -112,7 +113,9 @@ it("draws a text file's structure and scrolls to the first cited run", async () 
 		"Movers",
 		"12,000",
 	]);
-	expect(scrolled.map((el) => el.textContent)).toEqual(["The move budget is "]);
+	await waitFor(() =>
+		expect(scrolled.map((el) => el.textContent)).toEqual(["The move budget is "]),
+	);
 	expect(screen.queryByText(/changed after it was indexed/)).toBeNull();
 });
 
@@ -121,7 +124,9 @@ it("shows a changed text file from its section's heading, with nothing marked", 
 	const { container } = open(NOTES_STALE_VIEW);
 	await screen.findByText(/changed after it was indexed/);
 	expect(container.querySelector("mark")).toBeNull();
-	expect(scrolled.map((el) => el.textContent)).toEqual(["Budget"]);
+	await waitFor(() =>
+		expect(scrolled.map((el) => el.textContent)).toEqual(["Budget"]),
+	);
 });
 
 it("offers the default app when the file is too large to show", async () => {

@@ -156,8 +156,10 @@ pub trait IdleSource: Send {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Signals {
-    /// The quick-search window is open, or a search just ran.
+    /// The quick-search window is open.
     pub searching: bool,
+    /// A search just ran, in any window.
+    pub searched: bool,
     /// The answer model is running; it needs the GPU and memory as much as a search does.
     pub answering: bool,
     pub power: Power,
@@ -185,7 +187,7 @@ pub fn decide(s: &Signals, settings: &ScheduleSettings) -> Reason {
         Reason::LowPowerMode
     } else if p.on_battery && p.charge_percent.is_some_and(|c| c <= LOW_BATTERY_PERCENT) {
         Reason::LowBattery
-    } else if s.searching || s.answering {
+    } else if s.searching || s.searched || s.answering {
         Reason::Searching
     } else if s.idle >= IDLE_AFTER {
         Reason::UserIdle
@@ -303,6 +305,7 @@ pub fn system_sources() -> Sources {
 
 enum Msg {
     Searching(bool),
+    Searched,
     Answering(bool),
     Settings(ScheduleSettings),
 }
@@ -350,10 +353,15 @@ impl Scheduler {
                 let mut settings = settings;
                 loop {
                     match rx.recv_timeout(POLL) {
-                        Ok(Msg::Searching(on)) => signals.searching = on,
+                        Ok(Msg::Searching(on)) => {
+                            signals.searching = on;
+                            signals.searched &= on;
+                        }
+                        Ok(Msg::Searched) => signals.searched = true,
                         Ok(Msg::Answering(on)) => signals.answering = on,
                         Ok(Msg::Settings(s)) => settings = s,
-                        Err(RecvTimeoutError::Timeout) => {}
+                        // Nobody searched for a whole poll.
+                        Err(RecvTimeoutError::Timeout) => signals.searched = false,
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
                     read(&mut signals);
@@ -382,6 +390,12 @@ impl Scheduler {
 
     pub fn set_searching(&self, on: bool) {
         self.send(Msg::Searching(on));
+    }
+
+    /// Holds Interactive for `POLL` after each search. Unlike quick search, the library window has
+    /// no close that ends its searches. `POLL` also covers most deep reranks (ADR-096).
+    pub fn searched(&self) {
+        self.send(Msg::Searched);
     }
 
     /// Holds Interactive while the answer model runs, even after the search window closes.
@@ -509,6 +523,7 @@ mod tests {
         for (name, searching, power, idle, hour, settings, want) in table {
             let s = Signals {
                 searching: *searching,
+                searched: false,
                 answering: false,
                 power: *power,
                 idle: *idle,
@@ -662,5 +677,40 @@ mod tests {
         sched.set_searching(true);
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
         drop(sched);
+    }
+
+    #[test]
+    fn a_search_outside_quick_search_holds_indexing_only_for_a_while() {
+        let fake = Fake::default();
+        let (tx, rx) = channel();
+        let sched = Scheduler::start(
+            ScheduleSettings::default(),
+            Sources {
+                power: Box::new(fake.clone()),
+                idle: Box::new(fake),
+                clock: noon,
+            },
+            4,
+            move |c| tx.send(c).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(recv(&rx).reason, Reason::Default);
+
+        sched.searched();
+        assert_eq!(recv(&rx).reason, Reason::Searching);
+        // No window closes, and indexing still goes on.
+        let next = rx.recv_timeout(POLL * 3).unwrap();
+        assert_eq!((next.reason, next.plan.embedding), (Reason::Default, true));
+
+        // In quick search the window decides: it holds while open and lets go when it closes.
+        sched.set_searching(true);
+        assert_eq!(recv(&rx).reason, Reason::Searching);
+        sched.searched();
+        assert!(rx.recv_timeout(POLL + Duration::from_secs(1)).is_err());
+        sched.searched();
+        let closed = Instant::now();
+        sched.set_searching(false);
+        assert_eq!(recv(&rx).reason, Reason::Default);
+        assert!(closed.elapsed() < POLL, "closing does not wait for a poll");
     }
 }
