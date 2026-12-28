@@ -19,6 +19,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- After a search in the library window, indexing goes on once you stop searching instead of waiting until quick search is opened and closed ([#344](https://github.com/skyoo2003/locite/pull/344), [#342](https://github.com/skyoo2003/locite/issues/342)).
 - A file or folder renamed only by letter case, such as "report.pdf" to "Report.pdf", now stays one document with its history instead of showing up twice until the next full scan ([#330](https://github.com/skyoo2003/locite/pull/330)).
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
 - A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once ([#326](https://github.com/skyoo2003/locite/pull/326)).
