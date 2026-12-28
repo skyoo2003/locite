@@ -100,7 +100,9 @@ pub async fn search<R: Runtime>(
 ) -> Result<SearchResults, AppError> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
     // Each search means the user is typing; the indexer yields while they do.
-    let _ = app.emit(desktop::FOCUS_EVENT, true);
+    if let Some(s) = app.try_state::<Arc<Scheduler>>() {
+        s.searched();
+    }
     let task = app.clone();
     let (results, refinement) = tauri::async_runtime::spawn_blocking(move || {
         let Parsed {
@@ -1506,6 +1508,15 @@ pub fn retry_document<R: Runtime>(
             reason: Reason::Reindex,
         });
     }
+    Ok(())
+}
+
+/// Reads the scanned pages again that were set aside after their retries.
+#[tauri::command]
+pub fn retry_scans<R: Runtime>(app: AppHandle<R>) -> Result<(), AppError> {
+    app.try_state::<Arc<IndexQueue>>()
+        .ok_or_else(AppError::model_missing)?
+        .retry_pages();
     Ok(())
 }
 

@@ -32,6 +32,7 @@
     "allow-set-folder-enabled",
     "allow-list-failed-documents",
     "allow-retry-document",
+    "allow-retry-scans",
     "allow-get-index-status",
     "allow-get-schedule",
     "allow-get-settings",

@@ -19,6 +19,9 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Scanned pages that could not be read after several tries are now shown as not read, with a Try Again button, instead of as still being read, and the first indexing shows about how long the remaining pages take ([#345](https://github.com/skyoo2003/locite/pull/345), [#338](https://github.com/skyoo2003/locite/issues/338), [#337](https://github.com/skyoo2003/locite/issues/337)).
+- While scanned pages still wait to be read, the sidebar, the menu bar, onboarding, and the note over results now say how many pages are left instead of "Up to date" or a wrong number of files ([#341](https://github.com/skyoo2003/locite/pull/341)).
+- After a search in the library window, indexing goes on once you stop searching instead of waiting until quick search is opened and closed ([#344](https://github.com/skyoo2003/locite/pull/344), [#342](https://github.com/skyoo2003/locite/issues/342)).
 - A file or folder renamed only by letter case, such as "report.pdf" to "Report.pdf", now stays one document with its history instead of showing up twice until the next full scan ([#330](https://github.com/skyoo2003/locite/pull/330)).
 - An older version of a document no longer makes Ask treat a clear answer as uncertain, what several versions say is cited from the most recently modified one, and a line under the answer links to a newer version of a cited file ([#324](https://github.com/skyoo2003/locite/pull/324)).
 - A scanned PDF or image that is renamed or moved while its pages wait for OCR no longer loses those pages, and files that may have lost pages this way are read again once ([#326](https://github.com/skyoo2003/locite/pull/326)).
