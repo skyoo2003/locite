@@ -19,7 +19,7 @@ description: Model-check Locite's Air-Gap promise (no request leaves while Air-G
 
 ## Does my change touch this?
 
-Covered code, last confirmed against the model at commit **`cbc7d93`**:
+Covered code, last confirmed against the model at commit **`24f4785`**:
 
 | Model action | Code |
 | --- | --- |
@@ -39,10 +39,10 @@ Covered code, last confirmed against the model at commit **`cbc7d93`**:
 To see whether a change touches covered code:
 
 ```sh
-git diff cbc7d93 -- src-tauri/src/security/airgap.rs src-tauri/src/net.rs src-tauri/src/commands.rs src-tauri/src/lib.rs src-tauri/src/storage/db.rs
+git diff 24f4785 -- src-tauri/src/security/airgap.rs src-tauri/src/net.rs src-tauri/src/commands.rs src-tauri/src/lib.rs src-tauri/src/storage/db.rs src-tauri/src/rag/models.rs src-tauri/src/update.rs
 ```
 
-Look for these changes in the diff: a new caller of `set_enabled`, `begin`, or `Client::get`, a change to the order inside any of them, a request path that skips the `turned_on` race, a new cache of the mode, or a new way to read the setting at startup. A change elsewhere in those files, such as a new table in `db.rs`, does not need a model change.
+Look for these changes in the diff: a new caller of `set_enabled`, `begin`, or `Client::get`, a change to the order inside any of them, a request path that skips the `turned_on` race, a new cache of the mode, a new way to read the setting at startup, or a write of the `airgap_enabled` row that does not go through `set_enabled` (other `storage/` modules can call `upsert_setting`, so also search there). A change elsewhere in those files, such as a new table in `db.rs`, does not need a model change.
 
 ## Run
 
