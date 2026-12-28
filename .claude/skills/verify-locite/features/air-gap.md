@@ -1,13 +1,13 @@
 # Air-Gap toggle
 
-The user turns Air-Gap mode on (the default) or off in Settings > Privacy. While it is on, the app makes no outbound requests. A model download the user starts lifts it in memory for that download only; the saved value stays on. The setting survives a restart. The popup and the main toolbar show its state as "Air-Gap On" or "Air-Gap Off".
+The user turns Air-Gap mode on (the default) or off in Settings > Privacy. While it is on, the app makes no outbound requests. A model download, an update check, or an update install that the user starts lifts it in memory for that step only; the saved value stays on. The setting survives a restart. The popup and the main toolbar show its state as "Air-Gap On" or "Air-Gap Off".
 
 ## Sub-features
 
 - `airgap-default-on` makes Air-Gap on by default. Any saved value other than `"0"` counts as on.
 - `airgap-toggle` switches it with the `Air-Gap mode` switch in Settings > Privacy. The note under the switch reads "On. Nothing leaves this computer." while it is on.
 - `airgap-persist` keeps the choice after a restart.
-- `airgap-indicator` shows "Air-Gap On" or "Air-Gap Off" in the main toolbar and in the quick-search popup (there only once the state loads, and not in Ask mode). Pressing either opens Settings on the Privacy tab.
+- `airgap-indicator` shows "Air-Gap On" or "Air-Gap Off" in the main toolbar and in the quick-search popup (there only once the state loads; in Ask mode it sits in the chat header). It draws a shield icon, and the text is its accessible name and tooltip, so look for it in the AX dump, not in a screenshot. During a lift it shows Off. Pressing either opens Settings on the Privacy tab.
 - `airgap-palette` offers "Air-Gap Settings…" in the `/` palette while it is on, and "Turn Air-Gap On" while it is off, which turns it on directly. The palette never turns it off.
 
 ## How to get to it (user POV)
@@ -32,4 +32,5 @@ Preconditions:
 - If the journey fails midway, the user's setting may be left flipped. Read `air-gap.txt`, then restore it with `press.js` (the switch title is `에어갭 모드` in a Korean UI) and prove it.
 - This is the user's real setting. Any verification that flips it must restore it.
 - A relaunch without the original app args comes back in the system language, and then the English titles no longer match. `launch.sh` records the args so the journey's relaunches keep them.
+- Do not press "Check for Updates" or a model download as a routine check: each makes a real network request.
 - Network side effects are not observable with this harness. Proving "no outbound requests" needs a packet-level tool and is out of scope.

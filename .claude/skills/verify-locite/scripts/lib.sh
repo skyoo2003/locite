@@ -25,3 +25,8 @@ alive() { local p; p=$(pid) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 # so poll. Usage: ax_until <outfile> <grep pattern> [tries]
 ax_until() {
   for _ in $(seq 1 "${3:-5}"); do alive || return 1; osascript -l JavaScript "$SCRIPTS/ax.js" "$(pid)" > "$1" 2>&1; grep -q "$2" "$1" && return 0; sleep 0.5; done; return 1; }
+# lsappinfo prints "[ NULL ]" in a launchd Background session (a shell under a daemon, not a terminal app).
+# An app started there never becomes active, so blur, Finder and the system file panels cannot be driven.
+front_readable() { lsappinfo front | grep -q ASN; }
+# Keys for our process only: key_to <window-width|any> <keycode> [cmd] [shift] | digits <0-9...>
+key_to() { osascript -l JavaScript "$SCRIPTS/key.js" "$(pid)" "$@"; }

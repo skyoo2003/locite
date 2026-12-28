@@ -21,7 +21,7 @@ The debug build runs as `DEV_BUNDLE_ID` from `src-tauri/src/brand.rs`, currently
 - `journey-fixtures.sh` adds the committed fixture folder `fixtures/lvf7731` to this library through Add Folder…, and removes it through Settings on every exit, even a failed one. If a run is killed hard, Settings > Folders & Indexing still lists `lvf7731`. The next run's preflight removes it, but only when its path is the committed fixture folder. A `lvf7731` at any other path stops the run untouched.
 - Evidence can show the user's real UI state, including document text. It stays local in `.verify/`. Never attach it to issues, PRs, or chat (see the governance rules in CLAUDE.md).
 
-Requirements: the terminal app needs Accessibility and Screen Recording permission (System Settings > Privacy & Security). `doctor.sh` checks Accessibility.
+Requirements: the terminal app needs Accessibility and Screen Recording permission (System Settings > Privacy & Security). `doctor.sh` checks Accessibility. `journey-fixtures.sh` also needs a shell in the user's login session. In a launchd `Background` session (`launchctl managername`, for example an agent under a daemon) `lsappinfo front` prints `[ NULL ]`, and an app launched there never becomes active: hide on blur, `Cmd+/` in the popup, `Cmd+W`, Finder and the system file panels do not behave as they do for a user. Do not report those as bugs. `doctor.sh` prints a `session` line then.
 
 ## Launch
 
@@ -33,7 +33,7 @@ Requirements: the terminal app needs Accessibility and Screen Recording permissi
 
 - The build embeds `dist/`, so no Vite server or port 1420 is involved. A cold build takes about 40s, and an incremental one a few seconds.
 - A plain `cargo build`, `cargo test`, or `cargo clippy` rewrites `src-tauri/target/debug/locite` without the frontend. That binary loads `localhost:1420`, and every window renders as an empty grey box. `doctor.sh` reports `NO FRONTEND` and `launch.sh --no-build` refuses it. Relaunch without `--no-build`.
-- The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite.dev/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed` and the process exits.
+- The app is ready when the log (`~/Library/Logs/io.github.skyoo2003.locite.dev/locite.<UTC date>.log`) has a new `app ready` line, written when setup returns. `app started` is written *before* storage opens, and a keychain prompt can block setup after it. A setup failure logs `storage open failed`, shows the alert "Locite can't open its library", and exits only once the alert is dismissed, so run `cleanup.sh`.
 - The app has no Dock icon (Accessory). At launch it shows `onboarding` until onboarding is done; after that, `main` opens only when no folder is registered or the shortcut failed to register. Otherwise every window starts hidden. The app switches to Regular (Dock icon) while main, settings, or onboarding is open and back when they close.
 - On success the script prints the run dir. On failure it exits non-zero with the reason: build failed, `storage open failed`, the app exited, or a 120s timeout plus `launch-timeout.png`.
 - App args (after `--`) are saved to the run dir's `args`, and `journey-air-gap.sh` relaunches with them, so an English run stays English.
@@ -54,7 +54,8 @@ This is read-only. It checks that the recorded pid is alive, that no foreign `lo
 | Window state | `osascript -l JavaScript .claude/skills/verify-locite/scripts/windows.js "$(cat .verify/current/pid)"` gives `main 0 2440 1080x720`, `settings 0 2441 680x560`, `onboarding 0 2442 600x521`, and `quick-search 0 2443 680x189` (labels come from width and layer) |
 | UI tree (ARIA labels, input values, headings) | `osascript -l JavaScript .claude/skills/verify-locite/scripts/ax.js "$(cat .verify/current/pid)"` |
 | Toggle quick-search | `osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'` |
-| Type into the focused field | Digits only: `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
+| Send a key or digits to Locite only | `osascript -l JavaScript .claude/skills/verify-locite/scripts/key.js "$(cat .verify/current/pid)" 680 digits 20261122`, or a key code with `cmd` or `shift`: `key.js <pid> 680 53` (Escape), `key.js <pid> 680 43 cmd` (Cmd+,). `680` (popup or settings) is the width the focused window must have; `any` skips that check. In a script, use `key_to` from `lib.sh` |
+| Type into the frontmost app | Digits only: `osascript -e 'tell application "System Events" to keystroke "20261122"'` |
 | Enter words or operators | Paste them: save `pbpaste`, `printf '%s' 'folder:lvf7731' \| pbcopy`, then `osascript -e 'tell application "System Events" to key code 9 using command down'`, and restore the clipboard |
 | Cmd shortcuts | By key code: Cmd+C is `key code 8 using command down`, Cmd+V `key code 9`, Cmd+, `key code 43`, Cmd+Enter `key code 36 using command down` |
 | Escape | `osascript -e 'tell application "System Events" to key code 53'` |
@@ -68,13 +69,14 @@ The search input in both quick search and the main toolbar has the stable handle
 
 Rules:
 
-- Keystrokes go to whatever app is frontmost. Before typing, confirm that the frontmost pid is ours: `lsappinfo info -only pid "$(lsappinfo front)"`. System Events never reports Locite as frontmost, because it is an Accessory (UIElement) app.
+- Prefer `key.js`: its events go to our process only, so they cannot land in another app. It does not reach the system folder and save panels, which run in another process.
+- System Events keystrokes go to whatever app is frontmost. Before typing, confirm that the frontmost pid is ours: `lsappinfo info -only pid "$(lsappinfo front)"`. System Events never reports Locite as frontmost, because it is an Accessory (UIElement) app.
 - The Mac's keyboard and mouse are shared with the person at it, and synthetic keys reset the HID idle time as theirs do. `journey-fixtures.sh` sends a key only after 2s with no input other than its own (`HIDIdleTime` compared with the time of its last key). If focus moves away, the run exits 75 and starts over, up to three runs. It does not bring Locite back, because that would not bring back the window the next key was meant for (the popup hides on blur). The third interruption counts as a failure.
 - WebKit builds its AX tree lazily. The first `ax.js` call after a window appears often shows an empty `AXGroup`. Poll a few times, as `journey-quick-search.sh` does, before you call it a failure.
 - Type digits or other non-words. Words trigger the macOS autocorrect bubble, and the next Escape closes the bubble instead of reaching the page.
 - With a non-Latin input source (this Mac uses Korean 2-Set), typed keys pass through the input method: letters can arrive seconds late, Escape or Tab during composition never reaches the page, and `keystroke "c" using command down` never fires Cmd+C. Paste words and send shortcuts by key code, as `journey-fixtures.sh` does.
 - A key sent right after a window appears can land before the field has focus. Poll for its effect (Tab: the Ask placeholder) and send it again.
-- From the popup, Cmd+1 opens the library's Search page and Cmd+2 its Ask page. `press.js "$P" AXTextField Question` focuses the Ask page's field.
+- From the popup, Cmd+1 opens the library's Search page, Cmd+2 its Ask page, and Cmd+3 its Compare page. `press.js "$P" AXTextField Question` focuses the Ask page's field.
 - `ax.js` dumps every visible window. The library's Ask page has the same placeholder and answers as the popup, so read only the popup's block (`popup_ax` in `journey-fixtures.sh`).
 
 ## Evidence

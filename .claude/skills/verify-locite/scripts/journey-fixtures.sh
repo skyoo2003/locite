@@ -11,6 +11,7 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 alive || die "no live instance; run launch.sh"
+front_readable || die "this shell cannot read the frontmost app (launchd Background session); launch and run from a normal terminal"
 # The run shares the keyboard and mouse with whoever sits at the Mac. Their input can take focus, so
 # such a run exits 75 and starts over. Preflight makes a rerun safe.
 if [ -z "${FIXTURES_TRY:-}" ]; then
@@ -253,7 +254,7 @@ log "step 6: library search, mark the top hit, export it as Markdown"
 library 18 lib-search 'AXToolbar title=Library'
 key 'key code 3 using command down'; paste "folder:$NAME 31415926"
 settle lib-search "“folder:$NAME 31415926”: [1-9][0-9]* result" main
-# Cmd+X toggles, and the library keeps marks across searches, so mark only an unmarked hit. Cmd+F
+# Cmd+X toggles, and marks last until the query changes, so a rerun can find this hit marked. Cmd+F
 # selected the field, and Cmd+X with text selected cuts it: collapse the selection first.
 grep -q 'Marked for export report .pdf' "$EV/fixtures-lib-search-main.txt" || { key 'key code 124'; key 'key code 7 using command down'; }
 wait_ax lib-marked 'AXButton title=Export 1… ⇧⌘E' 10 || fail "Cmd+X did not mark the top hit"

@@ -20,5 +20,6 @@ if grep -q "app ready" <<<"$new"; then say log "app ready"; else say log "NO 'ap
 if grep -qE " (ERROR|WARN) " <<<"$new"; then say log "$(grep -E ' (ERROR|WARN) ' <<<"$new" | tail -1)"; fi
 if osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' >/dev/null 2>&1; then
   say a11y "System Events reachable"; else say a11y "NO accessibility permission for this terminal"; ok=0; fi
+front_readable || say session "frontmost app unreadable (launchd Background session): journey-fixtures.sh needs a normal terminal"
 alive && osascript -l JavaScript "$SCRIPTS/windows.js" "$(pid)" | sed 's/^/windows      /'
 [ "$ok" = 1 ] && echo "doctor: ok" || { echo "doctor: NOT ok"; exit 1; }
