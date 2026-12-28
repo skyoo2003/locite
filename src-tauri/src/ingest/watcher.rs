@@ -233,6 +233,8 @@ impl Actor {
                 tracing::warn!(folder_id = id, "folder watch failed");
             }
             self.rescan(id);
+        } else {
+            self.queue.recount_pages();
         }
     }
 
@@ -474,6 +476,9 @@ pub fn remove_folder(
         q.forget_folder(id);
     }
     db.delete_folder(id)?;
+    if let Some(q) = queue {
+        q.recount_pages();
+    }
     Ok(())
 }
 

@@ -4,7 +4,7 @@ The user types a query in the quick-search popup (or the main window's toolbar s
 
 ## Sub-features
 
-- `search-query` shows ranked results and filter chips. A typed operator becomes a chip once a space follows it. A notice ("Still indexing N files. Results may be incomplete.") shows while indexing runs. The reranker reorders the list after the first results without moving the selection.
+- `search-query` shows ranked results and filter chips. A typed operator becomes a chip once a space follows it. A notice ("Still indexing N files. Results may be incomplete.") shows while indexing runs, and counts pages ("Still reading scans, N pages left.") once only scanned pages are left. The reranker reorders the list after the first results without moving the selection.
 - `search-open-source` (Enter) hides the popup and opens the hit with the method chosen in Settings > General > "Open results in". The default is the in-app viewer in the main window ("File contents", passage highlighted). Option+Enter opens it the other way (the default app).
 - `search-reveal` (Cmd+Enter) selects the file in Finder. The popup does not hide itself, but Finder takes focus, and the popup hides on blur.
 - `search-copy-citation` (Cmd+C with no text selected in the input) copies `[file, p.N] "excerpt…"`, or `[file, section] "excerpt…"` or `[file] "excerpt…"` when there is no page. `p.A–B` appears only for a context copy from the preview. Detected personal data shows a preview first. With the preview pane (→) open, Cmd+C first asks how much to copy. Shift+Cmd+C always masks personal data.

@@ -32,6 +32,8 @@ use crate::storage::documents::{OcrPage, StaleVectors};
 
 pub const PROGRESS_EVENT: &str = "index://progress";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+/// The OCR queue is counted at most this often.
+const PAGE_COUNT_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_RETRIES: u32 = 3;
 /// The wait for a file that keeps changing stops doubling here: 256 s with the default backoff.
 const MAX_CHANGED_DOUBLINGS: u32 = 8;
@@ -68,9 +70,14 @@ impl IndexJob {
 #[serde(rename_all = "camelCase")]
 pub struct IndexProgress {
     pub queued: u32,
+    /// Files, never OCR pages.
     pub running: u32,
     pub done: u32,
     pub failed: u32,
+    /// Scanned pages that wait for OCR or are in it. Up to a second old.
+    pub ocr_pages: u32,
+    /// Scanned pages set aside after their retries, until a rescan, a restart, or `retry_pages`.
+    pub ocr_failed: u32,
     pub paused: bool,
     /// What the running jobs are doing; None when nothing runs.
     pub phase: Option<IndexPhase>,
@@ -166,6 +173,7 @@ struct State {
     /// Retries waiting for their backoff.
     delayed: Vec<Key>,
     slots: HashMap<Key, Slot>,
+    /// Jobs a worker holds, OCR pages included.
     running: u32,
     /// Running jobs handed to the embed worker: parsed, waiting for or in the embedder.
     embedding: u32,
@@ -174,6 +182,12 @@ struct State {
     preparing: u32,
     done: u32,
     failed: u32,
+    /// The last count of the OCR queue, plus the pages stored since. Pages set aside are in it.
+    ocr_pages: u32,
+    /// Queued pages set aside, as of the last look that found no page to read.
+    ocr_failed: u32,
+    /// Goes up before and after the embed worker stores a document, so it is odd in between.
+    stores: u64,
     paused: bool,
     /// Parsed documents wait for the embedder while this is set.
     embed_paused: bool,
@@ -204,6 +218,9 @@ impl Default for State {
             preparing: 0,
             done: 0,
             failed: 0,
+            ocr_pages: 0,
+            ocr_failed: 0,
+            stores: 0,
             paused: false,
             embed_paused: false,
             ocr_running: HashSet::new(),
@@ -252,12 +269,25 @@ impl State {
         self.ocr_maybe = true;
     }
 
+    /// Lets every waiting page run again, those set aside too.
+    fn retry_pages(&mut self) {
+        self.unblock_pages();
+        self.ocr_retries.clear();
+        self.ocr_failed = 0;
+    }
+
     fn progress(&self) -> IndexProgress {
+        // The count can be newer, after a folder was removed.
+        let ocr_failed = self.ocr_failed.min(self.ocr_pages);
         IndexProgress {
             queued: u32::try_from(self.order.len() + self.delayed.len()).unwrap_or(u32::MAX),
-            running: self.running,
+            running: self
+                .running
+                .saturating_sub(u32::try_from(self.ocr_running.len()).unwrap_or(u32::MAX)),
             done: self.done,
             failed: self.failed,
+            ocr_pages: self.ocr_pages - ocr_failed,
+            ocr_failed,
             paused: self.paused,
             phase: match (self.running, self.embedding) {
                 (0, _) => None,
@@ -352,6 +382,7 @@ impl IndexQueue {
             dirty: AtomicBool::new(false),
             retry_backoff: cfg.retry_backoff,
         });
+        shared.count_pages();
         // One parsed document per parse worker waits for the embedder; then parsers block.
         let (tx, rx) = sync_channel::<Work>(workers);
         let mut threads = Vec::with_capacity(workers + 2);
@@ -427,8 +458,7 @@ impl IndexQueue {
         {
             // A rescan follows a root coming back; every waiting page may run again.
             let mut st = self.shared.lock();
-            st.unblock_pages();
-            st.ocr_retries.clear();
+            st.retry_pages();
             self.shared.changed(st);
         }
         let root: Arc<Path> = root.into();
@@ -465,6 +495,18 @@ impl IndexQueue {
             }
         });
         self.shared.changed(st);
+    }
+
+    /// Tries the pages set aside after their retries again.
+    pub fn retry_pages(&self) {
+        let mut st = self.shared.lock();
+        st.retry_pages();
+        self.shared.changed(st);
+    }
+
+    /// Counts the OCR queue again. Call it after a change to documents or folders that brings no job.
+    pub fn recount_pages(&self) {
+        self.shared.changed(self.shared.lock());
     }
 
     /// Workers finish the job they hold; no new job starts until `resume`.
@@ -626,7 +668,7 @@ impl Shared {
                     }
                 }
                 if st.ocr_maybe {
-                    match self.claim_page(&st, now) {
+                    match self.claim_page(&mut st, now) {
                         Some(page) => {
                             st.ocr_running.insert((page.doc_id, page.page));
                             st.running += 1;
@@ -672,9 +714,9 @@ impl Shared {
     }
 
     /// The first queued OCR page that no worker holds, whose file is not missing, and that does
-    /// not wait for a retry.
+    /// not wait for a retry. Without one, counts the pages set aside.
     // shortcut: queries the database under the state lock; move it out if the queue lock shows up in profiles.
-    fn claim_page(&self, st: &State, now: Instant) -> Option<OcrPage> {
+    fn claim_page(&self, st: &mut State, now: Instant) -> Option<OcrPage> {
         let recent = SystemTime::now()
             .checked_sub(RECENT_FOR_OCR)
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -685,14 +727,29 @@ impl Shared {
             false => usize::MAX,
         };
         match self.svc.db.next_ocr_pages(limit, recent) {
-            Ok(pages) => pages.into_iter().find(|p| {
-                !st.ocr_running.contains(&(p.doc_id, p.page))
-                    && !st.ocr_blocked.contains(&p.doc_id)
-                    && st
-                        .ocr_retries
-                        .get(p)
-                        .is_none_or(|r| r.due.is_some_and(|d| d <= now))
-            }),
+            Ok(pages) => {
+                let next = pages.iter().find(|p| {
+                    !st.ocr_running.contains(&(p.doc_id, p.page))
+                        && !st.ocr_blocked.contains(&p.doc_id)
+                        && st
+                            .ocr_retries
+                            .get(p)
+                            .is_none_or(|r| r.due.is_some_and(|d| d <= now))
+                });
+                if next.is_none() {
+                    // `limit` leaves room for a free page, so these are all the pages there are.
+                    let aside =
+                        |p: &&OcrPage| st.ocr_retries.get(p).is_some_and(|r| r.due.is_none());
+                    let failed = pages.iter().filter(aside).count();
+                    let failed = u32::try_from(failed).unwrap_or(u32::MAX);
+                    if st.ocr_failed != failed {
+                        st.ocr_failed = failed;
+                        self.dirty.store(true, Ordering::Relaxed);
+                        self.wake.notify_all();
+                    }
+                }
+                next.copied()
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "OCR queue read failed");
                 None
@@ -901,7 +958,17 @@ impl Shared {
         if self.cancel.is_cancelled() {
             return Ok(Settle::Dropped);
         }
-        Ok(match pipeline::commit(&self.svc.db, parsed, &embeddings)? {
+        let pages = parsed.ocr_pages();
+        self.lock().stores += 1;
+        let commit = pipeline::commit(&self.svc.db, parsed, &embeddings);
+        let mut st = self.lock();
+        st.stores += 1;
+        if matches!(commit, Ok(Commit::Done(_))) {
+            // Added before the job settles, so the progress never reads "up to date" between.
+            st.ocr_pages = st.ocr_pages.saturating_add(pages);
+        }
+        drop(st);
+        Ok(match commit? {
             Commit::Done(_) | Commit::Gone(_) | Commit::Unavailable => Settle::Done,
             Commit::Changed => Settle::Requeue,
         })
@@ -1007,21 +1074,58 @@ impl Shared {
         self.changed(st);
     }
 
-    /// Blocks until something changed, emits, then sleeps out the interval.
+    /// Counts the OCR queue, outside the state lock. False when a document was being stored: the
+    /// count may or may not hold its pages, which the store adds itself, so it is not used.
+    fn count_pages(&self) -> bool {
+        let stores = self.lock().stores;
+        if stores % 2 == 1 {
+            return false;
+        }
+        match self.svc.db.count_ocr_pages() {
+            Ok(n) => {
+                let mut st = self.lock();
+                if st.stores != stores {
+                    return false;
+                }
+                st.ocr_pages = n;
+            }
+            Err(e) => tracing::warn!(error = %e, "OCR queue count failed"),
+        }
+        true
+    }
+
+    /// Blocks until something changed or a count is due, emits, then sleeps out the interval.
     fn progress_loop(&self, emit: impl Fn(IndexProgress)) {
+        let mut counted = Instant::now();
+        let mut recount = false;
+        let mut last = None;
         loop {
             let mut st = self.lock();
             while !self.dirty.load(Ordering::Relaxed) && !self.cancel.is_cancelled() {
-                st = self.wake.wait(st).unwrap_or_else(|e| e.into_inner());
+                let wait = PAGE_COUNT_INTERVAL.saturating_sub(counted.elapsed());
+                st = match recount {
+                    true if wait.is_zero() => break,
+                    true => {
+                        self.wake
+                            .wait_timeout(st, wait)
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0
+                    }
+                    false => self.wake.wait(st).unwrap_or_else(|e| e.into_inner()),
+                };
             }
             let stop = self.cancel.is_cancelled();
-            let progress = self
-                .dirty
-                .swap(false, Ordering::Relaxed)
-                .then(|| st.progress());
+            let changed = self.dirty.swap(false, Ordering::Relaxed);
             drop(st);
-            if let Some(p) = progress {
-                emit(p);
+            recount |= changed;
+            if recount && !stop && counted.elapsed() >= PAGE_COUNT_INTERVAL {
+                recount = !self.count_pages();
+                counted = Instant::now();
+            }
+            let progress = self.lock().progress();
+            if changed || last != Some(progress) {
+                emit(progress);
+                last = Some(progress);
             }
             if stop {
                 return;
@@ -1692,6 +1796,166 @@ mod tests {
         assert_eq!(found_and_queued(&f, "saffron"), (1, 0));
         assert_eq!(reads.load(Ordering::SeqCst), 2);
         assert_eq!(count(&f.db, "SELECT needs_ocr FROM documents"), 0);
+    }
+
+    /// Waits for the once-a-second count to say `want`.
+    fn wait_pages(q: &IndexQueue, want: u32) {
+        let end = Instant::now() + WAIT;
+        while q.progress().ocr_pages != want {
+            assert!(
+                Instant::now() < end,
+                "{} pages, not {want}",
+                q.progress().ocr_pages
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A read hook that lets one page through for each message sent.
+    fn gated() -> (
+        std::sync::mpsc::Sender<()>,
+        impl Fn(u32) -> Result<(), ParseError> + Send + Sync,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let rx = Mutex::new(rx);
+        let hook = move |_| {
+            let _ = rx.lock().unwrap().recv();
+            Ok(())
+        };
+        (tx, hook)
+    }
+
+    fn wait_done(q: &IndexQueue, done: u32) {
+        let end = Instant::now() + WAIT;
+        while q.progress().done < done {
+            assert!(Instant::now() < end, "files never finished");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn progress_counts_pages_apart_from_files_until_the_last_is_read() {
+        let f = fixture(&[("a.scan", "saffron 3")]);
+        let (release, hook) = gated();
+        let (q, _) = start_scans(&f, 2, Arc::new(FakeEmbedder), hook);
+        q.rescan(f.folder, &f.root).unwrap();
+        wait_done(&q, 1);
+        // Right after the file settles, before any count of the table.
+        let p = q.progress();
+        assert_eq!((p.queued, p.running, p.done, p.ocr_pages), (0, 0, 1, 3));
+
+        release.send(()).unwrap();
+        wait_pages(&q, 2);
+        q.pause();
+        let p = q.progress();
+        assert_eq!((p.paused, p.running, p.ocr_pages), (true, 0, 2));
+        q.resume();
+        drop(release);
+        assert!(q.wait_idle(WAIT));
+        wait_pages(&q, 0);
+    }
+
+    #[test]
+    fn counting_while_documents_are_stored_never_shows_more_pages_than_there_are() {
+        let names: Vec<String> = (0..60).map(|i| format!("{i}.scan")).collect();
+        let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "saffron 3")).collect();
+        let f = fixture(&files);
+        let (release, hook) = gated();
+        let (q, _) = start_scans(&f, 2, Arc::new(FakeEmbedder), hook);
+        q.rescan(f.folder, &f.root).unwrap();
+        let mut most = 0;
+        while q.progress().done < 60 {
+            let _ = q.shared.count_pages();
+            most = most.max(q.progress().ocr_pages);
+        }
+        wait_pages(&q, 180);
+        // First, or a failed assert would leave the queue waiting for the hook.
+        drop(release);
+        assert!(most <= 180, "{most} pages shown, 180 in the library");
+    }
+
+    #[test]
+    fn a_page_that_fails_ocr_leaves_the_count_and_one_that_never_embeds_stays() {
+        let f = fixture(&[("a.scan", "saffron 3")]);
+        let embedder = FailOn::times("page2", usize::MAX);
+        let (q, _) = start_scans(&f, 1, embedder, |page| match page {
+            1 => Err(ParseError::Ocr(OcrError::Engine("test"))),
+            _ => Ok(()),
+        });
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        wait_pages(&q, 0);
+        assert_eq!(q.progress().ocr_failed, 1, "set aside, not waiting");
+        assert_eq!(found_and_queued(&f, "saffron"), (1, 1));
+
+        f.db.delete_folder(f.folder).unwrap();
+        q.recount_pages();
+        let end = Instant::now() + WAIT;
+        while q.progress().ocr_failed != 0 {
+            assert!(
+                Instant::now() < end,
+                "a removed page still counts as failed"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn pages_set_aside_are_read_when_the_user_asks() {
+        let f = fixture(&[("a.scan", "saffron 3")]);
+        // The first try and three retries fail.
+        let embedder = FailOn::times("page2", 1 + MAX_RETRIES as usize);
+        let (q, _) = start_scans(&f, 1, embedder, |_| Ok(()));
+        q.rescan(f.folder, &f.root).unwrap();
+        assert!(q.wait_idle(WAIT));
+        wait_pages(&q, 0);
+        assert_eq!(q.progress().ocr_failed, 1);
+
+        q.retry_pages();
+        assert_eq!(q.progress().ocr_failed, 0);
+        assert!(q.wait_idle(WAIT));
+        wait_pages(&q, 0);
+        assert_eq!(q.progress().ocr_failed, 0);
+        assert_eq!(found_and_queued(&f, "saffron"), (3, 0));
+    }
+
+    #[test]
+    fn a_restart_counts_the_pages_left_and_deletes_and_reindexing_change_the_count() {
+        let f = fixture(&[
+            ("a.scan", "saffron 4"),
+            ("b.scan", "cobalt 6"),
+            ("c.scan", "umber 5"),
+        ]);
+        let (registry, _) = scans(|_| Ok(()));
+        for name in ["a.scan", "b.scan", "c.scan"] {
+            let cfg = ChunkerConfig::default();
+            let (root, e) = (f.root.as_path(), &FakeEmbedder);
+            pipeline::process_file(&f.db, &registry, f.folder, root, name, &cfg, &CharApprox, e)
+                .unwrap();
+        }
+        let (release, hook) = gated();
+        let (q, reads) = start_scans(&f, 1, Arc::new(FakeEmbedder), hook);
+        assert_eq!(q.progress().ocr_pages, 15, "counted before the first event");
+
+        // One worker is free for files while the other holds a page.
+        while reads.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        q.pause();
+        release.send(()).unwrap();
+        wait_pages(&q, 14);
+        std::fs::remove_file(f.root.join("c.scan")).unwrap();
+        std::fs::write(f.root.join("b.scan"), "cobalt 2").unwrap();
+        // The worker holds nothing now, so both files run before the next page.
+        q.submit(job(&f, "c.scan", Reason::Delete));
+        q.submit(job(&f, "b.scan", Reason::Reindex));
+        q.resume();
+        wait_pages(&q, 3 + 2);
+
+        f.db.delete_folder(f.folder).unwrap();
+        q.recount_pages();
+        wait_pages(&q, 0);
+        drop(release);
     }
 
     fn failures(f: &Fixture) -> Vec<(String, FailReason)> {

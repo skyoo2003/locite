@@ -4,7 +4,19 @@ import type { IndexPhase } from "./IndexPhase";
 /**
  * Counts only, never paths or names.
  */
-export type IndexProgress = { queued: number, running: number, done: number, failed: number, paused: boolean, 
+export type IndexProgress = { queued: number, 
+/**
+ * Files, never OCR pages.
+ */
+running: number, done: number, failed: number, 
+/**
+ * Scanned pages that wait for OCR or are in it. Up to a second old.
+ */
+ocrPages: number, 
+/**
+ * Scanned pages set aside after their retries, until a rescan, a restart, or `retry_pages`.
+ */
+ocrFailed: number, paused: boolean, 
 /**
  * What the running jobs are doing; None when nothing runs.
  */

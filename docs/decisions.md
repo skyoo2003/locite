@@ -652,7 +652,7 @@ Run-to-run spread was below 1% for every number (stddev at most 2 t/s on pp, 0.3
 ## ADR-019. Index scheduler
 
 - Date: 2026-11-25
-- Status: Accepted
+- Status: Accepted. Amended 2026-12-28: a search in the library window holds indexing for 5 s, not until quick search closes.
 
 ### Decision
 
@@ -660,7 +660,7 @@ Run-to-run spread was below 1% for every number (stddev at most 2 t/s on pp, 0.3
 - Precedence, first match wins: user Paused, user Run now, outside allowed hours, thermal serious or worse, Low Power Mode, on battery at 20% or less, search open (Interactive), 5 minutes without input (Idle), else Normal. Manual controls beat everything, including allowed hours. Low power beats Interactive, so a search on a low battery never starts work the user asked to stop.
 - Plans, with `max` the parse workers spawned (`cores / 2`): Paused and outside hours run nothing (the queue is paused, so progress reads "paused"); Run now and Idle run `max` with embedding; Normal runs `max / 2` (at least 1) with embedding; Interactive runs 1 parse worker with embedding held; LowPower runs nothing or 1 worker with embedding, per the `low_power` setting. Charging at a low charge is not low power.
 - Query first. `IndexQueue::set_embedding(false)` holds parsed documents before the embedder. Inside `BertEmbedder`, passage batches wait while any query embeds (`QueryFirst`), so a document that was already embedding when search opened yields between batches of 32.
-- Signals: `search://focus` events are sent to the scheduler thread at once. Power, idle time, and the local clock are polled every 5 s and on each event. Power is IOKit `IOPSCopyPowerSourcesInfo` (internal battery state and charge) and `NSProcessInfo` (`isLowPowerModeEnabled`, `thermalState`). Idle is `CGEventSourceSecondsSinceLastEventType`. It needs no Accessibility permission. An ad-hoc signed app bundle with `AXIsProcessTrusted() == false` read live values that matched IOKit's `HIDIdleTime`. Allowed hours use `NSCalendar` local time.
+- Signals: `search://focus` events, sent when quick search opens and closes, reach the scheduler thread at once. So does each search in any window. It counts as search open until 5 s pass without another one, because the library window has no close that ends its searches. Power, idle time, and the local clock are polled every 5 s and on each event. Power is IOKit `IOPSCopyPowerSourcesInfo` (internal battery state and charge) and `NSProcessInfo` (`isLowPowerModeEnabled`, `thermalState`). Idle is `CGEventSourceSecondsSinceLastEventType`. It needs no Accessibility permission. An ad-hoc signed app bundle with `AXIsProcessTrusted() == false` read live values that matched IOKit's `HIDIdleTime`. Allowed hours use `NSCalendar` local time.
 - Settings (`mode`, `allowedHours`, `lowPower`) are JSON in the `index_schedule` setting. Invalid saved JSON falls back to the defaults. `set_schedule` rejects an empty or out-of-range time range with `schedule_invalid`. The tray's Pause item now toggles the saved mode, so the panel, the tray, and a relaunch agree.
 
 ### New crates
@@ -1899,7 +1899,7 @@ Decisions 1, 2, and 4 have a check that failed first: a masked phone number with
 - ADR-043's check that the linked binary has no cpp-httplib symbol was not repeated on this range's release build.
 
 
-## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables (Amended by ADR-118)
+## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables (Amended by ADR-118, ADR-128)
 
 - Date: 2026-12-06
 - Status: Accepted
@@ -5753,3 +5753,75 @@ Related documents (ADR-055) appear only next to a search result, so finding one 
 - Two versions of a file are recognized by their names and vectors. Without a search model there are no vectors, so a version can be suggested, though an exact copy cannot.
 - A document indexed before its profile was written is suggested only after the background job of ADR-055 reaches it, unless a seed names it.
 - With 2,000 documents and 6 seeds, the list takes about 55 ms ([benchmarks.md](benchmarks.md)). The time grows with the number of documents, and it is spent each time the page or the window gets focus.
+
+## ADR-128. The progress counts scanned pages apart from files (Amended by ADR-129)
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-053 (pending OCR pages are not in the progress)
+- Concerns: ADR-118 (which pages stay in the OCR queue)
+
+### Context
+
+`IndexProgress` counted jobs. A page in OCR was in `running`, so one scan of 40 pages showed as "Indexing 1/6" and "Still indexing 5 files". While paused, no page runs, so the footer said "Paused 1/1" and the notes over results went away, although pages were unread. A page set aside after its retries showed as "Up to date".
+
+### Decision
+
+- **`ocr_pages` is a field of its own**: pages waiting and in OCR. `running` counts files only. A page read again in a new helper (ADR-106) is one page, because the count comes from the table.
+- **The table is counted at most once a second**, on the progress thread and outside the state lock, after a change. A running count cannot stay exact: removing a folder, turning it off, and unplugging its drive all change the queue outside `IndexQueue`.
+- **A stored document's pages are added at once.** Otherwise the last file could settle up to a second before its pages are counted, and the app would say "Up to date" in between. A count that overlaps a store is thrown away and done again a second later, or the pages would count twice.
+- **The count uses the filter of `next_ocr_pages`**, so a disabled folder or a missing drive does not hold the app at "Reading scans". `IndexQueue::recount_pages` covers the two changes that bring no job: a removed folder and a drive that went away.
+- **Pages set aside after their retries count.** They are not searchable, so "Up to date" would be wrong.
+- **The first-index view stays until the pages are read**, without a time estimate. Before, it could say "Indexing finished" over an unread scan.
+
+### Measurements
+
+Rules were written before measuring. One failed. Details are in [benchmarks.md](benchmarks.md).
+
+| Check | main | This change | Rule | Result |
+| --- | --- | --- | --- | --- |
+| Trap set first scan, median of 4 | 8.85 s (7.7 to 9.6) | 9.35 s (8.7 to 127.9) | Median not above the slowest main run | Passed |
+| Count query p95, 10,000 pages | none | 0.54 ms | At most 5 ms | Passed |
+| `search_typed` p95, English, median of 2 | 478.5 ms (472.9, 484.0) | 474.1 ms (467.1, 481.0) | Median not above the slowest main run | Passed |
+| `search_typed` p95, Korean, median of 2 | 471.0 ms (464.8, 477.2) | 478.8 ms (463.8, 493.8) | Median not above the slowest main run | **Failed by 1.6 ms** |
+
+The Korean result was not measured again. The eval indexes with `index_folder_once` and never starts `IndexQueue`, so it runs neither the count query nor the new progress loop. The difference is therefore probably run-to-run noise, but these runs do not prove it.
+
+Not measured: typed search in the app while pages are read, battery power, other Macs, and the trap set on a quiet Mac.
+
+### Rejected
+
+- **A running count alone.** See above.
+- **A query on each progress event.** Events come up to four times a second, and nobody reads a page count that fast.
+- **Pages inside `queued`.** A page and a file are different units.
+
+### Known limits
+
+- The count can be a second old. After a folder is turned on again or a drive returns, "Up to date" can stay for that second.
+- A page that fails every retry keeps "1 page left" until the next rescan or app start.
+
+## ADR-129. Scanned pages that failed every retry are counted apart
+
+- Date: 2026-12-28
+- Status: Accepted
+- Amends: ADR-128 (pages set aside counted as left to read, and the first-index view had no time left)
+
+### Context
+
+ADR-118 sets a page aside after its retries, until a rescan or the next app start. ADR-128 counted such a page as left to read. The app then said "Reading scans, 1 page left" with a spinning ring while nothing was read, and the first-index view never ended.
+
+### Decision
+
+- **`IndexProgress.ocr_failed` counts the pages set aside**, and `ocr_pages` leaves them out. The app says "3 scan pages not read", never "Up to date", because a search cannot find them.
+- **The worker that finds no page to read counts them.** That look has already read every queued page, so it costs no query, and a page whose document was removed or changed is not in it. Until that look, a page set aside counts as left.
+- **Try Again** in the footer's popover (`retry_scans`) runs them again at once. A rescan and an app start do so as before.
+- **The first-index view shows the time left for pages**, from their pace, with the rules it uses for files. A pause or a new file starts the pace over. Only this view shows it, as for files.
+
+### Rejected
+
+- **Retrying forever with a longer wait.** A page that never embeds would be read by OCR again and again, on battery too.
+- **A list of the pages.** What fails here is mostly the disk, the helper, or the model, not the page. Pages that OCR cannot read leave the queue (ADR-118).
+
+### Known limits
+
+- The pace includes time when a search or an answer holds indexing, so the time left is then too long.

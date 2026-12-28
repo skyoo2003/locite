@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 function renderPage(
-	opts: { folders?: number | null; airGap?: boolean; indexing?: number; onCite?: (h: SearchHit) => void } = {},
+	opts: { folders?: number | null; airGap?: boolean; partial?: string; onCite?: (h: SearchHit) => void } = {},
 ) {
 	installMockIpc("main", f);
 	const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke(): unknown } })
@@ -32,7 +32,7 @@ function renderPage(
 		<AskPage
 			folders={opts.folders === undefined ? 3 : opts.folders}
 			airGap={opts.airGap ?? false}
-			indexing={opts.indexing ?? 0}
+			partial={opts.partial ?? null}
 			onAddFolder={() => {}}
 			onCite={opts.onCite ?? (() => {})}
 		/>,
@@ -57,12 +57,13 @@ it("says what answers come from before a question, and asks for a folder with no
 	expect(screen.getByRole("button", { name: "Add Folder…" })).toBeTruthy();
 });
 
-it("says that answers may miss files while any are still to index", () => {
-	const { unmount } = renderPage({ indexing: 2 });
-	expect(screen.getByText("Still indexing 2 files. Results may be incomplete.")).toBeTruthy();
+it("says that answers may miss text while any is still to index", () => {
+	const text = "Still reading scans, 3 pages left. Results may be incomplete.";
+	const { unmount } = renderPage({ partial: text });
+	expect(screen.getByText(text)).toBeTruthy();
 	unmount();
 	renderPage();
-	expect(screen.queryByText(/^Still indexing/)).toBeNull();
+	expect(screen.queryByText(/^Still/)).toBeNull();
 });
 
 it("answers with cited sentences, and a citation opens its hit", async () => {
