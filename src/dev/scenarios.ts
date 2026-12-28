@@ -102,6 +102,7 @@ const firstRun = (f: Fixture) => {
 			running: 0,
 			done: 0,
 			failed: 0,
+			ocrPages: 0,
 			paused: false,
 			phase: null,
 		},
@@ -129,6 +130,7 @@ const indexing = (f: Fixture) => {
 		running: 2,
 		done: 1200,
 		failed: 2,
+		ocrPages: 0,
 		paused: false,
 		phase: "reading",
 	};
@@ -144,6 +146,7 @@ const paused = (f: Fixture) => {
 		running: 0,
 		done: 1200,
 		failed: 0,
+		ocrPages: 0,
 		paused: true,
 		phase: null,
 	};
@@ -153,6 +156,12 @@ const paused = (f: Fixture) => {
 		reason: "user_paused",
 		plan: { parseWorkers: 0, embedding: false },
 	};
+};
+/** Every file is in, and only scanned pages are left. */
+const scans = (f: Fixture) => {
+	indexing(f);
+	f.index.indexing = true;
+	f.index.progress = { ...f.index.progress, queued: 0, running: 0, ocrPages: 143, phase: null };
 };
 // A library that was empty at launch: its folders hold no documents yet.
 const firstIndexing = (done: number, queued: number) => (f: Fixture) => {
@@ -168,6 +177,7 @@ const firstIndexing = (done: number, queued: number) => (f: Fixture) => {
 			running: 2,
 			done,
 			failed: 0,
+			ocrPages: 0,
 			paused: false,
 			phase: "reading",
 		},
@@ -487,6 +497,12 @@ export const SCENARIOS: Scenario[] = [
 			steps: [...query(BUDGET), results],
 		},
 	),
+	onb("try-scans", "Step 4: only scanned pages are left to read", "try", {
+		setup: (f) => {
+			f.models = models(true);
+			scans(f);
+		},
+	}),
 	onb("try-no-model", "Step 4: skipped the model, so search is off", "try", {
 		steps: [...query(BUDGET), { wait: ".onb-step .banner-info" }],
 	}),
@@ -699,6 +715,13 @@ export const SCENARIOS: Scenario[] = [
 		state: "partial-indexing",
 		note: "Results while 342 files are still indexing: banner and footer status",
 		setup: indexing,
+		steps: [...query(BUDGET), results],
+	},
+	{
+		screen: "quick-search",
+		state: "partial-scans",
+		note: "Results while 143 scanned pages wait for OCR: banner and footer status",
+		setup: scans,
 		steps: [...query(BUDGET), results],
 	},
 	{
@@ -1243,6 +1266,16 @@ export const SCENARIOS: Scenario[] = [
 	},
 	{
 		screen: "main",
+		state: "first-indexing-scans",
+		note: "First indexing: every file is in, scanned pages are left",
+		setup: (f) => {
+			firstIndexing(118, 0)(f);
+			f.index.progress = { ...f.index.progress, running: 0, ocrPages: 143, phase: null };
+		},
+		steps: [{ wait: ".empty-state" }],
+	},
+	{
+		screen: "main",
 		state: "first-indexing-done",
 		note: "First indexing finished: completion toast",
 		setup: (f) => {
@@ -1254,6 +1287,7 @@ export const SCENARIOS: Scenario[] = [
 					running: 0,
 					done: 120,
 					failed: 0,
+					ocrPages: 0,
 					paused: false,
 					phase: null,
 				},
@@ -1272,6 +1306,13 @@ export const SCENARIOS: Scenario[] = [
 		state: "indexing",
 		note: "Sidebar footer while indexing, details open",
 		setup: indexing,
+		steps: [{ click: ".index-footer" }, { wait: ".index-footer-details" }],
+	},
+	{
+		screen: "main",
+		state: "reading-scans",
+		note: "Sidebar footer while only scanned pages are left, details open",
+		setup: scans,
 		steps: [{ click: ".index-footer" }, { wait: ".index-footer-details" }],
 	},
 	{

@@ -93,6 +93,39 @@ Embedding the query, keyword search, and ranking are not included. ADR-119 says 
 
 The medians of the 3 runs were 53, 53, and 59 ms, and single calls took 43 to 74 ms. Scoring the 6 seeds against every document takes 44 to 49 ms of that, and reading the profiles 5 ms. IPC and rendering are not included.
 
+## Scanned pages in the progress (2026-12-27, ADR-128)
+
+Apple M4, 16 GB, macOS 27.2.1, AC power, release builds of `main` (7a6d9a1) and the change, in the order main, change, change, main.
+
+Trap set, small, two rounds: `cargo run --release --example stress_bench -- <corpus> <work> traps --fake-embedder`. Every run stored 2,657 chunks and passed the integrity check.
+
+| Build | First scan, 4 runs in order | Median |
+| --- | --- | --- |
+| main | 9.6, 7.7, 8.9, 8.8 s | 8.85 s |
+| change | 127.9, 9.4, 9.3, 8.7 s | 9.35 s |
+
+- The 127.9 s run was the first run of a new binary. macOS built that binary's Vision cache during about 115 s of it.
+- Spotlight used about 90% of one core during all eight runs, so small differences here mean little.
+
+Typed search, one round per language: `cargo run --release --example eval -- --model <model> --rerank mmarco-mMiniLMv2-L12-H384-v1:5:512 --typed <queries> <corpus>`, with `bge-small-en-v1.5` for English and `multilingual-e5-small` for Korean.
+
+| Set | main p95 | change p95 |
+| --- | --- | --- |
+| English (n=128) | 484.0, 472.9 ms | 467.1, 481.0 ms |
+| Korean (n=135) | 477.2, 464.8 ms | 463.8, 493.8 ms |
+
+- The Korean median of the change, 478.8 ms, is above the slowest main run, 477.2 ms. That fails the rule written beforehand. Quality scores are the same in both builds.
+- The eval does not start the index queue, so it does not run the code this change adds to it.
+- Every run, on both builds, is over the 300 ms budget (issue #284).
+- A quiet Mac was confirmed before the English runs only. Another process used about 40% of a core after some runs.
+
+Count query, 200 calls each:
+
+| Pages queued | p50 | p95 | max |
+| --- | --- | --- | --- |
+| 10,000 | 0.467 ms | 0.541 ms | 0.980 ms |
+| 100,000 | 1.832 ms | 1.922 ms | 4.215 ms |
+
 ## Typed search latency (2026-12-20, ADR-096)
 
 - Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power, with no other eval or build running.

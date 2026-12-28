@@ -389,6 +389,7 @@ function handlers(f: Fixture): Commands {
 				running: 0,
 				done: some ? 40 : 0,
 				failed: 0,
+				ocrPages: 0,
 				paused: false,
 				phase: some ? "reading" : null,
 			},

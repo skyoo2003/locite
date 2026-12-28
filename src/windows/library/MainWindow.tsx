@@ -40,7 +40,7 @@ import { Sidebar, type SidebarItem } from "../../ui/Sidebar";
 import { SplitView } from "../../ui/SplitView";
 import { Toast, ToastProvider } from "../../ui/Toast";
 import { Toolbar } from "../../ui/Toolbar";
-import { counts, firstIndex, type Sample } from "../../lib/firstIndex";
+import { counts, firstIndex, partialText, type Sample } from "../../lib/firstIndex";
 import { FolderPage } from "./FolderPage";
 import {
 	current,
@@ -298,6 +298,7 @@ export function MainWindow() {
 	}, []);
 
 	const pending = status ? status.progress.queued + status.progress.running : 0;
+	const partial = status ? partialText(status.progress) : null;
 	if (status?.indexing && pending > 0 && !start.current)
 		start.current = { at: Date.now(), finished: counts(status).finished };
 	const first =
@@ -446,7 +447,7 @@ export function MainWindow() {
 						}}
 						search={search}
 						favorites={favorites}
-						pending={pending}
+						partial={partial}
 						onAddFolder={
 							folders?.length === 0 ? () => void addFolder() : undefined
 						}
@@ -460,7 +461,7 @@ export function MainWindow() {
 						<AskPage
 							folders={folders ? folders.length : null}
 							airGap={settings?.airGap === true}
-							indexing={pending}
+							partial={partial}
 							onAddFolder={() => void addFolder()}
 							// Through Rust, which keeps the open history. When it refuses, the viewer says why.
 							onCite={(hit) =>

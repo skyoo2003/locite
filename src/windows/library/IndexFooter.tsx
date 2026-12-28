@@ -12,7 +12,8 @@ import { Popover } from "../../ui/Popover";
 import { LiveRegion, useThrottled } from "../../ui/LiveRegion";
 import { ProgressRing } from "../../ui/ProgressRing";
 
-/** The tray's rule: finished is done + failed, of everything known to the queue. */
+/** The tray's rule: finished is done + failed, of everything known to the queue. Scanned pages
+ * show once no file is left. */
 export function footerText(
 	status: IndexStatus | null,
 	noFolders = false,
@@ -26,6 +27,12 @@ export function footerText(
 	const p = status.progress;
 	const done = p.done + p.failed;
 	const total = done + p.queued + p.running;
+	if (total === done && p.ocrPages)
+		return {
+			label: t(p.paused ? "footer.scansPaused" : "footer.scans", { count: p.ocrPages }),
+			// A paused ring stands still.
+			fraction: p.paused ? 0 : undefined,
+		};
 	if (total === done) return { label: t("footer.upToDate"), fraction: 1 };
 	const label = t(p.paused ? "footer.paused" : "footer.indexing", {
 		done,

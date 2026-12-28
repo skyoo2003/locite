@@ -287,7 +287,7 @@ it("numbers compares and questions in one order, so Rust can tell which is newer
 	const user = userEvent.setup();
 	render(
 		<>
-			<AskPage folders={3} airGap={false} indexing={0} onAddFolder={() => {}} onCite={() => {}} />
+			<AskPage folders={3} airGap={false} partial={null} onAddFolder={() => {}} onCite={() => {}} />
 			<Compare request={request()} />
 		</>,
 	);

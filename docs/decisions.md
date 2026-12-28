@@ -1899,7 +1899,7 @@ Decisions 1, 2, and 4 have a check that failed first: a masked phone number with
 - ADR-043's check that the linked binary has no cpp-httplib symbol was not repeated on this range's release build.
 
 
-## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables (Amended by ADR-118)
+## ADR-053. Page-by-page OCR queue and layout-aware text for scans and tables (Amended by ADR-118, ADR-128)
 
 - Date: 2026-12-06
 - Status: Accepted
@@ -5753,3 +5753,49 @@ Related documents (ADR-055) appear only next to a search result, so finding one 
 - Two versions of a file are recognized by their names and vectors. Without a search model there are no vectors, so a version can be suggested, though an exact copy cannot.
 - A document indexed before its profile was written is suggested only after the background job of ADR-055 reaches it, unless a seed names it.
 - With 2,000 documents and 6 seeds, the list takes about 55 ms ([benchmarks.md](benchmarks.md)). The time grows with the number of documents, and it is spent each time the page or the window gets focus.
+
+## ADR-128. The progress counts scanned pages apart from files
+
+- Date: 2026-12-27
+- Status: Accepted
+- Amends: ADR-053 (pending OCR pages are not in the progress)
+- Concerns: ADR-118 (which pages stay in the OCR queue)
+
+### Context
+
+`IndexProgress` counted jobs. A page in OCR was in `running`, so one scan of 40 pages showed as "Indexing 1/6" and "Still indexing 5 files". While paused, no page runs, so the footer said "Paused 1/1" and the notes over results went away, although pages were unread. A page set aside after its retries showed as "Up to date".
+
+### Decision
+
+- **`ocr_pages` is a field of its own**: pages waiting and in OCR. `running` counts files only. A page read again in a new helper (ADR-106) is one page, because the count comes from the table.
+- **The table is counted at most once a second**, on the progress thread and outside the state lock, after a change. A running count cannot stay exact: removing a folder, turning it off, and unplugging its drive all change the queue outside `IndexQueue`.
+- **A stored document's pages are added at once.** Otherwise the last file could settle up to a second before its pages are counted, and the app would say "Up to date" in between. A count that overlaps a store is thrown away and done again a second later, or the pages would count twice.
+- **The count uses the filter of `next_ocr_pages`**, so a disabled folder or a missing drive does not hold the app at "Reading scans". `IndexQueue::recount_pages` covers the two changes that bring no job: a removed folder and a drive that went away.
+- **Pages set aside after their retries count.** They are not searchable, so "Up to date" would be wrong.
+- **The first-index view stays until the pages are read**, without a time estimate. Before, it could say "Indexing finished" over an unread scan.
+
+### Measurements
+
+Rules were written before measuring. One failed. Details are in [benchmarks.md](benchmarks.md).
+
+| Check | main | This change | Rule | Result |
+| --- | --- | --- | --- | --- |
+| Trap set first scan, median of 4 | 8.85 s (7.7 to 9.6) | 9.35 s (8.7 to 127.9) | Median not above the slowest main run | Passed |
+| Count query p95, 10,000 pages | none | 0.54 ms | At most 5 ms | Passed |
+| `search_typed` p95, English, median of 2 | 478.5 ms (472.9, 484.0) | 474.1 ms (467.1, 481.0) | Median not above the slowest main run | Passed |
+| `search_typed` p95, Korean, median of 2 | 471.0 ms (464.8, 477.2) | 478.8 ms (463.8, 493.8) | Median not above the slowest main run | **Failed by 1.6 ms** |
+
+The Korean result was not measured again. The eval indexes with `index_folder_once` and never starts `IndexQueue`, so it runs neither the count query nor the new progress loop. The difference is therefore probably run-to-run noise, but these runs do not prove it.
+
+Not measured: typed search in the app while pages are read, battery power, other Macs, and the trap set on a quiet Mac.
+
+### Rejected
+
+- **A running count alone.** See above.
+- **A query on each progress event.** Events come up to four times a second, and nobody reads a page count that fast.
+- **Pages inside `queued`.** A page and a file are different units.
+
+### Known limits
+
+- The count can be a second old. After a folder is turned on again or a drive returns, "Up to date" can stay for that second.
+- A page that fails every retry keeps "1 page left" until the next rescan or app start.

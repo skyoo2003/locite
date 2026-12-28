@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A fresh install, launch to first result, through the onboarding window alone, on the harness's
 // mocked IPC: no folders, no model, Air-Gap on.
-import { render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { baseFixture, models } from "../../dev/fixtures/state";
@@ -27,6 +28,7 @@ beforeEach(() => {
 			running: 0,
 			done: 0,
 			failed: 0,
+			ocrPages: 0,
 			paused: false,
 			phase: null,
 		},
@@ -109,4 +111,18 @@ it("every step can be skipped", async () => {
 	await waitFor(() => expect(f.settings.onboarding).toBe("done"));
 	expect(calls("add_watched_folder")).toEqual([]);
 	expect(calls("download_model")).toEqual([]);
+});
+
+it("says that scans are still being read once every file is in", async () => {
+	f.settings.onboarding = "try";
+	f.index = {
+		indexing: true,
+		progress: { ...f.index.progress, done: 5, ocrPages: 143 },
+	};
+	installMockIpc("onboarding", f);
+	render(<OnboardingWindow />);
+	await screen.findByText("Reading scans, 143 pages left.");
+	await act(() => emit("index://progress", { ...f.index.progress, ocrPages: 0 }));
+	expect(screen.queryByText("0")).toBeNull();
+	expect(screen.queryByText(/pages left|Up to date/)).toBeNull();
 });
