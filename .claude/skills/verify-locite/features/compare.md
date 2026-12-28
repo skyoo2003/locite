@@ -21,10 +21,10 @@ Preconditions: `doctor.sh` prints `doctor: ok`, the UI is English, and the libra
 
 - **Empty page.** `osascript -l JavaScript $S/press.js "$P" AXButton Compare`. `ax.js` shows `AXHeading title=Compare` and "Compare documents side by side".
 - **Type and run.** `press.js "$P" AXTextField "Question to compare on"`, then `key.js "$P" 1080 digits 20261122` (use the library's width from `windows.js`) and `key.js "$P" 1080 36`. With no folder registered it settles at once on "Found in 0 of 0 documents."
-- **Stop, then ask (not proven yet).** This needs indexed documents and an answer model. Run a question that several documents answer, poll `ax.js` for "Comparing…", then press Stop with `press.js "$P" AXButton Stop`, or send `key.js "$P" 1080 53`. Expect "The comparison was stopped…" and the question still in the field. Ask on the Ask page right away: the answer must start without waiting for the compare.
+- **Stop, then ask (not proven yet).** Step 9b of `$S/journey-fixtures.sh` (normal terminal, answer model installed) runs `folder:lvf7731 What are the hours, truck limit, …` on this page and waits for "Comparing…". It stops the run with Escape, runs it again with Return, and stops it with the Stop button. Each time it expects "The comparison was stopped" with the question kept. Then it asks on the Ask page at once and expects an answer that cites `notice.txt`. Evidence: `fixtures-compare-*-ax.txt` and `fixtures-compare-stopped.png`. Not covered: Escape on another page, and Escape in full screen.
 
 ## Gotchas
 
 - `press.js … AXButton Compare` presses the first match, the sidebar item. Run a question with Return, not the page's own Compare button.
-- A compare with few documents can finish before the first `ax.js` dump. Poll without a sleep.
+- A compare of the three small fixtures is short. If it ends before the stop, step 9b fails with "no running compare to stop" or "the compare did not stop": check the dump for "Found in" before you suspect the app.
 - An open sheet (for example Keyboard Shortcuts) hides the page from the AX tree and takes Escape first.

@@ -4,8 +4,8 @@
 # to index, then check fixed expectations scoped with folder:lvf7731 so the user's own documents never
 # match: search + chip, citation copy (txt and PDF page), open in the viewer, reveal in Finder, no match,
 # Markdown export from the library, a cited answer and a follow-up on the library Ask page, quick-search
-# Ask, and not found. It removes the folder through Settings on every exit, and a folder an earlier
-# killed run left behind at the start.
+# Ask, not found, and a running compare stopped with Escape and with Stop. It removes the folder through
+# Settings on every exit, and a folder an earlier killed run left behind at the start.
 # Needs a live English instance (launch.sh -- -AppleLanguages '(en)') and the default shortcut.
 # Usage: journey-fixtures.sh   Evidence -> .verify/current/fixtures.txt and fixtures-*-ax.txt / *.png
 set -euo pipefail
@@ -77,7 +77,7 @@ wait_popup() { # $1 = step name, $2 = pattern, $3 = tries; leaves the popup's bl
     grep -q "$2" "$EV/fixtures-$1-popup.txt" && return 0; sleep 0.5; done; return 1; }
 shot() { "$SCRIPTS/shot.sh" "$1" "fixtures-$2" >/dev/null 2>&1 || true; }
 
-CLIP=$(pbpaste); ADDED=0; TAB=""; ASKED=ask/followup/notfound
+CLIP=$(pbpaste); ADDED=0; TAB=""; ASKED=ask/followup/notfound/compare-stop
 open_settings() { # on the Folders & Indexing tab; notes the user's last tab once
   # Cmd+, can land before the popup is key (right after main took focus), so try twice.
   for _ in 1 2; do
@@ -182,6 +182,17 @@ ask() { # $1 = question (with filter), $2 = step name; waits for a settled answe
   wait_settled popup "$2" || fail "no answer within the wait"
   grep -q "$NO_MODEL" "$EV/fixtures-$2-popup.txt" && { log "  UNREACHABLE: no answer model installed (Settings > Models)"; return 1; }
   return 0
+}
+
+# The banner shows only once the backend answered "cancelled", so the answer model is free by then.
+compare_stopped() { # $1 = step name, $2 = question, $3... = the command that stops the run
+  local name=$1 q=$2 t; shift 2
+  wait_ax "$name-running" 'AXStaticText value=Comparing' 20 || fail "no running compare to stop (it never started, or ended first)"
+  t=$(now_ms); "$@"
+  wait_ax "$name" 'The comparison was stopped' 20 || fail "the compare did not stop"
+  grep -q 'AXStaticText value=Comparing' "$EV/fixtures-$name-ax.txt" && fail "still comparing after the stop"
+  grep -qF "title=Question to compare on desc=Question to compare on value=$q" "$EV/fixtures-$name-ax.txt" || fail "the stop did not keep the question"
+  log "  $name: stopped within $(($(now_ms) - t)) ms (with the harness's own delay); question kept"
 }
 
 log "preflight"
@@ -316,6 +327,21 @@ if ask "folder:$NAME What does gate code 48151623 open?" answer; then
   ask "folder:$NAME Which planet did probe 99887766 land on?" notfound
   grep -q 'Not found in the provided local documents' "$EV/fixtures-notfound-popup.txt" || fail "no 'Not found' answer"
   log "  not found shown"
+  log "step 9b: stop a running compare with Escape, then with Stop, and ask at once"
+  library 20 compare 'AXHeading title=Compare value=1'
+  CQ="folder:$NAME What are the hours, truck limit, forklift inspection day, and visitor rules of depot 27182818?"
+  press AXTextField "Question to compare on" || fail "no compare question field"
+  paste "$CQ"; key 'key code 36'
+  compare_stopped compare-escape "$CQ" key 'key code 53'
+  key 'key code 36'  # the stop left the focus in the field, so Return runs the question again
+  compare_stopped compare-button "$CQ" press AXButton Stop
+  shot main compare-stopped
+  key 'key code 19 using command down'; wait_ax compare-ask 'AXSearchField title=Question desc=Question' 20 || fail "Ask page did not open"
+  press AXTextField Question; paste "folder:$NAME What does gate code 48151623 open?"; key 'key code 36'
+  asked=$(now_ms); wait_settled main compare-answer || fail "no answer after the stopped compare"
+  grep -q 'AXButton title=\[[0-9]*\] notice.txt' "$EV/fixtures-compare-answer-ax.txt" || fail "the answer after the stop does not cite notice.txt"
+  log "  the next question was answered $(($(now_ms) - asked)) ms later, citing notice.txt"
+  press AXButton 'New Chat' || true
 else ASKED="ask UNREACHABLE"; log "step 9: Ask, not found: skipped, no answer model"
 fi
 

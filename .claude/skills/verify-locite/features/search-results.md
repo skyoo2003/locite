@@ -23,7 +23,7 @@ The user types a query in the quick-search popup (or the main window's toolbar s
 
 Preconditions: `doctor.sh` prints `doctor: ok` with no `session` line, and the UI is English. A `lvf7731` left by a killed run is removed by the preflight. The Ask steps need an installed answer model.
 
-- **Whole journey.** Run `$S/journey-fixtures.sh`. Expect exit 0 and a last line of `PASS: fixtures add/index/search/chip/copy/open/reveal/nomatch/export/ask/followup/notfound/remove`. It takes several minutes, most of it indexing and the answers. Evidence: `fixtures.txt`, `fixtures-*-ax.txt`, the exported `.md`, and PNGs in the run dir. Without an answer model it logs `UNREACHABLE: no answer model installed`, skips the Ask steps, and passes as `.../export/ask UNREACHABLE/remove`.
+- **Whole journey.** Run `$S/journey-fixtures.sh`. Expect exit 0 and a last line of `PASS: fixtures add/index/search/chip/copy/open/reveal/nomatch/export/ask/followup/notfound/compare-stop/remove`. It takes several minutes, most of it indexing and the answers. Evidence: `fixtures.txt`, `fixtures-*-ax.txt`, the exported `.md`, and PNGs in the run dir. Without an answer model it logs `UNREACHABLE: no answer model installed`, skips the Ask steps, and passes as `.../export/ask UNREACHABLE/remove`.
 - **Fixed expectations** (all queries scoped with `folder:lvf7731`):
 
 | Case | Input | Expected |
