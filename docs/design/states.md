@@ -107,8 +107,8 @@ Compare and Changes shipped in 0.1.4. Their harness states are `main/compare-emp
 
 | State | What the user sees | Copy | Harness |
 |---|---|---|---|
-| Loading (Compare) | "Comparing…" and **Stop** above the loading columns. Stop moves the focus to the question. Another page can be opened meanwhile, and the result is there on return. | `compare.running`, `ask.stop` | `main/compare-running` |
-| Stopped (Compare) | A neutral note, never an error, that says to press **Compare** to run it again. The question and its documents are kept. It shows after Stop, after a newer question in any window, and after the window was closed (ADR-123). | `compare.stopped` | `main/compare-stopped` |
+| Loading (Compare) | "Comparing…" and **Stop** above the loading columns. Esc stops it too, and keeps the question. Both move the focus to the question. On another page Esc does not stop it (ADR-130). Another page can be opened meanwhile, and the result is there on return. | `compare.running`, `ask.stop` | `main/compare-running` |
+| Stopped (Compare) | A neutral note, never an error, that says to press **Compare** to run it again. The question and its documents are kept. It shows after Stop or Esc, after a newer question in any window, and after the window was closed (ADR-123). | `compare.stopped` | `main/compare-stopped` |
 | Referenced | A passage a column's hit names in the same document is cited like any other. Its chip adds "Referenced in p.12" after the place. A column never gets a passage from another document. | `reference.from` | — (no fixture hit carries a reference yet) |
 
 ### Related documents

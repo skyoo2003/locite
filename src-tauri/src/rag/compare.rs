@@ -652,6 +652,64 @@ mod tests {
         assert!(matches!(r, Err(RagError::Cancelled)));
     }
 
+    /// Stops the compare during the first prompt that contains `at`, as the user would, and ends
+    /// that reply as the real model does. Fails the test if it is asked anything after that.
+    struct StoppedAt {
+        at: &'static str,
+        user_stop: CancellationToken,
+    }
+
+    impl Llm for StoppedAt {
+        fn count_tokens(&self, text: &str) -> Result<usize, RagError> {
+            Echo.count_tokens(text)
+        }
+        fn generate(
+            &self,
+            system: &str,
+            user: &str,
+            cancel: &CancellationToken,
+            on_text: &mut dyn FnMut(&str) -> ControlFlow<()>,
+        ) -> Result<(), RagError> {
+            assert!(!self.user_stop.is_cancelled(), "asked again after the stop");
+            if user.contains(self.at) {
+                self.user_stop.cancel();
+            }
+            if cancel.is_cancelled() {
+                return Err(RagError::Cancelled);
+            }
+            Echo.generate(system, user, cancel, on_text)
+        }
+    }
+
+    #[test]
+    fn a_compare_stopped_while_the_model_writes_ends_there() {
+        let (_dir, db, docs) = contracts();
+        for at in [
+            "In one sentence, what does this document say",
+            "Judge each sentence.",
+            "how do the sources differ",
+            "different values for the same thing",
+        ] {
+            let cancel = CancellationToken::new();
+            let llm = StoppedAt {
+                at,
+                user_stop: cancel.clone(),
+            };
+            let r = compare(
+                &service(),
+                &db,
+                "termination notice",
+                Some(&docs),
+                &SearchFilter::default(),
+                Some(&llm),
+                false,
+                &cancel,
+            );
+            assert!(cancel.is_cancelled(), "never asked: {at}");
+            assert!(matches!(r, Err(RagError::Cancelled)), "{at}");
+        }
+    }
+
     #[test]
     fn a_weak_document_is_summarized_only_when_asked_anyway() {
         let (_dir, db, [alpha, _, gamma]) = contracts();
