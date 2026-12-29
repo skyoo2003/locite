@@ -5,6 +5,7 @@
 
 use super::ocr::OcrLine;
 use super::parser::Span;
+use super::table::{self, write_pairs, Piece};
 
 /// Bump when `arrange` or `words_to_lines` changes output; `Db::sync_layout_version` then
 /// reindexes the documents with tables.
@@ -25,8 +26,6 @@ const MAX_TABLE_FILL: f32 = 0.65;
 const MAX_TWO_COLUMN_TABLE_FILL: f32 = 0.45;
 /// A row with one line wider than this ends a table; a narrower one is a wrapped cell.
 const MAX_LONE_CELL_WIDTH: f32 = 0.2;
-/// More rows than this above the first row of numbers are not all a header.
-const MAX_HEADER_ROWS: usize = 4;
 /// Words closer than this many line heights belong to one cell or line.
 const WORD_GAP_HEIGHTS: f32 = 0.8;
 
@@ -198,23 +197,10 @@ fn run_len(rows: &[Vec<OcrLine>]) -> usize {
     len
 }
 
-/// A value, not a name: digits without letters. A bare year names a column more often.
-fn is_number(text: &str) -> bool {
-    let t = text.trim();
-    t.chars().any(|c| c.is_ascii_digit())
-        && !t.chars().any(char::is_alphabetic)
-        && !t.parse().is_ok_and(|y: u32| (1900..2100).contains(&y))
-}
-
 /// Rows of `run` above its first row of numbers: 0 when it starts with one, and 1 when no such
 /// row follows closely, as in a table of words.
 fn header_rows(run: &[Vec<OcrLine>]) -> usize {
-    run.iter()
-        .position(|r| {
-            r.len() >= 2 && r.iter().filter(|l| is_number(&l.text)).count() * 2 >= r.len()
-        })
-        .filter(|&n| n <= MAX_HEADER_ROWS)
-        .unwrap_or(1)
+    table::header_rows(run.iter().map(|r| r.iter().map(|l| l.text.as_str()))).unwrap_or(1)
 }
 
 /// The column gutters of a table's rows below its header, if they read as a table: at least two
@@ -342,17 +328,14 @@ fn write_table(out: &mut Out, run: &[Vec<OcrLine>], head: usize, gutters: &[(f32
     }
     for row in body {
         out.newline();
-        for (i, l) in row.iter().enumerate() {
-            if i > 0 {
-                out.push("; ", None);
-            }
-            let name = &names[column_of(l, gutters)];
-            if !name.is_empty() && !crosses(l, gutters) {
-                out.push(name, None);
-                out.push(": ", None);
-            }
-            out.push(l.text.trim(), Some(l.bbox));
-        }
+        let cells = row.iter().map(|l| {
+            let name = names[column_of(l, gutters)].as_str();
+            (if crosses(l, gutters) { "" } else { name }, l)
+        });
+        write_pairs(cells, |piece| match piece {
+            Piece::Added(text) => out.push(text, None),
+            Piece::Value(l) => out.push(l.text.trim(), Some(l.bbox)),
+        });
     }
 }
 

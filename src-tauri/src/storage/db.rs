@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0022_open_history.sql"),
     include_str!("migrations/0023_query_opens.sql"),
     include_str!("migrations/0024_doc_favorites.sql"),
+    include_str!("migrations/0025_docx_tables.sql"),
 ];
 const READERS: usize = 4;
 /// Page cache budget, in KiB. Per ADR-001, KNN is about 10x faster once the vector table fits in the cache.
@@ -651,6 +652,34 @@ pub(crate) mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(again, ["lost.pdf", "lost-and-waiting.pdf", "lost.jpg"]);
+    }
+
+    #[test]
+    fn v25_reads_again_every_docx() {
+        register_sqlite_vec();
+        let mut c = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..24] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 24).unwrap();
+        c.execute_batch(
+            "INSERT INTO folders(path, label, added_at, status) VALUES ('/r', 'r', 0, 'active');
+             INSERT INTO documents(folder_id, rel_path, ext, sha256, status, has_tables) VALUES
+                (1, 'a.docx', 'docx', x'00', 'indexed', 0),
+                (1, 'b.docx', 'docx', x'00', 'indexed', 1),
+                (1, 'c.pdf', 'pdf', x'00', 'indexed', 1),
+                (1, 'd.md', 'md', x'00', 'indexed', 0);",
+        )
+        .unwrap();
+        migrate(&mut c).unwrap();
+        let again: String = c
+            .query_row(
+                "SELECT group_concat(rel_path, ' ') FROM documents WHERE sha256 IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(again, "a.docx b.docx");
     }
 
     #[test]
