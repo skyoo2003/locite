@@ -1,0 +1,68 @@
+# Branches
+
+This list is kept by the operations team. A branch manager who finds an error writes to operations before the last working day of the month, and the correction appears in the next issue.
+
+!1
+Branch | Manager | Headcount | Lease ends | Parking allowance | Opening hours
+Albany | R. Whitcombe | 14 | 31 May 2031 | $85 | 08:30 to 17:00
+Boise | T. Marchetti | 9 | 30 September 2029 | $40 | 09:00 to 17:30
+Chattanooga | L. Oyelaran | 22 | 28 February 2034 | $55 | 07:45 to 16:30
+Duluth | P. Sandvik | 11 | 15 July 2028 | $35 | 08:15 to 16:45
+Eugene | A. Kowalczyk | 17 | 31 October 2030 | $60 | 09:15 to 18:00
+Flagstaff | D. Benally | 8 | 1 April 2032 | $30 | 08:00 to 16:00
+Greenville | S. Pemberton | 26 | 31 January 2029 | $45 | 08:45 to 17:15
+Hartford | M. Castellano | 31 | 30 June 2035 | $120 | 07:30 to 18:30
+Iowa City | J. Vandermeer | 13 | 14 November 2028 | $25 | 09:30 to 17:00
+Jackson | K. Tolliver | 19 | 31 August 2031 | $50 | 08:00 to 17:45
+Knoxville | B. Ashworth | 24 | 28 March 2030 | $65 | 07:15 to 16:15
+Lubbock | C. Zamora | 12 | 30 November 2033 | $20 | 10:00 to 18:00
+Missoula | E. Lindqvist | 7 | 15 January 2027 | $31.75 | 08:30 to 15:30
+Norfolk | F. Abernathy | 28 | 31 July 2032 | $95 | 06:45 to 17:00
+Omaha | G. Petrakis | 33 | 30 April 2036 | $75 | 07:00 to 19:00
+Providence | H. Delacroix | 21 | 9 December 2029 | $110 | 08:30 to 18:15
+Quincy | N. Farrington | 10 | 31 March 2028 | $90 | 09:45 to 17:15
+Rochester | O. Blankenship | 16 | 22 August 2034 | $70 | 08:15 to 17:30
+Savannah | V. Rutledge | 18 | 30 June 2027 | $58 | 09:00 to 16:45
+Toledo | W. Szymanski | 23 | 12 October 2031 | $48 | 07:30 to 16:00
+Utica | I. Carbone | 6 | 31 December 2028 | $28 | 10:15 to 17:45
+Wichita | Y. Halvorsen | 15 | 18 May 2033 | $42 | 08:45 to 18:45
+Abilene | D. Abbott | 75 | 17 September 2028 | $149 | 10:50 to 19:35
+Akron | W. Ackerman | 97 | 25 October 2034 | $151 | 06:50 to 15:10
+Amarillo | K. Bannister | 47 | 15 January 2034 | $161 | 07:35 to 17:30
+Asheville | M. Barlow | 83 | 24 September 2028 | $164 | 06:45 to 19:25
+Augusta | K. Beckett | 93 | 5 November 2036 | $160 | 06:30 to 17:40
+Bakersfield | P. Bramwell | 46 | 13 October 2035 | $184 | 06:35 to 19:50
+Bangor | S. Calloway | 85 | 17 May 2033 | $193 | 09:45 to 19:05
+Beaumont | H. Carmody | 51 | 27 January 2035 | $134 | 10:35 to 18:15
+Billings | S. Chisholm | 64 | 22 August 2035 | $153 | 10:35 to 17:45
+Bismarck | T. Clement | 96 | 26 July 2033 | $146 | 08:25 to 15:05
+Bloomington | E. Dempsey | 81 | 7 May 2034 | $180 | 10:40 to 18:45
+Brownsville | B. Draper | 72 | 11 August 2028 | $177 | 10:25 to 18:15
+Buffalo | P. Eastman | 43 | 21 May 2034 | $168 | 06:20 to 18:15
+Burlington | R. Ellery | 36 | 3 January 2034 | $195 | 10:10 to 19:20
+Casper | H. Fairbanks | 50 | 20 January 2035 | $155 | 08:15 to 15:30
+Cheyenne | S. Fenwick | 52 | 18 April 2034 | $196 | 07:50 to 19:25
+Columbia | C. Gallagher | 88 | 22 March 2029 | $185 | 09:35 to 16:45
+Dayton | G. Garrity | 48 | 13 February 2027 | $165 | 08:05 to 15:45
+Decatur | S. Hargrove | 76 | 22 May 2034 | $162 | 06:40 to 18:50
+Dover | F. Holloway | 54 | 19 September 2030 | $176 | 10:30 to 18:50
+Durham | H. Ingram | 86 | 2 April 2029 | $126 | 10:05 to 18:55
+Elmira | G. Jarvis | 37 | 5 November 2035 | $148 | 10:15 to 16:55
+Erie | F. Keating | 84 | 9 July 2035 | $174 | 06:35 to 17:15
+Evansville | M. Lockhart | 57 | 9 August 2034 | $157 | 09:15 to 17:45
+Fargo | S. Maddox | 91 | 4 September 2035 | $156 | 06:20 to 16:05
+Fresno | C. Merriman | 77 | 14 September 2029 | $124 | 08:15 to 17:45
+Gary | W. Nesbitt | 62 | 4 October 2031 | $192 | 10:20 to 19:25
+Helena | J. Ogilvie | 68 | 4 July 2029 | $128 | 08:15 to 15:45
+Huntsville | L. Paxton | 70 | 19 February 2031 | $141 | 09:25 to 18:05
+Joplin | B. Quimby | 65 | 1 May 2028 | $133 | 10:50 to 17:30
+Kalamazoo | R. Radcliffe | 39 | 13 June 2036 | $197 | 09:35 to 15:55
+Lansing | M. Sheridan | 99 | 22 May 2033 | $158 | 08:05 to 18:05
+Lexington | K. Thackeray | 73 | 25 July 2032 | $123 | 10:30 to 16:45
+Macon | B. Underhill | 49 | 6 October 2028 | $136 | 06:15 to 19:30
+Madison | K. Vance | 38 | 14 October 2029 | $166 | 09:35 to 18:20
+Mobile | P. Whitlock | 63 | 25 March 2029 | $190 | 06:55 to 19:55
+Nashua | W. Yardley | 67 | 26 March 2030 | $182 | 09:25 to 17:15
+Ogden | C. Zeller | 78 | 21 September 2032 | $122 | 07:40 to 15:20
+
+A branch keeps its reserved spaces for visitors empty until noon. Staff who arrive by bicycle may use the cage behind the loading dock, and the key is with the front desk.

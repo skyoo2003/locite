@@ -340,15 +340,44 @@ mod tests {
                 "-- p *하|*[위 ]|[item]",
                 " p [a\tb\nc\n<d>]",
                 " p [ou]|t |/box| two |*after",
-                " table true wide;;값;;one |*two;in n1  n2   n3  ;x\ty;;;last;",
+                " table true wide;;값;;one |*two;in n1  n2   n3;x\ty;;;last;",
                 " p end",
             ]
         );
-        let from_cell = text_view("s.docx", rich_docx(), "wo\tin n1  n");
+        let from_cell = text_view("s.docx", rich_docx(), "wo; wide: in n1  n");
         assert_eq!(
             drawn(from_cell)[5],
-            " table true wide;;값;;one |*t|*[wo];[in n1  n]|2   n3  ;x\ty;;;last;"
+            " table true wide;;값;;one |*t|*[wo];[in n1  n]|2   n3;x\ty;;;last;"
         );
+    }
+
+    #[test]
+    fn docx_citation_marks_only_the_rows_own_cells() {
+        // The second row repeats "one two", which is drawn in the row above.
+        let v = text_view("s.docx", rich_docx(), "wide: one two; wide: last");
+        assert_eq!(
+            drawn(v)[5],
+            " table true wide;;값;;one |*two;in n1  n2   n3;x\ty;;;[last];"
+        );
+    }
+
+    #[test]
+    fn docx_indexed_before_the_column_names_is_stale() {
+        let (_dir, path) = fixture(&rich_docx(), "s.docx");
+        // The text of the row as it was, for the same file.
+        let old = ChunkSource {
+            text: "one two\tin n1  n2   n3  \tx\ty".to_owned(),
+            ..chunk_of(&path, "wide: one two; wide: in n1  n2", None)
+        };
+        let not_read_again = ChunkSource {
+            sha256: None,
+            ..chunk_of(&path, "last", None)
+        };
+        for src in [old, not_read_again] {
+            let v = view(&path, &src).unwrap();
+            assert!(matches!(v, SourceView::Text { stale: true, .. }));
+            assert!(!drawn(v).concat().contains('['));
+        }
     }
 
     #[test]

@@ -28,6 +28,17 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 It has no `facts.jsonl` either. Precision@5 is the share of the top 5 hits that hold an answer. Most queries have one or two answers, so it cannot pass 0.2 to 0.4; compare it only between runs of one set.
 
+The Word table set asks for a value in a table of a DOCX file, with a few questions about the prose around the tables as a control (ADR-132). Half of its 48 questions are in `held-out/`. Run that half only to check a finished change:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/docx/queries.jsonl ../evals/docx/corpus ../evals/ko-office/corpus ../evals/corpus
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/docx/held-out/queries.jsonl ../evals/docx/corpus ../evals/ko-office/corpus ../evals/corpus
+```
+
+Its `facts.jsonl` files are for `--check`. The answer baselines do not cover it. `python3 evals/docx/make.py` writes the DOCX files from the text in `docx/source/`.
+
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
 ```sh
@@ -278,10 +289,22 @@ The nDCG@10 change comes with its 95% interval, on the console and in the report
 | | | Hybrid | 0.785 | 0.833 | 0.769 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.831 | 0.867 | 0.819 |
 | | | + refine to top 30 (final order in the app) | 0.785 | 0.767 | 0.762 |
+| docx (24 answerable) | multilingual-e5-small | VectorOnly | 0.803 | 0.833 | 0.792 |
+| | | KeywordOnly | 0.954 | 1.000 | 0.938 |
+| | | Hybrid | 0.985 | 1.000 | 0.979 |
+| | | Hybrid + mMiniLM reranker, top 5 | 1.000 | 1.000 | 1.000 |
+| | | + refine to top 30 (final order in the app) | 1.000 | 1.000 | 1.000 |
+| docx, held out (24 answerable) | multilingual-e5-small | VectorOnly | 0.813 | 0.917 | 0.778 |
+| | | KeywordOnly | 0.873 | 0.958 | 0.844 |
+| | | Hybrid | 0.920 | 1.000 | 0.894 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.954 | 1.000 | 0.939 |
+| | | + refine to top 30 (final order in the app) | 0.949 | 0.958 | 0.933 |
 
 The everyday Japanese sets score low because their words are not in the statutes. Asked with the words of its anchor, each of the 40 answers but one is in the top 10 of KeywordOnly (nDCG@10 0.947, 2026-12-20). One query moves the mean of a set by up to 0.05, and KeywordOnly has no room to drop, so read the queries that moved and not only the mean.
 
 In the mixed Japanese held-out set the reranker lowers Hybrid from 0.617 to 0.571. The 15 questions in the statute's words gain (0.833 to 0.933) and the 15 in everyday words lose (0.400 to 0.208). Read both halves of a set, because the mean hides that.
+
+In the Word table set, all 40 table questions rank first in the final order, so it can show a loss but no further gain. Its 8 questions about prose are too few to tell a small change.
 
 ## queries.jsonl
 
@@ -333,7 +356,7 @@ Each entry of `facts` is one fact, given as the spellings that count for it. Cas
 
 ## Corpus sources
 
-All public texts, copied verbatim, except the Korean office and predicate sets, which are synthetic.
+All public texts, copied verbatim, except the Korean office, Korean predicate, and Word table sets, which are synthetic.
 
 | File | Source | License |
 | --- | --- | --- |
@@ -362,6 +385,10 @@ Twelve synthetic documents written for this repository, under its license. The c
 ### Korean predicate set (`ko-predicate/corpus`)
 
 Eight synthetic documents written for this repository, under its license, on topics close to each other, so that several passages share the nouns of a query.
+
+### Word table set (`docx/corpus`)
+
+Six synthetic Word files written for this repository, under its license: three in English and three in Korean. The companies, people, places, and amounts in them are made up. In the five long tables, the first 22 rows were typed by hand and a script filled in about 38 more.
 
 ### Japanese set (`ja/corpus`)
 

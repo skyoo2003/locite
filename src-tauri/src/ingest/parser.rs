@@ -20,11 +20,15 @@ use super::blocks::{
     own_runs, Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style, StyledText,
 };
 use super::error::ParseError;
+use super::omml::read_math;
+use super::table::{header_rows, write_pairs, Piece};
 use crate::security::paths::ScopedPath;
 
 /// Largest file any parser reads.
 pub const MAX_FILE_BYTES: u64 = 200 * 1024 * 1024;
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
+/// An OLE compound file. Office wraps a password-protected DOCX in one.
+const OLE_MAGIC: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocKind {
@@ -309,15 +313,20 @@ impl ParserRegistry {
             .find(|(_, p)| p.supports(&ext))
             .ok_or(ParseError::UnsupportedType)?;
         if let Some(magic) = magic {
-            let mut head = vec![0; magic.len()];
-            let mut file = File::open(path.as_path()).map_err(ParseError::Io)?;
-            match file.read_exact(&mut head) {
-                Ok(()) if head == *magic => {}
-                Ok(()) => return Err(ParseError::MagicMismatch),
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    return Err(ParseError::MagicMismatch)
-                }
-                Err(e) => return Err(ParseError::Io(e)),
+            let mut head = Vec::new();
+            let file = File::open(path.as_path()).map_err(ParseError::Io)?;
+            file.take(magic.len().max(OLE_MAGIC.len()) as u64)
+                .read_to_end(&mut head)
+                .map_err(ParseError::Io)?;
+            if !head.starts_with(magic) {
+                // shortcut: an old .doc renamed to .docx is an OLE file too, and is called
+                // encrypted, until something reads the OLE directory.
+                let encrypted = *magic == ZIP_MAGIC && head == OLE_MAGIC;
+                return Err(if encrypted {
+                    ParseError::Encrypted
+                } else {
+                    ParseError::MagicMismatch
+                });
             }
         }
         Ok(parser.as_ref())
@@ -517,6 +526,12 @@ impl Sections {
         true
     }
 
+    fn table(&mut self, table: DocxTable) {
+        if let Some(body) = table.write(&mut self.body) {
+            self.open.push(Block::plain(body));
+        }
+    }
+
     fn finish(mut self) -> (Vec<TextUnit>, Layout) {
         self.flush();
         (self.units, self.layout)
@@ -614,12 +629,16 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Layout, Option<String>) {
 pub struct DocxParser {
     /// Total decompressed bytes read from all parts; declared sizes are never trusted.
     pub max_unzipped_bytes: u64,
+    /// The same for `word/document.xml` alone, which is held in memory whole.
+    pub max_document_bytes: u64,
 }
 
 impl Default for DocxParser {
     fn default() -> Self {
         Self {
             max_unzipped_bytes: 512 * 1024 * 1024,
+            // Twice the largest one found, 61 MB for over 5,000 pages (ADR-132).
+            max_document_bytes: 128 * 1024 * 1024,
         }
     }
 }
@@ -638,13 +657,18 @@ impl Parser for DocxParser {
         let (bytes, mut meta) = read_capped(path)?;
         let mut zip = ZipArchive::new(Cursor::new(bytes))?;
         let mut budget = self.max_unzipped_bytes;
-        let doc = read_entry(&mut zip, "word/document.xml", &mut budget)?
-            .ok_or(ParseError::Corrupt("missing word/document.xml"))?;
-        let styles = match read_entry(&mut zip, "word/styles.xml", &mut budget)? {
+        let doc = read_entry(
+            &mut zip,
+            "word/document.xml",
+            self.max_document_bytes,
+            &mut budget,
+        )?
+        .ok_or(ParseError::Corrupt("missing word/document.xml"))?;
+        let styles = match read_entry(&mut zip, "word/styles.xml", u64::MAX, &mut budget)? {
             Some(xml) => heading_styles(&xml)?,
             None => Vec::new(),
         };
-        if let Some(core) = read_entry(&mut zip, "docProps/core.xml", &mut budget)? {
+        if let Some(core) = read_entry(&mut zip, "docProps/core.xml", u64::MAX, &mut budget)? {
             meta.title = core_title(&core)?;
         }
         let (units, layout, has_tables) = docx_units(&doc, &styles)?;
@@ -658,10 +682,12 @@ impl Parser for DocxParser {
     }
 }
 
-/// Reads one part against the remaining decompressed budget. `None` if the part is absent.
+/// Reads one part of at most `max` bytes against the remaining decompressed budget. `None` if the
+/// part is absent.
 fn read_entry<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     name: &str,
+    max: u64,
     budget: &mut u64,
 ) -> Result<Option<String>, ParseError> {
     let entry = match zip.by_name(name) {
@@ -669,22 +695,26 @@ fn read_entry<R: Read + Seek>(
         Err(ZipError::FileNotFound) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    let max = max.min(*budget);
     let mut buf = Vec::new();
     entry
-        .take(budget.saturating_add(1))
+        .take(max.saturating_add(1))
         .read_to_end(&mut buf)
         .map_err(ParseError::Io)?;
     let len = buf.len() as u64;
-    if len > *budget {
+    if len > max {
         return Err(ParseError::DecompressedTooLarge);
     }
     *budget -= len;
     // shortcut: XML parts must be UTF-8 (what Word writes); UTF-16 parts are rejected as Corrupt.
-    let xml = String::from_utf8(buf).map_err(|_| ParseError::Corrupt("XML part is not UTF-8"))?;
-    Ok(Some(xml.trim_start_matches('\u{feff}').to_owned()))
+    let mut xml =
+        String::from_utf8(buf).map_err(|_| ParseError::Corrupt("XML part is not UTF-8"))?;
+    let bom = xml.len() - xml.trim_start_matches('\u{feff}').len();
+    xml.drain(..bom);
+    Ok(Some(xml))
 }
 
-fn attr(e: &BytesStart, local: &str) -> Result<Option<String>, ParseError> {
+pub(super) fn attr(e: &BytesStart, local: &str) -> Result<Option<String>, ParseError> {
     for a in e.attributes() {
         let a = a.map_err(|_| ParseError::Corrupt("malformed XML attribute"))?;
         if a.key.local_name().as_ref() == local {
@@ -758,7 +788,10 @@ fn core_title(xml: &str) -> Result<Option<String>, ParseError> {
     Ok(title.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()))
 }
 
-fn push_ref(out: &mut String, g: &quick_xml::events::BytesRef) -> Result<(), ParseError> {
+pub(super) fn push_ref(
+    out: &mut String,
+    g: &quick_xml::events::BytesRef,
+) -> Result<(), ParseError> {
     if let Some(c) = g.resolve_char_ref()? {
         out.push(c);
         return Ok(());
@@ -799,6 +832,9 @@ struct DocxProps {
     /// Columns the row leaves empty before its first cell.
     grid_before: usize,
     grid_span: usize,
+    merge: Merge,
+    /// The row was deleted by a tracked change.
+    row_deleted: bool,
 }
 
 impl DocxProps {
@@ -835,6 +871,13 @@ impl DocxProps {
             ([.., Tc, TcPr], "gridSpan") if tbl_depth == 1 => {
                 self.grid_span = number().map_or(1, |n| n.min(63) as usize);
             }
+            ([.., Tc, TcPr], "vMerge") if tbl_depth == 1 => {
+                self.merge = match val().as_deref() {
+                    Some("restart") => Merge::Restart,
+                    _ => Merge::Continue,
+                };
+            }
+            ([.., Tr, TrPr], "del") if tbl_depth == 1 => self.row_deleted = true,
             _ => {}
         }
     }
@@ -856,6 +899,174 @@ impl DocxProps {
 
     fn style(&self) -> Style {
         self.styles.last().copied().unwrap_or_default()
+    }
+}
+
+/// Whether a cell is merged with the ones above or below it (`w:vMerge`).
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Merge {
+    #[default]
+    None,
+    Restart,
+    Continue,
+}
+
+struct DocxCell {
+    text: StyledText,
+    /// The first grid column it covers, and how many.
+    col: usize,
+    span: usize,
+    merge: Merge,
+}
+
+struct DocxRow {
+    cells: Vec<DocxCell>,
+    /// Marked to repeat on every page (`w:tblHeader`).
+    header: bool,
+}
+
+impl DocxRow {
+    /// The texts of its cells that are not empty.
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        let texts = self.cells.iter().map(|c| c.text.text());
+        texts.filter(|t| !t.is_empty())
+    }
+}
+
+/// How the rows below a table's header are written.
+enum RowForm {
+    /// `column name: value; column name: value`.
+    Named(Vec<String>),
+    /// Two columns, the first with the labels: `label: value`.
+    Labeled,
+    /// No names are known: values between tabs.
+    Plain,
+}
+
+/// A table, read whole because its header can depend on a later row (ADR-132).
+#[derive(Default)]
+struct DocxTable {
+    rows: Vec<DocxRow>,
+}
+
+/// Table cells one file may have, counting each column that a merged one covers. A cell takes
+/// more memory than the few bytes of XML that make one.
+const MAX_TABLE_CELLS: usize = 2_000_000;
+/// A column name or merged value with more characters is not repeated, which limits how much
+/// longer than its XML a table's text can get.
+const MAX_REPEATED_CHARS: usize = 100;
+
+fn repeatable(text: &str) -> bool {
+    text.chars().nth(MAX_REPEATED_CHARS).is_none()
+}
+
+impl DocxTable {
+    /// How many rows are the header, and how the others are written.
+    fn form(&self) -> (usize, RowForm) {
+        let ends = self.rows.iter().filter_map(|r| r.cells.last());
+        let width = ends.map(|c| c.col + c.span).max().unwrap_or(0);
+        let marked = self.rows.iter().take_while(|r| r.header).count();
+        if marked == 0 && width == 2 {
+            return (0, RowForm::Labeled);
+        }
+        let head = match marked {
+            0 => header_rows(self.rows.iter().map(DocxRow::texts)).unwrap_or(0),
+            n => n,
+        };
+        let mut names = vec![String::new(); width];
+        for cell in self.rows[..head].iter().flat_map(|r| &r.cells) {
+            for name in &mut names[cell.col..cell.col + cell.span] {
+                for word in cell.text.text().split_whitespace() {
+                    // Copies no more of a long text than shows that it is too long.
+                    if !repeatable(name) {
+                        break;
+                    }
+                    if !name.is_empty() {
+                        name.push(' ');
+                    }
+                    name.extend(word.chars().take(MAX_REPEATED_CHARS + 1));
+                }
+            }
+        }
+        for name in names.iter_mut().filter(|n| !repeatable(n)) {
+            name.clear();
+        }
+        match names.iter().all(String::is_empty) {
+            true => (head, RowForm::Plain),
+            false => (head, RowForm::Named(names)),
+        }
+    }
+
+    /// Adds the rows to `body`. In the block, each cell has the runs of its own text only: a
+    /// repeated name or merged value is in the index text and in no run. `None` for a table
+    /// without text, such as one in a text box, whose text is in the paragraph around the box.
+    fn write(&self, body: &mut String) -> Option<BlockBody<OpenRun>> {
+        self.rows.iter().flat_map(DocxRow::texts).next()?;
+        let (head, form) = self.form();
+        // The value of the merged cell that each column is in.
+        let mut merged: Vec<&str> = Vec::new();
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for (i, row) in self.rows.iter().enumerate() {
+            if i == head {
+                merged.clear();
+            }
+            let width = row.cells.last().map_or(0, |c| c.col + c.span);
+            if merged.len() < width {
+                merged.resize(width, "");
+            }
+            let mut drawn = vec![Vec::new(); width];
+            // Each cell, and the value it repeats when it has no text of its own.
+            let mut cells: Vec<(&DocxCell, &str)> = Vec::with_capacity(row.cells.len());
+            for cell in &row.cells {
+                let own = cell.text.text();
+                let above = match cell.merge {
+                    Merge::Continue => merged[cell.col],
+                    Merge::Restart if repeatable(own) => own,
+                    Merge::Restart | Merge::None => "",
+                };
+                merged[cell.col..cell.col + cell.span].fill(above);
+                let repeats = own.is_empty() && i >= head;
+                cells.push((cell, if repeats { above } else { "" }));
+            }
+            let mut value = |body: &mut String, (cell, above): (&DocxCell, &str)| {
+                drawn[cell.col] = cell.text.runs_at(body.len());
+                body.push_str(cell.text.text());
+                body.push_str(above);
+            };
+            let blank =
+                |(cell, above): &(&DocxCell, &str)| cell.text.text().is_empty() && above.is_empty();
+            let separated = match &form {
+                RowForm::Named(names) if i >= head => {
+                    let named = cells.iter().filter(|c| !blank(c)).map(|&c| {
+                        // A cell across columns has no one name.
+                        let name = if c.0.span == 1 { &*names[c.0.col] } else { "" };
+                        (name, c)
+                    });
+                    write_pairs(named, |piece| match piece {
+                        Piece::Added(text) => body.push_str(text),
+                        Piece::Value(c) => value(body, c),
+                    });
+                    None
+                }
+                RowForm::Labeled => {
+                    cells.retain(|c| !blank(c));
+                    Some(": ")
+                }
+                _ => Some("\t"),
+            };
+            if let Some(separator) = separated {
+                for (n, c) in cells.into_iter().enumerate() {
+                    if n > 0 {
+                        body.push_str(separator);
+                    }
+                    value(body, c);
+                }
+            }
+            body.push('\n');
+            rows.push(drawn);
+        }
+        let header = head > 0;
+        Some(BlockBody::Table { header, rows })
     }
 }
 
@@ -881,8 +1092,9 @@ fn docx_units(
     let mut para_depth = 0u32;
     let (mut in_run, mut in_t) = (false, false);
     let mut tbl_depth = 0u32;
-    // Each cell with the columns it spans.
-    let mut row: Vec<(StyledText, usize)> = Vec::new();
+    let mut table = DocxTable::default();
+    let mut row: Vec<DocxCell> = Vec::new();
+    let mut cells = 0usize;
     let mut cell = StyledText::default();
     // Pieces of text read so far, and how many there were at each open mc:AlternateContent.
     let mut texts = 0usize;
@@ -892,21 +1104,26 @@ fn docx_units(
     loop {
         match r.read_event()? {
             XmlEvent::Eof => break,
+            XmlEvent::Start(e) if e.local_name().as_ref() == "oMath" => {
+                let text = read_math(&mut r)?;
+                texts += usize::from(!text.trim().is_empty());
+                para.push(&text, props.style());
+            }
             XmlEvent::Start(e) => {
-                let copy = match e.local_name().as_ref() {
-                    // Tracked moves: w:moveTo holds the text at its new place.
-                    "moveFrom" => true,
+                props.read(&e, para_depth, tbl_depth);
+                let skipped = match e.local_name().as_ref() {
+                    // Tracked changes are read as accepted: w:ins and w:moveTo hold the new text.
+                    "del" | "moveFrom" => true,
                     // The branches are forms of one object, so the first with text is enough.
                     "Choice" | "Fallback" => {
                         alternates.last().is_some_and(|before| texts > *before)
                     }
                     _ => false,
                 };
-                if copy {
+                if skipped {
                     r.read_to_end(e.name())?;
                     continue;
                 }
-                props.read(&e, para_depth, tbl_depth);
                 props.open(&e);
                 match e.local_name().as_ref() {
                     "p" => {
@@ -925,12 +1142,6 @@ fn docx_units(
                     "t" => in_t = true,
                     "AlternateContent" => alternates.push(texts),
                     "tbl" => {
-                        if tbl_depth == 0 {
-                            s.open.push(Block::plain(BlockBody::Table {
-                                header: false,
-                                rows: Vec::new(),
-                            }));
-                        }
                         tbl_depth += 1;
                         has_tables = true;
                     }
@@ -1002,39 +1213,36 @@ fn docx_units(
                         }
                     }
                     "tc" if tbl_depth == 1 => {
-                        row.push((take(&mut cell), take(&mut props.grid_span)));
+                        let (before, span) =
+                            (take(&mut props.grid_before), take(&mut props.grid_span));
+                        cells += before + span.max(1);
+                        if cells > MAX_TABLE_CELLS {
+                            return Err(ParseError::DecompressedTooLarge);
+                        }
+                        let col = row.last().map_or(before, |c| c.col + c.span);
+                        row.push(DocxCell {
+                            text: take(&mut cell).trimmed(),
+                            col,
+                            span: span.max(1),
+                            merge: take(&mut props.merge),
+                        });
                     }
                     // A nested table is flattened into the enclosing cell.
                     "tc" | "tr" if tbl_depth > 1 => cell.push(" ", Style::default()),
                     "tr" if tbl_depth == 1 => {
-                        let mut cells = vec![Vec::new(); take(&mut props.grid_before)];
-                        for (i, (cell, span)) in row.drain(..).enumerate() {
-                            if i > 0 {
-                                s.body.push('\t');
-                            }
-                            cells.push(cell.runs_at(s.body.len()));
-                            cells.extend((1..span).map(|_| Vec::new()));
-                            s.body.push_str(cell.text());
-                        }
-                        s.body.push('\n');
-                        let is_header = take(&mut props.header_row);
-                        // No other block opens inside a table, so the last one is this table.
-                        if let Some(BlockBody::Table { header, rows }) =
-                            s.open.last_mut().map(|b| &mut b.body)
-                        {
-                            *header |= rows.is_empty() && is_header;
-                            rows.push(cells);
+                        props.grid_before = 0;
+                        let row = DocxRow {
+                            cells: take(&mut row),
+                            header: take(&mut props.header_row),
+                        };
+                        if !take(&mut props.row_deleted) {
+                            table.rows.push(row);
                         }
                     }
                     "tbl" => {
                         tbl_depth = tbl_depth.saturating_sub(1);
-                        // The text of a table in a text box is in the paragraph around the box.
-                        let blank = |b: &mut Block<OpenRun>| {
-                            matches!(&b.body, BlockBody::Table { rows, .. }
-                                if rows.iter().flatten().all(Vec::is_empty))
-                        };
                         if tbl_depth == 0 {
-                            s.open.pop_if(blank);
+                            s.table(take(&mut table));
                         }
                     }
                     _ => {}
@@ -1043,6 +1251,8 @@ fn docx_units(
             _ => {}
         }
     }
+    // The rows of a table that the file never closes.
+    s.table(table);
     let (units, layout) = s.finish();
     Ok((units, layout, has_tables))
 }
@@ -1302,7 +1512,7 @@ pub(crate) mod tests {
             units(&doc)
                 == vec![
                     sec(&["Intro"], "Hello & world"),
-                    sec(&["Intro", "Details"], "a\tb\nc\nr1c1\tr1c2\nr2c1\tr2c2"),
+                    sec(&["Intro", "Details"], "a\tb\nc\nr1c1: r1c2\nr2c1: r2c2"),
                     sec(&["Next"], "last"),
                 ]
         );
@@ -1402,7 +1612,7 @@ pub(crate) mod tests {
         .concat();
         let bytes = zip_bytes(&[("word/document.xml", &document(&body))]);
         let (text, places) = index_text(&parse(&bytes, "r.docx").unwrap());
-        assert_eq!(text, "before\nitem 😀\n가 b\nc\na\tb\n\td\none\ntwo");
+        assert_eq!(text, "before\nitem 😀\n가 b\nc\na: b\nd\none\ntwo");
         assert_eq!(places, ["", "제1장", "제1장 > Same", "Next > Same"]);
     }
 
@@ -1470,6 +1680,232 @@ pub(crate) mod tests {
         assert_eq!(docx_text(&body), "first\n\nsecond\nmoved\nlast");
     }
 
+    /// Cells of a row, each its `w:tcPr` and text; `tr_pr` goes in `w:trPr`.
+    fn tr(tr_pr: &str, cells: &[(&str, &str)]) -> String {
+        let cells: String = cells
+            .iter()
+            .map(|(pr, text)| format!("<w:tc><w:tcPr>{pr}</w:tcPr>{}</w:tc>", p(None, text)))
+            .collect();
+        format!("<w:tr><w:trPr>{tr_pr}</w:trPr>{cells}</w:tr>")
+    }
+
+    fn tbl_text(rows: &[String]) -> String {
+        docx_text(&format!("<w:tbl>{}</w:tbl>", rows.concat()))
+    }
+
+    const HEADER: &str = "<w:tblHeader/>";
+    const SPAN2: &str = r#"<w:gridSpan w:val="2"/>"#;
+    const RESTART: &str = r#"<w:vMerge w:val="restart"/>"#;
+    const CONTINUE: &str = "<w:vMerge/>";
+
+    #[test]
+    fn docx_table_rows_have_their_column_names() {
+        let marked = [
+            tr(HEADER, &[("", "Branch"), ("", "Lease ends"), ("", "Note")]),
+            tr("", &[("", "Eugene"), ("", "31 October"), ("", "")]),
+        ];
+        assert_eq!(
+            tbl_text(&marked),
+            "Branch\tLease ends\tNote\nBranch: Eugene; Lease ends: 31 October"
+        );
+        // No mark: the header is above the first row of numbers.
+        assert_eq!(
+            docx_text(&table(&[
+                &["Item", "Price", "Stock"],
+                &["Pen", "3", "40"],
+                &["Ink", "", "ml"]
+            ])),
+            "Item\tPrice\tStock\nItem: Pen; Price: 3; Stock: 40\nItem: Ink; Stock: ml"
+        );
+        // Neither: only words, or numbers from the first row.
+        for rows in [
+            [["a", "b", "c"], ["d", "", "f"]],
+            [["1", "2", "3"], ["4", "", "6"]],
+        ] {
+            let [first, second] = rows.each_ref().map(|r| r.join("\t"));
+            assert_eq!(
+                docx_text(&table(&[&rows[0], &rows[1]])),
+                format!("{first}\n{second}")
+            );
+        }
+    }
+
+    #[test]
+    fn docx_header_rows_and_merged_columns_name_each_column() {
+        let rows = [
+            tr(
+                HEADER,
+                &[(RESTART, "Zone"), (SPAN2, "Daily rate"), ("", "Note")],
+            ),
+            tr(
+                HEADER,
+                &[(CONTINUE, ""), ("", "Hotel"), ("", "Meals"), ("", "")],
+            ),
+            tr("", &[("", "A"), ("", "120"), ("", "45"), ("", "x")]),
+            // A value across two columns has no one name.
+            tr("", &[("", "B"), (SPAN2, "none"), ("", "y")]),
+            tr(r#"<w:gridBefore w:val="1"/>"#, &[("", "90"), ("", "30")]),
+        ];
+        assert_eq!(
+            tbl_text(&rows),
+            "Zone\tDaily rate\tNote\n\tHotel\tMeals\t\n\
+             Zone: A; Daily rate Hotel: 120; Daily rate Meals: 45; Note: x\n\
+             Zone: B; none; Note: y\n\
+             Daily rate Hotel: 90; Daily rate Meals: 30"
+        );
+    }
+
+    #[test]
+    fn docx_merged_rows_repeat_their_value() {
+        let named = [
+            tr(HEADER, &[("", "Region"), ("", "Site"), ("", "Staff")]),
+            tr("", &[(RESTART, "North"), ("", "Pier"), ("", "4")]),
+            tr("", &[(CONTINUE, ""), ("", "Mill"), ("", "7")]),
+            tr("", &[(RESTART, "South"), ("", "Dock"), ("", "9")]),
+            tr("", &[("", ""), ("", "Yard"), ("", "2")]),
+            tr("", &[(CONTINUE, ""), ("", "Gate"), ("", "1")]),
+        ];
+        assert_eq!(
+            tbl_text(&named),
+            "Region\tSite\tStaff\nRegion: North; Site: Pier; Staff: 4\n\
+             Region: North; Site: Mill; Staff: 7\nRegion: South; Site: Dock; Staff: 9\n\
+             Site: Yard; Staff: 2\nSite: Gate; Staff: 1"
+        );
+        let plain = [
+            tr("", &[(RESTART, "a"), ("", "b"), ("", "c")]),
+            tr("", &[(CONTINUE, ""), ("", "d"), ("", "e")]),
+        ];
+        assert_eq!(tbl_text(&plain), "a\tb\tc\na\td\te");
+        // Its own text wins, as in a file that Word did not write.
+        let own = [
+            tr("", &[(RESTART, "a"), ("", "b"), ("", "c")]),
+            tr("", &[(CONTINUE, "z"), ("", "d"), ("", "e")]),
+        ];
+        assert_eq!(tbl_text(&own), "a\tb\tc\nz\td\te");
+    }
+
+    #[test]
+    fn docx_two_column_table_is_a_form() {
+        let form = [
+            tr("", &[(SPAN2, "Supplier")]),
+            tr("", &[("", "Name"), ("", "Hanbit")]),
+            tr("", &[("", "Fee"), ("", "300")]),
+            tr("", &[(RESTART, "Contact"), ("", "Kim")]),
+            tr("", &[(CONTINUE, ""), ("", "555-0100")]),
+            tr("", &[("", "Fax"), ("", "")]),
+        ];
+        assert_eq!(
+            tbl_text(&form),
+            "Supplier\nName: Hanbit\nFee: 300\nContact: Kim\nContact: 555-0100\nFax"
+        );
+        let marked = [
+            tr(HEADER, &[("", "Year"), ("", "Sales")]),
+            tr("", &[("", "2020"), ("", "5")]),
+        ];
+        assert_eq!(tbl_text(&marked), "Year\tSales\nYear: 2020; Sales: 5");
+    }
+
+    #[test]
+    fn docx_long_names_and_merged_values_are_not_repeated() {
+        let (fits, long) = ("n".repeat(100), "n".repeat(101));
+        for (text, repeats) in [(&fits, true), (&long, false)] {
+            let name = [
+                tr(HEADER, &[("", text), ("", "B")]),
+                tr("", &[("", "x"), ("", "y")]),
+            ];
+            assert_eq!(
+                tbl_text(&name).matches(&**text).count(),
+                1 + usize::from(repeats)
+            );
+            let merged = [
+                tr("", &[(RESTART, text), ("", "a"), ("", "b")]),
+                tr("", &[(CONTINUE, ""), ("", "c"), ("", "d")]),
+            ];
+            assert_eq!(
+                tbl_text(&merged).matches(&**text).count(),
+                1 + usize::from(repeats)
+            );
+        }
+    }
+
+    #[test]
+    fn docx_nested_and_text_box_tables() {
+        let inner = table(&[&["Item", "Price"], &["Pen", "3"]]);
+        let nested = format!(
+            "<w:tbl>{}<w:tr><w:tc>{}</w:tc><w:tc>{inner}<w:p/></w:tc></w:tr></w:tbl>",
+            tr(HEADER, &[("", "Shop"), ("", "List")]),
+            p(None, "Mill"),
+        );
+        let text = docx_text(&nested);
+        let flat: Vec<&str> = text.split_whitespace().collect();
+        assert_eq!(
+            flat.join(" "),
+            "Shop List Shop: Mill; List: Item Price Pen 3"
+        );
+        // A table in a text box is read once, in the paragraph around the box.
+        let boxed = format!(
+            "<w:p><w:r><w:t>a</w:t></w:r><w:r><w:pict><w:txbxContent>{inner}</w:txbxContent></w:pict></w:r><w:r><w:t>b</w:t></w:r></w:p>"
+        );
+        assert_eq!(docx_text(&boxed), "aItem Price Pen 3 b");
+    }
+
+    #[test]
+    fn docx_equations_are_in_their_sentence() {
+        let run = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
+        let half = format!(
+            "<m:oMath><m:f><m:num>{}</m:num><m:den>{}</m:den></m:f></m:oMath>",
+            run("a+b"),
+            run("c")
+        );
+        let body = format!(
+            r#"<w:p><w:r><w:t xml:space="preserve">So </w:t></w:r>{half}<w:r><w:t xml:space="preserve"> holds.</w:t></w:r></w:p><w:p><m:oMathPara>{half}</m:oMathPara></w:p>"#
+        );
+        assert_eq!(docx_text(&body), "So (a+b)/c holds.\n(a+b)/c");
+        let broken = document("<w:p><m:oMath><m:f></m:oMath></w:p>");
+        let bytes = zip_bytes(&[("word/document.xml", &broken)]);
+        assert!(matches!(parse(&bytes, "x.docx"), Err(ParseError::Xml(_))));
+    }
+
+    #[test]
+    fn docx_tracked_changes_are_read_as_accepted() {
+        let run = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+        let body = format!(
+            r#"<w:p>{}<w:ins w:id="1">{}</w:ins><w:del w:id="2"><w:r><w:delText>gone</w:delText></w:r><m:oMath><m:r><m:t>x+y</m:t></m:r></m:oMath></w:del>{}</w:p>"#,
+            run("Pay "),
+            run("40"),
+            run(" now"),
+        );
+        assert_eq!(docx_text(&body), "Pay 40 now");
+        let deleted = r#"<w:del w:id="3" w:author="a"></w:del>"#;
+        let rows = [
+            tr("", &[("", "a"), ("", "1")]),
+            tr(deleted, &[("", "b"), ("", "2")]),
+            tr(r#"<w:ins w:id="4"/>"#, &[("", "c"), ("", "3")]),
+        ];
+        assert_eq!(tbl_text(&rows), "a: 1\nc: 3");
+        // A field's code stays out and its result stays in.
+        let field = format!(
+            r#"<w:p>{}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGEREF x </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+            run("page "),
+            run("12"),
+        );
+        assert_eq!(docx_text(&field), "page 12");
+    }
+
+    #[test]
+    fn docx_table_cells_are_limited() {
+        let row = tr("", &[(r#"<w:gridSpan w:val="63"/>"#, "")]);
+        let rows = row.repeat(MAX_TABLE_CELLS / 63 + 1);
+        let bytes = zip_bytes(&[(
+            "word/document.xml",
+            &document(&format!("<w:tbl>{rows}</w:tbl>")),
+        )]);
+        assert!(matches!(
+            parse(&bytes, "c.docx"),
+            Err(ParseError::DecompressedTooLarge)
+        ));
+    }
+
     /// The DOCX shapes the viewer draws: numbering, run formatting, a text box in a paragraph, and
     /// merged, many-paragraph, and nested-table cells.
     pub(crate) fn rich_docx() -> Vec<u8> {
@@ -1492,7 +1928,7 @@ pub(crate) mod tests {
     #[test]
     fn rich_docx_index_text_is_frozen() {
         let (text, places) = index_text(&parse(&rich_docx(), "s.docx").unwrap());
-        assert_eq!(text, "상위 😀\n하위 item\na\tb\nc\n<d>\nout box two after\nwide\t값\none two\tin n1  n2   n3  \tx\ty\n\tlast\t\nend");
+        assert_eq!(text, "상위 😀\n하위 item\na\tb\nc\n<d>\nout box two after\nwide\t값\nwide: one two; wide: in n1  n2   n3; 값: x\ty\nwide: one two; wide: last\nend");
         assert_eq!(places, ["Terms one"]);
     }
 
@@ -1541,9 +1977,81 @@ pub(crate) mod tests {
                 xml.extend(open.iter().rev().map(|t| format!("</{t}>")));
                 xml = document(&xml);
             }
-            let (index, shown) = index_and_shown(&zip_bytes(&[("word/document.xml", &xml)]), "p.docx");
-            proptest::prop_assert!(shown == index);
+            let (added, shown) = added_and_shown(&zip_bytes(&[("word/document.xml", &xml)]));
+            for word in added {
+                proptest::prop_assert!(shown.contains(&word));
+            }
         }
+
+        /// Cells of a table: a text, the columns it covers, and its `w:vMerge`.
+        #[test]
+        fn docx_table_blocks_show_each_cell_once(
+            rows in proptest::collection::vec((proptest::collection::vec((
+                proptest::sample::select(vec!["", "가", "label", "7", "10 cm", "e\u{301}", "😀 x"]),
+                1..3usize,
+                proptest::sample::select(vec!["", "", "<w:vMerge/>", r#"<w:vMerge w:val="restart"/>"#]),
+            ), 0..5), proptest::bool::ANY), 0..7),
+            marked in 0..3usize,
+        ) {
+            let mut own = String::new();
+            let mut xml = String::new();
+            for (i, (cells, deleted)) in rows.iter().enumerate() {
+                let deleted = *deleted && i > 2;
+                xml += "<w:tr><w:trPr>";
+                xml += if i < marked { "<w:tblHeader/>" } else { "" };
+                xml += if deleted { r#"<w:del w:id="1"/>"# } else { "" };
+                xml += "</w:trPr>";
+                for (text, span, merge) in cells {
+                    xml += &format!(
+                        r#"<w:tc><w:tcPr><w:gridSpan w:val="{span}"/>{merge}</w:tcPr>{}</w:tc>"#,
+                        p(None, text),
+                    );
+                    if !deleted {
+                        own.extend(text.nfc().filter(|c| !c.is_whitespace()));
+                    }
+                }
+                xml += "</w:tr>";
+            }
+            let xml = document(&format!("<w:tbl>{xml}</w:tbl>"));
+            let (added, shown) = added_and_shown(&zip_bytes(&[("word/document.xml", &xml)]));
+            proptest::prop_assert_eq!(&shown, &own);
+            for word in added {
+                proptest::prop_assert!(shown.contains(&word));
+            }
+        }
+    }
+
+    /// The words of a DOCX's index text that no run covers, and the text of the runs without
+    /// whitespace. The words are column names and merged values, which the blocks show in the cell
+    /// they come from. Panics when runs overlap or are out of order.
+    fn added_and_shown(file: &[u8]) -> (Vec<String>, String) {
+        let (_d, path) = fixture(file, "p.docx");
+        let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
+        let units: Vec<Vec<char>> = doc.units.iter().map(|u| u.text.chars().collect()).collect();
+        let mut runs = Vec::new();
+        for block in layout.blocks {
+            block.map_runs(|r| {
+                runs.push((r.unit, r.start, r.end));
+                None::<RunAt>
+            });
+        }
+        let (mut shown, mut added) = (String::new(), Vec::new());
+        for (unit, text) in units.iter().enumerate() {
+            let mut at = 0;
+            for &(_, start, end) in runs.iter().filter(|r| r.0 == unit) {
+                assert!(at <= start && start < end, "runs in text order");
+                added.push(text[at..start].iter().collect::<String>());
+                shown.extend(&text[start..end]);
+                at = end;
+            }
+            added.push(text[at..].iter().collect());
+        }
+        assert!(runs.is_sorted_by_key(|r| r.0));
+        let solid = |s: &str| s.split_whitespace().collect::<String>();
+        let word = |c: char| !c.is_whitespace() && !matches!(c, ';' | ':');
+        let words = added.iter().flat_map(|a| a.split(|c| !word(c)));
+        let words = words.filter(|w| !w.is_empty()).map(str::to_owned).collect();
+        (words, solid(&shown))
     }
 
     /// The index text and the text of the blocks' runs, without whitespace.
@@ -1590,16 +2098,55 @@ pub(crate) mod tests {
         assert!((bytes.len() as u64) < 4096, "fixture should compress well");
         let (_d, path) = fixture(&bytes, "b.docx");
         let parser = DocxParser {
-            max_unzipped_bytes: 4096,
+            max_document_bytes: 4096,
+            ..DocxParser::default()
         };
         assert!(matches!(
             parser.parse(&path),
             Err(ParseError::DecompressedTooLarge)
         ));
         let roomy = DocxParser {
-            max_unzipped_bytes: 1024 * 1024,
+            max_document_bytes: 1024 * 1024,
+            ..DocxParser::default()
         };
         assert!(roomy.parse(&path).is_ok());
+        assert_eq!(DocxParser::default().max_document_bytes, 128 << 20);
+    }
+
+    /// Counts the bytes read from a zip.
+    struct Counted<'a>(Cursor<&'a [u8]>, &'a std::cell::Cell<usize>);
+
+    impl Read for Counted<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(buf)?;
+            self.1.set(self.1.get() + n);
+            Ok(n)
+        }
+    }
+
+    impl Seek for Counted<'_> {
+        fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
+    #[test]
+    fn docx_zip_bomb_is_not_inflated_past_the_limit() {
+        // 8 MiB that the limit cuts at 64 KiB.
+        let bytes = zip_bytes(&[("word/document.xml", &"z".repeat(8 << 20))]);
+        let read = std::cell::Cell::new(0);
+        let mut zip = ZipArchive::new(Counted(Cursor::new(&bytes), &read)).unwrap();
+        read.set(0);
+        let mut budget = u64::MAX;
+        let result = read_entry(&mut zip, "word/document.xml", 64 << 10, &mut budget);
+        assert!(matches!(result, Err(ParseError::DecompressedTooLarge)));
+        // The zip crate reads through a buffer, which may hold the whole of a smaller file.
+        assert!(
+            read.get() < bytes.len(),
+            "{} of {}",
+            read.get(),
+            bytes.len()
+        );
     }
 
     #[test]
@@ -1622,6 +2169,15 @@ pub(crate) mod tests {
         assert!(matches!(
             parse(b"plain text", "fake.docx"),
             Err(ParseError::MagicMismatch)
+        ));
+        let ole = [OLE_MAGIC, &[0; 64]].concat();
+        assert!(matches!(
+            parse(&ole, "locked.docx"),
+            Err(ParseError::Encrypted)
+        ));
+        assert!(matches!(
+            parse(OLE_MAGIC, "bare.docx"),
+            Err(ParseError::Encrypted)
         ));
         assert!(matches!(
             parse(b"PK", "short.docx"),

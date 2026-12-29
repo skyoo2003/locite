@@ -266,6 +266,8 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 - T15 and T16 after ADR-059 (2026-12-09), small set, bge-small-en-v1.5: first scan 221 s, second scan 0.1 s, `second scan embedded 2 passages`, which are the 2 chunks of the renamed T16 file under its new name. T15 kept its file name and embedded nothing. Both doc_ids kept, nothing parsed again, `integrity_check` and the FTS5 check `ok`, peak RSS 2.21 GB.
 - The small set (no T09 or T12) with `--fake-embedder`: first scan 15.9 s, second scan 0.1 s, peak RSS 1.01 GB. Peak RSS without the model moves by about 0.15 GB between runs, so do not compare those two numbers.
 
+- T05b and T06 after ADR-134 (2026-12-30, macOS 27.2.1), small set with `--fake-embedder`: T05b `too_large`, T06 `encrypted`, and every other row as before. T05b alone ran as `stress_bench <folder with the one file> <work> full` with the default embedding model, twice each, alternating with a folder that holds one small text file. `/usr/bin/time -l` gave the peak RSS. Other evals were running, so no times are given.
+
 "Now" is what this run did. "Later" says what a change to the row would look like. A prompt that changes a row updates both.
 
 | ID | Kind | Now | Later |
@@ -275,8 +277,8 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 | T03 | txt ×2 | indexed | Names shown with bidi isolation, so U+202E cannot spoof an extension |
 | T04 | txt, md | indexed | Stays indexed; any new subprocess gets `--` or an absolute path (E05 on Windows and Linux) |
 | T05a | docx | **indexed**: the zip crate reads the real 1 KB and ignores the 2 GiB claim | Stays indexed, or failed `corrupted` if the size mismatch is checked |
-| T05b | docx | failed `too_large`, after reading up to the 512 MiB budget into one buffer (`max_unzipped_bytes`; from the code, not measured alone) | Rejected before it holds 512 MiB in memory |
-| T06 | docx | failed **`corrupted`** (no zip magic) | failed `encrypted` |
+| T05b | docx | failed `too_large` after 128 MiB of `document.xml` (`max_document_bytes`, ADR-134). Alone, the bench peaked at 411 and 448 MB, against 312 and 313 MB for one small text file; with the 512 MiB limit it was 850 and 850 MB (2026-12-30, below) | Unchanged |
+| T06 | docx | failed `encrypted` (ADR-134) | Unchanged |
 | T07 | docx | failed `corrupted` | Unchanged |
 | T08 | pdf, 2,000 pages | indexed | Lower peak RSS and time; progress by page |
 | T09 | pdf, 5,000 pages | indexed | Same as T08 |
