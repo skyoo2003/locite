@@ -256,7 +256,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 - npm packages are not checked automatically. A manual `pnpm licenses list` on 2026-11-22 found only Apache-2.0, BSD-3-Clause, ISC, MIT, and MPL-2.0.
 - Source files carry no SPDX headers.
 
-## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121)
+## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121, ADR-132, ADR-133, ADR-134)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -4813,7 +4813,7 @@ Tests check that both names can be written, and that a new name, another app's f
 - When `~/Library/Caches` does not exist, the helper does not create it, and OCR fails until something else does. Parsing still works.
 - If a later macOS names the cache folder another way, OCR fails while the cache is cold.
 
-## ADR-108. The viewer draws text files as blocks
+## ADR-108. The viewer draws text files as blocks (Amended by ADR-132)
 
 - Date: 2026-12-23
 - Status: Accepted
@@ -5908,3 +5908,128 @@ The numbers and the command are in [benchmarks.md](benchmarks.md).
 - Reading the file and passing it to the window. The bench uses mocked IPC.
 - Scans with heavy images, and a PDF whose page tree is nested. The test files have text only and a flat page tree.
 - A Mac with a 1x display, and scroll bars that take room.
+
+## ADR-132. Word table rows carry their column names
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-006 (the DOCX parser), ADR-108 (a block's runs and the index text)
+- Concerns: ADR-053 and ADR-094 (tables in scans and PDFs), ADR-121 (the last time DOCX files were read again)
+
+### Context
+
+A row of a Word table was indexed as its cells between tabs. The names of the columns were only in the first row, often in another chunk, so a question that names a column could not tell one value of a row from another. Scans and ruled PDF tables already became `column name: value` pairs.
+
+### Decisions
+
+1. **A row is written as `name: value; name: value`,** by the code that writes the rows of scans and PDFs (`ingest/table.rs`). The output for those files does not change, so `LAYOUT_VERSION` stays 2.
+2. **The header is the rows marked `w:tblHeader`, else the rows above the first row of numbers (ADR-094).** When neither applies, the row keeps its tabs. Header rows keep them too.
+3. **An unmarked table of two columns is a form,** each row `label: value`. With ADR-094's rule, a form with a number in its second row would repeat its first entry as the column names.
+4. **Merged cells.** A header cell names each column it covers. A value across columns stands alone. `w:vMerge` repeats the value in the rows it spans, also in a table without names.
+5. **A name or merged value over 100 characters is not repeated.** This limits how much longer than its XML the text can get.
+6. **A table is held until it ends,** because its header can depend on a later row. Writing row by row was rejected for that reason.
+7. **The viewer shows what the file shows.** A run covers only a cell's own text. Repeated names, separators, and merged values are in the index text and in no run, so a citation marks the cells of its own rows. Before, the text shown was equal to the index text. Now each cell's own text is shown once and in order, and all other index text is a separator or a word that the blocks show elsewhere. Two property tests check this.
+8. **Migration 0025 clears the hash of every DOCX file,** so each is read again once. The stored text does not show which files have an equation (ADR-133). Raising `LAYOUT_VERSION` would read PDFs again and miss DOCX files without a table. Until a file is read again, the viewer calls it changed and marks nothing.
+
+### Results
+
+48 new questions about six made-up Word files (`evals/docx`), 40 about a value in a table and 8 about prose, half of them held out. They were committed before any search ran. nDCG@10 over both halves, with multilingual-e5-small:
+
+| Mode | Table, before | Table, after | Prose, before | Prose, after |
+| --- | --- | --- | --- | --- |
+| VectorOnly | 0.719 | 0.879 | 0.861 | **0.454** |
+| KeywordOnly | 0.605 | 0.954 | 0.712 | 0.712 |
+| Hybrid | 0.721 | 0.982 | 0.837 | 0.806 |
+| Hybrid + reranker, top 5 | 0.734 | 1.000 | 0.857 | 0.861 |
+| Final order in the app | 0.696 | **1.000** | 0.842 | 0.845 |
+
+The rule for dropping the change was written before the first search:
+
+| Drop the change if | Result |
+| --- | --- |
+| The final order of the table questions does not rise, or its 95% interval holds 0 | Rose by 0.304 (0.218 to 0.391) |
+| Hybrid falls on the table questions | Rose by 0.261 |
+| The final order falls on the prose questions | 0.842 to 0.845 |
+| Any question of an existing set changes in any mode | None, against `main`. See below |
+| The p95 of `search_typed` rises by more than the spread of `main` | **Not measured**, see below |
+
+The 11 existing sets ran in four modes, and en, ko, and ja also in the final order. One question of the mixed Japanese held-out set (jh10, VectorOnly) scores 0.333 against 0.431 in the checked-in baseline. A build of `main` scores 0.333 too, so that baseline is out of date and the branch changes nothing. The final order of the other 8 sets was not run. No existing corpus has a DOCX or PDF file, so these sets say little about table code. The tests of `layout.rs` pass unchanged.
+
+### Consequences
+
+- **Prose beside a table is harder to find by vector alone.** VectorOnly fell from 0.861 to 0.454 on 8 questions and Hybrid by 0.031. The reranker makes up for it in the final order. A Mac without a reranker does not have that. Why was not traced.
+- The text of the long tables is 2.1 to 3.6 times as long. The three corpora went from 217 to 248 chunks. In the three parts of ECMA-376 (7,140 tables) the whole text grew by less than 1%. Both growth figures are estimates from a script.
+- **The final order has no room left on the table questions,** so this set cannot measure a better rule.
+
+### Known limits
+
+- **Most tables may get no names.** None of the 7,140 tables in ECMA-376 is marked `w:tblHeader`, while 4 of the 5 long tables in the set are. An unmarked table of words with three or more columns keeps its tabs, also when its values are like "10 units". ECMA-376 is one family of documents and may not stand for others.
+- A form with four columns (label, value, label, value) and mostly numbers can get wrong names from ADR-094's rule.
+- An unmarked two-column list such as `Year | Sales` reads `2020: 5`, without "Sales".
+- A table in a text box is still read as part of the paragraph around the box, without names.
+
+### Not measured
+
+- **The latency of typed search.** The last row of the rule above asked for alternating runs of `main` and the branch. The maintainer chose to skip them, so that row is open. No search code changes, but the passages of a Word table hold other text than before, and the reranker reads them.
+- Answers. Search was measured, and the prompt is the same.
+- The time to read a large library again.
+- Real documents. Their questions would have to be private.
+
+## ADR-133. Word equations are text in one line, and tracked changes are read as accepted
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-006 (the DOCX parser)
+- Concerns: ADR-121 (tracked moves)
+
+### Context
+
+The letters of an equation were read without its structure, so `(a+b)/c` was indexed as `a+bc`. ADR-121 already read moved text once. Deleted text stayed out only because Word stores it as `w:delText`. A deleted equation has no such mark and was indexed.
+
+### Decisions
+
+1. **`m:oMath` becomes linear text in its sentence** (`ingest/omml.rs`): `(a+b)/c`, `x_i^2`, `√(x+1)`, `∑_(i=1)^n x`, `lim_(x→0) x`, `[1, 0; 0, 1]`, and an accent as a combining mark. Parentheses are added only around a part of more than one term.
+2. **An element it does not know writes its text.** Only XML that is not well formed fails the file, as anywhere else in it. Elements nested deeper than 64 write their text without structure.
+3. **`w:del` is skipped whole,** as `w:moveFrom` is, and a table row marked deleted is dropped. `w:ins` and `w:moveTo` are read. A field's code stays out and its result stays in. Tests pin each case.
+4. **No new crate.** quick-xml reads both.
+
+### Known limits
+
+- When a paragraph mark is deleted, the two paragraphs stay apart.
+- Text is not normalized between notations: a search for `a/b` does not find `a÷b`.
+
+### Not measured
+
+- How well equations are found. No question asks for one. The unit tests check the text only.
+
+## ADR-134. A limit of its own for document.xml, and encrypted Word files are named
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-006 (the DOCX parser)
+- Concerns: the trap set in benchmarks.md (T05b, T06)
+
+### Decisions
+
+1. **`word/document.xml` may have 128 MiB.** The largest real one found is 61 MB: ECMA-376 1st edition Part 4, over 5,000 pages. Over the limit the file fails as `too_large`. The limit for all parts together stays 512 MiB. The XML is no longer copied a second time.
+2. **A file may have 2,000,000 table cells,** counting each column that a merged one covers. An empty cell that spans 63 columns is about 55 bytes of XML and took about 1.5 KB for the viewer, so the first limit alone would allow about 3 GB. That is calculated, not measured. ECMA-376 Part 4 has about 57,000 cells.
+3. **A `.docx` that starts with the OLE header fails as `encrypted`,** the reason that password-protected PDFs already have. Its text no longer says PDF or names only Preview.
+
+### Rejected
+
+- **Reading the XML as a stream.** Equations and skipped changes read ahead to their end, and a bare process that reads the largest real file peaks at 130 MB.
+
+### Results
+
+Peak RSS of the stress bench with one file, two runs each on an M4:
+
+| File | Limit of 512 MiB | Limit of 128 MiB |
+| --- | --- | --- |
+| Zip bomb (T05b) | 850, 850 MB | 411, 448 MB |
+| A small text file | 312, 311 MB | 312, 313 MB |
+
+So the bomb now costs about 120 MB instead of 540 MB. In the trap set, T05b still fails as `too_large`, and T06 fails as `encrypted` instead of `corrupted`.
+
+### Known limit
+
+- An old `.doc` renamed to `.docx` is an OLE file too, and is called password-protected.
