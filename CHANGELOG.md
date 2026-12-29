@@ -6,8 +6,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
-- A value in a Word table is now found by the name of its column, also under merged cells and in forms of two columns, Word equations are searchable, and deleted equations and table rows are left out, after your DOCX files are read again once in the background (PRLINK).
-- A password-protected Word file is now listed as password-protected instead of damaged (PRLINK).
+- A value in a Word table is now found by the name of its column, also under merged cells and in forms of two columns, Word equations are searchable, and deleted equations and table rows are left out, after your DOCX files are read again once in the background ([#363](https://github.com/skyoo2003/locite/pull/363)).
+- A password-protected Word file is now listed as password-protected instead of damaged ([#363](https://github.com/skyoo2003/locite/pull/363)).
 
 ## [0.1.14] - 2026-12-29
 
