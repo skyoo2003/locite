@@ -43,11 +43,14 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-16);
+	/* Always there where scroll bars take room: one that came and went would change the scale. */
+	overflow-y: scroll;
 	background: var(--bg-window);
 }
 
+/* Not positioned: a positioned page gets its own layer as large as its shadow, and WebKit keeps
+   that layer, about 20 MB, for every page scrolled past (ADR-131). */
 .viewer-page {
-	position: relative;
 	flex: none;
 	/* Centred while it fits, scrollable from its left edge when it does not. */
 	margin-inline: auto;
@@ -55,6 +58,12 @@
 	box-shadow: var(--shadow-soft);
 	--scale-round-x: 1px;
 	--scale-round-y: 1px;
+}
+
+.viewer-layers {
+	position: relative;
+	width: 100%;
+	height: 100%;
 }
 
 .viewer-page canvas {

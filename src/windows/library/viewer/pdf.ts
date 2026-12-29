@@ -9,16 +9,21 @@ import {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerSource from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?raw";
 
+/** `cancel` makes `done` reject, unless it has settled. */
+export type Task = { done: Promise<void>; cancel(): void };
 export type PdfPage = {
-	/** CSS px at the scale asked for, page rotation and crop box applied. */
+	/** CSS px at scale 1, page rotation and crop box applied. */
 	width: number;
 	height: number;
-	scale: number;
-	render(canvas: HTMLCanvasElement, textLayer: HTMLElement): Promise<void>;
+	draw(canvas: HTMLCanvasElement, scale: number): Task;
+	/** `layer` is empty. Sized by the page's `--total-scale-factor`, so it follows a new scale by itself. */
+	text(layer: HTMLElement): Task;
+	/** Drops what pdf.js keeps to draw the page again. */
+	cleanup(): void;
 };
 export type PdfDoc = {
 	numPages: number;
-	page(number: number, scale: number): Promise<PdfPage>;
+	page(number: number): Promise<PdfPage>;
 	destroy(): void;
 };
 
@@ -51,29 +56,33 @@ export async function openPdf(data: Uint8Array): Promise<PdfDoc> {
 	const doc = await task.promise;
 	return {
 		numPages: doc.numPages,
-		async page(number, scale) {
+		async page(number) {
 			const page = await doc.getPage(number);
-			const viewport = page.getViewport({ scale });
+			const { width, height } = page.getViewport({ scale: 1 });
 			return {
-				width: viewport.width,
-				height: viewport.height,
-				scale,
-				async render(canvas, textLayer) {
+				width,
+				height,
+				draw(canvas, scale) {
+					const viewport = page.getViewport({ scale });
 					const ratio = window.devicePixelRatio || 1;
 					canvas.width = Math.floor(viewport.width * ratio);
 					canvas.height = Math.floor(viewport.height * ratio);
-					await page.render({
+					const task = page.render({
 						canvas,
 						viewport,
 						transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-					}).promise;
-					textLayer.replaceChildren();
-					await new TextLayer({
-						textContentSource: page.streamTextContent(),
-						container: textLayer,
-						viewport,
-					}).render();
+					});
+					return { done: task.promise, cancel: () => task.cancel() };
 				},
+				text(layer) {
+					const text = new TextLayer({
+						textContentSource: page.streamTextContent(),
+						container: layer,
+						viewport: page.getViewport({ scale: 1 }),
+					});
+					return { done: text.render(), cancel: () => text.cancel() };
+				},
+				cleanup: () => void page.cleanup(),
 			};
 		},
 		destroy: () => void task.destroy(),

@@ -68,6 +68,33 @@ The run with the change was faster, which is drift between runs, not the change.
 
 PDFs and images are parsed and OCR'd in helper processes. On the beta set, indexing took 951.6 s against 947.8 s for `main` run back to back, and peak RSS summed over the app and its helpers was 6.34 GB against 5.85 GB. The app process's own peak RSS fell from 6.17 GB to 2.05 GB. Search p95 stayed at 20 ms. Every run, including the ones that overlapped other benchmarks, is in ADR-084. Two of those runs gave fewer chunks (11,336 and 11,750) because OCR stopped working partway; ADR-106 has the cause and the fix.
 
+## Long PDFs in the viewer (2026-12-29, ADR-131)
+
+- Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power, 2x display. No other heavy job ran.
+- Files: T08 of the [trap set](#trap-set-files-that-break-indexers-2026-12-08) and its first 600 pages. Both came from a Python port of the generator in `traps.rs`, which was not compared with the Rust output.
+- What runs: the library's production code on mocked IPC, in a `WKWebView` of 1080 x 720. Reading the file and the real IPC are not in the times.
+
+Time from opening a result to its page drawn and lit, median (range) of 6 fresh windows per side, the two sides in turns:
+
+| File | Cited page | Before | After |
+| --- | --- | --- | --- |
+| 600 pages | 300 | 192 ms (187 to 198) | 144 ms (139 to 148) |
+| 600 pages | 600 | 197 ms (188 to 201) | 145 ms (137 to 150) |
+| T08 | 1,000 | 442 ms (420 to 446) | 171 ms (168 to 172) |
+| T08 | 2,000 | 445 ms (427 to 448) | 174 ms (169 to 176) |
+
+Command: `node scripts/viewer-bench/run.mjs <file.pdf> <page> --base <checkout of main>`. Reading every size took 133 to 232 ms of the time before on T08, and about 30 ms on the 600-page file. An 8-page file took 121 ms before the change, so little is left to gain.
+
+Memory of WebKit's content and GPU processes (1 MB is 1,048,576 bytes) while T08 scrolls page by page, one run each:
+
+| Side and speed | Peak | At page 200 | At page 2,000 | 3 s after the end |
+| --- | --- | --- | --- | --- |
+| Before, full speed | over 4 GB, stopped at page 190 and 200 (2 runs) | | | |
+| After, full speed | 1,510 MB | 1,253 MB | 1,367 MB | 320 MB |
+| After, 0.3 s on each page | 595 MB | 509 MB | 470 MB | 328 MB |
+
+Command: `node scripts/viewer-bench/run.mjs <file.pdf> 1000 --scroll`, with `--pause 300` for reading speed. Full speed goes on as soon as a page is drawn, about 19 pages a second. With a selection dragged along over 100 pages (`--select --last 100 --pause 200`) the peak was 552 MB, and the copy was complete. The fix of ADR-131's decision 8 took the peaks from 1,557 MB and 752 MB to those above.
+
 ## Filtered vector search (2026-12-27, ADR-119)
 
 - Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power. A training job of another project ran throughout, so the times are for comparing the two sides only.
