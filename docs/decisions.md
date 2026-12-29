@@ -1923,7 +1923,7 @@ OCR ran inside `PdfParser::parse`, so a 200-page scan held a parse worker for mi
 - Each OCR page reads and loads its whole PDF again.
 - Pending OCR pages are not in `IndexProgress.queued`, so the progress UI does not count them.
 
-## ADR-054. In-app source viewer: pdf.js, bytes over IPC, displayed-space boxes (Amended by ADR-108)
+## ADR-054. In-app source viewer: pdf.js, bytes over IPC, displayed-space boxes (Amended by ADR-108, ADR-131)
 
 - Date: 2026-12-07
 - Status: Accepted
@@ -5856,3 +5856,55 @@ Phi-4-mini on the three synthetic contracts of the unit tests, debug build, one 
 
 - Search latency. No search, model, or IPC code changes.
 - Escape in the running app. The page tests cover it.
+
+## ADR-131. The viewer keeps only the pages near the view
+
+- Date: 2026-12-29
+- Status: Accepted
+- Amends: ADR-054 (every page's size read first, canvases never released, one scale for good)
+
+### Context
+
+The viewer read the size of every page before it showed one, kept each page it had drawn, and computed the scale once. In a long PDF the cited page came late. WebKit's memory passed 4 GB after 80 pages of a 600-page file and after about 200 pages of the 2,000-page trap PDF (T08), so neither could be scrolled to its end.
+
+### Decisions
+
+1. **The first page sets the layout.** A page has the first page's size until its own is read. Only the pages in view and 3 on each side are read and drawn.
+2. **The first page sets the scale too.** A wider page shrinks to fit by itself. Before, the widest page set one scale for all, which needs every size. In a file with a few landscape pages, the portrait pages are now larger than before.
+3. **The middle of the view stays put.** `PdfView` keeps the page in the middle and how far down it the middle is, and scrolls back to it when a real size or a new window size changes the layout. The cited passage opens in the middle, so a resize keeps it in view. The hold of ten frames in `TextBlocks` is too short for this. The place is noted right before a size is applied. Otherwise a size that arrives between a scroll and its event would undo the scroll.
+4. **One page is drawn at a time, the one nearest the middle first.** All 7 at once would put the cited page fourth. A drawing whose page goes far is cancelled.
+5. **A resize stretches the drawn page and draws it again after 150 ms.** The text layer follows the scale by itself, so a selection survives.
+6. **A far page inside the selection keeps its text layer**, so a long copy is complete.
+7. **The page's shadow and paper are on an element that is not positioned.** Releasing the canvases alone did not lower memory. A positioned page got its own layer for its shadow, and WebKit kept the layer of each page scrolled past. With the shadow off, WebKit's content process held 0.3 GB after 40 pages, against 1.2 GB with it. Now the scrolled area draws the shadow, and only the canvas, the text, and the boxes sit in a positioned child.
+8. **A page's text and canvas are removed node by node, not with `replaceChildren()`.** WebKit kept every node that call removed: 19 `span`, 19 `br`, and 19 text nodes for each page of T08, about 0.15 MB, for as long as the file was open. JavaScript no longer held them, and spans made without pdf.js were kept too. With `lastChild.remove()`, as many nodes are left at page 1,000 as at page 200. Why WebKit keeps them was not traced.
+9. **A page that cannot be read stays blank.** Before, one such page failed the whole file.
+
+### The criteria
+
+They were fixed before the first run. Criterion 2 failed as written, and the maintainer replaced it after seeing that. The replacement failed too: 752 MB at reading speed and 1,557 MB at full speed. Then decision 8 fixed the leak behind it, and one more run of each speed gave the results below.
+
+| Criterion | Result |
+| --- | --- |
+| 1. The cited page shows sooner on both files, and the ranges of the runs do not overlap | **Met** in all four cases |
+| 2. WebContent and GPU memory peaks at 600 MB at most while T08 scrolls from page 1 to 2,000, and grows by at most 100 MB from page 200 on | **Failed**: a peak of 1,510 MB at full speed, and 114 MB more at page 2,000 than at page 200 |
+| 2, replaced: at most 600 MB at reading speed (0.3 s on each page) and 1.5 GB (1,536 MB) at full speed | **Met**, with little room: 595 MB at reading speed, 1,510 MB at full speed, one run each |
+| 3. The cited page is in view after the jump, and a real size moves the page being read by at most 1 px | **Met**: 0.45 px at most, over 250 steps up through a 300-page file of four page sizes |
+| 4. No page stays blank for over 5 s, and there are no errors | **Met** on all 2,000 pages |
+
+The numbers and the command are in [benchmarks.md](benchmarks.md).
+
+- **The memory bound is 600 MB at reading speed and 1.5 GB at full speed**, whatever the number of pages. At reading speed it does not grow: 509 MB at page 200 and 470 MB at page 2,000. Before the change it grew by 17 to 45 MB per page.
+- What is left at full speed looks like tiles of the scrolled area, which WebKit drops a few seconds late. That is inferred from the sizes of the memory regions.
+- **3 pages on each side.** With 2 and 1, the peak at full speed was the same (about 1.1 GB over 120 pages), and at reading speed it was 13 and 32 MB lower. So the number does not set the bound, and 3 leaves the most time to draw a page before it is seen.
+
+### Rejected
+
+- **Rescaling all pages when a wider one turns up.** The text would change size while it is read.
+- **Only the near pages in the DOM.** It also bounds the memory, but the blank sheets of the far pages and their labels for VoiceOver would go.
+
+### Not measured
+
+- Typed search. No Rust, model, or search code changes.
+- Reading the file and passing it to the window. The bench uses mocked IPC.
+- Scans with heavy images, and a PDF whose page tree is nested. The test files have text only and a flat page tree.
+- A Mac with a 1x display, and scroll bars that take room.

@@ -6,7 +6,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ExternalLink, FileWarning } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	memo,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { t } from "../../../lib/i18n";
 import type { AppError } from "../../../ipc/AppError";
 import type { ErrorCode } from "../../../ipc/ErrorCode";
@@ -17,8 +26,9 @@ import { EmptyState } from "../../../ui/EmptyState";
 import { Text } from "../../../ui/Text";
 import { FavoriteButton, type Favorites } from "../Favorites";
 import { type Rect, sha256Hex, toViewportRect } from "./geometry";
+import { type Anchor, NEAR, nearestFirst, pageAt, pageScale } from "./layout";
 import { markTerms } from "./marks";
-import type { PdfDoc, PdfPage } from "./pdf";
+import type { PdfDoc, PdfPage, Task } from "./pdf";
 import { TextBlocks } from "./TextBlocks";
 import "./viewer.css";
 
@@ -164,6 +174,33 @@ function Overlay({
 	});
 }
 
+// Room beside a page: the scroller's padding and a little air.
+const MARGIN = 48;
+/** How long the window keeps its size before pages are drawn again at the new scale. */
+const SETTLE_MS = 150;
+const NO_RECTS: readonly Rect[] = [];
+type Span = { from: number; to: number };
+const inside = (s: Span | null, page: number) =>
+	s !== null && page >= s.from && page <= s.to;
+const sameSpan = (next: Span | null) => (old: Span | null) =>
+	old?.from === next?.from && old?.to === next?.to ? old : next;
+
+/** The pages of `numbers` that could be read. The others keep the first page's size. */
+async function readPages(doc: PdfDoc, numbers: number[]) {
+	const read = await Promise.allSettled(numbers.map((n) => doc.page(n)));
+	return read.flatMap((r, i): [number, PdfPage][] =>
+		r.status === "fulfilled" ? [[numbers[i] as number, r.value]] : [],
+	);
+}
+
+const around = ({ from, to }: Span, count: number) => {
+	const first = Math.max(1, from - NEAR);
+	const last = Math.min(count, to + NEAR);
+	return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+};
+
+/** A PDF, laid out from its first page's size. Only the pages near the view are read and drawn,
+ * and the point in the middle of the view stays put when a size or the window changes (ADR-131). */
 function PdfView({
 	data,
 	page,
@@ -176,8 +213,17 @@ function PdfView({
 	terms: string[];
 }) {
 	const scroller = useRef<HTMLDivElement>(null);
-	const [pages, setPages] = useState<PdfPage[] | null>(null);
+	const [opened, setOpened] = useState<{ doc: PdfDoc; first: PdfPage } | null>(null);
+	const [pages, setPages] = useState<ReadonlyMap<number, PdfPage>>(new Map());
 	const [failed, setFailed] = useState(false);
+	const [view, setView] = useState({ width: 0, height: 0 });
+	const [drawnWidth, setDrawnWidth] = useState(0);
+	const [seen, setSeen] = useState<Span | null>(null);
+	const [selected, setSelected] = useState<Span | null>(null);
+	const anchor = useRef<Anchor | null>(null);
+	/** The scroll offset that `anchor` was last put back with, until the reader scrolls. */
+	const held = useRef(Number.NaN);
+	const [queue] = useState(() => nearestFirst(() => anchor.current?.page ?? page));
 
 	useEffect(() => {
 		let doc: PdfDoc | null = null;
@@ -186,33 +232,137 @@ function PdfView({
 			const { openPdf } = await import("./pdf");
 			const d = await openPdf(data);
 			doc = d;
-			// shortcut: reads every page's size up front; size pages lazily if very long PDFs open slowly.
-			const at = (scale: number) =>
-				Promise.all(Array.from({ length: d.numPages }, (_, i) => d.page(i + 1, scale)));
-			// The widest page fits; a window resize keeps this scale.
-			const widest = Math.max(...(await at(1)).map((p) => p.width));
-			const room = (scroller.current?.clientWidth ?? 0) - 48;
-			const scale = room > 0 ? Math.min(2, Math.max(0.5, room / widest)) : 1;
-			const all = await at(scale);
-			if (live) setPages(all);
+			if (!live) return d.destroy();
+			const [first, near] = await Promise.all([
+				d.page(1),
+				readPages(d, around({ from: page, to: page }, d.numPages)),
+			]);
+			if (!live) return;
+			setPages(new Map([[1, first], ...near]));
+			setOpened({ doc: d, first });
 		})().catch(() => live && setFailed(true));
 		return () => {
 			live = false;
 			doc?.destroy();
 		};
-	}, [data]);
+	}, [data, page]);
 
-	// Jump to the chunk once the pages have their sizes: its first box, else its page.
-	useEffect(() => {
-		if (!pages) return;
+	useLayoutEffect(() => {
 		const el = scroller.current;
-		const target =
-			el?.querySelector(`[data-page="${page}"] .viewer-highlight`) ??
-			el?.querySelector(`[data-page="${page}"]`);
-		target?.scrollIntoView({
-			block: rects.length > 0 ? "center" : "start",
+		if (!el) return;
+		const measure = () =>
+			setView((v) =>
+				v.width === el.clientWidth && v.height === el.clientHeight
+					? v
+					: { width: el.clientWidth, height: el.clientHeight },
+			);
+		measure();
+		setDrawnWidth(el.clientWidth);
+		// It reports at most once per frame.
+		const resized = new ResizeObserver(measure);
+		resized.observe(el);
+		return () => resized.disconnect();
+	}, []);
+
+	useEffect(() => {
+		const timer = setTimeout(() => setDrawnWidth(view.width), SETTLE_MS);
+		return () => clearTimeout(timer);
+	}, [view.width]);
+
+	/** Notes which pages are in view and, once the reader has scrolled, what is in the middle. */
+	const look = useCallback(() => {
+		const el = scroller.current;
+		const sheets = el?.getElementsByClassName("viewer-page");
+		if (!el || !sheets?.length) return;
+		const rect = (n: number) => (sheets[n - 1] as Element).getBoundingClientRect();
+		const at = (y: number) => pageAt(y, sheets.length, (n) => rect(n).top);
+		const top = el.getBoundingClientRect().top;
+		setSeen(sameSpan({ from: at(top), to: at(top + el.clientHeight) }));
+		if (el.scrollTop === held.current) return;
+		held.current = Number.NaN;
+		const middle = top + el.clientHeight / 2;
+		const number = at(middle);
+		const box = rect(number);
+		anchor.current = {
+			page: number,
+			at: box.height > 0 ? (middle - box.top) / box.height : 0,
+		};
+	}, []);
+
+	useEffect(() => {
+		const el = scroller.current;
+		// The browser sends it once per frame.
+		el?.addEventListener("scroll", look, { passive: true });
+		return () => el?.removeEventListener("scroll", look);
+	}, [look]);
+
+	// The first layout jumps to the chunk: its first box, else its page. Each later one puts the
+	// middle of the view back where it was.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `pages` and `view` change the layout
+	useLayoutEffect(() => {
+		const el = scroller.current;
+		if (!el || !opened) return;
+		const at = anchor.current;
+		if (at) {
+			const box = el
+				.querySelector(`[data-page="${at.page}"]`)
+				?.getBoundingClientRect();
+			if (box) {
+				const middle = el.getBoundingClientRect().top + el.clientHeight / 2;
+				const off = box.top + at.at * box.height - middle;
+				if (Math.abs(off) >= 0.5) el.scrollTop += off;
+				held.current = el.scrollTop;
+			}
+		} else {
+			const target =
+				el.querySelector(`[data-page="${page}"] .viewer-highlight`) ??
+				el.querySelector(`[data-page="${page}"]`);
+			target?.scrollIntoView({ block: rects.length > 0 ? "center" : "start" });
+		}
+		look();
+	}, [opened, pages, view, page, rects, look]);
+
+	useEffect(() => {
+		if (!opened || !seen) return;
+		const missing = around(seen, opened.doc.numPages).filter((n) => !pages.has(n));
+		if (missing.length === 0) return;
+		let live = true;
+		readPages(opened.doc, missing).then((read) => {
+			if (!live || read.length === 0) return;
+			// The reader may have scrolled since the last event. Note where to, and change the layout
+			// before they can go on, or it would put them back.
+			look();
+			flushSync(() => setPages((old) => new Map([...old, ...read])));
 		});
-	}, [pages, page, rects]);
+		return () => {
+			live = false;
+		};
+	}, [opened, seen, pages, look]);
+
+	// A page inside the selection keeps its text while it is far away, so copying is complete.
+	useEffect(() => {
+		const changed = () => {
+			const s = document.getSelection();
+			const pageOf = (node: Node | null | undefined) => {
+				const el = node instanceof Element ? node : node?.parentElement;
+				const sheet = el?.closest<HTMLElement>(".viewer-page");
+				return sheet && scroller.current?.contains(sheet)
+					? Number(sheet.dataset.page)
+					: null;
+			};
+			const a = s?.isCollapsed ? null : pageOf(s?.anchorNode);
+			const b = s?.isCollapsed ? null : pageOf(s?.focusNode);
+			setSelected(
+				sameSpan(
+					a === null || b === null
+						? null
+						: { from: Math.min(a, b), to: Math.max(a, b) },
+				),
+			);
+		};
+		document.addEventListener("selectionchange", changed);
+		return () => document.removeEventListener("selectionchange", changed);
+	}, []);
 
 	if (failed)
 		return (
@@ -231,87 +381,165 @@ function PdfView({
 					{t("viewer.highlighted", { page })}
 				</VisuallyHidden.Root>
 			)}
-			{pages?.map((p, i) => (
-				<PdfPageView
-					// biome-ignore lint/suspicious/noArrayIndexKey: a page's number is its identity
-					key={i}
-					number={i + 1}
-					page={p}
-					rects={i + 1 === page ? rects : []}
-					terms={terms}
-				/>
-			))}
+			{opened &&
+				Array.from({ length: opened.doc.numPages }, (_, i) => {
+					const number = i + 1;
+					const own = pages.get(number);
+					const size = own ?? opened.first;
+					const scale = pageScale(view.width - MARGIN, opened.first, size);
+					return (
+						<PdfPageView
+							key={number}
+							number={number}
+							page={own}
+							width={size.width * scale}
+							height={size.height * scale}
+							scale={scale}
+							drawScale={pageScale(drawnWidth - MARGIN, opened.first, size)}
+							near={
+								seen !== null &&
+								number >= seen.from - NEAR &&
+								number <= seen.to + NEAR
+							}
+							selected={inside(selected, number)}
+							rects={number === page ? rects : NO_RECTS}
+							terms={terms}
+							queue={queue}
+						/>
+					);
+				})}
 		</div>
 	);
 }
 
-/** One page, drawn once it comes near the view. */
-function PdfPageView({
+/** One page: a blank sheet until it comes near the view, and again once it is far. */
+const PdfPageView = memo(function PdfPageView({
 	number,
 	page,
+	width,
+	height,
+	scale,
+	drawScale,
+	near,
+	selected,
 	rects,
 	terms,
+	queue,
 }: {
 	number: number;
-	page: PdfPage;
+	/** Not there until the page is read. Its size is then the first page's. */
+	page: PdfPage | undefined;
+	width: number;
+	height: number;
+	scale: number;
+	drawScale: number;
+	near: boolean;
+	selected: boolean;
 	rects: readonly Rect[];
 	terms: string[];
+	queue: ReturnType<typeof nearestFirst>;
 }) {
-	const box = useRef<HTMLElement>(null);
-	const canvas = useRef<HTMLCanvasElement>(null);
+	const picture = useRef<HTMLDivElement>(null);
 	const text = useRef<HTMLDivElement>(null);
-	const [rendered, setRendered] = useState(false);
+	const [drawn, setDrawn] = useState(false);
+	const [written, setWritten] = useState(false);
+	const [keepsText, setKeepsText] = useState(near);
+	const wantsText = near || (keepsText && selected);
+	if (wantsText !== keepsText) setKeepsText(wantsText);
+
+	// A new scale draws a second canvas, and the old one stays, stretched, until it is ready.
+	useEffect(() => {
+		const box = picture.current;
+		if (!near || !page || !box) return;
+		const canvas = document.createElement("canvas");
+		let task: Task | null = null;
+		let live = true;
+		const forget = queue(number, async () => {
+			task = page.draw(canvas, drawScale);
+			await task.done;
+			if (!live) return;
+			for (const old of box.querySelectorAll("canvas")) free(old);
+			empty(box);
+			box.append(canvas);
+			setDrawn(true);
+		});
+		return () => {
+			live = false;
+			forget();
+			task?.cancel();
+			if (!canvas.isConnected) free(canvas);
+		};
+	}, [near, page, drawScale, number, queue]);
 
 	useEffect(() => {
-		const el = box.current;
-		if (!el) return;
-		let started = false;
-		const draw = () => {
-			if (started || !canvas.current || !text.current) return;
-			started = true;
-			const layer = text.current;
-			page
-				.render(canvas.current, layer)
-				.then(() => {
-					markTerms(layer, terms);
-					setRendered(true);
-				})
-				.catch(() => {});
+		const layer = text.current;
+		if (!wantsText || !page || !layer) return;
+		let task: Task | null = null;
+		let live = true;
+		const forget = queue(number, async () => {
+			empty(layer);
+			task = page.text(layer);
+			await task.done;
+			if (!live) return;
+			markTerms(layer, terms);
+			setWritten(true);
+		});
+		return () => {
+			live = false;
+			forget();
+			task?.cancel();
+			empty(layer);
+			setWritten(false);
 		};
-		if (typeof IntersectionObserver === "undefined") {
-			draw();
-			return;
-		}
-		// shortcut: a drawn page is never released; drop far canvases if long PDFs use too much memory.
-		const seen = new IntersectionObserver(
-			(entries) => entries.some((e) => e.isIntersecting) && draw(),
-			{ rootMargin: "100% 0px" },
-		);
-		seen.observe(el);
-		return () => seen.disconnect();
-	}, [page, terms]);
+	}, [wantsText, page, terms, number, queue]);
+
+	// Last, so the drawing above is cancelled before its page is cleaned up.
+	useEffect(() => {
+		const box = picture.current;
+		if (!near || !page || !box) return;
+		return () => {
+			for (const old of box.querySelectorAll("canvas")) free(old);
+			empty(box);
+			page.cleanup();
+			setDrawn(false);
+		};
+	}, [near, page]);
 
 	return (
 		<section
-			ref={box}
 			className="viewer-page"
 			data-page={number}
-			data-rendered={rendered || undefined}
+			data-rendered={(drawn && written) || undefined}
 			aria-label={t("viewer.page", { page: number })}
 			style={
 				{
-					width: page.width,
-					height: page.height,
+					width,
+					height,
 					// pdf.js's text layer sizes its spans from this.
-					"--total-scale-factor": page.scale,
+					"--total-scale-factor": scale,
 				} as CSSProperties
 			}
 		>
-			<canvas ref={canvas} aria-hidden />
-			<div ref={text} className="textLayer" />
-			<Overlay rects={rects} viewport={page} unit="px" />
+			{(wantsText || rects.length > 0) && (
+				<div className="viewer-layers">
+					<div ref={picture} aria-hidden />
+					<div ref={text} className="textLayer" />
+					<Overlay rects={rects} viewport={{ width, height }} unit="px" />
+				</div>
+			)}
 		</section>
 	);
+});
+
+/** WebKit keeps a dropped canvas's pixels until it collects garbage. An empty one has none. */
+function free(canvas: HTMLCanvasElement) {
+	canvas.width = 0;
+	canvas.height = 0;
+}
+
+/** Not `replaceChildren()`: WebKit kept every node it removed, 0.1 MB for each page (ADR-131). */
+function empty(box: HTMLElement) {
+	while (box.lastChild) box.lastChild.remove();
 }
 
 function ImageView({
