@@ -1,0 +1,24 @@
+{"id": "w01", "query": "When does the lease of the Eugene branch end?", "kind": "numeric", "relevant": [{"file": "branch-handbook.docx", "anchor": "31 October 2030"}]}
+{"id": "w03", "query": "What are the opening hours in Utica?", "kind": "numeric", "relevant": [{"file": "branch-handbook.docx", "anchor": "10:15 to 17:45"}]}
+{"id": "w05", "query": "When does the Casper branch open and close?", "kind": "numeric", "relevant": [{"file": "branch-handbook.docx", "anchor": "08:15 to 15:30"}]}
+{"id": "w07", "query": "Parking allowance for the Kalamazoo branch", "kind": "numeric", "relevant": [{"file": "branch-handbook.docx", "anchor": "$197"}]}
+{"id": "w09", "query": "Weekday hotel rate for a trip to Duluth", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$119"}]}
+{"id": "w11", "query": "What can I spend on breakfast in Toledo?", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$9.50"}]}
+{"id": "w13", "query": "How much is breakfast covered in Burlington?", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$24.43"}]}
+{"id": "w15", "query": "How much may dinner cost in Joplin?", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$49.44"}]}
+{"id": "w17", "query": "Which carrier is the backup for the Eugene site?", "kind": "proper_noun", "relevant": [{"file": "network-inventory.docx", "anchor": "Willamette Fiber"}]}
+{"id": "w19", "query": "When was the router in Utica renewed?", "kind": "numeric", "relevant": [{"file": "network-inventory.docx", "anchor": "2022-07-13"}]}
+{"id": "w21", "query": "Circuit ID of the Casper office", "kind": "numeric", "relevant": [{"file": "network-inventory.docx", "anchor": "43-6345"}]}
+{"id": "w23", "query": "Backup carrier at the Kalamazoo site", "kind": "proper_noun", "relevant": [{"file": "network-inventory.docx", "anchor": "Blue Cable"}]}
+{"id": "w25", "query": "구미 지점 임대 만료일", "kind": "numeric", "relevant": [{"file": "지점_현황.docx", "anchor": "2027년 9월 30일"}]}
+{"id": "w27", "query": "청주 지점장은 누구인가요", "kind": "proper_noun", "relevant": [{"file": "지점_현황.docx", "anchor": "옥진호"}]}
+{"id": "w29", "query": "담양 지점은 점심 교대를 몇 시에 하나요", "kind": "numeric", "relevant": [{"file": "지점_현황.docx", "anchor": "13시 30분"}]}
+{"id": "w31", "query": "양산 지점 주차비 지원 금액", "kind": "numeric", "relevant": [{"file": "지점_현황.docx", "anchor": "91,400원"}]}
+{"id": "w33", "query": "춘천 지점 소방 점검일", "kind": "numeric", "relevant": [{"file": "시설_점검표.docx", "anchor": "2026-02-19"}]}
+{"id": "w35", "query": "광명 지점 냉방기는 언제 교체했나요", "kind": "numeric", "relevant": [{"file": "시설_점검표.docx", "anchor": "1972년"}]}
+{"id": "w37", "query": "보성 지점 냉방기 교체 연도", "kind": "numeric", "relevant": [{"file": "시설_점검표.docx", "anchor": "1975년"}]}
+{"id": "w39", "query": "보안 경비 계약은 해지를 며칠 전에 알려야 하나요", "kind": "concept", "relevant": [{"file": "외주_계약_대장.docx", "anchor": "90일 전"}]}
+{"id": "w41", "query": "How do I report a mistake in the list of branches?", "kind": "clause", "relevant": [{"file": "branch-handbook.docx", "anchor": "writes to operations before the last working day"}]}
+{"id": "w43", "query": "What do I get back if two of us shared a hotel room?", "kind": "clause", "relevant": [{"file": "travel-rates.docx", "anchor": "claims half the rate"}]}
+{"id": "w45", "query": "지점장이 바뀌면 언제까지 알려야 하나요", "kind": "clause", "relevant": [{"file": "지점_현황.docx", "anchor": "사흘 안에 총무팀에"}]}
+{"id": "w47", "query": "비상구 앞에 짐을 두면 어떻게 되나요", "kind": "clause", "relevant": [{"file": "시설_점검표.docx", "anchor": "그날 치운다"}]}

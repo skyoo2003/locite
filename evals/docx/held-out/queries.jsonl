@@ -1,0 +1,24 @@
+{"id": "w02", "query": "How much parking allowance do staff in Missoula get?", "kind": "numeric", "relevant": [{"file": "branch-handbook.docx", "anchor": "$31.75"}]}
+{"id": "w04", "query": "Who runs the Bangor branch?", "kind": "proper_noun", "relevant": [{"file": "branch-handbook.docx", "anchor": "S. Calloway"}]}
+{"id": "w06", "query": "Which day does the Erie office lease run out?", "kind": "numeric", "relevant": [{"file": "branch-handbook.docx", "anchor": "9 July 2035"}]}
+{"id": "w08", "query": "Name of the manager in Nashua", "kind": "proper_noun", "relevant": [{"file": "branch-handbook.docx", "anchor": "W. Yardley"}]}
+{"id": "w10", "query": "What is the weekend lodging rate in Lubbock?", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$97"}]}
+{"id": "w12", "query": "What can I claim for a weekday hotel night in Bakersfield?", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$289"}]}
+{"id": "w14", "query": "Weekend hotel limit for Elmira", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$351"}]}
+{"id": "w16", "query": "Maximum taxi fare per ride in Ogden", "kind": "numeric", "relevant": [{"file": "travel-rates.docx", "anchor": "$48.34"}]}
+{"id": "w18", "query": "Monthly cost of the Missoula connection", "kind": "numeric", "relevant": [{"file": "network-inventory.docx", "anchor": "$215"}]}
+{"id": "w20", "query": "Monthly fee of the line in Bangor", "kind": "numeric", "relevant": [{"file": "network-inventory.docx", "anchor": "$824"}]}
+{"id": "w22", "query": "What does the Erie circuit cost per month?", "kind": "numeric", "relevant": [{"file": "network-inventory.docx", "anchor": "$836"}]}
+{"id": "w24", "query": "When did Nashua get its last new router?", "kind": "numeric", "relevant": [{"file": "network-inventory.docx", "anchor": "2017-06-15"}]}
+{"id": "w26", "query": "수원 지점 주차비 지원은 얼마인가요", "kind": "numeric", "relevant": [{"file": "지점_현황.docx", "anchor": "82,000원"}]}
+{"id": "w28", "query": "구리 지점 직원은 몇 명인가요", "kind": "numeric", "relevant": [{"file": "지점_현황.docx", "anchor": "82명"}]}
+{"id": "w30", "query": "봉화 지점 임대는 언제 끝나나요", "kind": "numeric", "relevant": [{"file": "지점_현황.docx", "anchor": "2032년 7월 28일"}]}
+{"id": "w32", "query": "울산 지점장 이름", "kind": "proper_noun", "relevant": [{"file": "지점_현황.docx", "anchor": "육가온"}]}
+{"id": "w34", "query": "울산 지점에 소화기가 몇 대 있나요", "kind": "numeric", "relevant": [{"file": "시설_점검표.docx", "anchor": "28대"}]}
+{"id": "w36", "query": "단양 지점 승강기 검사일", "kind": "numeric", "relevant": [{"file": "시설_점검표.docx", "anchor": "2024-05-10"}]}
+{"id": "w38", "query": "아산 지점 소방 점검은 언제인가요", "kind": "numeric", "relevant": [{"file": "시설_점검표.docx", "anchor": "2025-05-20"}]}
+{"id": "w40", "query": "구내식당 용역 업체는 어디인가요", "kind": "concept", "relevant": [{"file": "외주_계약_대장.docx", "anchor": "온기푸드"}]}
+{"id": "w42", "query": "Where can I leave my bike at the office?", "kind": "clause", "relevant": [{"file": "branch-handbook.docx", "anchor": "cage behind the loading dock"}]}
+{"id": "w44", "query": "How should an office tell us that its line is down?", "kind": "clause", "relevant": [{"file": "network-inventory.docx", "anchor": "reports the outage by telephone"}]}
+{"id": "w46", "query": "점검에서 지적받은 것은 언제까지 고쳐야 하나요", "kind": "clause", "relevant": [{"file": "시설_점검표.docx", "anchor": "두 주 안에 고치고"}]}
+{"id": "w48", "query": "업체가 다른 업체에 일을 다시 맡겨도 되나요", "kind": "clause", "relevant": [{"file": "외주_계약_대장.docx", "anchor": "먼저 서면 동의를 받는다"}]}

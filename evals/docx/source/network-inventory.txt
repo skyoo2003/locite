@@ -1,0 +1,67 @@
+# Office network
+
+The outside line of each office is tested twice a year. During the test the phones stay on the mobile backup, which carries voice only.
+
+Site | Circuit ID | Bandwidth (Mbps) | Monthly fee | Backup carrier | Router renewed
+Albany | 40-1187 | 500 | $410 | Northline | 2024-03-11
+Boise | 40-2203 | 300 | $285 | Cascadia Tel | 2023-08-02
+Chattanooga | 40-3391 | 1000 | $540 | Ridgecom | 2025-01-20
+Duluth | 40-4028 | 200 | $230 | Lakewire | 2022-11-15
+Eugene | 40-5176 | 600 | $435 | Willamette Fiber | 2024-06-27
+Flagstaff | 40-6640 | 150 | $260 | Mesa Link | 2023-02-09
+Greenville | 40-7015 | 800 | $480 | Ridgecom | 2025-04-04
+Hartford | 40-8852 | 2000 | $790 | Northline | 2025-09-18
+Iowa City | 40-9107 | 250 | $245 | Prairie Voice | 2022-05-30
+Jackson | 41-0264 | 400 | $330 | Deltaphone | 2023-12-12
+Knoxville | 41-1539 | 900 | $515 | Ridgecom | 2024-10-08
+Lubbock | 41-2776 | 350 | $295 | Mesa Link | 2023-05-16
+Missoula | 41-3048 | 100 | $215 | Cascadia Tel | 2021-09-23
+Norfolk | 41-4921 | 1200 | $610 | Tidewater | 2025-02-14
+Omaha | 41-5380 | 1500 | $655 | Prairie Voice | 2025-07-01
+Providence | 41-6617 | 750 | $560 | Northline | 2024-01-29
+Quincy | 41-7404 | 450 | $425 | Northline | 2023-10-19
+Rochester | 41-8093 | 650 | $445 | Lakewire | 2024-08-21
+Savannah | 41-9258 | 550 | $395 | Saltmarsh Tel | 2024-04-17
+Toledo | 42-0716 | 850 | $470 | Lakewire | 2025-03-06
+Utica | 42-1845 | 120 | $225 | Northline | 2022-07-13
+Wichita | 42-2932 | 700 | $455 | Prairie Voice | 2024-12-03
+Abilene | 43-3490 | 9850 | $942 | Granite Networks | 2017-11-19
+Akron | 43-2000 | 2550 | $872 | Juniper Networks | 2017-05-18
+Amarillo | 43-6843 | 3750 | $918 | Blue Networks | 2017-07-21
+Asheville | 43-9023 | 9050 | $808 | Valley Wireless | 2020-02-15
+Augusta | 43-7664 | 4050 | $884 | Granite Relay | 2016-08-01
+Bakersfield | 43-1953 | 3350 | $891 | Willow Wireless | 2018-01-06
+Bangor | 43-9245 | 4550 | $824 | Orchard Cable | 2017-03-08
+Beaumont | 43-4680 | 8450 | $855 | Maple Networks | 2020-07-24
+Billings | 43-7933 | 7950 | $893 | Harbor Wireless | 2019-09-20
+Bismarck | 43-8893 | 3250 | $990 | Harbor Telecom | 2016-06-23
+Bloomington | 43-3589 | 3550 | $845 | Harbor Cable | 2017-07-01
+Brownsville | 43-9960 | 3950 | $966 | Juniper Wireless | 2018-07-01
+Buffalo | 43-8808 | 8750 | $870 | Maple Cable | 2017-02-26
+Burlington | 43-3359 | 9250 | $857 | Orchard Relay | 2020-01-23
+Casper | 43-6345 | 5350 | $975 | Copper Cable | 2019-06-18
+Cheyenne | 43-9608 | 8850 | $826 | Blue Telecom | 2020-01-03
+Columbia | 43-9644 | 7850 | $945 | Willow Cable | 2020-08-18
+Dayton | 43-1359 | 6150 | $835 | Orchard Telecom | 2017-09-28
+Decatur | 43-5177 | 2350 | $812 | Copper Relay | 2020-02-24
+Dover | 43-6487 | 6050 | $921 | Summit Networks | 2019-04-17
+Durham | 43-6121 | 7450 | $811 | Willow Networks | 2019-04-25
+Elmira | 43-2863 | 9650 | $922 | Summit Relay | 2016-08-07
+Erie | 43-7303 | 8050 | $836 | Juniper Cable | 2020-01-12
+Evansville | 43-9519 | 4250 | $936 | Willow Telecom | 2020-03-15
+Fargo | 43-7642 | 3450 | $907 | Harbor Networks | 2016-05-25
+Fresno | 43-3768 | 5550 | $896 | Copper Wireless | 2017-01-07
+Gary | 43-2895 | 9150 | $971 | Blue Wireless | 2019-09-21
+Helena | 43-1567 | 8250 | $813 | Juniper Telecom | 2017-11-03
+Huntsville | 43-5573 | 4750 | $802 | Juniper Relay | 2016-08-09
+Joplin | 43-2168 | 9550 | $939 | Blue Relay | 2018-04-18
+Kalamazoo | 43-7438 | 5250 | $809 | Blue Cable | 2019-09-03
+Lansing | 43-8227 | 4350 | $844 | Valley Networks | 2020-06-13
+Lexington | 43-5569 | 6550 | $820 | Copper Networks | 2016-07-03
+Macon | 43-9159 | 9350 | $887 | Orchard Networks | 2018-10-22
+Madison | 43-3943 | 8950 | $803 | Granite Cable | 2020-02-08
+Mobile | 43-8724 | 4150 | $956 | Valley Cable | 2016-02-05
+Nashua | 43-1065 | 9950 | $880 | Copper Telecom | 2017-06-15
+Ogden | 43-2118 | 7050 | $871 | Summit Cable | 2018-05-15
+
+A site that loses its line reports the outage by telephone, not by mail, because the mail system may be on the same line.
