@@ -624,6 +624,14 @@ impl Numbering {
     }
 }
 
+/// What Word shows before a paragraph of a list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Marker {
+    pub text: String,
+    /// It has a count, so it names the paragraph. A bullet does not.
+    pub counted: bool,
+}
+
 /// The counts at one point of a document.
 pub struct Counters<'a> {
     numbering: &'a Numbering,
@@ -634,9 +642,9 @@ pub struct Counters<'a> {
 }
 
 impl Counters<'_> {
-    /// Counts the next paragraph of a list and returns its number. Call it for every numbered
+    /// Counts the next paragraph of a list and returns its marker. Call it for every numbered
     /// paragraph, in order, also when the number is not shown.
-    pub fn next(&mut self, num_id: u32, level: u8) -> Option<String> {
+    pub fn next(&mut self, num_id: u32, level: u8) -> Option<Marker> {
         let at = usize::from(level);
         let list = self.numbering.lists.get(&num_id)?;
         let counts = self.counts.entry(list.counts).or_default();
@@ -676,7 +684,10 @@ impl Counters<'_> {
             } else {
                 own.text.trim()
             };
-            return (!text.is_empty() && !text.contains('%')).then(|| text.to_owned());
+            return (!text.is_empty() && !text.contains('%')).then(|| Marker {
+                text: text.to_owned(),
+                counted: false,
+            });
         }
         let mut out = String::new();
         let mut parts = own.text.split('%');
@@ -694,12 +705,15 @@ impl Counters<'_> {
             out.push_str(part.as_str());
         }
         let out = out.trim();
-        let out = if own.caps {
+        let text = if own.caps {
             out.to_uppercase()
         } else {
             out.to_owned()
         };
-        (!out.is_empty()).then_some(out)
+        (!text.is_empty()).then(|| Marker {
+            text,
+            counted: own.text.contains('%'),
+        })
     }
 }
 
@@ -739,7 +753,9 @@ mod tests {
     fn count(numbering: &Numbering, paragraphs: &[(u32, u8)]) -> Vec<String> {
         let mut counters = numbering.counters();
         let numbers = paragraphs.iter().map(|&(id, at)| counters.next(id, at));
-        numbers.map(Option::unwrap_or_default).collect()
+        numbers
+            .map(|marker| marker.map_or(String::new(), |m| m.text))
+            .collect()
     }
 
     fn of_one(levels: &[String], order: &[u8]) -> Vec<String> {
@@ -989,6 +1005,19 @@ mod tests {
             level(1, "decimal", "%1.%2", ""),
         ];
         assert_eq!(of_one(&levels, &[0, 1]), ["-", ""]);
+    }
+
+    #[test]
+    fn only_a_marker_with_a_count_is_a_number() {
+        for (format, text, counted) in [
+            ("bullet", "•", false),
+            ("decimal", "Note", false),
+            ("decimal", "제%1조", true),
+        ] {
+            let lists = definition(0, &level(0, format, text, "")) + &list(1, 0, "");
+            let marker = numbering(&lists, "").counters().next(1, 0).unwrap();
+            assert_eq!(marker.counted, counted, "{text}");
+        }
     }
 
     #[test]

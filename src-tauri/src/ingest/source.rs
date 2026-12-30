@@ -184,7 +184,7 @@ mod tests {
     use super::*;
     use crate::ingest::blocks::BlockBody;
     use crate::ingest::parser::tests::{
-        document, fixture, p, rich_docx, table, zip_bytes, RICH_MD,
+        document, fixture, item, numbered_docx, p, rich_docx, table, zip_bytes, RICH_MD,
     };
     use crate::storage::documents::DocFile;
 
@@ -556,6 +556,42 @@ mod tests {
             assert_eq!(at(Some("Same")), None);
             assert_eq!(at(None), None);
         }
+    }
+
+    #[test]
+    fn a_citation_with_automatic_numbers_marks_the_text_and_finds_its_section() {
+        let body = [
+            p(Some("Heading1"), "Terms"),
+            item(1, "one"),
+            p(Some("Heading1"), "Fees"),
+            item(1, "two"),
+            item(1, "three"),
+        ]
+        .concat();
+        let (_dir, path) = fixture(&numbered_docx(&body), "n.docx");
+        let mut src = chunk_of(&path, "2. two\n3. three", Some("제2조 Fees"));
+        assert_eq!(
+            drawn(view(&path, &src).unwrap()),
+            [
+                "제1조 h1 Terms",
+                "-1. p one",
+                "제2조 h1 Fees",
+                "-2. p [two]",
+                "-3. p [three]"
+            ]
+        );
+        src.sha256 = None;
+        let SourceView::Text { scroll_to, .. } = view(&path, &src).unwrap() else {
+            unreachable!("a text file")
+        };
+        assert_eq!(scroll_to, Some(2));
+        // The path that the index stores is the one that the viewer looks for.
+        let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
+        let stored = doc.units.iter().map(|u| match &u.locator {
+            crate::ingest::parser::Locator::Section { heading_path } => heading_path,
+            _ => unreachable!("a DOCX has sections"),
+        });
+        assert!(stored.eq(layout.headings.iter().map(|(_, path)| path)));
     }
 
     #[test]

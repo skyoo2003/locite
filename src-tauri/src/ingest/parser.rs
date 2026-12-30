@@ -20,7 +20,7 @@ use super::blocks::{
     own_runs, Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style, StyledText,
 };
 use super::error::ParseError;
-use super::numbering::{Counters, Numbering};
+use super::numbering::{Counters, Marker, Numbering};
 use super::omml::read_math;
 use super::table::{header_rows, is_number, write_pairs, Piece};
 use crate::security::paths::ScopedPath;
@@ -548,11 +548,12 @@ impl Sections {
                 marker,
                 text,
             } => {
-                if self.heading(level, text.text()) {
-                    let text = text.trimmed();
+                let text = text.trimmed();
+                let number = indexed_number(&marker, &text);
+                if self.heading(level, &(number + text.text())) {
                     let runs = own_runs(text.text(), text.runs_at(0));
                     let mut heading = Block::plain(BlockBody::Heading { level, runs });
-                    heading.marker = marker;
+                    heading.marker = marker.map(|m| m.text);
                     self.layout.blocks.push(heading);
                 }
             }
@@ -561,12 +562,14 @@ impl Sections {
                 marker,
                 text,
             } => {
+                // No run covers the number, as the viewer shows it as the marker.
+                self.body.push_str(&indexed_number(&marker, &text));
                 // Word also numbers an empty paragraph.
                 if !text.text().trim().is_empty() || marker.is_some() {
                     let runs = text.runs_at(self.body.len());
                     let mut block = Block::plain(BlockBody::Paragraph { runs });
                     block.indent = indent;
-                    block.marker = marker;
+                    block.marker = marker.map(|m| m.text);
                     self.open.push(block);
                 }
                 self.body.push_str(text.text());
@@ -718,7 +721,7 @@ impl Parser for DocxParser {
         if let Some(core) = read_entry(&mut zip, "docProps/core.xml", u64::MAX, &mut budget)? {
             meta.title = core_title(&core)?;
         }
-        // Numbers are only shown, so a file whose lists cannot be read is still indexed.
+        // A file whose lists cannot be read is still indexed, without their numbers.
         let lists = read_entry(
             &mut zip,
             "word/numbering.xml",
@@ -1190,15 +1193,24 @@ impl DocxTable {
 enum DocxBlock {
     Heading {
         level: u8,
-        marker: Option<String>,
+        marker: Option<Marker>,
         text: StyledText,
     },
     Paragraph {
         indent: u8,
-        marker: Option<String>,
+        marker: Option<Marker>,
         text: StyledText,
     },
     Table(DocxTable),
+}
+
+/// The number of a paragraph as the index text and the section path have it before `text`. Empty for
+/// a bullet, and for a paragraph without text.
+fn indexed_number(marker: &Option<Marker>, text: &StyledText) -> String {
+    match marker {
+        Some(m) if m.counted && !text.text().trim().is_empty() => format!("{} ", m.text),
+        _ => String::new(),
+    }
 }
 
 /// Text boxes read inside one another. The text of a deeper one stays in the paragraph around it.
@@ -1253,7 +1265,7 @@ impl DocxReader<'_> {
         props: &DocxProps,
         style: Option<&str>,
         boxed: bool,
-    ) -> (u8, Option<String>) {
+    ) -> (u8, Option<Marker>) {
         let place = self.numbering.place(style, props.num_id, props.list_level);
         let Some((list, level)) = place else {
             return (0, None);
@@ -1266,7 +1278,7 @@ impl DocxReader<'_> {
         let caps = props
             .mark_caps
             .unwrap_or_else(|| self.numbering.caps(style));
-        let shown = |n: &String| !props.unnumbered && !(caps && n.to_uppercase() != *n);
+        let shown = |n: &Marker| !props.unnumbered && !(caps && n.text.to_uppercase() != n.text);
         (level + 1, number.filter(shown))
     }
 
@@ -2360,8 +2372,29 @@ pub(crate) mod tests {
         blocks.collect()
     }
 
+    /// List 1 counts "1.", list 2 is the articles 제1조 of the style Heading1, list 3 has bullets,
+    /// and list 4 counts articles too.
+    const NUMBERING: &str = r#"<w:numbering><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:pStyle w:val="Heading1"/><w:lvlText w:val="제%1조"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="3"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:lvlText w:val="제%1조"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="4"><w:abstractNumId w:val="3"/></w:num></w:numbering>"#;
+    const NUMBERED_STYLES: &str = r#"<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style></w:styles>"#;
+
+    /// A DOCX with the lists above.
+    pub(crate) fn numbered_docx(body: &str) -> Vec<u8> {
+        zip_bytes(&[
+            ("word/document.xml", &document(body)),
+            ("word/styles.xml", NUMBERED_STYLES),
+            ("word/numbering.xml", NUMBERING),
+        ])
+    }
+
+    /// A paragraph on the first level of a list.
+    pub(crate) fn item(list: u32, text: &str) -> String {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:numId w:val="{list}"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    }
+
     #[test]
-    fn docx_numbers_are_shown_and_not_indexed() {
+    fn docx_numbers_are_shown_and_indexed_before_the_text() {
         let item = |ppr: &str, inner: &str| {
             format!(
                 r#"<w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr>{ppr}</w:pPr>{inner}</w:p>"#
@@ -2401,15 +2434,14 @@ pub(crate) mod tests {
                 &(t("g") + &format!("<w:r>{}</w:r>", boxed(&item("", &t("h"))))),
             ),
             item("", &t("i")),
+            super::tests::item(3, "bullet"),
         ]
         .concat();
         let document = document(&body);
-        let numbering = r#"<w:numbering><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:pStyle w:val="Heading1"/><w:lvlText w:val="제%1조"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
-        let styles = r#"<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style></w:styles>"#;
         let parts = [
             ("word/document.xml", document.as_str()),
-            ("word/styles.xml", styles),
-            ("word/numbering.xml", numbering),
+            ("word/styles.xml", NUMBERED_STYLES),
+            ("word/numbering.xml", NUMBERING),
         ];
         let shown = numbered(&parts);
         let shown: Vec<_> = shown.iter().map(|(i, m, t)| (*i, &**m, &**t)).collect();
@@ -2430,16 +2462,34 @@ pub(crate) mod tests {
                 // Text boxes have counts of their own.
                 (1, "1.", "h"),
                 (1, "12.", "i"),
+                (1, "•", "bullet"),
             ]
         );
-        // The numbers are not in the index text, and a broken list part changes nothing else.
         let text = |numbering: Option<&str>| {
             let mut parts = parts[..2].to_vec();
             parts.extend(numbering.map(|n| ("word/numbering.xml", n)));
             index_text(&parse(&zip_bytes(&parts), "n.docx").unwrap())
         };
-        assert_eq!(text(Some(numbering)), text(None));
+        // Not the bullet, the number of an empty paragraph, or those in table cells, which the
+        // viewer does not show.
+        let (index, places) = text(Some(NUMBERING));
+        assert_eq!(
+            index,
+            "1. a\n\nhidden\n\n\n5. caps\n\n\n6. b\nc\nd\ne\nf\n11. g\n1. h\n12. i\nbullet"
+        );
+        assert_eq!(places, ["제2조 Fees"]);
+        // A broken list part costs the numbers only.
         assert_eq!(text(Some("<w:numbering><broken")), text(None));
+        assert_eq!(text(None).1, ["Fees"]);
+    }
+
+    /// The viewer shows a number once: the index has it, and no run covers it.
+    #[test]
+    fn docx_numbers_are_in_no_run() {
+        let body = p(Some("Heading1"), "Terms") + &item(1, " one ") + &item(3, "two");
+        let (added, shown) = added_and_shown(&numbered_docx(&body));
+        assert_eq!(added, ["1."]);
+        assert_eq!(shown, "onetwo");
     }
 
     #[test]
