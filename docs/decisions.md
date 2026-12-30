@@ -4813,7 +4813,7 @@ Tests check that both names can be written, and that a new name, another app's f
 - When `~/Library/Caches` does not exist, the helper does not create it, and OCR fails until something else does. Parsing still works.
 - If a later macOS names the cache folder another way, OCR fails while the cache is cold.
 
-## ADR-108. The viewer draws text files as blocks (Amended by ADR-132)
+## ADR-108. The viewer draws text files as blocks (Amended by ADR-132 and ADR-136)
 
 - Date: 2026-12-23
 - Status: Accepted
@@ -4842,7 +4842,7 @@ The viewer showed the index text of a TXT, Markdown, or DOCX file in one `<pre>`
 
 - A DOCX list item is indented and has no bullet or number. They are in `numbering.xml`, which the parser does not read, and a wrong clause number in a contract is worse than none.
 - DOCX bold, italic, and lists count only where the run or paragraph sets them itself, not where its style does.
-- A DOCX table inside a table cell shows as text in that cell, and a text box as text in the paragraph around it, as the index text has them. Embedded images, headers, and footers are not shown.
+- A DOCX table inside a table cell shows as text in that cell, and a text box as text in the paragraph around it, as the index text has them. (Amended by ADR-136: a text box shows below that paragraph.) Embedded images, headers, and footers are not shown.
 - Links are plain text and images show their alt text. Task boxes, strikethrough, and footnotes show as typed, because the index text has them that way. Horizontal rules are not shown.
 - An ordered list counts up from its first number, as Markdown defines it, whatever numbers follow in the source.
 - A section's first code line loses its indent when nothing comes before it, because the index text is trimmed.
@@ -5909,7 +5909,7 @@ The numbers and the command are in [benchmarks.md](benchmarks.md).
 - Scans with heavy images, and a PDF whose page tree is nested. The test files have text only and a flat page tree.
 - A Mac with a 1x display, and scroll bars that take room.
 
-## ADR-132. Word table rows carry their column names (Amended by ADR-135)
+## ADR-132. Word table rows carry their column names (Amended by ADR-135 and ADR-136)
 
 - Date: 2026-12-30
 - Status: Accepted
@@ -5966,7 +5966,7 @@ The 11 existing sets ran in four modes, and en, ko, and ja also in the final ord
 - **Most tables may get no names.** None of the 7,140 tables in ECMA-376 is marked `w:tblHeader`, while 4 of the 5 long tables in the set are. An unmarked table of words with three or more columns keeps its tabs, also when its values are like "10 units". ECMA-376 is one family of documents and may not stand for others.
 - A form of label and value pairs in four or more columns could get wrong names from ADR-094's rule. (Amended by ADR-135: such a table gets no column names, or is read as pairs when its labels are bold.)
 - An unmarked two-column list such as `Year | Sales` reads `2020: 5`, without "Sales".
-- A table in a text box is still read as part of the paragraph around the box, without names.
+- A table in a text box is still read as part of the paragraph around the box, without names. (Amended by ADR-136: it is read as a table in the body is.)
 
 ### Not measured
 
@@ -6077,4 +6077,44 @@ No question changed in any mode, the final order included, against `main`: the 4
 ### Not measured
 
 - How many real tables have this shape, and how many of those are forms.
+- The effect on search or answers.
+
+## ADR-136. A Word text box is read below the paragraph that holds it
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-108 (how a text box shows), ADR-132 (a table in a text box)
+- Concerns: ADR-121 (one branch of `mc:AlternateContent`), ADR-135 (forms)
+
+### Context
+
+Word stores a text box inside a run of the paragraph that it is anchored to. Its text was indexed in the middle of that paragraph, and a table in it became a run of values without column names (#367). A paragraph "ab" with a table in a box after "a" was indexed as `aItem Price Pen 3 b`.
+
+### Decisions
+
+1. **The paragraphs and tables of a text box come right after the paragraph that holds it,** in the order of the file. The example becomes `ab`, then `Item<tab>Price`, then `Item: Pen; Price: 3`. Before the paragraph was rejected, because a reader meets the box before the sentence that it belongs to.
+2. **A table in a text box follows the rules of one in the body,** ADR-132 and ADR-135. One function reads the body and each text box, so there is one set of rules.
+3. **The index text and the viewer's blocks are written from the same list,** so their order cannot differ.
+4. **A text box in a table cell stays text of that cell,** as a nested table does.
+5. **Text boxes are read up to 4 deep.** The text of a deeper one stays in the paragraph around it, so a made-up file cannot exhaust the stack. The number is a choice. No real file was measured.
+6. **A heading in a text box is a paragraph and starts no section.** The text after the box is not under that heading, and a wrong section path is worse than none. Before, such a heading made a heading of the whole paragraph around the box.
+7. **The first branch with text of `mc:AlternateContent` is still the only one read.** The limit on table cells still counts the whole file.
+8. **No new migration.** Migration 0025 reads every DOCX file again and has not been released yet.
+
+### Results
+
+Unit tests cover a table, a form, and paragraphs in a text box, two text boxes in one paragraph, a box in a cell, boxes inside boxes at the limit, one over it, and 5,000 deep, a heading, and both branches of `mc:AlternateContent`. The two property tests of ADR-132 now also put tables in text boxes.
+
+No question changed in any mode, the final order included, against `main`: the 48 questions of `evals/docx`, and 16 questions about the prose beside Word tables that are not in the repository yet. **These sets cannot show the effect of the change.** None of their files has a text box, so the result only says that other files are read as before.
+
+In the running app, a made-up file with a table in a text box, a box in a cell, and a box in a box was searched and opened. The viewer showed the paragraph, the box's note, and its table with a header row, in the order of the index text.
+
+### Known limits
+
+- A document whose section headings are all in text boxes no longer gets sections from them.
+- The viewer shows a text box as ordinary paragraphs and tables, with no frame around them.
+
+### Not measured
+
+- How many real files have a table in a text box.
 - The effect on search or answers.
