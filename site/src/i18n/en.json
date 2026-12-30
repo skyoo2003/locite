@@ -52,7 +52,7 @@
 	"f_pack_title": "Excerpt export",
 	"f_pack": "Exports cited excerpts as one Markdown file. Personal data is masked and file names are left out by default.",
 	"f_index_title": "Indexing",
-	"f_index": "Reads plain text, Markdown, DOCX, PDF, and images (PNG, JPEG). Text in images and scanned PDFs is recognized with macOS Vision.",
+	"f_index": "Reads plain text, Markdown, DOCX, PDF, and images (PNG, JPEG). Text in images and scanned PDFs is recognized with macOS Vision. In Word files, footnotes and endnotes are read, but not comments, headers, or footers.",
 	"f_hybrid_title": "Hybrid search",
 	"f_hybrid": "Combines semantic (vector) and keyword results, weighted to suit the query. If you install the optional local cross-encoder, it reorders the top results.",
 	"f_bg_title": "Background indexing",

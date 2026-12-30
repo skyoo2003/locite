@@ -52,7 +52,7 @@
 	"f_pack_title": "导出摘录",
 	"f_pack": "把带引用的摘录导出为一个 Markdown 文件。默认遮盖个人信息，并略去文件名。",
 	"f_index_title": "索引",
-	"f_index": "读取纯文本、Markdown、DOCX、PDF 和图片（PNG、JPEG）。图片和扫描版 PDF 里的文字由 macOS Vision 识别。",
+	"f_index": "读取纯文本、Markdown、DOCX、PDF 和图片（PNG、JPEG）。图片和扫描版 PDF 里的文字由 macOS Vision 识别。Word 文档的脚注和尾注会读取，批注、页眉和页脚不读取。",
 	"f_hybrid_title": "混合搜索",
 	"f_hybrid": "按适合查询的权重合并语义（向量）搜索和关键词搜索的结果。如果安装了可选的本地交叉编码器，它会对靠前的结果重新排序。",
 	"f_bg_title": "后台索引",

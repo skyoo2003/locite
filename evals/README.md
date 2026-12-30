@@ -49,6 +49,16 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 Its `facts.jsonl` is for `--check` too, and `make.py` also writes its files.
 
+The Word notes set asks for facts that are only in a footnote or an endnote (ADR-141). Four of its 8 questions are in Korean and four in English:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/docx/notes/queries.jsonl ../evals/docx/notes/corpus \
+  ../evals/docx/corpus ../evals/ko-office/corpus ../evals/corpus
+```
+
+It has a `facts.jsonl` for `--check`, and `make.py` writes its files.
+
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
 ```sh
@@ -236,7 +246,7 @@ To measure both sides yourself, use one git worktree per side, because the repor
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out,docx,docx-held-out,docx-numbering}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out,docx,docx-held-out,docx-numbering,docx-notes}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 The nDCG@10 change comes with its 95% interval, on the console and in the report. It is a paired bootstrap: the questions are drawn again 4,000 times, each with its old and new score together, from a fixed seed, so two runs print the same interval. When it holds 0, the set is too small or the change too uneven to tell from chance. Most sets here have 20 to 60 questions, so that will be common. The interval does not replace the criteria you fix before a run. It covers which questions were asked, not the seeds of the answer model.
 
@@ -314,6 +324,11 @@ The nDCG@10 change comes with its 95% interval, on the console and in the report
 | | | Hybrid | 0.897 | 1.000 | 0.861 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.875 | 0.917 | 0.861 |
 | | | + refine to top 30 (final order in the app) | 0.875 | 0.917 | 0.861 |
+| docx, notes (8 answerable) | multilingual-e5-small | VectorOnly | 1.000 | 1.000 | 1.000 |
+| | | KeywordOnly | 0.938 | 1.000 | 0.917 |
+| | | Hybrid | 1.000 | 1.000 | 1.000 |
+| | | Hybrid + mMiniLM reranker, top 5 | 1.000 | 1.000 | 1.000 |
+| | | + refine to top 30 (final order in the app) | 1.000 | 1.000 | 1.000 |
 
 The everyday Japanese sets score low because their words are not in the statutes. Asked with the words of its anchor, each of the 40 answers but one is in the top 10 of KeywordOnly (nDCG@10 0.947, 2026-12-20). One query moves the mean of a set by up to 0.05, and KeywordOnly has no room to drop, so read the queries that moved and not only the mean.
 
@@ -408,6 +423,10 @@ Six synthetic Word files written for this repository, under its license: three i
 ### Word numbering set (`docx/numbering/corpus`)
 
 Three synthetic Korean contracts written for this repository, under its license, with 20 articles each. The companies, people, places, and amounts in them are made up.
+
+### Word notes set (`docx/notes/corpus`)
+
+Four synthetic Word files written for this repository, under its license: two in Korean and two in English, with 12 footnotes and endnotes in all. The companies, people, places, and amounts in them are made up.
 
 ### Japanese set (`ja/corpus`)
 

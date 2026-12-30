@@ -624,12 +624,106 @@ impl Numbering {
     }
 }
 
-/// What Word shows before a paragraph of a list.
+/// What Word shows before a paragraph of a list, or before a note.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Marker {
     pub text: String,
-    /// It has a count, so it names the paragraph. A bullet does not.
+    /// It is a count that belongs in the index. A bullet names nothing, and people ask for what a
+    /// note says, not for its number.
     pub counted: bool,
+}
+
+/// The number of the next footnote, or of the next endnote (ADR-141). Empty when it is not known
+/// for sure.
+#[derive(Default)]
+pub struct NoteNumbers(Option<(Format, u32)>);
+
+impl NoteNumbers {
+    /// `kind` is "footnote" or "endnote".
+    pub fn parse(kind: &str, document_xml: &str, settings_xml: &str) -> Result<Self, ParseError> {
+        let tag = format!("{kind}Pr");
+        let mut all = NoteSettings::default();
+        all.read(settings_xml, &tag)?;
+        let mut formats = take(&mut all.formats);
+        if formats.is_empty() {
+            // The standard says decimal for both, but Word numbers endnotes i, ii, iii.
+            let format = if kind == "endnote" {
+                "lowerRoman"
+            } else {
+                "decimal"
+            };
+            formats.push(format.to_owned());
+        }
+        // Few documents need the second read.
+        if all.by_section || document_xml.contains(&tag) {
+            all.read(document_xml, &tag)?;
+        }
+        // The formats of the sections come before the one of the whole document.
+        if !all.formats.is_empty() && all.formats.len() >= all.sections {
+            formats = all.formats;
+        } else {
+            formats.append(&mut all.formats);
+        }
+        let known = !all.unknown
+            && !(all.by_section && all.sections > 1)
+            && formats.iter().all(|f| *f == formats[0]);
+        Ok(Self(known.then(|| (Format::named(&formats[0]), 1))))
+    }
+
+    pub fn next(&mut self) -> Option<Marker> {
+        let (format, n) = self.0?;
+        self.0 = Some((format, n + 1));
+        let text = format.write(n)?;
+        Some(Marker {
+            text,
+            counted: false,
+        })
+    }
+
+    /// The numbers from here on are not known.
+    pub fn stop(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// What `w:footnotePr` or `w:endnotePr` says about the numbers, in one place or in several.
+#[derive(Default)]
+struct NoteSettings {
+    formats: Vec<String>,
+    sections: usize,
+    /// The numbers start again in each section.
+    by_section: bool,
+    /// They start again on each page, or not at 1.
+    unknown: bool,
+}
+
+impl NoteSettings {
+    fn read(&mut self, xml: &str, tag: &str) -> Result<(), ParseError> {
+        let mut r = Reader::from_str(xml);
+        r.config_mut().expand_empty_elements = true;
+        let mut inside = false;
+        loop {
+            match r.read_event()? {
+                Event::Eof => return Ok(()),
+                Event::End(e) if e.local_name().as_ref() == tag => inside = false,
+                Event::Start(e) => {
+                    let val = attr(&e, "val")?.unwrap_or_default();
+                    match e.local_name().as_ref() {
+                        "sectPr" => self.sections += 1,
+                        name if name == tag => inside = true,
+                        "numFmt" if inside => self.formats.push(val),
+                        "numRestart" if inside => {
+                            self.by_section |= val == "eachSect";
+                            self.unknown |= val == "eachPage";
+                        }
+                        "numStart" if inside => self.unknown |= val != "1",
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// The counts at one point of a document.

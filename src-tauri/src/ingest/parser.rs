@@ -2,6 +2,7 @@
 //! Turns a file into a `ParsedDocument`. Holds the registry and the TXT, Markdown, and DOCX
 //! parsers. Synchronous on purpose, because callers run it in `spawn_blocking`.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
 use std::mem::take;
@@ -20,7 +21,7 @@ use super::blocks::{
     own_runs, Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style, StyledText,
 };
 use super::error::ParseError;
-use super::numbering::{Counters, Marker, Numbering};
+use super::numbering::{Counters, Marker, NoteNumbers, Numbering};
 use super::omml::read_math;
 use super::table::{header_rows, is_number, write_pairs, Piece};
 use crate::security::paths::ScopedPath;
@@ -680,7 +681,7 @@ fn md_units(text: &str) -> (Vec<TextUnit>, Layout, Option<String>) {
 pub struct DocxParser {
     /// Total decompressed bytes read from all parts; declared sizes are never trusted.
     pub max_unzipped_bytes: u64,
-    /// The same for `word/document.xml` alone, which is held in memory whole.
+    /// The same for `word/document.xml` and its notes, which are held in memory whole.
     pub max_document_bytes: u64,
 }
 
@@ -731,7 +732,27 @@ impl Parser for DocxParser {
         let numbering = lists
             .and_then(|xml| Numbering::parse(&xml.unwrap_or_default(), &styles))
             .unwrap_or_default();
-        let (units, layout, has_tables) = docx_units(&doc, &headings, &numbering)?;
+        // The notes share the limit of the text they belong to, as all of it is held at once.
+        let mut left = self.max_document_bytes - doc.len() as u64;
+        let mut notes = Vec::new();
+        for kind in ["footnote", "endnote"] {
+            let part = format!("word/{kind}s.xml");
+            let xml = read_entry(&mut zip, &part, left, &mut budget)?.unwrap_or_default();
+            left -= xml.len() as u64;
+            notes.push((kind, xml));
+        }
+        // As with the lists, only the numbers depend on this part.
+        let settings = read_entry(
+            &mut zip,
+            "word/settings.xml",
+            MAX_NUMBERING_BYTES,
+            &mut budget,
+        )
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        let (units, layout, has_tables) =
+            docx_units(&doc, &headings, &numbering, &notes, &settings)?;
         let doc = ParsedDocument {
             kind: DocKind::Docx { has_tables },
             units,
@@ -742,7 +763,8 @@ impl Parser for DocxParser {
     }
 }
 
-/// Its lists take more memory than their XML.
+/// The limit of `word/numbering.xml`, whose lists take more memory than their XML, and of
+/// `word/settings.xml`.
 const MAX_NUMBERING_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads one part of at most `max` bytes against the remaining decompressed budget. `None` if the
@@ -1216,29 +1238,60 @@ fn indexed_number(marker: &Option<Marker>, text: &StyledText) -> String {
 /// Text boxes read inside one another. The text of a deeper one stays in the paragraph around it.
 const MAX_BOX_DEPTH: usize = 4;
 
-/// Body text of `word/document.xml` as heading sections, their blocks, and whether it has any
-/// table.
+/// The footnotes or the endnotes that no reference has taken yet.
+struct Notes {
+    /// "footnote" or "endnote".
+    kind: &'static str,
+    /// The blocks of each by its id. One with no text has none.
+    blocks: HashMap<String, Vec<DocxBlock>>,
+    numbers: NoteNumbers,
+}
+
+/// Text of `word/document.xml` and of its notes as heading sections, their blocks, and whether it
+/// has any table. `notes`: the kind and the part of the footnotes and of the endnotes.
 fn docx_units(
     xml: &str,
     styles: &[(String, u8)],
     numbering: &Numbering,
+    notes: &[(&'static str, String)],
+    settings: &str,
 ) -> Result<(Vec<TextUnit>, Layout, bool), ParseError> {
     let mut s = Sections::default();
+    // How Word counts the lists in notes was not compared, so they show no numbers.
+    let no_lists = Numbering::default();
+    let mut reader = DocxReader {
+        r: Reader::from_str(""),
+        styles: &[],
+        numbering: &no_lists,
+        counters: [no_lists.counters(), no_lists.counters()],
+        notes: Vec::new(),
+        has_tables: false,
+        cells: 0,
+        texts: 0,
+    };
+    let mut read = Vec::new();
+    for (kind, part) in notes {
+        reader.r = Reader::from_str(part);
+        read.push(Notes {
+            kind,
+            blocks: reader.read_notes(kind)?,
+            numbers: NoteNumbers::parse(kind, xml, settings).unwrap_or_default(),
+        });
+    }
     let mut reader = DocxReader {
         r: Reader::from_str(xml),
         styles,
         numbering,
         counters: [numbering.counters(), numbering.counters()],
-        has_tables: false,
-        cells: 0,
-        texts: 0,
+        notes: read,
+        ..reader
     };
     reader.read(0, &mut |block| s.docx(block))?;
     let (units, layout) = s.finish();
     Ok((units, layout, reader.has_tables))
 }
 
-/// Reads `word/document.xml`, with what is counted over the whole file.
+/// Reads `word/document.xml` or a part with notes, with what is counted over the whole file.
 struct DocxReader<'a> {
     r: Reader<&'a [u8]>,
     /// The heading level of each style that has one.
@@ -1246,6 +1299,8 @@ struct DocxReader<'a> {
     numbering: &'a Numbering,
     /// The counts of the body, and of all text boxes. Word counts the two on their own.
     counters: [Counters<'a>; 2],
+    /// Empty while the notes themselves are read.
+    notes: Vec<Notes>,
     has_tables: bool,
     /// Table cells read so far.
     cells: usize,
@@ -1282,8 +1337,84 @@ impl DocxReader<'_> {
         (level + 1, number.filter(shown))
     }
 
+    /// The blocks of each footnote or endnote by its id, without the lines that Word draws between
+    /// the text and the notes.
+    fn read_notes(&mut self, kind: &str) -> Result<HashMap<String, Vec<DocxBlock>>, ParseError> {
+        let mut notes = HashMap::new();
+        loop {
+            match self.r.read_event()? {
+                XmlEvent::Eof => return Ok(notes),
+                XmlEvent::Start(e) if e.local_name().as_ref() == kind => {
+                    if attr(&e, "type")?.is_some_and(|t| t != "normal") {
+                        self.r.read_to_end(e.name())?;
+                        continue;
+                    }
+                    let mut blocks = Vec::new();
+                    // As in a text box, a heading in a note starts no section.
+                    self.read(1, &mut |block| match block {
+                        DocxBlock::Paragraph { text, .. } => {
+                            let text = text.trimmed();
+                            if !text.text().is_empty() {
+                                blocks.push(DocxBlock::Paragraph {
+                                    indent: 1,
+                                    marker: None,
+                                    text,
+                                });
+                            }
+                        }
+                        DocxBlock::Table(table) if table.rows.is_empty() => {}
+                        block => blocks.push(block),
+                    })?;
+                    notes.insert(attr(&e, "id")?.unwrap_or_default(), blocks);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The blocks of the note that `e` refers to, if `e` is a reference, and the first one to that
+    /// note. `boxed`: it is in a text box, where it is not known in which order Word counts it.
+    fn take_note(
+        &mut self,
+        e: &BytesStart,
+        deleted: bool,
+        boxed: bool,
+    ) -> Result<Vec<DocxBlock>, ParseError> {
+        let name = e.local_name();
+        let kind = name.as_ref().strip_suffix("Reference");
+        let Some(notes) = self.notes.iter_mut().find(|n| Some(n.kind) == kind) else {
+            return Ok(Vec::new());
+        };
+        let id = attr(e, "id")?.unwrap_or_default();
+        let blocks = (!deleted).then(|| notes.blocks.remove(&id)).flatten();
+        if boxed || blocks.is_none() {
+            notes.numbers.stop();
+        }
+        let mut blocks = blocks.unwrap_or_default();
+        // The author's own mark is text, and Word does not count it.
+        let own_mark = attr(e, "customMarkFollows")?;
+        if !matches!(own_mark.as_deref(), Some("1" | "true" | "on")) {
+            let number = notes.numbers.next();
+            if let Some(DocxBlock::Paragraph { marker, .. }) = blocks.first_mut() {
+                *marker = number;
+            }
+        }
+        Ok(blocks)
+    }
+
+    /// Word still counts the references in a tracked deletion, but not after it is accepted.
+    fn skip_notes(&mut self, deleted: &[u8]) {
+        let deleted = std::str::from_utf8(deleted).unwrap_or_default();
+        for notes in &mut self.notes {
+            if deleted.contains(&format!("{}Reference", notes.kind)) {
+                notes.numbers.stop();
+            }
+        }
+    }
+
     /// Hands over the blocks of the body, or of a text box inside `depth - 1` others, up to its
-    /// end. The blocks of a text box come right after the paragraph that holds it (ADR-136).
+    /// end. The blocks of a text box or note come right after the paragraph that holds it or
+    /// refers to it, in the order of the file, or after the table around that (ADR-136, ADR-141).
     fn read(&mut self, depth: usize, out: &mut dyn FnMut(DocxBlock)) -> Result<(), ParseError> {
         let mut props = DocxProps::default();
         let mut para = StyledText::default();
@@ -1293,8 +1424,8 @@ impl DocxReader<'_> {
         // Paragraphs nest in text boxes that are not read on their own: those in a table cell, and
         // those below `MAX_BOX_DEPTH`. The nested ones merge into the outer paragraph.
         let mut para_depth = 0u32;
-        // What the text boxes of the open paragraph hold.
-        let mut boxed: Vec<DocxBlock> = Vec::new();
+        // What the text boxes and notes of the open paragraph or table hold.
+        let mut held: Vec<DocxBlock> = Vec::new();
         let (mut in_run, mut in_t) = (false, false);
         let mut tbl_depth = 0u32;
         let mut table = DocxTable::default();
@@ -1323,7 +1454,12 @@ impl DocxReader<'_> {
                         _ => false,
                     };
                     if skipped {
+                        let before = *self.r.get_ref();
                         self.r.read_to_end(e.name())?;
+                        if matches!(e.local_name().as_ref(), "del" | "moveFrom") {
+                            let skipped = &before[..before.len() - self.r.get_ref().len()];
+                            self.skip_notes(skipped);
+                        }
                         continue;
                     }
                     // Its elements are not in `props.path`, as `read` reads the end tag too.
@@ -1332,10 +1468,12 @@ impl DocxReader<'_> {
                         && tbl_depth == 0
                         && depth < MAX_BOX_DEPTH
                     {
-                        self.read(depth + 1, &mut |block| boxed.push(block))?;
+                        self.read(depth + 1, &mut |block| held.push(block))?;
                         continue;
                     }
                     props.open(&e);
+                    let boxed = depth > 0 || para_depth > 1;
+                    held.extend(self.take_note(&e, props.row_deleted, boxed)?);
                     match e.local_name().as_ref() {
                         "p" => {
                             if para_depth == 0 {
@@ -1366,6 +1504,8 @@ impl DocxReader<'_> {
                 }
                 XmlEvent::Empty(e) => {
                     props.read(&e, para_depth, tbl_depth);
+                    let boxed = depth > 0 || para_depth > 1;
+                    held.extend(self.take_note(&e, props.row_deleted, boxed)?);
                     match e.local_name().as_ref() {
                         "pStyle" if para_depth == 1 => {
                             para_style = attr(&e, "val")?;
@@ -1445,7 +1585,7 @@ impl DocxReader<'_> {
                                         text,
                                     },
                                 });
-                                boxed.drain(..).for_each(&mut *out);
+                                held.drain(..).for_each(&mut *out);
                             }
                         }
                         "tc" if tbl_depth == 1 => {
@@ -1479,6 +1619,10 @@ impl DocxReader<'_> {
                             tbl_depth = tbl_depth.saturating_sub(1);
                             if tbl_depth == 0 {
                                 out(DocxBlock::Table(take(&mut table)));
+                                // A paragraph around the table hands them over at its own end.
+                                if para_depth == 0 {
+                                    held.drain(..).for_each(&mut *out);
+                                }
                             }
                         }
                         _ => {}
@@ -1489,6 +1633,7 @@ impl DocxReader<'_> {
         }
         // The rows of a table that the file never closes.
         out(DocxBlock::Table(table));
+        held.drain(..).for_each(out);
         Ok(())
     }
 }
@@ -2492,6 +2637,214 @@ pub(crate) mod tests {
         assert_eq!(shown, "onetwo");
     }
 
+    /// A reference to a footnote.
+    fn refer(id: &str) -> String {
+        format!(r#"<w:r><w:footnoteReference w:id="{id}"/></w:r>"#)
+    }
+
+    /// The paragraph "ab" with something in its middle.
+    fn around(inner: &str) -> String {
+        format!("<w:p><w:r><w:t>a</w:t></w:r>{inner}<w:r><w:t>b</w:t></w:r></w:p>")
+    }
+
+    /// A footnote or endnote as Word writes it: its number, a space, and the text.
+    fn note(kind: &str, id: &str, text: &str) -> String {
+        format!(
+            r#"<w:{kind} w:id="{id}"><w:p><w:r><w:{kind}Ref/></w:r><w:r><w:t xml:space="preserve"> {text}</w:t></w:r></w:p></w:{kind}>"#
+        )
+    }
+
+    fn noted_docx(body: &str, footnotes: &str, endnotes: &str, settings: &str) -> Vec<u8> {
+        zip_bytes(&[
+            ("word/document.xml", &document(body)),
+            (
+                "word/footnotes.xml",
+                &format!("<w:footnotes>{footnotes}</w:footnotes>"),
+            ),
+            (
+                "word/endnotes.xml",
+                &format!("<w:endnotes>{endnotes}</w:endnotes>"),
+            ),
+            (
+                "word/settings.xml",
+                &format!("<w:settings>{settings}</w:settings>"),
+            ),
+        ])
+    }
+
+    /// The index text of a body with the footnotes 1 "one", 2 "two", and 3 "three".
+    fn noted(body: &str) -> String {
+        let notes =
+            [("1", "one"), ("2", "two"), ("3", "three")].map(|(i, t)| note("footnote", i, t));
+        let bytes = noted_docx(body, &notes.concat(), "", "");
+        index_text(&parse(&bytes, "n.docx").unwrap()).0
+    }
+
+    #[test]
+    fn docx_notes_come_once_right_after_their_paragraph() {
+        assert_eq!(
+            noted(&(around(&(refer("2") + &refer("1"))) + &p(None, "next"))),
+            "ab\ntwo\none\nnext"
+        );
+        // The second reference to a note adds nothing, and note 3 has none.
+        let twice = around(&refer("1")) + &around(&refer("1")) + &around(&refer("2"));
+        assert_eq!(noted(&twice), "ab\none\nab\nab\ntwo");
+        let missing = around(&refer("9")) + &around("<w:r><w:footnoteReference/></w:r>");
+        assert_eq!(noted(&missing), "ab\nab");
+        assert_eq!(docx_text(&around(&refer("1"))), "ab", "no part with notes");
+    }
+
+    #[test]
+    fn docx_notes_of_a_table_come_after_it() {
+        let cell = |inner: &str| format!("<w:tc>{inner}</w:tc>");
+        let row = |inner: &str| format!("<w:tr>{}{}</w:tr>", cell(inner), cell(&p(None, "x")));
+        let table = |rows: &[String]| format!("<w:tbl>{}</w:tbl>", rows.concat());
+        let two = table(&[row(&around(&refer("1"))), row(&around(&refer("2")))]);
+        assert_eq!(
+            noted(&(two.clone() + &p(None, "next"))),
+            "ab: x\nab: x\none\ntwo\nnext"
+        );
+        let nested = table(&[row(&(two + &p(None, "")))]);
+        assert_eq!(
+            noted(&(nested + &p(None, "next"))).matches("one").count(),
+            1
+        );
+        let deleted = format!(
+            r#"<w:tr><w:trPr><w:del w:id="1"/></w:trPr>{}</w:tr>"#,
+            cell(&around(&refer("1")))
+        );
+        assert_eq!(noted(&table(&[row(&around("")), deleted])), "ab: x");
+    }
+
+    #[test]
+    fn docx_notes_and_text_boxes_keep_the_order_of_the_file() {
+        let body = around(&(refer("1") + &boxed(&around(&refer("2"))) + &refer("3")));
+        assert_eq!(noted(&body), "ab\none\nab\ntwo\nthree");
+    }
+
+    /// A note is in the section of its reference and in the same unit, so it makes no new chunk
+    /// boundary.
+    #[test]
+    fn docx_notes_start_no_section() {
+        let body = [
+            format!(
+                r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Terms</w:t></w:r>{}</w:p>"#,
+                refer("1")
+            ),
+            p(None, "after"),
+        ];
+        let notes = r#"<w:footnote w:id="1"><w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>note</w:t></w:r></w:p></w:footnote>"#;
+        let doc = parse(&noted_docx(&body.concat(), notes, "", ""), "h.docx").unwrap();
+        let (text, places) = index_text(&doc);
+        assert_eq!((&*text, places), ("note\nafter", vec!["Terms".into()]));
+    }
+
+    #[test]
+    fn docx_notes_are_read_as_the_body_is() {
+        let notes = [
+            r#"<w:footnote w:type="separator" w:id="1"><w:p><w:r><w:t>line</w:t></w:r></w:p></w:footnote>"#,
+            r#"<w:footnote w:type="continuationSeparator" w:id="2"><w:p><w:r><w:t>line</w:t></w:r></w:p></w:footnote>"#,
+            r#"<w:footnote w:type="continuationNotice" w:id="3"><w:p><w:r><w:t>more</w:t></w:r></w:p></w:footnote>"#,
+            r#"<w:footnote w:type="normal" w:id="4"><w:p><w:del><w:r><w:t>old</w:t></w:r></w:del><w:ins><w:r><w:t>new </w:t></w:r></w:ins><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p><w:p/>"#,
+            &priced(),
+            "</w:footnote>",
+        ];
+        let body = around(&["1", "2", "3", "4"].map(refer).concat());
+        let bytes = noted_docx(&body, &notes.concat(), "", "");
+        assert_eq!(
+            index_text(&parse(&bytes, "r.docx").unwrap()).0,
+            "ab\nnew 1/2\nItem\tPrice\nItem: Pen; Price: 3"
+        );
+    }
+
+    /// The numbers that the notes `ids` have in the viewer.
+    fn note_numbers(kind: &str, body: &str, ids: &[&str], settings: &str) -> String {
+        let notes: String = ids.iter().map(|i| note(kind, i, "note")).collect();
+        let (foot, end) = if kind == "footnote" {
+            (&*notes, "")
+        } else {
+            ("", &*notes)
+        };
+        let (_d, path) = fixture(&noted_docx(body, foot, end, settings), "n.docx");
+        let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
+        assert!(
+            doc.units[0].text.contains("\nnote"),
+            "no number in the index"
+        );
+        let notes = layout.blocks.into_iter().filter(|b| b.indent == 1);
+        let numbers: Vec<_> = notes.map(|b| b.marker.unwrap_or("-".into())).collect();
+        numbers.join(" ")
+    }
+
+    /// The expected numbers are those of Word's web viewer, or none (ADR-141).
+    #[test]
+    fn docx_notes_show_the_number_of_word() {
+        let refs = |kind: &str, ids: &[&str]| -> String {
+            let one = |i: &&str| around(&format!(r#"<w:r><w:{kind}Reference w:id="{i}"/></w:r>"#));
+            ids.iter().map(one).collect()
+        };
+        let foot = refs("footnote", &["5", "6"]);
+        let show =
+            |body: &str, settings: &str| note_numbers("footnote", body, &["5", "6", "7"], settings);
+        assert_eq!(show(&foot, ""), "1 2");
+        let end = refs("endnote", &["5", "6"]);
+        assert_eq!(note_numbers("endnote", &end, &["5", "6"], ""), "i ii");
+
+        let pr = |inner: &str| format!("<w:footnotePr>{inner}</w:footnotePr>");
+        let section =
+            |inner: &str| format!("<w:p><w:pPr><w:sectPr>{inner}</w:sectPr></w:pPr></w:p>");
+        let letters = pr(r#"<w:numFmt w:val="upperLetter"/>"#);
+        let by_section = pr(r#"<w:numRestart w:val="eachSect"/>"#);
+        assert_eq!(show(&foot, &letters), "A B");
+        assert_eq!(show(&(foot.clone() + &section(&letters)), ""), "A B");
+        assert_eq!(show(&(foot.clone() + &section("")), &by_section), "1 2");
+        for unknown in [
+            pr(r#"<w:numRestart w:val="eachPage"/>"#),
+            pr(r#"<w:numStart w:val="3"/>"#),
+            pr(r#"<w:numFmt w:val="chicago"/>"#),
+        ] {
+            assert_eq!(show(&foot, &unknown), "- -");
+        }
+        let two = |a: &str, b: &str| foot.clone() + &section(a) + &section(b);
+        assert_eq!(show(&two("", ""), ""), "1 2");
+        assert_eq!(show(&two("", ""), &by_section), "- -");
+        assert_eq!(show(&two(&letters, ""), ""), "- -");
+
+        // The author's own mark is not counted.
+        let own =
+            r#"<w:r><w:footnoteReference w:customMarkFollows="1" w:id="7"/><w:t>*</w:t></w:r>"#;
+        assert_eq!(show(&(around(own) + &foot), ""), "- 1 2");
+        // Nothing is known after a reference in a deletion or a text box, or to a missing note.
+        let gone = format!("<w:del>{}</w:del>", refer("7"));
+        for (odd, shown) in [
+            (around(&gone), "- -"),
+            (around(&refer("9")), "- -"),
+            (around(&boxed(&around(&refer("7")))), "- - -"),
+        ] {
+            assert_eq!(show(&(odd + &foot), ""), shown);
+        }
+    }
+
+    #[test]
+    fn docx_notes_share_the_limit_of_the_text() {
+        let big = note("footnote", "1", &"z".repeat(64 * 1024));
+        let bytes = noted_docx(&around(&refer("1")), &big, "", "");
+        assert!((bytes.len() as u64) < 4096, "fixture should compress well");
+        let (_d, path) = fixture(&bytes, "b.docx");
+        let read = |max_document_bytes| {
+            let parser = DocxParser {
+                max_document_bytes,
+                ..DocxParser::default()
+            };
+            parser.parse(&path)
+        };
+        assert!(matches!(
+            read(64 * 1024),
+            Err(ParseError::DecompressedTooLarge)
+        ));
+        assert!(read(128 * 1024).is_ok());
+    }
+
     #[test]
     fn docx_table_cells_are_limited() {
         let row = tr("", &[(r#"<w:gridSpan w:val="63"/>"#, "")]);
@@ -2558,6 +2911,8 @@ pub(crate) mod tests {
                 "</w:t><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:t>",
                 "</w:t><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:t>",
                 "</w:t><w:tcPr><w:gridSpan w:val=\"3\"/></w:tcPr><w:t>",
+                "</w:t><w:footnoteReference w:id=\"1\"/><w:t>",
+                "</w:t><w:footnoteReference w:id=\"2\"/><w:t>",
                 "</w:t><w:txbxContent><w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:p><w:r><w:t>name</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>값</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:txbxContent><w:t>",
             ])),
             0..60,
@@ -2578,7 +2933,12 @@ pub(crate) mod tests {
                 xml.extend(open.iter().rev().map(|t| format!("</{t}>")));
                 xml = document(&xml);
             }
-            let (added, shown) = added_and_shown(&zip_bytes(&[("word/document.xml", &xml)]));
+            let notes = note("footnote", "1", "half\u{1100}") + &note("footnote", "2", "\u{1161}");
+            let notes = format!("<w:footnotes>{notes}</w:footnotes>");
+            let (added, shown) = added_and_shown(&zip_bytes(&[
+                ("word/document.xml", &xml),
+                ("word/footnotes.xml", &notes),
+            ]));
             for word in added {
                 proptest::prop_assert!(shown.contains(&word));
             }
