@@ -188,6 +188,12 @@ impl StyledText {
         }
     }
 
+    /// Whether all of its text is bold, whitespace aside.
+    pub(super) fn is_bold(&self) -> bool {
+        let mut runs = self.runs.iter();
+        runs.all(|(at, style)| style.bold || self.text[at.clone()].trim().is_empty())
+    }
+
     /// The runs once the text is copied to byte `start` of another.
     pub(super) fn runs_at(&self, start: usize) -> Vec<OpenRun> {
         let runs = self.runs.iter();

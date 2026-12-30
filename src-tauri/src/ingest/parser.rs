@@ -21,7 +21,7 @@ use super::blocks::{
 };
 use super::error::ParseError;
 use super::omml::read_math;
-use super::table::{header_rows, write_pairs, Piece};
+use super::table::{header_rows, is_number, write_pairs, Piece};
 use crate::security::paths::ScopedPath;
 
 /// Largest file any parser reads.
@@ -937,7 +937,7 @@ impl DocxRow {
 enum RowForm {
     /// `column name: value; column name: value`.
     Named(Vec<String>),
-    /// Two columns, the first with the labels: `label: value`.
+    /// Every other column, from the first, has the labels: `label: value; label: value`.
     Labeled,
     /// No names are known: values between tabs.
     Plain,
@@ -970,7 +970,15 @@ impl DocxTable {
             return (0, RowForm::Labeled);
         }
         let head = match marked {
-            0 => header_rows(self.rows.iter().map(DocxRow::texts)).unwrap_or(0),
+            0 => match header_rows(self.rows.iter().map(DocxRow::texts)) {
+                Some(row) if width >= 4 && width % 2 == 0 && self.may_be_pairs(row) => {
+                    return match self.has_bold_labels(width) {
+                        true => (0, RowForm::Labeled),
+                        false => (0, RowForm::Plain),
+                    };
+                }
+                row => row.unwrap_or(0),
+            },
             n => n,
         };
         let mut names = vec![String::new(); width];
@@ -995,6 +1003,31 @@ impl DocxTable {
             true => (head, RowForm::Plain),
             false => (head, RowForm::Named(names)),
         }
+    }
+
+    /// Whether the first row of numbers, `row`, has none where a form of label and value pairs has
+    /// its labels. An ordinary table can look the same, and a wrong name is worse than none, as
+    /// every row repeats it (ADR-135).
+    fn may_be_pairs(&self, row: usize) -> bool {
+        let mut labels = self.rows[row].cells.iter().step_by(2);
+        labels.all(|c| !is_number(c.text.text()))
+    }
+
+    /// Whether bold sets the label columns apart: every label is bold, and no value column is bold
+    /// throughout. A cell that starts in a label column and covers more is a title.
+    fn has_bold_labels(&self, width: usize) -> bool {
+        // Per column, whether all its cells with text are bold. `None` without any.
+        let mut bold: Vec<Option<bool>> = vec![None; width];
+        for c in self.rows.iter().flat_map(|r| &r.cells) {
+            let title = c.col % 2 == 0 && c.span > 1;
+            if !title && !c.text.text().is_empty() {
+                let all = bold[c.col].unwrap_or(true) && c.text.is_bold();
+                bold[c.col] = Some(all);
+            }
+        }
+        let labels = || bold.iter().step_by(2).flatten();
+        let mut values = bold.iter().skip(1).step_by(2).flatten();
+        labels().next().is_some() && labels().all(|&b| b) && !values.any(|&b| b)
     }
 
     /// Adds the rows to `body`. In the block, each cell has the runs of its own text only: a
@@ -1035,7 +1068,7 @@ impl DocxTable {
             };
             let blank =
                 |(cell, above): &(&DocxCell, &str)| cell.text.text().is_empty() && above.is_empty();
-            let separated = match &form {
+            let separator = match &form {
                 RowForm::Named(names) if i >= head => {
                     let named = cells.iter().filter(|c| !blank(c)).map(|&c| {
                         // A cell across columns has no one name.
@@ -1050,16 +1083,21 @@ impl DocxTable {
                 }
                 RowForm::Labeled => {
                     cells.retain(|c| !blank(c));
-                    Some(": ")
+                    Some("; ")
                 }
                 _ => Some("\t"),
             };
-            if let Some(separator) = separated {
-                for (n, c) in cells.into_iter().enumerate() {
-                    if n > 0 {
-                        body.push_str(separator);
+            if let Some(separator) = separator {
+                let labeled = matches!(form, RowForm::Labeled);
+                let mut last_col = None;
+                for c in cells {
+                    let col = c.0.col;
+                    if let Some(last) = last_col {
+                        let pair = labeled && col % 2 == 1 && last + 1 == col;
+                        body.push_str(if pair { ": " } else { separator });
                     }
                     value(body, c);
+                    last_col = Some(col);
                 }
             }
             body.push('\n');
@@ -1837,6 +1875,11 @@ pub(crate) mod tests {
         assert_eq!(
             docx_text(&styled(&form[1..], &[0, 2])),
             "Fee: 300; Days: 20"
+        );
+        // Without a row of numbers, a table of words keeps its tabs.
+        assert_eq!(
+            docx_text(&styled(&form[..1], &[0, 2])),
+            "Name\tKim\tTeam\tSales"
         );
         // An ordinary table of the same shape loses its names too: nothing tells it from a form.
         assert_eq!(
