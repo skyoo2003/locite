@@ -984,6 +984,55 @@ pub(crate) mod tests {
             .unwrap()
     }
 
+    /// The numbers of the articles are only in `word/numbering.xml` (ADR-140).
+    #[test]
+    fn a_reference_leads_to_an_automatically_numbered_article() {
+        use crate::ingest::chunker::{chunk, CharApprox, ChunkerConfig};
+        use crate::ingest::parser::tests::{fixture, item, numbered_docx, p};
+        use crate::ingest::parser::ParserRegistry;
+
+        let articles = [
+            "(목적) 이 계약은 보관 업무를 정한다.",
+            "(기간) 기간은 두 해로 한다.",
+            "(해지) 한 달 전에 서면으로 알린다.",
+            "(정산) 제3조에 따른 해지에는 남은 요금을 돌려준다.",
+        ];
+        let headings = articles.map(|a| {
+            let (title, text) = a.split_once(' ').unwrap();
+            p(Some("Heading1"), title) + &p(None, text)
+        });
+        let paragraphs = articles.map(|a| item(4, a));
+        for (n, body) in [headings.concat(), paragraphs.concat()].iter().enumerate() {
+            let (_dir, path) = fixture(&numbered_docx(body), "contract.docx");
+            let doc = ParserRegistry::new().parse(&path).unwrap();
+            let (_db_dir, db) = temp_db();
+            let f = folder(&db, "/f");
+            let id = db
+                .insert_pending_document(f, "contract.docx", "docx")
+                .unwrap();
+            // Small enough for one article in a chunk.
+            let cfg = ChunkerConfig {
+                target_tokens: 8,
+                max_tokens: 16,
+                overlap_tokens: 0,
+            };
+            let chunks = chunk(id, &doc, &cfg, &CharApprox);
+            let parts: Vec<_> = chunks
+                .iter()
+                .map(|c| (c.section_path.as_deref(), c.text.as_str()))
+                .collect();
+            reindex(&db, id, &parts, 1);
+            assert!(db.refresh_refs(id).unwrap());
+            let at = |text: &str| {
+                let i = parts.iter().position(|(_, t)| t.contains(text)).unwrap();
+                chunk_ids(&db, id)[i]
+            };
+            let found = refs(&db, at("제3조에 따른"));
+            assert_eq!(found.len(), 1, "form {n}");
+            assert_eq!(found[0].target, Some(at("한 달 전에")), "form {n}");
+        }
+    }
+
     /// A law with articles and an annex, and a guide that cites it and a report by name.
     fn library(db: &Db) -> (DocId, DocId, DocId) {
         let f = folder(db, "/f");

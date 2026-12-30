@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes corpus/*.docx from the text below: `python3 evals/docx/make.py`. Same bytes on every run.
+"""Writes corpus/*.docx and numbering/corpus/*.docx from the text in the source/ beside each:
+`python3 evals/docx/make.py`. Same bytes on every run.
 
 All content is made up. `|` separates cells. In a cell, `^` continues the merged cell above
-(w:vMerge) and a trailing `<n` spans n columns (w:gridSpan).
+(w:vMerge) and a trailing `<n` spans n columns (w:gridSpan). `[n.l] ` before a paragraph or a
+heading puts it on level l of the automatic list n in LISTS.
 """
 import re
 import zipfile
@@ -19,6 +21,31 @@ PARTS = {
     "_rels/.rels": f'{HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/></Relationships>',
     "word/_rels/document.xml.rels": f'{HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/styles" Target="styles.xml"/></Relationships>',
     "word/styles.xml": f'{HEAD}<w:styles {W}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>',
+}
+
+
+def level(at, form, text, more=""):
+    return f'<w:lvl w:ilvl="{at}"><w:start w:val="1"/><w:numFmt w:val="{form}"/>{more}<w:lvlText w:val="{text}"/></w:lvl>'
+
+
+CIRCLED = "decimalEnclosedCircle"
+LISTS = [
+    level(0, "decimal", "제%1조") + level(1, CIRCLED, "%2"),
+    level(0, "decimal", "제%1조") + level(1, CIRCLED, "%2"),
+    # The articles do not start again in a new chapter.
+    level(0, "decimal", "제%1장")
+    + level(1, "decimal", "제%2조", '<w:lvlRestart w:val="0"/>')
+    + level(2, CIRCLED, "%3"),
+    level(0, "bullet", "•"),
+]
+NUMBERED = {
+    "[Content_Types].xml": PARTS["[Content_Types].xml"].replace("</Types>", f'<Override PartName="/word/numbering.xml" ContentType="{CT}.numbering+xml"/></Types>'),
+    "word/_rels/document.xml.rels": PARTS["word/_rels/document.xml.rels"].replace("</Relationships>", f'<Relationship Id="rId2" Type="{REL}/numbering" Target="numbering.xml"/></Relationships>'),
+    "word/styles.xml": PARTS["word/styles.xml"].replace("</w:styles>", '<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/></w:style></w:styles>'),
+    "word/numbering.xml": f"{HEAD}<w:numbering {W}>"
+    + "".join(f'<w:abstractNum w:abstractNumId="{i}">{levels}</w:abstractNum>' for i, levels in enumerate(LISTS))
+    + "".join(f'<w:num w:numId="{i + 1}"><w:abstractNumId w:val="{i}"/></w:num>' for i in range(len(LISTS)))
+    + "</w:numbering>",
 }
 
 
@@ -60,6 +87,14 @@ def cell_at(row, col):
     return None
 
 
+def paragraph(line):
+    hashes, n, at, text = re.fullmatch(r"(?:(#+) )?(?:\[(\d)\.(\d)\] )?(.*)", line).groups()
+    props = f'<w:pStyle w:val="Heading{len(hashes)}"/>' if hashes else ""
+    if n:
+        props += f'<w:numPr><w:ilvl w:val="{at}"/><w:numId w:val="{n}"/></w:numPr>'
+    return p(text, f"<w:pPr>{props}</w:pPr>" if props else "")
+
+
 def document(source):
     """`# ` starts a heading, `!n` before a table marks its first n rows as header rows."""
     body = ""
@@ -68,19 +103,16 @@ def document(source):
         marked = int(lines.pop(0)[1:]) if lines[0].startswith("!") else 0
         if "|" in lines[0]:
             body += table(lines, marked) + "<w:p/>"
-        elif lines[0].startswith("# "):
-            body += p(lines[0][2:], '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')
         else:
-            body += "".join(p(line) for line in lines)
+            body += "".join(paragraph(line) for line in lines)
     return f"{HEAD}<w:document {W}><w:body>{body}</w:body></w:document>"
 
 
-def main():
-    here = Path(__file__).parent
-    out = here / "corpus"
+def write_corpus(folder, more):
+    out = folder / "corpus"
     out.mkdir(exist_ok=True)
-    for source in sorted((here / "source").glob("*.txt")):
-        parts = PARTS | {"word/document.xml": document(source.read_text("utf-8"))}
+    for source in sorted((folder / "source").glob("*.txt")):
+        parts = PARTS | more | {"word/document.xml": document(source.read_text("utf-8"))}
         with zipfile.ZipFile(out / f"{source.stem}.docx", "w") as z:
             for name, xml in parts.items():
                 info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
@@ -88,4 +120,6 @@ def main():
                 z.writestr(info, xml)
 
 
-main()
+here = Path(__file__).parent
+write_corpus(here, {})
+write_corpus(here / "numbering", NUMBERED)
