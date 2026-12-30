@@ -284,7 +284,7 @@ The nDCG@10 change comes with its 95% interval, on the console and in the report
 | | | Hybrid | 0.704 | 0.767 | 0.683 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.846 | 0.900 | 0.828 |
 | | | + refine to top 30 (final order in the app) | 0.818 | 0.867 | 0.792 |
-| ja, mixed, held out (30 answerable) | multilingual-e5-small | VectorOnly | 0.577 | 0.633 | 0.558 |
+| ja, mixed, held out (30 answerable) | multilingual-e5-small | VectorOnly | 0.574 | 0.600 | 0.555 |
 | | | KeywordOnly | 0.474 | 0.500 | 0.454 |
 | | | Hybrid | 0.617 | 0.633 | 0.611 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.571 | 0.633 | 0.550 |
