@@ -4813,7 +4813,7 @@ Tests check that both names can be written, and that a new name, another app's f
 - When `~/Library/Caches` does not exist, the helper does not create it, and OCR fails until something else does. Parsing still works.
 - If a later macOS names the cache folder another way, OCR fails while the cache is cold.
 
-## ADR-108. The viewer draws text files as blocks (Amended by ADR-132 and ADR-136)
+## ADR-108. The viewer draws text files as blocks (Amended by ADR-132, ADR-136, and ADR-139)
 
 - Date: 2026-12-23
 - Status: Accepted
@@ -4840,7 +4840,7 @@ The viewer showed the index text of a TXT, Markdown, or DOCX file in one `<pre>`
 
 ### Known limits
 
-- A DOCX list item is indented and has no bullet or number. They are in `numbering.xml`, which the parser does not read, and a wrong clause number in a contract is worse than none.
+- A DOCX list item is indented and has no bullet or number. They are in `numbering.xml`, which the parser does not read, and a wrong clause number in a contract is worse than none. (Amended by ADR-139: the viewer shows the numbers it can count for sure.)
 - DOCX bold, italic, and lists count only where the run or paragraph sets them itself, not where its style does.
 - A DOCX table inside a table cell shows as text in that cell, and a text box as text in the paragraph around it, as the index text has them. (Amended by ADR-136: a text box shows below that paragraph.) Embedded images, headers, and footers are not shown.
 - Links are plain text and images show their alt text. Task boxes, strikethrough, and footnotes show as typed, because the index text has them that way. Horizontal rules are not shown.
@@ -6230,3 +6230,49 @@ ADR-135 did not count the ordinary tables that lose their names. In the 233 docu
 - The effect on search or answers.
 
 The documents and the scripts are not in the repository, because they hold other people's content.
+
+## ADR-139. The viewer counts the automatic numbers of Word files
+
+- Date: 2026-12-30
+- Status: Proposed. It is accepted once every number has been compared with a PDF saved by Word
+- Amends: ADR-108 (a known limit: DOCX lists had no bullet or number)
+- Concerns: ADR-132 (what a run covers), ADR-133 (tracked changes), ADR-136 (text boxes)
+
+### Context
+
+Word does not store the "3." or "제3조" of an automatic list in the text. It counts them when it draws the page, from `word/numbering.xml` and the styles. The viewer only indented such paragraphs, so a contract had no clause numbers (#309). A wrong clause number is worse than none.
+
+### Decisions
+
+1. **`ingest/numbering.rs` counts, and `Block.marker` carries the result.** The module is pure and knows nothing of the DB or models. The IPC types and the index text do not change, so no file is read again.
+2. **A number with any unknown part is left out whole, and still counted.** The next number is then right. Unknown means a format outside the list below, a bullet inside a number, a level or list that is not defined, or a count that was not compared.
+3. **Formats:** decimal, decimalZero, Roman numerals, Latin letters, ganada, chosung, the circled numbers, and the Korean, Chinese, Taiwanese, and Japanese numerals of `ST_NumberFormat` (ECMA-376 Part 1, 17.18.59). For a custom format Word also writes a decimal fallback for older readers. That fallback is not used, because Word shows something else.
+4. **Lists of one `w:abstractNum` share their counts.** A `w:startOverride` applies once, when its list is first used.
+5. **For a list set by a style, the level is the one whose `w:pStyle` names that style.** Without one, it is the `w:ilvl` of the style.
+6. **Some paragraphs are not counted:** those deleted by a tracked change (ADR-133), those with a hidden paragraph mark, and empty ones that only hold a section break. When only the mark of a paragraph is deleted, it runs on into the next. Neither part shows a number then, because Word puts the number before the first part.
+7. **An empty numbered paragraph is shown with its number,** as in Word. Before, it was not shown at all.
+8. **A bullet from a symbol font is drawn as "•".** Its character has no meaning outside that font. Other bullets are drawn as they are.
+9. **A heading's number is drawn inside the heading,** in its size.
+10. **A list part that cannot be read gives no numbers and no error,** so the file is still indexed. The part may be 16 MiB, and the text of a level 255 characters, which is Word's limit.
+
+### Results
+
+- **Tables of contents.** Word stores the numbers it computed for headings as text in a table of contents. In 39 public Word files, 255 entries could be matched to a heading that the viewer shows, and all 255 numbers are the same. 5 more entries had no matching heading. A first version differed on 3, all in one file, which is how the rule about section breaks was found.
+- **Index text.** It is the same byte for byte as before in 375 files: those of `evals/docx`, the public files, and the two test files. So no search was run.
+
+### Rejected
+
+- **Showing a decimal number for an unknown format.** It would look right and be wrong.
+- **A field for the numbers of table cells.** It would change the IPC types.
+
+### Known limits
+
+- A numbered paragraph in a table cell is counted, but its number is not shown.
+- A list in a text box inside a table cell is not counted.
+- Letters set in capitals by the paragraph or its style, not by the list, are shown as they are counted.
+- A paragraph hidden by its style, not by its own mark, is counted.
+
+### Not measured
+
+- **The PDF from Word.** Two made-up files cover restarts, overrides, styles, tracked changes, text boxes, and every format. Until they are compared, the rules for them come from the standard. The standard does not say what Word shows when a deep level comes first, how text boxes are counted, or which numerals it uses above 100.
+- The time to open a large file.

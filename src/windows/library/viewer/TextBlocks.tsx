@@ -59,8 +59,10 @@ export function TextBlocks({
 						data-list={b.indent > 0 || undefined}
 						style={{ "--quote": b.quote, "--indent": b.indent } as CSSProperties}
 					>
-						{b.marker && <span className="viewer-marker">{b.marker}</span>}
-						<Body body={b.body} />
+						{b.marker && b.body.kind !== "heading" && (
+							<span className="viewer-marker">{b.marker}</span>
+						)}
+						<Body body={b.body} marker={b.marker} />
 					</Box>
 				);
 			})}
@@ -68,11 +70,12 @@ export function TextBlocks({
 	);
 }
 
-function Body({ body }: { body: BlockBody }) {
+function Body({ body, marker }: { body: BlockBody; marker: string | null }) {
 	switch (body.kind) {
 		case "heading":
 			return (
 				<Text {...HEADINGS[Math.min(body.level, HEADINGS.length) - 1]}>
+					{marker && `${marker} `}
 					<Runs runs={body.runs} />
 				</Text>
 			);

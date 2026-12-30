@@ -131,6 +131,18 @@ it("warns and lights nothing when the file changed after indexing, but still sho
 	);
 });
 
+it("draws a heading's number in the heading", async () => {
+	if (NOTES_VIEW.kind !== "text") throw new Error("not a text file");
+	const { container } = open({
+		...NOTES_VIEW,
+		blocks: NOTES_VIEW.blocks.map((b) =>
+			b.body.kind === "heading" && b.body.runs[0]?.text === "Budget" ? { ...b, marker: "제2조" } : b,
+		),
+	});
+	await screen.findByRole("heading", { level: 3, name: "제2조 Budget" });
+	expect(container.querySelectorAll(".viewer-marker")).toHaveLength(4);
+});
+
 it("draws a text file's structure and scrolls to the first cited run", async () => {
 	const scrolled = spyOnScroll();
 	const { container } = open(NOTES_VIEW);
