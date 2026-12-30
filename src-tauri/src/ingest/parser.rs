@@ -891,8 +891,13 @@ struct DocxProps {
     list_level: Option<u8>,
     /// The paragraph's mark was deleted by a tracked change, so it runs on into the next one.
     mark_deleted: bool,
-    /// The paragraph's mark is hidden, and with it the paragraph.
-    mark_hidden: bool,
+    /// `w:caps` of the paragraph's mark.
+    mark_caps: Option<bool>,
+    /// The paragraph is counted, but shows no number: its mark is hidden, or it is a page break.
+    unnumbered: bool,
+    page_break: bool,
+    /// The paragraph is nothing but the end of a section.
+    only_section: bool,
     /// The paragraph ends a section.
     section_end: bool,
     header_row: bool,
@@ -931,10 +936,11 @@ impl DocxProps {
                 self.list_level = number().map(|n| n.min(8) as u8);
             }
             ([.., P, PPr, RPr], "del" | "moveFrom") if para_depth == 1 => self.mark_deleted = true,
-            ([.., P, PPr, RPr], "vanish") if para_depth == 1 => self.mark_hidden = on(),
+            ([.., P, PPr, RPr], "vanish") if para_depth == 1 => self.unnumbered = on(),
+            ([.., P, PPr, RPr], "caps") if para_depth == 1 => self.mark_caps = Some(on()),
             ([.., P, PPr], "sectPr") if para_depth == 1 => self.section_end = true,
             // Not hidden: a style separator, which puts the next paragraph on the same line.
-            ([.., P, PPr, RPr], "specVanish") if para_depth == 1 => self.mark_hidden = false,
+            ([.., P, PPr, RPr], "specVanish") if para_depth == 1 => self.unnumbered = false,
             ([.., Tr, TrPr], "tblHeader") if tbl_depth == 1 => self.header_row = on(),
             // Word allows 63 columns.
             ([.., Tr, TrPr], "gridBefore") if tbl_depth == 1 => {
@@ -1210,7 +1216,7 @@ fn docx_units(
         r: Reader::from_str(xml),
         styles,
         numbering,
-        counters: numbering.counters(),
+        counters: [numbering.counters(), numbering.counters()],
         has_tables: false,
         cells: 0,
         texts: 0,
@@ -1226,7 +1232,8 @@ struct DocxReader<'a> {
     /// The heading level of each style that has one.
     styles: &'a [(String, u8)],
     numbering: &'a Numbering,
-    counters: Counters<'a>,
+    /// The counts of the body, and of all text boxes. Word counts the two on their own.
+    counters: [Counters<'a>; 2],
     has_tables: bool,
     /// Table cells read so far.
     cells: usize,
@@ -1241,14 +1248,26 @@ impl DocxReader<'_> {
     }
 
     /// Counts the paragraph of `props` in its list. Returns its indent and its number, if known.
-    fn count(&mut self, props: &DocxProps, style: Option<&str>) -> (u8, Option<String>) {
+    fn count(
+        &mut self,
+        props: &DocxProps,
+        style: Option<&str>,
+        boxed: bool,
+    ) -> (u8, Option<String>) {
         let place = self.numbering.place(style, props.num_id, props.list_level);
         let Some((list, level)) = place else {
             return (0, None);
         };
-        let gone = props.mark_deleted || props.mark_hidden || props.row_deleted;
-        let number = (!gone).then(|| self.counters.next(list, level)).flatten();
-        (level + 1, number)
+        let gone = props.mark_deleted || props.row_deleted || props.only_section;
+        let counters = &mut self.counters[usize::from(boxed)];
+        let number = (!gone).then(|| counters.next(list, level)).flatten();
+        // The number has the capitals of its paragraph. The text is shown without them, so a
+        // number that they would change is left out.
+        let caps = props
+            .mark_caps
+            .unwrap_or_else(|| self.numbering.caps(style));
+        let shown = |n: &String| !props.unnumbered && !(caps && n.to_uppercase() != *n);
+        (level + 1, number.filter(shown))
     }
 
     /// Hands over the blocks of the body, or of a text box inside `depth - 1` others, up to its
@@ -1257,8 +1276,6 @@ impl DocxReader<'_> {
         let mut props = DocxProps::default();
         let mut para = StyledText::default();
         let mut para_style: Option<String> = None;
-        // The indent and number of the open paragraph, once counted.
-        let mut counted: Option<(u8, Option<String>)> = None;
         // The paragraph before runs on into this one, so Word shows this one's number before both.
         let mut runs_on = false;
         // Paragraphs nest in text boxes that are not read on their own: those in a table cell, and
@@ -1303,10 +1320,6 @@ impl DocxReader<'_> {
                         && tbl_depth == 0
                         && depth < MAX_BOX_DEPTH
                     {
-                        // The paragraph comes before those in its box.
-                        if counted.is_none() {
-                            counted = Some(self.count(&props, para_style.as_deref()));
-                        }
                         self.read(depth + 1, &mut |block| boxed.push(block))?;
                         continue;
                     }
@@ -1316,10 +1329,10 @@ impl DocxReader<'_> {
                             if para_depth == 0 {
                                 para = StyledText::default();
                                 para_style = None;
-                                counted = None;
                                 (props.num_id, props.list_level) = (None, None);
-                                (props.mark_deleted, props.mark_hidden) = (false, false);
-                                props.section_end = false;
+                                (props.mark_deleted, props.mark_caps) = (false, None);
+                                (props.section_end, props.only_section) = (false, false);
+                                (props.unnumbered, props.page_break) = (false, false);
                             }
                             para_depth += 1;
                         }
@@ -1347,7 +1360,11 @@ impl DocxReader<'_> {
                         }
                         // w:tab also defines tab stops in w:pPr; only a run's tab is text.
                         "tab" if in_run => para.push("\t", props.style()),
-                        "br" | "cr" if in_run => para.push("\n", props.style()),
+                        "br" | "cr" if in_run => {
+                            let kind = attr(&e, "type")?;
+                            props.page_break |= matches!(kind.as_deref(), Some("page" | "column"));
+                            para.push("\n", props.style());
+                        }
                         _ => {}
                     }
                 }
@@ -1383,11 +1400,12 @@ impl DocxReader<'_> {
                                 continue;
                             }
                             let empty = para.text().trim().is_empty();
-                            // Word does not number a paragraph that is only a section break.
-                            props.mark_hidden |= props.section_end && empty;
-                            let (indent, number) = counted
-                                .take()
-                                .unwrap_or_else(|| self.count(&props, para_style.as_deref()));
+                            // Word does not count a paragraph that is only a section break. One that
+                            // is only a page break is counted, but shows no number.
+                            props.only_section = props.section_end && empty && !props.page_break;
+                            props.unnumbered |= empty && props.page_break;
+                            let style = para_style.as_deref();
+                            let (indent, number) = self.count(&props, style, depth > 0);
                             let marker = number.filter(|_| !runs_on);
                             runs_on = props.mark_deleted && (runs_on || !empty);
                             if tbl_depth > 0 {
@@ -2358,13 +2376,16 @@ pub(crate) mod tests {
             p(Some("Heading1"), "Fees"),
             item("", &t("a")),
             item("", ""),
-            // None of these take a number.
+            // Counted, but Word shows no number.
+            item(&mark("vanish"), &t("hidden")),
+            item("", r#"<w:r><w:br w:type="page"/></w:r>"#),
+            item(&mark("caps"), &t("caps")),
+            // Not counted.
             item(
                 &mark("del"),
                 "<w:del><w:r><w:delText>x</w:delText></w:r></w:del>",
             ),
             item("<w:sectPr/>", ""),
-            item(&mark("vanish"), &t("hidden")),
             item("<w:sectPr/>", &t("b")),
             // This one runs on into the next.
             item(&mark("del"), &t("c")),
@@ -2400,13 +2421,15 @@ pub(crate) mod tests {
                 (1, "1.", "a"),
                 (1, "2.", ""),
                 (1, "", "hidden"),
-                (1, "3.", "b"),
+                (1, "5.", "caps"),
+                (1, "6.", "b"),
                 (1, "", "c"),
                 (1, "", "d"),
                 (0, "", "table"),
-                (1, "8.", "g"),
-                (1, "9.", "h"),
-                (1, "10.", "i"),
+                (1, "11.", "g"),
+                // Text boxes have counts of their own.
+                (1, "1.", "h"),
+                (1, "12.", "i"),
             ]
         );
         // The numbers are not in the index text, and a broken list part changes nothing else.

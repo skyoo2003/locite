@@ -31,6 +31,8 @@ enum Format {
     },
     /// Each character in turn, then each doubled, and so on.
     Repeated(&'static str),
+    /// Each character in turn, then the first again. The standard doubles them, but Word does not.
+    Cycle(&'static str),
     /// Each character in turn, then decimal numbers.
     Enclosed(&'static str),
     /// Decimal places with these digits, from zero.
@@ -46,8 +48,8 @@ enum Format {
 struct Counting {
     /// From zero.
     digits: &'static str,
-    /// The signs of 10, 100, 1,000, and 10,000.
-    powers: [&'static str; 4],
+    /// The signs of 10, 100, and 1,000.
+    powers: [&'static str; 3],
     one: One,
     /// Whether a gap between places is written as one zero.
     zero: bool,
@@ -59,8 +61,6 @@ enum One {
     Always,
     /// Everywhere but in 10 to 19.
     NotInTeens,
-    /// Only before 10,000.
-    TenThousand,
     Never,
 }
 
@@ -70,53 +70,47 @@ const HAN_CIRCLE: &str = "○一二三四五六七八九";
 
 static KOREAN: Counting = Counting {
     digits: "영일이삼사오육칠팔구",
-    powers: ["십", "백", "천", "만"],
+    powers: ["십", "백", "천"],
     one: One::Never,
     zero: false,
 };
 static JAPANESE: Counting = Counting {
     digits: HAN,
-    powers: ["十", "百", "千", "万"],
-    one: One::TenThousand,
+    powers: ["十", "百", "千"],
+    one: One::Never,
     zero: false,
 };
 static JAPANESE_LEGAL: Counting = Counting {
     digits: "〇壱弐参四伍六七八九",
-    powers: ["拾", "百", "阡", "萬"],
+    powers: ["拾", "百", "阡"],
     one: One::Always,
     zero: false,
 };
 static CHINESE: Counting = Counting {
-    digits: HAN,
-    powers: ["十", "百", "千", "万"],
+    digits: HAN_CIRCLE,
+    powers: ["十", "百", "千"],
     one: One::NotInTeens,
     zero: true,
 };
 static CHINESE_THOUSAND: Counting = Counting {
-    digits: HAN_ZERO,
+    digits: HAN,
     ..CHINESE
 };
 static CHINESE_LEGAL: Counting = Counting {
     digits: "零壹贰叁肆伍陆柒捌玖",
-    powers: ["拾", "佰", "仟", "万"],
+    powers: ["拾", "佰", "仟"],
     one: One::Always,
-    zero: true,
-};
-static TAIWANESE: Counting = Counting {
-    digits: HAN_CIRCLE,
-    powers: ["十", "百", "千", "萬"],
-    one: One::NotInTeens,
     zero: true,
 };
 static TAIWANESE_THOUSAND: Counting = Counting {
     digits: HAN_ZERO,
-    ..TAIWANESE
+    ..CHINESE
 };
 static TAIWANESE_LEGAL: Counting = Counting {
     digits: "零壹貳參肆伍陸柒捌玖",
-    powers: ["拾", "佰", "仟", "萬"],
+    powers: ["拾", "佰", "仟"],
     one: One::Always,
-    zero: false,
+    zero: true,
 };
 
 impl Format {
@@ -130,11 +124,10 @@ impl Format {
             "upperRoman" => Roman { upper: true },
             "lowerLetter" => Repeated("abcdefghijklmnopqrstuvwxyz"),
             "upperLetter" => Repeated("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
-            "ganada" => Repeated("가나다라마바사아자차카타파하"),
-            "chosung" => Repeated("ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"),
-            "decimalEnclosedCircle" | "decimalEnclosedCircleChinese" => {
-                Enclosed("①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳")
-            }
+            "ganada" => Cycle("가나다라마바사아자차카타파하"),
+            "chosung" => Cycle("ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"),
+            "decimalEnclosedCircle" => Enclosed("①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮"),
+            "decimalEnclosedCircleChinese" => Enclosed("①②③④⑤⑥⑦⑧⑨⑩"),
             "ideographEnclosedCircle" => Enclosed("㈠㈡㈢㈣㈤㈥㈦㈧㈨㈩"),
             "ideographDigital" | "japaneseDigitalTenThousand" => Digits(HAN),
             "koreanDigital" => Digits(KOREAN.digits),
@@ -144,10 +137,9 @@ impl Format {
             "koreanLegal" => KoreanLegal,
             "japaneseCounting" => Counting(&JAPANESE),
             "japaneseLegal" => Counting(&JAPANESE_LEGAL),
-            "chineseCounting" => ShortCounting(&CHINESE),
+            "chineseCounting" | "taiwaneseCounting" => ShortCounting(&CHINESE),
             "chineseCountingThousand" => Counting(&CHINESE_THOUSAND),
             "chineseLegalSimplified" => Counting(&CHINESE_LEGAL),
-            "taiwaneseCounting" => ShortCounting(&TAIWANESE),
             "taiwaneseCountingThousand" => Counting(&TAIWANESE_THOUSAND),
             "ideographLegalTraditional" => Counting(&TAIWANESE_LEGAL),
             _ => Unknown,
@@ -162,8 +154,13 @@ impl Format {
         match self {
             Self::Decimal => return Some(n.to_string()),
             Self::DecimalZero => return Some(format!("{n:02}")),
-            Self::Digits(set) => return Some(digits(set, n)),
+            Self::Digits(set) if n < 10_000 => return Some(digits(set, n)),
+            Self::Digits(_) => return None,
             _ if n == 0 => return None,
+            // Word's signs above these are not known for every number.
+            Self::Counting(_) | Self::ShortCounting(_) | Self::KoreanLegal if n >= 10_000 => {
+                return None;
+            }
             _ => {}
         }
         let at = n as usize - 1;
@@ -178,6 +175,7 @@ impl Format {
                 // Longer ones were not compared with Word.
                 (n <= 200).then(|| c.to_string().repeat(at / size + 1))
             }
+            Self::Cycle(set) => set.chars().nth(at % set.chars().count()).map(String::from),
             Self::Enclosed(set) => Some(match set.chars().nth(at) {
                 Some(c) => c.to_string(),
                 None => n.to_string(),
@@ -185,6 +183,7 @@ impl Format {
             Self::Counting(c) => Some(c.write(n)),
             Self::ShortCounting(c) if n < 100 => Some(c.write(n)),
             Self::ShortCounting(c) => Some(digits(c.digits, n)),
+            Self::KoreanLegal if n >= 100 => Some(KOREAN.write(n)),
             Self::KoreanLegal => {
                 const ONES: [&str; 10] = [
                     "", "하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉",
@@ -204,7 +203,7 @@ impl Counting {
     fn write(&self, n: u32) -> String {
         let mut out = String::new();
         let mut gap = false;
-        for place in (0..=4).rev() {
+        for place in (0..=3).rev() {
             let digit = n / 10_u32.pow(place) % 10;
             if digit == 0 {
                 gap = !out.is_empty();
@@ -219,7 +218,6 @@ impl Counting {
                 && match self.one {
                     One::Always => false,
                     One::NotInTeens => n < 20,
-                    One::TenThousand => place < 4,
                     One::Never => true,
                 };
             if !bare {
@@ -262,7 +260,10 @@ fn roman(mut n: u32) -> String {
 }
 
 /// One level of a list (`w:lvl`).
+#[derive(PartialEq)]
 struct Level {
+    /// Word shows no number for it, nor for a level that has its number.
+    broken: bool,
     start: u32,
     format: Format,
     text: String,
@@ -282,8 +283,10 @@ struct Level {
 
 /// A `w:num`: a definition, and the levels it changes.
 struct List {
-    /// The `w:abstractNumId`. Lists of one definition share their counts.
+    /// The `w:abstractNumId` that has the levels.
     definition: u32,
+    /// The `w:abstractNumId` that has the counts. Lists of one definition share them.
+    counts: u32,
     starts: BTreeMap<usize, u32>,
     levels: BTreeMap<usize, Level>,
 }
@@ -293,10 +296,14 @@ struct Definition {
     levels: BTreeMap<usize, Level>,
     /// The numbering style that has the levels instead (`w:numStyleLink`).
     link: Option<String>,
+    /// `w:nsid`. Definitions with the same one are the same to Word.
+    same_as: Option<String>,
 }
 
 #[derive(Default)]
 struct StyleList {
+    /// `w:caps`
+    caps: Option<bool>,
     based_on: Option<String>,
     num_id: Option<u32>,
     level: Option<u8>,
@@ -320,11 +327,25 @@ fn is_on(e: &BytesStart) -> Result<bool, ParseError> {
     Ok(!matches!(val.as_deref(), Some("0" | "false" | "off")))
 }
 
+/// Whether the text of a level has only the numbers of its own level and those above, in order.
+/// Word shows nothing for others, or leaves out a part.
+fn well_formed(text: &str, at: usize) -> bool {
+    let mut last = 0;
+    text.split('%').skip(1).all(|part| {
+        let level = part.chars().next().and_then(|c| c.to_digit(10));
+        let shown = level.map_or(0, |d| d as usize);
+        let ok = shown > last && shown <= at + 1;
+        last = shown;
+        ok
+    })
+}
+
 impl Numbering {
     pub fn parse(numbering_xml: &str, styles_xml: &str) -> Result<Self, ParseError> {
         let mut out = Self::default();
         out.read_styles(styles_xml)?;
         out.read_lists(numbering_xml)?;
+        out.join_definitions();
         // A linked definition has no levels of its own, so its lists use those of the style's.
         let linked = |list: &List| {
             let style = out.definitions.get(&list.definition)?.link.as_ref()?;
@@ -341,6 +362,38 @@ impl Numbering {
                 .and_modify(|l| l.definition = definition);
         }
         Ok(out)
+    }
+
+    /// Definitions with one `w:nsid` share their counts. If their levels differ, it is not known
+    /// what Word shows, so their lists show nothing.
+    fn join_definitions(&mut self) {
+        let mut first: BTreeMap<&str, u32> = BTreeMap::new();
+        let mut ids: Vec<_> = self.definitions.keys().copied().collect();
+        ids.sort_unstable();
+        let mut joined = HashMap::new();
+        for id in ids {
+            let definition = &self.definitions[&id];
+            let Some(nsid) = definition.same_as.as_deref() else {
+                continue;
+            };
+            let to = *first.entry(nsid).or_insert(id);
+            let same = self.definitions[&to].levels == definition.levels
+                && self.definitions[&to].link == definition.link;
+            joined.insert(id, same.then_some(to));
+        }
+        let unknown: HashSet<_> = joined
+            .iter()
+            .filter(|(_, to)| to.is_none())
+            .filter_map(|(id, _)| self.definitions[id].same_as.clone())
+            .collect();
+        self.lists.retain(|_, list| {
+            if let Some(Some(to)) = joined.get(&list.counts) {
+                list.counts = *to;
+            }
+            let definition = self.definitions.get(&list.definition);
+            let nsid = definition.and_then(|d| d.same_as.as_ref());
+            !nsid.is_some_and(|nsid| unknown.contains(nsid))
+        });
     }
 
     fn read_styles(&mut self, xml: &str) -> Result<(), ParseError> {
@@ -370,6 +423,7 @@ impl Numbering {
                         "basedOn" => style.based_on = attr(&e, "val")?,
                         "numId" => style.num_id = number(&e, "val")?,
                         "ilvl" => style.level = number(&e, "val")?,
+                        "caps" => style.caps = Some(is_on(&e)?),
                         "pPrChange" => old = true,
                         _ => {}
                     }
@@ -407,6 +461,7 @@ impl Numbering {
                         list = number(e, "numId")?.map(|id| {
                             let list = List {
                                 definition: u32::MAX,
+                                counts: u32::MAX,
                                 starts: BTreeMap::new(),
                                 levels: BTreeMap::new(),
                             };
@@ -418,6 +473,7 @@ impl Numbering {
                         has_format = false;
                         level = number(e, "ilvl")?.map(|at| {
                             let level = Level {
+                                broken: false,
                                 start: 0,
                                 format: Format::Decimal,
                                 text: String::new(),
@@ -464,6 +520,7 @@ impl Numbering {
                             match (tag, changed) {
                                 ("abstractNumId", _) => {
                                     list.definition = number(e, "val")?.unwrap_or(u32::MAX);
+                                    list.counts = list.definition;
                                 }
                                 ("startOverride", Some(at)) => {
                                     list.starts.insert(at, number(e, "val")?.unwrap_or(0));
@@ -471,8 +528,10 @@ impl Numbering {
                                 _ => {}
                             }
                         } else if let Some((_, definition)) = &mut definition {
-                            if tag == "numStyleLink" {
-                                definition.link = attr(e, "val")?;
+                            match tag {
+                                "numStyleLink" => definition.link = attr(e, "val")?,
+                                "nsid" => definition.same_as = attr(e, "val")?,
+                                _ => {}
                             }
                         }
                     }
@@ -485,6 +544,10 @@ impl Numbering {
                     "num" => self.lists.extend(list.take()),
                     "lvlOverride" => changed = None,
                     "lvl" => {
+                        if let Some((at, level)) = &mut level {
+                            let restart = level.restart.is_some_and(|r| r > 0 && r >= *at);
+                            level.broken = restart || !well_formed(&level.text, *at);
+                        }
                         let levels = match (&mut list, &mut definition) {
                             (Some((_, list)), _) => &mut list.levels,
                             (None, Some((_, definition))) => &mut definition.levels,
@@ -503,6 +566,21 @@ impl Numbering {
         own.or_else(|| self.definitions.get(&list.definition)?.levels.get(&at))
     }
 
+    /// The style of a paragraph and those it is based on.
+    fn chain<'a>(&'a self, style: Option<&str>) -> Vec<(&'a String, &'a StyleList)> {
+        let mut styles = Vec::new();
+        let named = style.filter(|id| self.styles.contains_key(*id));
+        let mut next = named.or(self.default_style.as_deref());
+        while let Some((id, style)) = next.and_then(|id| self.styles.get_key_value(id)) {
+            styles.push((id, style));
+            if styles.len() == MAX_STYLE_DEPTH {
+                break;
+            }
+            next = style.based_on.as_deref();
+        }
+        styles
+    }
+
     /// The list and level of a paragraph, from its style and the `w:numPr` of its own.
     pub fn place(
         &self,
@@ -510,38 +588,38 @@ impl Numbering {
         num_id: Option<u32>,
         level: Option<u8>,
     ) -> Option<(u32, u8)> {
-        let mut styles = Vec::new();
-        let named = style.filter(|id| self.styles.contains_key(*id));
-        let mut next = named.or(self.default_style.as_deref());
-        while let Some((id, style)) = next.and_then(|id| self.styles.get_key_value(id)) {
-            styles.push((id, style));
-            if style.num_id.is_some() || styles.len() == MAX_STYLE_DEPTH {
-                break;
-            }
-            next = style.based_on.as_deref();
+        let mut styles = self.chain(style);
+        if let Some(at) = styles.iter().position(|(_, s)| s.num_id.is_some()) {
+            styles.truncate(at + 1);
         }
         let of_styles = || styles.last()?.1.num_id;
         let num_id = num_id.or_else(of_styles).filter(|id| *id > 0)?;
-        let level = level.or_else(|| {
+        let level = level.or_else(|| styles.iter().find_map(|(_, style)| style.level));
+        if level.is_none() {
+            // The level of a style is its `w:ilvl`, or 0. Word does not number the paragraph when
+            // the list has the style on another level.
             let list = self.lists.get(&num_id);
-            styles.iter().find_map(|(id, style)| {
-                let linked = list.and_then(|list| {
-                    (0..LEVELS).find(|at| {
-                        let level = self.level(list, *at);
-                        level.is_some_and(|l| l.style.as_ref() == Some(id))
-                    })
-                });
-                linked.map(|at| at as u8).or(style.level)
-            })
-        });
+            let linked = |at| self.level(list?, at)?.style.as_ref();
+            let other = |at| styles.iter().any(|(id, _)| linked(at) == Some(*id));
+            if !other(0) && (1..LEVELS).any(other) {
+                return None;
+            }
+        }
         Some((num_id, level.unwrap_or(0).min(LEVELS as u8 - 1)))
+    }
+
+    /// Whether a style writes its text in capitals.
+    pub fn caps(&self, style: Option<&str>) -> bool {
+        let styles = self.chain(style);
+        let caps = styles.iter().find_map(|(_, style)| style.caps);
+        caps.unwrap_or(false)
     }
 
     pub fn counters(&self) -> Counters<'_> {
         Counters {
             numbering: self,
             counts: HashMap::new(),
-            used: HashSet::new(),
+            restarted: HashSet::new(),
         }
     }
 }
@@ -551,8 +629,8 @@ pub struct Counters<'a> {
     numbering: &'a Numbering,
     /// The last number of each level, by definition. `None` when it starts again.
     counts: HashMap<u32, [Option<u32>; LEVELS]>,
-    /// Lists that have had a paragraph.
-    used: HashSet<u32>,
+    /// Lists whose own starts have been used. Word does so once, for the first level that has one.
+    restarted: HashSet<u32>,
 }
 
 impl Counters<'_> {
@@ -561,16 +639,23 @@ impl Counters<'_> {
     pub fn next(&mut self, num_id: u32, level: u8) -> Option<String> {
         let at = usize::from(level);
         let list = self.numbering.lists.get(&num_id)?;
-        let counts = self.counts.entry(list.definition).or_default();
-        if self.used.insert(num_id) {
-            for level in list.starts.keys().filter(|l| **l < LEVELS) {
-                counts[*level] = None;
-            }
-        }
+        let counts = self.counts.entry(list.counts).or_default();
         let start = |at: usize| {
-            let own = list.starts.get(&at).copied();
-            own.or_else(|| Some(self.numbering.level(list, at)?.start))
+            // A level that the list replaces has its own start.
+            let own = list
+                .starts
+                .get(&at)
+                .filter(|_| !list.levels.contains_key(&at));
+            own.copied()
+                .or_else(|| Some(self.numbering.level(list, at)?.start))
         };
+        if list.starts.contains_key(&at) && self.restarted.insert(num_id) {
+            *counts.get_mut(at)? = None;
+        }
+        // The levels above that had no paragraph count as used, so their next number is the second.
+        for (above, count) in counts.iter_mut().enumerate().take(at) {
+            *count = count.or_else(|| start(above));
+        }
         *counts.get_mut(at)? = match counts[at] {
             Some(last) => Some(last.saturating_add(1)),
             None => start(at),
@@ -582,7 +667,8 @@ impl Counters<'_> {
                 *count = None;
             }
         }
-        let own = self.numbering.level(list, at).filter(|l| !l.hidden)?;
+        let level = |at| self.numbering.level(list, at).filter(|l| !l.broken);
+        let own = level(at).filter(|l| !l.hidden)?;
         if own.format == Format::Bullet {
             let private = |c| matches!(c, '\u{e000}'..='\u{f8ff}');
             let text = if own.symbols || own.text.contains(private) {
@@ -590,27 +676,22 @@ impl Counters<'_> {
             } else {
                 own.text.trim()
             };
-            return (!text.is_empty()).then(|| text.to_owned());
+            return (!text.is_empty() && !text.contains('%')).then(|| text.to_owned());
         }
         let mut out = String::new();
-        let mut chars = own.text.chars().peekable();
-        while let Some(c) = chars.next() {
-            let digit = chars.peek().and_then(|c| c.to_digit(10)).filter(|d| *d > 0);
-            let Some(digit) = digit.filter(|_| c == '%') else {
-                out.push(c);
-                continue;
+        let mut parts = own.text.split('%');
+        out.extend(parts.next());
+        for part in parts {
+            let mut part = part.chars();
+            let shown = part.next()?.to_digit(10)?.checked_sub(1)? as usize;
+            let format = level(shown)?.format;
+            let format = if own.legal && format != Format::DecimalZero {
+                Format::Decimal
+            } else {
+                format
             };
-            chars.next();
-            let shown = digit as usize - 1;
-            if shown <= at {
-                let format = self.numbering.level(list, shown)?.format;
-                let format = if own.legal && format != Format::DecimalZero {
-                    Format::Decimal
-                } else {
-                    format
-                };
-                out.push_str(&format.write(counts[shown].or_else(|| start(shown))?)?);
-            }
+            out.push_str(&format.write(counts[shown]?)?);
+            out.push_str(part.as_str());
         }
         let out = out.trim();
         let out = if own.caps {
@@ -676,7 +757,7 @@ mod tests {
     }
 
     #[test]
-    fn formats_are_written_as_the_standard_says() {
+    fn formats_are_written_as_word_does() {
         for (name, numbers) in [
             ("decimal", "1 2 10 21 100"),
             ("decimalZero", "01 02 10 21 100"),
@@ -684,16 +765,16 @@ mod tests {
             ("upperRoman", "I II X XXI C"),
             ("lowerLetter", "a b j u vvvv"),
             ("upperLetter", "A B J U VVVV"),
-            ("ganada", "가 나 차 사사 나나나나나나나나"),
-            ("chosung", "ㄱ ㄴ ㅊ ㅅㅅ ㄴㄴㄴㄴㄴㄴㄴㄴ"),
+            ("ganada", "가 나 차 사 나"),
+            ("chosung", "ㄱ ㄴ ㅊ ㅅ ㄴ"),
             ("decimalEnclosedCircle", "① ② ⑩ 21 100"),
             ("decimalEnclosedCircleChinese", "① ② ⑩ 21 100"),
             ("ideographEnclosedCircle", "㈠ ㈡ ㈩ 21 100"),
             ("koreanDigital", "일 이 일영 이일 일영영"),
             ("koreanDigital2", "一 二 一零 二一 一零零"),
             ("koreanCounting", "일 이 십 이십일 백"),
-            ("koreanLegal", "하나 둘 열 스물하나 -"),
-            ("chineseCounting", "一 二 十 二十一 一〇〇"),
+            ("koreanLegal", "하나 둘 열 스물하나 백"),
+            ("chineseCounting", "一 二 十 二十一 一○○"),
             ("chineseCountingThousand", "一 二 十 二十一 一百"),
             ("chineseLegalSimplified", "壹 贰 壹拾 贰拾壹 壹佰"),
             ("taiwaneseCounting", "一 二 十 二十一 一○○"),
@@ -709,9 +790,27 @@ mod tests {
             let written = [1, 2, 10, 21, 100].map(|n| format.write(n).unwrap_or("-".into()));
             assert_eq!(written.join(" "), numbers, "{name}");
         }
-        let thousand = Format::named("chineseCountingThousand");
-        let written = [105, 110, 1010, 10_001].map(|n| thousand.write(n).unwrap());
-        assert_eq!(written, ["一百零五", "一百一十", "一千零一十", "一万零一"]);
+        for (name, n, number) in [
+            ("decimalEnclosedCircle", 15, "⑮"),
+            ("decimalEnclosedCircle", 16, "16"),
+            ("decimalEnclosedCircleChinese", 11, "11"),
+            ("ganada", 15, "가"),
+            ("chineseCountingThousand", 105, "一百〇五"),
+            ("chineseCountingThousand", 1010, "一千〇一十"),
+            ("taiwaneseCountingThousand", 105, "一百零五"),
+            ("ideographLegalTraditional", 1011, "壹仟零壹拾壹"),
+            ("koreanLegal", 2026, "이천이십육"),
+            ("koreanCounting", 1111, "천백십일"),
+            ("japaneseCounting", 1111, "千百十一"),
+            ("upperRoman", 2026, "MMXXVI"),
+            ("decimal", 32_767, "32767"),
+        ] {
+            let written = Format::named(name).write(n);
+            assert_eq!(written.as_deref(), Some(number), "{name} {n}");
+        }
+        for name in ["koreanCounting", "koreanDigital", "chineseCounting"] {
+            assert_eq!(Format::named(name).write(10_000), None, "{name}");
+        }
     }
 
     #[test]
@@ -741,9 +840,65 @@ mod tests {
         let restart = |at: u32| shown(&format!(r#"<w:lvlRestart w:val="{at}"/>"#));
         assert_eq!(restart(0), "1. 1.1 1.1.1 1.1.2 1.2 1.2.3 2. 2.1 2.1.4");
         assert_eq!(restart(1), "1. 1.1 1.1.1 1.1.2 1.2 1.2.3 2. 2.1 2.1.1");
-        assert_eq!(restart(2), shown(""));
-        // A level that is not above this one is ignored.
-        assert_eq!(restart(5), shown(""));
+        // Word shows no number for a level that names the one right above, itself, or a deeper one.
+        for at in [2, 3, 5] {
+            assert_eq!(restart(at), "1. 1.1   1.2  2. 2.1 ");
+        }
+    }
+
+    #[test]
+    fn a_level_above_that_was_skipped_counts_as_used() {
+        let shown = |order: &[u8]| of_one(&three(""), order).join(" ");
+        assert_eq!(
+            shown(&[2, 2, 1, 2, 0, 1, 2]),
+            "1.1.1 1.1.2 1.2 1.2.1 2. 2.1 2.1.1"
+        );
+        assert_eq!(shown(&[0, 2, 1, 0, 0, 2]), "1. 1.1.1 1.2 2. 3. 3.1.1");
+    }
+
+    #[test]
+    fn a_list_uses_its_own_starts_once() {
+        let two = |over: &str| {
+            let lists = definition(0, &three("").concat()) + &list(1, 0, "") + &list(2, 0, over);
+            let order = [
+                (1, 0),
+                (1, 0),
+                (1, 1),
+                (2, 1),
+                (2, 1),
+                (2, 0),
+                (2, 1),
+                (1, 0),
+            ];
+            count(&numbering(&lists, ""), &order).join(" ")
+        };
+        assert_eq!(
+            two(&(start_at(0, 1) + &start_at(1, 1))),
+            "1. 2. 2.1 2.1 2.2 3. 3.1 4."
+        );
+        assert_eq!(two(&start_at(0, 7)), "1. 2. 2.1 2.2 2.3 7. 7.1 8.");
+        assert_eq!(two(&start_at(1, 4)), "1. 2. 2.1 2.4 2.5 3. 3.4 4.");
+        // The start of a level that the list replaces wins.
+        let replaced = level(1, "decimal", "(%2)", "");
+        let over = format!(
+            r#"<w:lvlOverride w:ilvl="1"><w:startOverride w:val="9"/>{replaced}</w:lvlOverride>"#
+        );
+        assert_eq!(two(&over), "1. 2. 2.1 (1) (2) 3. (1) 4.");
+    }
+
+    #[test]
+    fn definitions_with_one_nsid_are_the_same() {
+        let nsid = r#"<w:nsid w:val="2ABCDEF1"/>"#;
+        let shown = |second: &str| {
+            let lists = definition(0, &(nsid.to_owned() + &three("").concat()))
+                + &definition(1, &(nsid.to_owned() + second))
+                + &list(1, 0, "")
+                + &list(2, 1, "");
+            count(&numbering(&lists, ""), &[(1, 0), (1, 0), (2, 0)]).join(" ")
+        };
+        assert_eq!(shown(&three("").concat()), "1. 2. 3.");
+        // Not compared with Word, so blank.
+        assert_eq!(shown(&level(0, "upperRoman", "%1.", "")), "  ");
     }
 
     #[test]
@@ -798,10 +953,19 @@ mod tests {
         let levels = [level(
             0,
             "lowerRoman",
-            "Art. %1: 100% %0 %2",
+            "Art. %1: 100",
             "<w:rPr><w:caps/></w:rPr>",
         )];
-        assert_eq!(of_one(&levels, &[0]), ["ART. I: 100% %0"]);
+        assert_eq!(of_one(&levels, &[0]), ["ART. I: 100"]);
+        // Word leaves out these numbers, or a part of them.
+        for text in ["100%", "%1%", "%0", "%x %1", "%2", "%1 %1"] {
+            assert_eq!(
+                of_one(&[level(0, "decimal", text, "")], &[0]),
+                [""],
+                "{text}"
+            );
+        }
+        assert_eq!(of_one(&[level(0, "bullet", "%1", "")], &[0]), [""]);
         let hidden = [level(0, "decimal", "%1.", "<w:rPr><w:vanish/></w:rPr>")];
         assert_eq!(of_one(&hidden, &[0]), [""]);
         assert_eq!(of_one(&[level(0, "decimal", "", "")], &[0]), [""]);
@@ -836,21 +1000,28 @@ mod tests {
         };
         let linked =
             |at, id: &str| level(at, "decimal", "%1", &format!(r#"<w:pStyle w:val="{id}"/>"#));
-        let lists = definition(0, &(linked(0, "One") + &linked(1, "Two"))) + &list(1, 0, "");
+        let lists = definition(
+            0,
+            &(linked(0, "One") + &linked(1, "Two") + &linked(2, "Four")),
+        ) + &list(1, 0, "");
         let styles = style("One", "", r#"<w:numPr><w:numId w:val="1"/></w:numPr>"#)
-            // The level of the list wins over the one in the style.
             + &style("Two", "One", r#"<w:numPr><w:ilvl w:val="4"/></w:numPr>"#)
             + &style("Three", "One", r#"<w:numPr><w:ilvl w:val="2"/></w:numPr>"#)
             + &style("Child", "Two", "")
+            + &style("Four", "", r#"<w:numPr><w:numId w:val="1"/></w:numPr>"#)
             + &style("Off", "One", r#"<w:numPr><w:numId w:val="0"/></w:numPr>"#)
             + &style("LoopA", "LoopB", "")
             + &style("LoopB", "LoopA", "");
         let n = numbering(&lists, &styles);
         for (style, num_id, level, place) in [
             (Some("One"), None, None, Some((1, 0))),
-            (Some("Two"), None, None, Some((1, 1))),
+            // Its own level wins over the one that the list gives it.
+            (Some("Two"), None, None, Some((1, 4))),
             (Some("Three"), None, None, Some((1, 2))),
-            (Some("Child"), None, None, Some((1, 1))),
+            (Some("Child"), None, None, Some((1, 4))),
+            // The list has it on level 1, and it does not say so itself.
+            (Some("Four"), None, None, None),
+            (Some("Four"), None, Some(1), Some((1, 1))),
             (Some("Off"), None, None, None),
             (Some("LoopA"), None, None, None),
             (Some("Missing"), None, None, None),
@@ -876,8 +1047,8 @@ mod tests {
             + &list(2, 1, "");
         let style = r#"<w:style w:type="numbering" w:styleId="Outline"><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>"#;
         assert_eq!(
-            count(&numbering(&lists, style), &[(2, 0), (2, 1)]),
-            ["1.", "1.1"]
+            count(&numbering(&lists, style), &[(2, 0), (2, 1), (1, 0)]),
+            ["1.", "1.1", "1."]
         );
     }
 }

@@ -6234,7 +6234,7 @@ The documents and the scripts are not in the repository, because they hold other
 ## ADR-139. The viewer counts the automatic numbers of Word files
 
 - Date: 2026-12-30
-- Status: Proposed. It is accepted once every number has been compared with a PDF saved by Word
+- Status: Accepted
 - Amends: ADR-108 (a known limit: DOCX lists had no bullet or number)
 - Concerns: ADR-132 (what a run covers), ADR-133 (tracked changes), ADR-136 (text boxes)
 
@@ -6242,22 +6242,34 @@ The documents and the scripts are not in the repository, because they hold other
 
 Word does not store the "3." or "제3조" of an automatic list in the text. It counts them when it draws the page, from `word/numbering.xml` and the styles. The viewer only indented such paragraphs, so a contract had no clause numbers (#309). A wrong clause number is worse than none.
 
+The standard leaves many cases open, and in some Word does not follow it. So the rules below come from Word: two made-up files with 2,412 marked paragraphs were opened in Microsoft's public web viewer (`view.officeapps.live.com`), which returns each paragraph with its number as text. They cover restarts, overrides, styles, tracked changes, tables, text boxes, and every format. The app itself never uses that viewer.
+
 ### Decisions
 
 1. **`ingest/numbering.rs` counts, and `Block.marker` carries the result.** The module is pure and knows nothing of the DB or models. The IPC types and the index text do not change, so no file is read again.
-2. **A number with any unknown part is left out whole, and still counted.** The next number is then right. Unknown means a format outside the list below, a bullet inside a number, a level or list that is not defined, or a count that was not compared.
-3. **Formats:** decimal, decimalZero, Roman numerals, Latin letters, ganada, chosung, the circled numbers, and the Korean, Chinese, Taiwanese, and Japanese numerals of `ST_NumberFormat` (ECMA-376 Part 1, 17.18.59). For a custom format Word also writes a decimal fallback for older readers. That fallback is not used, because Word shows something else.
-4. **Lists of one `w:abstractNum` share their counts.** A `w:startOverride` applies once, when its list is first used.
-5. **For a list set by a style, the level is the one whose `w:pStyle` names that style.** Without one, it is the `w:ilvl` of the style.
-6. **Some paragraphs are not counted:** those deleted by a tracked change (ADR-133), those with a hidden paragraph mark, and empty ones that only hold a section break. When only the mark of a paragraph is deleted, it runs on into the next. Neither part shows a number then, because Word puts the number before the first part.
-7. **An empty numbered paragraph is shown with its number,** as in Word. Before, it was not shown at all.
-8. **A bullet from a symbol font is drawn as "•".** Its character has no meaning outside that font. Other bullets are drawn as they are.
-9. **A heading's number is drawn inside the heading,** in its size.
-10. **A list part that cannot be read gives no numbers and no error,** so the file is still indexed. The part may be 16 MiB, and the text of a level 255 characters, which is Word's limit.
+2. **A number with any unknown part is left out whole, and still counted.** The next number is then right. Unknown means a format outside the list below, a bullet inside a number, a level or list that is not defined, or a case that was not compared.
+3. **Formats:** decimal, decimalZero, Roman numerals, Latin letters, ganada, chosung, the circled numbers, and the Korean, Chinese, Taiwanese, and Japanese numerals of `ST_NumberFormat` (ECMA-376 Part 1, 17.18.59). For a custom format Word also writes a decimal fallback for older readers. That fallback is not used, because Word shows something else. Where Word differs from the standard, Word wins: ganada and chosung start again after 14 letters instead of doubling them, and the circled numbers become plain ones after 15, or after 10 for the Chinese form. The numerals are written below 10,000.
+4. **Lists of one `w:abstractNum`, or of several with one `w:nsid`, share their counts.** If definitions with one `w:nsid` have different levels, their lists show nothing. The body and the text boxes are counted apart.
+5. **The starts a list sets for itself (`w:startOverride`) apply once,** at the first paragraph on a level that has one. If the list replaces that level, the start of the new level is used.
+6. **A level that was skipped counts as used.** After "1.1.1" comes "1.2", even if no paragraph had "1.1".
+7. **Word shows nothing for some levels, and so does the viewer:** a level whose `w:lvlRestart` names the level right above it, itself, or a deeper one, and a level whose text has a "%" that is not one of its own numbers in order.
+8. **For a list set by a style, the level is the `w:ilvl` of the style, or 0.** The `w:pStyle` of a level does not move a paragraph to that level, which is not what the standard says. A style without a `w:ilvl` whose name is on another level of the list gets no number.
+9. **What is counted:**
+   - Not counted: a paragraph deleted by a tracked change (ADR-133), and an empty one that only holds a section break.
+   - Counted without a number: a hidden paragraph, and one that is only a page or column break.
+   - When only the mark of a paragraph is deleted, it runs on into the next. Neither part shows a number, because Word puts the number before the first part.
+10. **A number in capitals:** `w:caps` of the list is applied. When the capitals come from the paragraph or its style and would change the number, it is left out.
+11. **An empty numbered paragraph is shown with its number,** as in Word. Before, it was not shown at all.
+12. **A bullet from a symbol font is drawn as "•".** Its character has no meaning outside that font. Other bullets are drawn as they are.
+13. **A heading's number is drawn inside the heading,** in its size.
+14. **A list part that cannot be read gives no numbers and no error,** so the file is still indexed. The part may be 16 MiB, and the text of a level 255 characters, which is Word's limit.
 
 ### Results
 
+- **Word's viewer, made-up files.** All 2,184 numbers and bullets that the viewer shows are the same as Word's, and in 43 places both show nothing. 172 are left out where Word shows one: other formats, capitals of the paragraph, values of 10,000 and more, and similar. 13 are in tables, which have no place for a number. Before the rules were taken from Word, 241 differed.
+- **Word's viewer, public files.** 36 numbering test files of LibreOffice were compared the same way. No number differs. One file gave no numbering data for its only number.
 - **Tables of contents.** Word stores the numbers it computed for headings as text in a table of contents. In 39 public Word files, 255 entries could be matched to a heading that the viewer shows, and all 255 numbers are the same. 5 more entries had no matching heading. A first version differed on 3, all in one file, which is how the rule about section breaks was found.
+- **The running app.** A made-up contract was added, found by search, and opened in the viewer. Its chapter, clause, and list numbers were right.
 - **Index text.** It is the same byte for byte as before in 375 files: those of `evals/docx`, the public files, and the two test files. So no search was run.
 
 ### Rejected
@@ -6269,10 +6281,11 @@ Word does not store the "3." or "제3조" of an automatic list in the text. It c
 
 - A numbered paragraph in a table cell is counted, but its number is not shown.
 - A list in a text box inside a table cell is not counted.
-- Letters set in capitals by the paragraph or its style, not by the list, are shown as they are counted.
-- A paragraph hidden by its style, not by its own mark, is counted.
+- The number of a paragraph whose mark was deleted is not shown, nor one with letters that the paragraph sets in capitals.
+- Text boxes inside text boxes were not compared with Word.
+- A paragraph hidden by its style, not by its own mark, still shows its number.
 
 ### Not measured
 
-- **The PDF from Word.** Two made-up files cover restarts, overrides, styles, tracked changes, text boxes, and every format. Until they are compared, the rules for them come from the standard. The standard does not say what Word shows when a deep level comes first, how text boxes are counted, or which numerals it uses above 100.
+- Word on the desktop. Its numbers may differ from those of the web viewer, for example in ganada after 14.
 - The time to open a large file.
