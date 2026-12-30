@@ -252,6 +252,7 @@ fn take_over(
 fn fail_reason(e: &ParseError) -> FailReason {
     match e {
         ParseError::Encrypted => FailReason::Encrypted,
+        ParseError::OldFormat => FailReason::OldFormat,
         ParseError::TooLarge | ParseError::DecompressedTooLarge => FailReason::TooLarge,
         ParseError::Ocr(_) => FailReason::OcrFailed,
         ParseError::MagicMismatch
@@ -772,6 +773,42 @@ mod tests {
         // No hash was stored, so the next run still tries, on the same row.
         assert!(matches!(run(), Err(PipelineError::Parse(_))));
         assert_eq!(count(&db, "SELECT count(*) FROM documents"), 1);
+    }
+
+    #[test]
+    fn the_next_scan_corrects_the_reason_of_an_unchanged_old_word_file() {
+        let (_db_dir, db) = temp_db();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("old.docx");
+        std::fs::write(
+            &file,
+            crate::ingest::parser::tests::ole_file("WordDocument"),
+        )
+        .unwrap();
+        let reg = ParserRegistry::new();
+        let cfg = ChunkerConfig::default();
+        let run =
+            || index_folder_once(&db, &reg, dir.path(), &cfg, &CharApprox, &FakeEmbedder).unwrap();
+        let reasons = |folder| -> Vec<FailReason> {
+            let failed = db.failed_documents(folder).unwrap();
+            failed.into_iter().map(|d| d.reason).collect()
+        };
+        let folder = run().folder_id;
+        assert_eq!(reasons(folder), [FailReason::OldFormat]);
+
+        // As an older version left it, with the stat of the file as it still is.
+        let path = ScopedPath::new(dir.path(), Path::new("old.docx")).unwrap();
+        let stat = hash::stat(&path).unwrap();
+        db.write(|c| {
+            c.execute(
+                "UPDATE documents SET error_code = 'encrypted', sha256 = x'00', size = ?1, mtime = ?2",
+                [stat.size as i64, stat.mtime_ns],
+            )
+        })
+        .unwrap();
+        assert_eq!(reasons(folder), [FailReason::Encrypted]);
+        run();
+        assert_eq!(reasons(folder), [FailReason::OldFormat]);
     }
 
     #[test]

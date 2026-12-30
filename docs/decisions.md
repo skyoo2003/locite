@@ -6002,7 +6002,7 @@ The letters of an equation were read without its structure, so `(a+b)/c` was ind
 
 - How well equations are found. No question asks for one. The unit tests check the text only.
 
-## ADR-134. A limit of its own for document.xml, and encrypted Word files are named
+## ADR-134. A limit of its own for document.xml, and encrypted Word files are named (Amended by ADR-137)
 
 - Date: 2026-12-30
 - Status: Accepted
@@ -6118,3 +6118,33 @@ In the running app, a made-up file with a table in a text box, a box in a cell, 
 
 - How many real files have a table in a text box.
 - The effect on search or answers.
+
+## ADR-137. An old Word file named .docx is not called encrypted
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-134 (decision 3 and its known limit)
+
+### Context
+
+Office wraps a password-protected `.docx` in an OLE file, and a Word 97-2004 `.doc` is an OLE file too. ADR-134 looked only at the header, so a `.doc` renamed to `.docx` told the user to remove a password that does not exist (#369).
+
+### Decisions
+
+1. **A `.docx` with the OLE header fails as `old_format` when it has a directory entry named `WordDocument`,** and as `encrypted` otherwise. Every `.doc` has that stream (MS-DOC 2.1.1). A file that cannot be told apart keeps the reason it had.
+2. **The file is read in steps of 128 bytes, and no sector chain is followed.** A directory entry is 128 bytes, and sectors are 512 or 4,096 bytes (MS-CFB 2.2 and 2.6), so each entry starts at a multiple of 128. The name and its length field must both match. The limit of 200 MiB for each file applies.
+3. **The user is told to open the file in Word and save it as `.docx`.** The existing reason `corrupted` was rejected, because the file is not damaged.
+4. **No migration.** The next scan reads a failed document again, even if its file has not changed.
+
+### Rejected
+
+- **The `cfb` crate.** It is in the build already through `infer`, but finding one name does not need a direct dependency.
+
+### Results
+
+A `.doc` written by macOS `textutil` and named `.docx` fails as the old Word format. Unit tests use small OLE files made in the test. A real password-protected `.docx` and a `.doc` saved by Word itself were not tested.
+
+### Known limits
+
+- Other old formats, such as an `.xls` renamed to `.docx`, are still called password-protected.
+- An old Excel or PowerPoint file that has an old Word document embedded in it can be called an old Word file, because the embedded document has its own `WordDocument` entry. This is inferred from the format, not tested.

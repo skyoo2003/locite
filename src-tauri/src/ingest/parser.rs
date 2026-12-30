@@ -319,18 +319,32 @@ impl ParserRegistry {
                 .read_to_end(&mut head)
                 .map_err(ParseError::Io)?;
             if !head.starts_with(magic) {
-                // shortcut: an old .doc renamed to .docx is an OLE file too, and is called
-                // encrypted, until something reads the OLE directory.
-                let encrypted = *magic == ZIP_MAGIC && head == OLE_MAGIC;
-                return Err(if encrypted {
-                    ParseError::Encrypted
+                if *magic != ZIP_MAGIC || head != OLE_MAGIC {
+                    return Err(ParseError::MagicMismatch);
+                }
+                return Err(if is_old_word(&read_capped(path)?.0) {
+                    ParseError::OldFormat
                 } else {
-                    ParseError::MagicMismatch
+                    ParseError::Encrypted
                 });
             }
         }
         Ok(parser.as_ref())
     }
+}
+
+/// Whether an OLE file has the `WordDocument` stream of a Word 97-2004 file. Its directory entries
+/// are 128 bytes each, at multiples of 128 (MS-CFB 2.2 and 2.6), so no sector chain is followed.
+fn is_old_word(ole: &[u8]) -> bool {
+    let name: Vec<u8> = "WordDocument\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let name_len = (name.len() as u16).to_le_bytes();
+    ole.as_chunks::<128>()
+        .0
+        .iter()
+        .any(|entry| entry.starts_with(&name) && entry[64..66] == name_len)
 }
 
 /// Reads the whole file, at most `MAX_FILE_BYTES`, plus its fs dates.
@@ -2497,6 +2511,47 @@ pub(crate) mod tests {
             ParserRegistry::new().parse(&path),
             Err(ParseError::TooLarge)
         ));
+    }
+
+    /// An OLE file with one stream entry in its directory, in the third 512-byte sector.
+    pub(crate) fn ole_file(stream: &str) -> Vec<u8> {
+        let mut bytes = vec![0; 2048];
+        bytes[..8].copy_from_slice(OLE_MAGIC);
+        for (at, name) in [(1024, "Root Entry"), (1024 + 128, stream)] {
+            let name: Vec<u8> = name
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            bytes[at..at + name.len()].copy_from_slice(&name);
+            bytes[at + 64] = name.len() as u8;
+        }
+        bytes
+    }
+
+    #[test]
+    fn an_old_word_file_named_docx_is_not_called_encrypted() {
+        let old = ole_file("WordDocument");
+        assert!(matches!(
+            parse(&old, "old.docx"),
+            Err(ParseError::OldFormat)
+        ));
+        let mut wrong_length = old.clone();
+        wrong_length[1024 + 128 + 64] = 24;
+        for (what, bytes) in [
+            ("encrypted", ole_file("EncryptedPackage")),
+            ("a longer name", ole_file("WordDocument2")),
+            ("another old format", ole_file("Workbook")),
+            ("cut inside the entry", old[..1024 + 128 + 64].to_vec()),
+            ("cut before the directory", old[..1024].to_vec()),
+            ("header alone", old[..512].to_vec()),
+            ("wrong length field", wrong_length),
+        ] {
+            assert!(
+                matches!(parse(&bytes, "a.docx"), Err(ParseError::Encrypted)),
+                "{what}"
+            );
+        }
     }
 
     #[test]

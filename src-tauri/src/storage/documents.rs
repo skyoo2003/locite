@@ -242,6 +242,8 @@ const TRUSTED_SIZE: &str = "CASE WHEN status = 'error'
 #[serde(rename_all = "snake_case")]
 pub enum FailReason {
     Encrypted,
+    /// An old Word file under the name of a newer one (ADR-137).
+    OldFormat,
     Corrupted,
     TooLarge,
     OcrFailed,
@@ -256,8 +258,9 @@ pub enum FailReason {
 }
 
 impl FailReason {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Encrypted,
+        Self::OldFormat,
         Self::Corrupted,
         Self::TooLarge,
         Self::OcrFailed,
@@ -271,6 +274,7 @@ impl FailReason {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Encrypted => "encrypted",
+            Self::OldFormat => "old_format",
             Self::Corrupted => "corrupted",
             Self::TooLarge => "too_large",
             Self::OcrFailed => "ocr_failed",
