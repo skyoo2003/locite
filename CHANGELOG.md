@@ -10,7 +10,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
-- A clause of a Word file with automatic numbers is now found by its number, such as "제3조", a reference like "제3조에 따른" now leads to it, and citations show the number with the heading, after your DOCX files are read again once in the background ([#PR](https://github.com/skyoo2003/locite/pull/PR), [#309](https://github.com/skyoo2003/locite/issues/309)).
+- A clause of a Word file with automatic numbers is now found by its number, such as "제3조", a reference like "제3조에 따른" now leads to it, and citations show the number with the heading, after your DOCX files are read again once in the background ([#378](https://github.com/skyoo2003/locite/pull/378), [#309](https://github.com/skyoo2003/locite/issues/309)).
 
 ## [0.1.15] - 2026-12-30
 
