@@ -1,0 +1,8 @@
+{"id": "f01", "query": "고창 발전소가 멈춘 까닭은 무엇이고 며칠 동안 멈췄나?", "kind": "numeric", "relevant": [{"file": "태양광_발전소_운영_보고서.docx", "anchor": "변압기 화재로 5월 11일부터 19일 동안"}]}
+{"id": "f02", "query": "태양광 모듈 세척에 쓰는 물은 어디서 가져오나?", "kind": "clause", "relevant": [{"file": "태양광_발전소_운영_보고서.docx", "anchor": "빗물 저장조의 물을 쓴다"}]}
+{"id": "f03", "query": "이가 부러지면 단체보험에서 골절 진단금을 받을 수 있나?", "kind": "clause", "relevant": [{"file": "단체_상해보험_안내서.docx", "anchor": "치아가 부러진 것은 골절로 보지 않으며"}]}
+{"id": "f04", "query": "스쿠버 다이빙을 하다 다친 것도 회사 보험으로 보상되나?", "kind": "clause", "relevant": [{"file": "단체_상해보험_안내서.docx", "anchor": "스쿠버 다이빙, 암벽 등반, 행글라이딩을 말한다"}]}
+{"id": "f05", "query": "Why did phosphate go up at the Harnby weir, and when was the fault fixed?", "kind": "clause", "relevant": [{"file": "river-water-quality-report.docx", "anchor": "broken dosing pump at the Harnby sewage works"}]}
+{"id": "f06", "query": "How warm could a sample bottle be before the lab discarded it?", "kind": "numeric", "relevant": [{"file": "river-water-quality-report.docx", "anchor": "warmer than eight degrees Celsius was thrown away"}]}
+{"id": "f07", "query": "Who keeps the interest on the grant money in the workshop's bank account?", "kind": "clause", "relevant": [{"file": "community-grant-agreement.docx", "anchor": "Interest earned on that account belongs to the recipient"}]}
+{"id": "f08", "query": "What happens if the foundation does not reply to a request to change the budget?", "kind": "clause", "relevant": [{"file": "community-grant-agreement.docx", "anchor": "silence counts as consent"}]}

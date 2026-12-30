@@ -256,7 +256,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 - npm packages are not checked automatically. A manual `pnpm licenses list` on 2026-11-22 found only Apache-2.0, BSD-3-Clause, ISC, MIT, and MPL-2.0.
 - Source files carry no SPDX headers.
 
-## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121, ADR-132, ADR-133, ADR-134)
+## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121, ADR-132, ADR-133, ADR-134, ADR-141)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -6002,7 +6002,7 @@ The letters of an equation were read without its structure, so `(a+b)/c` was ind
 
 - How well equations are found. No question asks for one. The unit tests check the text only.
 
-## ADR-134. A limit of its own for document.xml, and encrypted Word files are named (Amended by ADR-137)
+## ADR-134. A limit of its own for document.xml, and encrypted Word files are named (Amended by ADR-137 and ADR-141)
 
 - Date: 2026-12-30
 - Status: Accepted
@@ -6344,3 +6344,66 @@ The criteria were fixed before the first search. 12 new questions about three ma
 - Questions by number in English, Japanese, or Chinese, and on real contracts.
 - Answers of the language model, indexing time, and search latency.
 - The running app. The viewer was checked through `source::view` in tests.
+
+## ADR-141. The footnotes and endnotes of Word files are in the index
+
+- Date: 2026-12-31
+- Status: Accepted
+- Amends: ADR-006 (the DOCX parser), ADR-134 (what shares the limit of `document.xml`)
+- Concerns: ADR-108 (blocks), ADR-136 (what is held until a paragraph ends), ADR-139 and ADR-140 (numbers)
+
+### Context
+
+The parser read only the body of a Word file. The conditions of a contract and the sources of a report are often in footnotes, so no search found them, and nothing said that they were left out (#364).
+
+### Decisions
+
+1. **Footnotes and endnotes are read. Comments, headers, and footers are not.** Headers and footers repeat on every page. Comments are often not meant for the reader, and an answer would cite one as if the document said it. The README and the site say so in one line.
+2. **A note is a paragraph of its own right after the paragraph that refers to it,** after the table when the reference is in one. In the sentence it would break the sentence and its citation. At the end of the document, as Word shows endnotes, it would be far from what it explains. Notes wait in the same list as the text boxes of the paragraph (ADR-136), so all of them keep the order of the file.
+3. **A note is written once, at its first reference.** One without a reference, or whose reference was deleted by a tracked change, is left out. So are Word's separators.
+4. **A note makes no chunk boundary and no section.** A heading style in a note is ignored, as in a text box.
+5. **The code that reads the body reads the notes,** so tracked changes, equations, and tables follow ADR-132, ADR-133, and ADR-135.
+6. **The viewer shows the number as the marker of the note. The index has only the text.** Nobody asks for "footnote 3", and a number there would look like that of a clause.
+7. **The numbers are Word's, or none.** Word's public web viewer was compared again (ADR-139). The app itself never uses it.
+   - Footnotes are 1, 2, 3 and endnotes i, ii, iii when the file names no format. The standard says decimal for both.
+   - A mark that the author typed is not counted, and Word's number is not shown for it.
+   - Word counts a reference in a tracked deletion. So after one, and after a reference to a missing note, a second reference to one note, or one in a text box, the numbers of that kind are left out.
+   - They are also left out when they start again on each page or, with more than one section, in each section, when they do not start at 1, when sections use different formats, and when the format is not one of ADR-139.
+   - The automatic numbers of a list inside a note are not shown.
+8. **`document.xml` and the two parts with notes share the limit of 128 MiB (ADR-134),** and one table cell limit. Over it, or when a part is not well formed, the file fails as it does for the body. Leaving the notes out without a word was rejected, because that is the problem of #364.
+9. **No new migration.** Migration 0026 reads every DOCX file again and has not been released yet.
+
+### Results
+
+The criteria were fixed before the first search. 8 questions whose answer is only in a note (`evals/docx/notes`, four made-up files, four questions in Korean and four in English) were committed before any search. nDCG@10 with multilingual-e5-small, main (5d9d87c) against this change:
+
+| Mode | The note itself, before | After | The passage around it, before | After |
+| --- | --- | --- | --- | --- |
+| VectorOnly | 0 | 1.000 | 0.750 | 1.000 |
+| KeywordOnly | 0 | 0.938 | 0.845 | 0.938 |
+| Hybrid | 0 | **1.000** | 0.954 | 1.000 |
+| Hybrid + reranker, top 5 | 0 | 1.000 | 0.845 | 1.000 |
+| Final order in the app | 0 | **1.000** | 0.845 | 1.000 |
+
+- **The first pair of columns was the criterion, and it is a weak one.** Before, no chunk had the text of a note, so every score is 0 without a search. It only shows that notes are found now.
+- The second pair asks the same questions for the passage that has the sentence with the reference. Before, that passage was often found, without the answer in it. It did not decide.
+- No question changed in any mode in `docx` (24), `docx/held-out` (24), `docx/numbering` (12), and 16 questions about prose beside tables. Those files have no notes, so this shows only that other files are read as before.
+- **Numbers against Word's viewer.** It returned 85 notes of 20 public files. 79 have the same number in the app, and none has a different one. 6 have none in the app: 3 with the author's own mark, 2 that start with a table, and 1 after a tracked deletion. That a restart in each section changes nothing in a file of one section was inferred, not compared.
+- **The running app.** A made-up file was added, found by words that are only in a note, and opened. The viewer showed the footnote of a table below it as "1", the second endnote as "ii" below its paragraph, and the citation marked the sentence and its note.
+- **1,917 public Word files** were read. No file fails because of its notes. The notes of the 91 files with references add 5.8% to the text of those files.
+
+### Known limits
+
+- The sentence in the viewer does not show the number of its note, only the note does.
+- A note that starts with a table shows no number.
+- A long table separates a note from its row.
+- A note between two paragraphs can put them in different chunks.
+- A hidden reference is counted. Word may not count it.
+- The parts are read at the names that Word gives them, `word/footnotes.xml` and `word/endnotes.xml`.
+
+### Not measured
+
+- Questions about notes in real files, and in Japanese or Chinese.
+- Answers of the language model, indexing time, and search latency.
+- Word on the desktop. Its numbers may differ from those of the web viewer.
+- Number formats other than decimal and lower Roman. They were compared for lists only (ADR-139).

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes corpus/*.docx and numbering/corpus/*.docx from the text in the source/ beside each:
-`python3 evals/docx/make.py`. Same bytes on every run.
+"""Writes corpus/*.docx, numbering/corpus/*.docx, and notes/corpus/*.docx from the text in the
+source/ beside each: `python3 evals/docx/make.py`. Same bytes on every run.
 
 All content is made up. `|` separates cells. In a cell, `^` continues the merged cell above
 (w:vMerge) and a trailing `<n` spans n columns (w:gridSpan). `[n.l] ` before a paragraph or a
-heading puts it on level l of the automatic list n in LISTS.
+heading puts it on level l of the automatic list n in LISTS. `{fn: text}` is a footnote referred to
+at that place, and `{en: text}` an endnote.
 """
 import re
 import zipfile
@@ -46,6 +47,12 @@ NUMBERED = {
     + "".join(f'<w:abstractNum w:abstractNumId="{i}">{levels}</w:abstractNum>' for i, levels in enumerate(LISTS))
     + "".join(f'<w:num w:numId="{i + 1}"><w:abstractNumId w:val="{i}"/></w:num>' for i in range(len(LISTS)))
     + "</w:numbering>",
+}
+
+NOTES = {"fn": "footnote", "en": "endnote"}
+NOTED = {
+    "[Content_Types].xml": PARTS["[Content_Types].xml"].replace("</Types>", "".join(f'<Override PartName="/word/{n}s.xml" ContentType="{CT}.{n}s+xml"/>' for n in NOTES.values()) + "</Types>"),
+    "word/_rels/document.xml.rels": PARTS["word/_rels/document.xml.rels"].replace("</Relationships>", "".join(f'<Relationship Id="{n}s" Type="{REL}/{n}s" Target="{n}s.xml"/>' for n in NOTES.values()) + "</Relationships>"),
 }
 
 
@@ -108,11 +115,31 @@ def document(source):
     return f"{HEAD}<w:document {W}><w:body>{body}</w:body></w:document>"
 
 
+def move_notes(document):
+    """The document with references in place of its notes, and the parts that have the notes."""
+    notes = {n: [] for n in NOTES.values()}
+
+    def reference(m):
+        name = NOTES[m[1]]
+        notes[name].append(m[2])
+        return f'</w:t></w:r><w:r><w:{name}Reference w:id="{len(notes[name])}"/></w:r><w:r><w:t xml:space="preserve">'
+
+    parts = {"word/document.xml": re.sub(r"\{(fn|en): ([^}]*)\}", reference, document)}
+    for name, texts in notes.items():
+        # Word keeps the line above the notes in here as well.
+        xml = f'<w:{name} w:type="separator" w:id="0"><w:p><w:r><w:separator/></w:r></w:p></w:{name}>'
+        for i, text in enumerate(texts, 1):
+            xml += f'<w:{name} w:id="{i}"><w:p><w:r><w:{name}Ref/></w:r><w:r><w:t xml:space="preserve"> {text}</w:t></w:r></w:p></w:{name}>'
+        parts[f"word/{name}s.xml"] = f"{HEAD}<w:{name}s {W}>{xml}</w:{name}s>"
+    return parts
+
+
 def write_corpus(folder, more):
     out = folder / "corpus"
     out.mkdir(exist_ok=True)
     for source in sorted((folder / "source").glob("*.txt")):
-        parts = PARTS | more | {"word/document.xml": document(source.read_text("utf-8"))}
+        body = document(source.read_text("utf-8"))
+        parts = PARTS | more | (move_notes(body) if more is NOTED else {"word/document.xml": body})
         with zipfile.ZipFile(out / f"{source.stem}.docx", "w") as z:
             for name, xml in parts.items():
                 info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
@@ -123,3 +150,4 @@ def write_corpus(folder, more):
 here = Path(__file__).parent
 write_corpus(here, {})
 write_corpus(here / "numbering", NUMBERED)
+write_corpus(here / "notes", NOTED)

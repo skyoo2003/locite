@@ -60,7 +60,7 @@ Locite is an early release (0.1.x), so any release may bring breaking changes.
 
 ### Search and ask
 
-- **Search** your text, Markdown, DOCX, PDF, and image files, scans included (OCR with macOS Vision, or a Qwen3-VL or Gemma 4 model you pick). Meaning and keywords are combined, and keywords are split the right way for English, Korean, Japanese, and Chinese.
+- **Search** your text, Markdown, DOCX, PDF, and image files, scans included (OCR with macOS Vision, or a Qwen3-VL or Gemma 4 model you pick). Word footnotes and endnotes are read, but not comments, headers, or footers. Meaning and keywords are combined, and keywords are split the right way for English, Korean, Japanese, and Chinese.
 - **Quick search** from any app with `Cmd+Shift+Space`. Open the file, show it in Finder, or copy a citation without the mouse.
 - **Ask a question.** Press Tab in quick search, and a local model answers from your documents, and from the articles, annexes, and files they point to, with a citation on every sentence. When your documents don't cover it, the answer says so. The library window's Ask tab answers too, and takes follow-up questions.
 - **Filter as you type** with `ext:pdf`, `type:image`, `folder:<name>`, `after:2025-01`, `changed:7d`, and `"exact phrase"`.
