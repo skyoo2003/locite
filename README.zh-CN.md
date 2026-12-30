@@ -1,14 +1,22 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="">
+
 # Locite
 
-[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文**
+**向你的文档提问。回答在本地生成，每句都有出处。**
+
+也可以按语义或关键词搜索。文档不会离开你的 Mac。
 
 [![CI](https://github.com/skyoo2003/locite/actions/workflows/ci.yml/badge.svg)](https://github.com/skyoo2003/locite/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/skyoo2003/locite)](https://github.com/skyoo2003/locite/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**向你的文档提问。回答在本地生成，每句都有出处。**
+[网站](https://skyoo2003.github.io/locite/zh/) · [安装](#安装) · [功能](#功能) · [隐私](#隐私) · [文档](#文档) · [参与贡献](#参与贡献)
 
-也可以按语义或关键词搜索。文档不会离开你的 Mac。
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文**
+
+</div>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
@@ -23,25 +31,57 @@
 
 ## 安装
 
+Locite 运行在 Apple Silicon 的 Mac 上（[SUPPORT.md](SUPPORT.md)）。用 [Homebrew](https://brew.sh) 安装：
+
 ```sh
 brew install --cask skyoo2003/tap/locite
 ```
 
-也可以从 [GitHub Releases](https://github.com/skyoo2003/locite/releases) 下载 DMG。发布版已签名，但还没有经过公证（notarization），所以第一次打开从 DMG 安装的应用时 macOS 会拦截。请在 **系统设置 > 隐私与安全性** 中点击 **仍要打开**。用 Homebrew 安装则不需要这一步。
+也可以用其他方式安装：
 
-Locite 运行在 Apple Silicon 的 Mac 上（[SUPPORT.md](SUPPORT.md)）。目前是早期版本（0.1.x），任何一个版本都可能带来不兼容的改动。你也可以[离线安装](docs/offline-install.md)或[从源码构建](docs/building.md)。
+| 方式 | 从哪里开始 |
+| --- | --- |
+| DMG | 从 [GitHub Releases](https://github.com/skyoo2003/locite/releases) 下载 |
+| 离线 | 用 DMG 和模型包[离线安装](docs/offline-install.md) |
+| 源码 | [自行构建](docs/building.md) |
+
+> [!NOTE]
+> 发布版已签名，但还没有经过公证（notarization），所以第一次打开从 DMG 安装的应用时 macOS 会拦截。请在 **系统设置 > 隐私与安全性** 中点击 **仍要打开**。用 Homebrew 安装则不需要这一步。
+
+目前是早期版本（0.1.x），任何一个版本都可能带来不兼容的改动。
+
+### 开始使用
+
+1. **选择文件夹。** Locite 只读取你添加的文件夹。文件有改动时，索引会随之更新。
+2. **添加模型。** 下载一次搜索模型，或者从[模型包](docs/offline-install.md)导入。回答模型是可选的，只有提问时才需要。
+3. **在任何应用中搜索。** 按 `Cmd+Shift+Space` 输入要找的内容，或者按 Tab 提问。
 
 ## 功能
+
+### 搜索与提问
 
 - **搜索**：文本、Markdown、DOCX、PDF 和图片文件都能搜，扫描件也会用 macOS Vision 或你选的 Qwen3-VL 或 Gemma 4 模型识别文字后再搜。同时考虑语义和关键词，关键词按英文、韩文、日文、中文各自的方式切分。
 - **快速搜索**：在任何应用里按 `Cmd+Shift+Space` 即可打开。打开文件、在 Finder 中显示、复制引用，全部用键盘完成。
 - **提问**：在快速搜索里按 Tab，本地模型会根据你的文档以及文档中提到的条款、附表和文件回答，每一句都附上引用。文档里没有答案时，会直接说明。主窗口的“Ask”（提问）标签页也能回答，还可以继续追问。
-- **对比与变更追踪**：并排查看 2 到 5 份文档对同一个问题的说法，并标出可能矛盾的地方。还能查看某个日期或你标记的时间点之后新增、修改、重命名或删除的文档。
-- **阅读原文**：打开结果时会跳到引用的页面并高亮对应段落，旁边列出相关文档。搜索框为空时，会列出收藏的文档、最近打开的文档，以及与它们相似的文档。
-- **安全复制与分享**：复制引用或导出为 Markdown 之前，会先遮盖电子邮件、电话号码、银行卡号、密钥等个人信息。
 - **边输入边筛选**：`ext:pdf`、`type:image`、`folder:<名称>`、`after:2025-01`、`changed:7d`、`"精确短语"`。
+
+### 阅读、对比与分享
+
+- **阅读原文**：打开结果时会跳到引用的页面并高亮对应段落，旁边列出相关文档。搜索框为空时，会列出收藏的文档、最近打开的文档，以及与它们相似的文档。
+- **对比与变更追踪**：并排查看 2 到 5 份文档对同一个问题的说法，并标出可能矛盾的地方。还能查看某个日期或你标记的时间点之后新增、修改、重命名或删除的文档。
+- **安全复制与分享**：复制引用或导出为 Markdown 之前，会先遮盖电子邮件、电话号码、银行卡号、密钥等个人信息。
+
+### 索引与模型
+
 - **后台索引**：搜索时索引会先让路，使用电池或 Mac 发热时会放慢速度。
-- **选择模型**：在“设置 › 模型”中选择搜索、排序和回答模型。搜索模型可以从 bge-small、multilingual-e5、Qwen3-Embedding 和 EmbeddingGemma 2 中选，排序模型可以从 mmarco、bge-reranker-v2-m3 和 Qwen3-Reranker 中选，页面读取可以用 Apple Vision、Qwen3-VL 或 Gemma 4。回答模型可以从 Phi-4-mini、Qwen3 和 Gemma 4 中选，都采用 MIT 或 Apache-2.0 许可。
+- **选择模型**：在“设置 › 模型”中选择。回答模型都采用 MIT 或 Apache-2.0 许可。
+
+| 用途 | 可选模型 |
+| --- | --- |
+| 搜索 | bge-small、multilingual-e5、Qwen3-Embedding、EmbeddingGemma 2 |
+| 排序 | mmarco、bge-reranker-v2-m3、Qwen3-Reranker |
+| 回答 | Phi-4-mini、Qwen3、Gemma 4 |
+| 读取扫描页面 | Apple Vision、Qwen3-VL、Gemma 4 |
 
 ## 隐私
 
@@ -50,6 +90,18 @@ Locite 运行在 Apple Silicon 的 Mac 上（[SUPPORT.md](SUPPORT.md)）。目�
 - **只读取登记过的文件夹。** 用 `..` 跳到上层的路径，以及指向文件夹外的符号链接，一律不跟随。
 - **日志里也不留痕迹。** 文档正文、搜索词、文件名和密钥都不会写进日志。
 - **欢迎亲自验证。** 每个官方版本都只用本仓库的代码构建，按照 [Air-Gap 验证步骤](docs/airgap-verification.md)操作大约 15 分钟。
+
+## 文档
+
+详细文档只有英文版。
+
+| 想了解 | 文档 |
+| --- | --- |
+| 模块结构、数据流和网络边界 | [docs/architecture.md](docs/architecture.md) |
+| 现在这样设计的原因（ADR） | [docs/decisions.md](docs/decisions.md) |
+| 后续计划和变更记录 | [docs/roadmap.md](docs/roadmap.md)、[CHANGELOG.md](CHANGELOG.md) |
+| 搜索质量和性能 | [evals/README.md](evals/README.md)、[docs/benchmarks.md](docs/benchmarks.md) |
+| 角色、决策和发布流程 | [GOVERNANCE.md](GOVERNANCE.md) |
 
 ## 参与贡献
 
@@ -61,17 +113,13 @@ bash scripts/fetch-pdfium.sh
 pnpm tauri dev
 ```
 
-检查方法和拉取请求流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，也可以从 [good first issue](https://github.com/skyoo2003/locite/labels/good%20first%20issue) 开始。所有改动都必须遵守 [CLAUDE.md](CLAUDE.md) 中的绝对规则和[行为准则](CODE_OF_CONDUCT.md)。如果发现数据可能流出 Mac 的途径，请不要公开提 issue，而是按照 [SECURITY.md](SECURITY.md) 的说明私下报告。
+提交拉取请求之前，请注意：
 
-详细文档只有英文版。
+- 检查方法和拉取请求流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 不知道从哪里开始的话，可以挑一个 [good first issue](https://github.com/skyoo2003/locite/labels/good%20first%20issue)。
+- 所有改动都必须遵守 [CLAUDE.md](CLAUDE.md) 中的绝对规则和[行为准则](CODE_OF_CONDUCT.md)。
 
-| 想了解 | 文档 |
-| --- | --- |
-| 模块结构、数据流和网络边界 | [docs/architecture.md](docs/architecture.md) |
-| 现在这样设计的原因（ADR） | [docs/decisions.md](docs/decisions.md) |
-| 后续计划和变更记录 | [docs/roadmap.md](docs/roadmap.md)、[CHANGELOG.md](CHANGELOG.md) |
-| 搜索质量和性能 | [evals/README.md](evals/README.md)、[docs/benchmarks.md](docs/benchmarks.md) |
-| 角色、决策和发布流程 | [GOVERNANCE.md](GOVERNANCE.md) |
+如果发现数据可能流出 Mac 的途径，请不要公开提 issue，而是按照 [SECURITY.md](SECURITY.md) 的说明私下报告。
 
 ## 赞助
 
