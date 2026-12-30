@@ -6231,7 +6231,7 @@ ADR-135 did not count the ordinary tables that lose their names. In the 233 docu
 
 The documents and the scripts are not in the repository, because they hold other people's content.
 
-## ADR-139. The viewer counts the automatic numbers of Word files
+## ADR-139. The viewer counts the automatic numbers of Word files (Amended by ADR-140)
 
 - Date: 2026-12-30
 - Status: Accepted
@@ -6289,3 +6289,58 @@ The standard leaves many cases open, and in some Word does not follow it. So the
 
 - Word on the desktop. Its numbers may differ from those of the web viewer, for example in ganada after 14.
 - The time to open a large file.
+
+## ADR-140. The automatic numbers of Word files are in the index
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-139 (decision 1: the index text did not have the numbers)
+- Concerns: ADR-075 (references), ADR-108 (where a changed file opens), ADR-132 (what a run covers)
+
+### Context
+
+Since ADR-139 the viewer shows "제3조" before a clause whose number Word counts itself. The index did not have it. So a search for "제3조" found the clauses that mention it and not the clause, "제3조에 따른" led nowhere, and a citation said "해지" where the document says "제3조 해지".
+
+### Decisions
+
+1. **The number and a space go before the paragraph's text in the index.** It is the number the viewer shows, so one that ADR-139 leaves out is not in the index either.
+2. **The number of a heading is in the section path too.** The path is embedded with the chunk, searched by keyword, shown as the place of a citation, and read by the references. `storage/references.rs` did not need a change.
+3. **No run covers the number.** The viewer shows it once, as the block's marker, and a citation marks the text after it.
+4. **The viewer finds the section of a changed file with the same path.** The index and the viewer both take it from `Sections`, so they cannot differ for a file that was read again.
+5. **Bullets are not in the index,** nor is a list label without a count. They name nothing.
+6. **An empty numbered paragraph adds nothing,** and an empty heading still starts no section.
+7. **Migration 0026 clears the hash of every DOCX file,** so each is read again once. 0025 was released in 0.1.15. Until then the viewer calls the file changed and marks nothing.
+
+### Results
+
+The criteria were fixed before the first search. 12 new questions about three made-up Korean contracts (`evals/docx/numbering`) were committed before any search: 8 name a clause by its number, 4 need the clause that another one refers to. In one contract the clauses are plain list paragraphs, in two they are headings. nDCG@10 with multilingual-e5-small, main (303ecaa) against this change:
+
+| Mode | By number (8), before | After | By reference (4), before | After |
+| --- | --- | --- | --- | --- |
+| VectorOnly | 0.250 | 0.829 | 0.533 | 0.589 |
+| KeywordOnly | 0.188 | 0.938 | 0.533 | 0.625 |
+| Hybrid | 0.188 | **0.954** | 0.566 | 0.783 |
+| Hybrid + reranker, top 5 | 0.141 | 1.000 | 0.566 | 0.625 |
+| Final order in the app | 0.204 | **1.000** | 0.566 | 0.625 |
+
+- The criterion was a higher Hybrid and final order for the 8 questions by number. The 4 others did not decide. One of them, n10, fell from 0.63 to 0.50 in the final order.
+- No question changed in any mode in `docx` (24), `docx/held-out` (24), and 16 questions about prose beside tables. Those files have no automatic numbers, so this shows that nothing else changed, not that numbers do no harm.
+- **References in 360 public Word files.** 248 references to a section that led nowhere now lead to one passage, in 14 files. The 71 different targets were read. 70 are the heading of that number, and one is a numbered question that may not be the section meant. 10 references in 4 files no longer resolve, because the number they name is now on more than one passage, such as a list item (inferred). 21 in one file, "Section 508" of a US law, now lead to a heading that starts with "508". None moved from one passage to another. 5 numbers were not compared, because the count of their mentions changed. The files gave 4 more chunks than the 12,523 before, with a token count of a quarter of the characters.
+
+### Rejected
+
+- **The number in a run.** The viewer would show it twice, or the marker would have to go.
+- **Only headings.** Many contracts number plain paragraphs.
+
+### Known limits
+
+- When a clause is added, the numbers after it move. Until the file is read again, the viewer may not find a cited section by its old path, and then it does not scroll to it. Renaming a heading always did this.
+- A plain paragraph is a target of references only when it looks like a heading, as with typed numbers: "제3조 (해지)" is one, "제3조 해지" is not. A heading is one in both forms.
+- An item "3. Foo" of a plain list counts as section 3, as a typed one does.
+- The number of a paragraph in a table cell is not in the index, because the viewer cannot show it.
+
+### Not measured
+
+- Questions by number in English, Japanese, or Chinese, and on real contracts.
+- Answers of the language model, indexing time, and search latency.
+- The running app. The viewer was checked through `source::view` in tests.

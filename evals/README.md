@@ -39,6 +39,16 @@ cargo run --release --example eval -- --model multilingual-e5-small \
 
 Its `facts.jsonl` files are for `--check`. The answer baselines do not cover it. `python3 evals/docx/make.py` writes the DOCX files from the text in `docx/source/`.
 
+The Word numbering set asks for a clause whose number is only in Word's list settings, not in the text (ADR-140). `n01` to `n08` name the clause by its number, and `n09` to `n12` need the clause that another one refers to. Its files stay out of `docx/corpus`, so the scores of that set do not move:
+
+```sh
+cargo run --release --example eval -- --model multilingual-e5-small \
+  ../evals/docx/numbering/queries.jsonl ../evals/docx/numbering/corpus \
+  ../evals/docx/corpus ../evals/ko-office/corpus ../evals/corpus
+```
+
+Its `facts.jsonl` is for `--check` too, and `make.py` also writes its files.
+
 The Japanese and Chinese sets index both corpora together, so Han words shared by the two languages compete:
 
 ```sh
@@ -226,7 +236,7 @@ To measure both sides yourself, use one git worktree per side, because the repor
 
 ## Baselines and Loss Rate
 
-`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
+`baselines/{en,ko,ko-office,ko-predicate-tune,ko-predicate-held-out,ja,ja-tune,ja-held-out,ja-mixed-held-out,zh,zh-mixed-held-out,docx,docx-held-out,docx-numbering}.json` hold per-query nDCG@10 for each mode on `main`, for the default reranked run under `Hybrid+<id>:<top n>:<max tokens>`, and for its final order in the app under `Typed+<id>:<top n>:<max tokens>` (`--typed`). Pass one with `--baseline` to print the Loss Rate: the share of queries whose nDCG@10 dropped, with each drop listed. A ranking change reports it next to the averages, because fusion can raise the mean while it breaks single queries. Pass `--save` to write a new baseline, and commit it with the change that moves the numbers.
 
 The nDCG@10 change comes with its 95% interval, on the console and in the report. It is a paired bootstrap: the questions are drawn again 4,000 times, each with its old and new score together, from a fixed seed, so two runs print the same interval. When it holds 0, the set is too small or the change too uneven to tell from chance. Most sets here have 20 to 60 questions, so that will be common. The interval does not replace the criteria you fix before a run. It covers which questions were asked, not the seeds of the answer model.
 
@@ -299,6 +309,11 @@ The nDCG@10 change comes with its 95% interval, on the console and in the report
 | | | Hybrid | 0.920 | 1.000 | 0.894 |
 | | | Hybrid + mMiniLM reranker, top 5 | 0.954 | 1.000 | 0.939 |
 | | | + refine to top 30 (final order in the app) | 0.949 | 0.958 | 0.933 |
+| docx, numbering (12 answerable) | multilingual-e5-small | VectorOnly | 0.749 | 0.750 | 0.722 |
+| | | KeywordOnly | 0.833 | 0.917 | 0.806 |
+| | | Hybrid | 0.897 | 1.000 | 0.861 |
+| | | Hybrid + mMiniLM reranker, top 5 | 0.875 | 0.917 | 0.861 |
+| | | + refine to top 30 (final order in the app) | 0.875 | 0.917 | 0.861 |
 
 The everyday Japanese sets score low because their words are not in the statutes. Asked with the words of its anchor, each of the 40 answers but one is in the top 10 of KeywordOnly (nDCG@10 0.947, 2026-12-20). One query moves the mean of a set by up to 0.05, and KeywordOnly has no room to drop, so read the queries that moved and not only the mean.
 
@@ -389,6 +404,10 @@ Eight synthetic documents written for this repository, under its license, on top
 ### Word table set (`docx/corpus`)
 
 Six synthetic Word files written for this repository, under its license: three in English and three in Korean. The companies, people, places, and amounts in them are made up. In the five long tables, the first 22 rows were typed by hand and a script filled in about 38 more.
+
+### Word numbering set (`docx/numbering/corpus`)
+
+Three synthetic Korean contracts written for this repository, under its license, with 20 articles each. The companies, people, places, and amounts in them are made up.
 
 ### Japanese set (`ja/corpus`)
 
