@@ -6,7 +6,7 @@
 {"id": "n06", "query": "유지보수 계약 제18조가 뭐야?", "kind": "clause", "relevant": [{"file": "유지보수_용역_계약서.docx", "anchor": "12개월 동안 낸 대가의 합계를"}]}
 {"id": "n07", "query": "사무실 임대차 계약서 제12조", "kind": "clause", "relevant": [{"file": "사무실_임대차_계약서.docx", "anchor": "밤 11시부터 아침 6시까지"}]}
 {"id": "n08", "query": "임대차 계약 제17조 보여 줘", "kind": "clause", "relevant": [{"file": "사무실_임대차_계약서.docx", "anchor": "바닥재를 처음 상태로 돌려놓는다"}]}
-{"id": "n09", "query": "재위탁한 사실을 숨긴 물류 회사는 위약금을 얼마나 내야 하나?", "kind": "reference", "relevant": [{"file": "물류_위탁_계약서.docx", "anchor": "평균 월 청구액의 두 배"}]}
-{"id": "n10", "query": "입고 검수에서 파손이 나오면 사고 보고서를 언제까지 보내야 하나?", "kind": "reference", "relevant": [{"file": "물류_위탁_계약서.docx", "anchor": "보고서는 48시간 안에"}]}
-{"id": "n11", "query": "하자를 제때 고치지 않은 수행사의 대가는 얼마나 깎을 수 있나?", "kind": "reference", "relevant": [{"file": "유지보수_용역_계약서.docx", "anchor": "한 건에 월 대가의 3퍼센트"}]}
-{"id": "n12", "query": "몰래 사무실을 다시 빌려준 임차인과 계약을 끝내려면 며칠의 말미를 줘야 하나?", "kind": "reference", "relevant": [{"file": "사무실_임대차_계약서.docx", "anchor": "14일의 말미를 주고"}]}
+{"id": "n09", "query": "재위탁한 사실을 숨긴 물류 회사는 위약금을 얼마나 내야 하나?", "kind": "numeric", "relevant": [{"file": "물류_위탁_계약서.docx", "anchor": "평균 월 청구액의 두 배"}]}
+{"id": "n10", "query": "입고 검수에서 파손이 나오면 사고 보고서를 언제까지 보내야 하나?", "kind": "numeric", "relevant": [{"file": "물류_위탁_계약서.docx", "anchor": "보고서는 48시간 안에"}]}
+{"id": "n11", "query": "하자를 제때 고치지 않은 수행사의 대가는 얼마나 깎을 수 있나?", "kind": "numeric", "relevant": [{"file": "유지보수_용역_계약서.docx", "anchor": "한 건에 월 대가의 3퍼센트"}]}
+{"id": "n12", "query": "몰래 사무실을 다시 빌려준 임차인과 계약을 끝내려면 며칠의 말미를 줘야 하나?", "kind": "numeric", "relevant": [{"file": "사무실_임대차_계약서.docx", "anchor": "14일의 말미를 주고"}]}
