@@ -20,6 +20,9 @@ pub enum ParseError {
     Xml(#[from] quick_xml::Error),
     #[error("document is password-protected")]
     Encrypted,
+    /// A Word 97-2004 file under the name of a newer one.
+    #[error("document is in the old Word format")]
+    OldFormat,
     #[error("PDF library could not be loaded")]
     PdfiumUnavailable,
     #[error("PDF library failed: {0}")]

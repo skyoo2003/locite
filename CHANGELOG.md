@@ -10,6 +10,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 - A Word form with several label and value pairs in a row is now read as those pairs when its labels are bold, and a table that may be such a form no longer gets column names that could be wrong ([#372](https://github.com/skyoo2003/locite/pull/372), [#368](https://github.com/skyoo2003/locite/issues/368)).
 - A table in a Word text box is now searchable by its column names, and the text of a box now comes below the paragraph that holds it instead of in the middle of its sentence ([#373](https://github.com/skyoo2003/locite/pull/373), [#367](https://github.com/skyoo2003/locite/issues/367)).
 - A password-protected Word file is now listed as password-protected instead of damaged ([#363](https://github.com/skyoo2003/locite/pull/363)).
+- An old Word file (`.doc`) that was only renamed to `.docx` is now listed as the old Word format, with how to convert it, instead of as password-protected ([#PR](https://github.com/skyoo2003/locite/pull/PR), [#369](https://github.com/skyoo2003/locite/issues/369)).
 
 ## [0.1.14] - 2026-12-29
 

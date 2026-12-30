@@ -1222,6 +1222,7 @@ export const SCENARIOS: Scenario[] = [
 		setup: (f) => {
 			const reasons = [
 				["Legal/Signed NDA (locked).pdf", "encrypted"],
+				["Drafts/minutes 2003.docx", "old_format"],
 				["Drafts/broken export.docx", "corrupted"],
 				["Scans/2019 archive (612 pages).pdf", "too_large"],
 				["Scans/receipt photo.jpg", "ocr_failed"],

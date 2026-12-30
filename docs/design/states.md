@@ -69,6 +69,7 @@ The first-indexing states show only for a library with no indexed documents when
 | Partial | The sidebar footer shows the progress. Counts update on each progress event. | `footer.indexing` | `main/indexing` |
 | Error | Banner when a pause, a resume, or a retry fails, or when the failed list cannot be read. | `error.generic`, `folders.errorListFailed` | — |
 | Failed file: password-protected PDF or Word file | Reason, and "Remove the password in the app that opens the file, such as Preview or Word, and save it." | `folders.reason.encrypted`, `folders.reasonHelp.encrypted` | `main/folder-failed-reasons` |
+| Failed file: old Word file named `.docx` | Reason, and "Open it in Word and save it as .docx." | `folders.reason.old_format`, `folders.reasonHelp.old_format` | `main/folder-failed-reasons` |
 | Failed file: too large | "Files over 200 MB are skipped. Split it into smaller files." | `folders.reason.too_large`, `folders.reasonHelp.too_large` | `main/folder-failed-reasons` |
 | Files not read | "N not read" on the folder row opens a sheet grouped by reason; cloud-only says Locite never downloads files. | `folders.notRead`, `folders.skip.*`, `folders.skipHelp.*` | `settings/folders-skips` |
 | Failed file: text in a scan not read | "The scan may be blurry or rotated. Scan it again, then retry." | `folders.reason.ocr_failed`, `folders.reasonHelp.ocr_failed` | `main/folder-failed-reasons` |

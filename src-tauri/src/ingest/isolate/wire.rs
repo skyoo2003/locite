@@ -253,6 +253,7 @@ fn error_code(e: &ParseError) -> u8 {
         ParseError::Image => 6,
         ParseError::Ocr(OcrError::BadImage) => 7,
         ParseError::Ocr(OcrError::Engine(_)) => 8,
+        ParseError::OldFormat => 10,
         _ => 9,
     }
 }
@@ -268,6 +269,7 @@ fn error_from(code: u8) -> ParseError {
         6 => ParseError::Image,
         7 => ParseError::Ocr(OcrError::BadImage),
         8 => ParseError::Ocr(OcrError::Engine("in the parse helper")),
+        10 => ParseError::OldFormat,
         _ => ParseError::Corrupt("malformed document"),
     }
 }
@@ -659,6 +661,7 @@ mod tests {
         );
         for (sent, back) in [
             (ParseError::Encrypted, "document is password-protected"),
+            (ParseError::OldFormat, "document is in the old Word format"),
             (
                 ParseError::DecompressedTooLarge,
                 "file exceeds the size limit",
