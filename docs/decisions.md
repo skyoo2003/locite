@@ -6148,3 +6148,85 @@ A `.doc` written by macOS `textutil` and named `.docx` fails as the old Word for
 
 - Other old formats, such as an `.xls` renamed to `.docx`, are still called password-protected.
 - An old Excel or PowerPoint file that has an old Word document embedded in it can be called an old Word file, because the embedded document has its own `WordDocument` entry. This is inferred from the format, not tested.
+
+## ADR-138. A Word table of words with no marked header stays without column names
+
+- Date: 2026-12-30
+- Status: Rejected
+- Concerns: ADR-132 (column names in Word tables), ADR-135 (forms), ADR-094 (scans use the first row of such a table)
+
+### Context
+
+A Word table with three or more columns, no row marked as a header, and no row of numbers near its top gets no column names (#365). A wrong name is worse than none, because every row repeats it. So a rule for such tables was measured on real files before any app code.
+
+### The tables
+
+- 155 tables from 103 public Word documents that allow reuse, from government sites and Zenodo. The app gives none of them names now. No publisher has more than a quarter of them.
+- At most 3 tables come from one document, and at most 3 from one template.
+- Each table was labeled with its number of header rows, and as a form or not, before any rule ran. A form has no header row. One reader labeled them from the text alone, without seeing bold or shading. The maintainer checked 30 drawn at random and found none wrong.
+- The documents were split at random into a tuning half and a held-out half. Documents that share a template are in the same half.
+
+| Half | Tables | en | ja | ko | zh | No header row (forms among them) | 1 header row | 2 or more |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tuning | 77 | 29 | 21 | 14 | 13 | 20 (19) | 50 | 7 |
+| Held-out | 78 | 29 | 21 | 14 | 14 | 23 (19) | 37 | 18 |
+
+### The rules
+
+Three rules were set before the first run, and no other was tried. Each one names the columns from the first row.
+
+- **A.** Always.
+- **B.** Only when the first row gives every column a name, no two names are the same, and none is over S characters. A cell across columns gives them the same name, so it fails.
+- **C.** B, and one of three things sets the first row apart. All of it is bold and no later row is, all of it is shaded and no later row has only its colors, or the table style formats it.
+
+S was one of nine sizes from 10 to 100, chosen on the tuning half. A name is wrong when the table does not have exactly one header row. Shares are of all tables in the half, named or not.
+
+### The criteria and the results
+
+Fixed before the first run. The rule with the most right tables among those with at most 5% wrong on the tuning half then ran once on the held-out half, where all three criteria had to hold.
+
+| Rule | Half | Right | Wrong | No names |
+| --- | --- | --- | --- | --- |
+| A | Tuning | 50 | 24 (31.2%) | 3 |
+| B, S = 100 | Tuning | 47 | 0 | 30 |
+| C, S = 50 | Tuning | 36 | 0 | 41 |
+| **B, S = 100** | **Held-out** | **29** | **7 (9.0%)** | **42** |
+
+| Criterion | Result |
+| --- | --- |
+| 1. At most 5% of the tables get wrong names | 7 of 78, 9.0%. **Failed** |
+| 2. More tables get right names than now | 29, against 0. **Met** |
+| 3. No question changes in `evals/docx` and the prose set | Not run, because 1 had failed and the app does not change |
+
+Held-out tables by language with rule B:
+
+| | en | ja | ko | zh |
+| --- | --- | --- | --- | --- |
+| Tables | 29 | 21 | 14 | 14 |
+| Right | 12 | 4 | 8 | 5 |
+| Wrong | 1 | 1 | 5 | 0 |
+
+- **Six of the seven wrong tables are forms, and one is an ordinary table without a header row.** Each half has 19 forms. A cell across columns in the first row, which stops rule B, is in 18 of them in the tuning half and in 10 in the held-out half. So the tuning half did not show the risk.
+- The seven come from 6 documents and 4 templates. Five of them come from one Korean publisher.
+
+### Decision
+
+**The app does not change.** Such a table keeps its cells between tabs. Marking the header row in Word gives it names.
+
+### The cost of ADR-135
+
+ADR-135 did not count the ordinary tables that lose their names. In the 233 documents read for this measurement, 369 tables have three or more columns, no marked header, and a row of numbers near the top. The rule of ADR-135 applies to 9 of them. One is a form and 8 are ordinary tables. Before ADR-135, 7 of the 8 had the right header rows and one did not. Seven of the 9 tables come from one publisher, so the share may differ elsewhere. The 9 are not in the 5% above.
+
+### Limits
+
+- **The sample is small, so 5% is a rough line.** The 95% Wilson interval of 7 in 78 is 4.4% to 17.4%, and of 0 in 77 it is 0% to 4.8%. Tables of one template are alike, so the real uncertainty is larger.
+- The tables were read by a script that follows the DOCX parser. For the tables above, its cell texts were compared with the parser's and were the same.
+- Bold was read from the text runs only, not from paragraph or character styles.
+- 11 of the 155 labels were marked as unsure.
+
+### Not measured
+
+- **Rule C on the held-out half.** The plan allowed one run of one rule. A look at the seven wrong tables after that run found one whose first row is set apart, so C may do better. This half has now been seen, so testing C needs new tables.
+- The effect on search or answers.
+
+The documents and the scripts are not in the repository, because they hold other people's content.
