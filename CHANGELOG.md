@@ -6,7 +6,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Added
 
-- The viewer now shows the automatic numbers of lists and headings in Word files, such as "1.", "(a)", or "제1조", and leaves a number out when it cannot tell what Word would show ([#NNN](https://github.com/skyoo2003/locite/pull/NNN)).
+- The viewer now shows the automatic numbers of lists and headings in Word files, such as "1.", "(a)", or "제1조", and leaves a number out when it cannot tell what Word would show ([#377](https://github.com/skyoo2003/locite/pull/377)).
 
 ## [0.1.15] - 2026-12-30
 
