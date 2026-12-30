@@ -339,14 +339,16 @@ mod tests {
                 "- p 상위 😀",
                 "-- p *하|*[위 ]|[item]",
                 " p [a\tb\nc\n<d>]",
-                " p [ou]|t |/box| two |*after",
+                " p [ou]|t |*after",
+                "- p /box",
+                " p two",
                 " table true wide;;값;;one |*two;in n1  n2   n3;x\ty;;;last;",
                 " p end",
             ]
         );
         let from_cell = text_view("s.docx", rich_docx(), "wo; wide: in n1  n");
         assert_eq!(
-            drawn(from_cell)[5],
+            drawn(from_cell)[7],
             " table true wide;;값;;one |*t|*[wo];[in n1  n]|2   n3;x\ty;;;last;"
         );
     }
@@ -356,7 +358,7 @@ mod tests {
         // The second row repeats "one two", which is drawn in the row above.
         let v = text_view("s.docx", rich_docx(), "wide: one two; wide: last");
         assert_eq!(
-            drawn(v)[5],
+            drawn(v)[7],
             " table true wide;;값;;one |*two;in n1  n2   n3;x\ty;;;[last];"
         );
     }
@@ -494,7 +496,7 @@ mod tests {
             table(&[&["a", "b"]])
         );
         let v = text_view("x.docx", docx(&body), "a");
-        assert_eq!(drawn(v), [" p out|[a]| b"]);
+        assert_eq!(drawn(v), [" p out", " table false [a];b"]);
     }
 
     #[test]
