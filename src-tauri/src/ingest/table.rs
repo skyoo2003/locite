@@ -6,7 +6,7 @@
 const MAX_HEADER_ROWS: usize = 4;
 
 /// Digits without letters, except a bare year: a value, where a header has a label.
-fn is_number(text: &str) -> bool {
+pub(super) fn is_number(text: &str) -> bool {
     let t = text.trim();
     t.chars().any(|c| c.is_ascii_digit())
         && !t.chars().any(char::is_alphabetic)

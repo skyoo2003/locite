@@ -5909,7 +5909,7 @@ The numbers and the command are in [benchmarks.md](benchmarks.md).
 - Scans with heavy images, and a PDF whose page tree is nested. The test files have text only and a flat page tree.
 - A Mac with a 1x display, and scroll bars that take room.
 
-## ADR-132. Word table rows carry their column names
+## ADR-132. Word table rows carry their column names (Amended by ADR-135)
 
 - Date: 2026-12-30
 - Status: Accepted
@@ -5964,7 +5964,7 @@ The 11 existing sets ran in four modes, and en, ko, and ja also in the final ord
 ### Known limits
 
 - **Most tables may get no names.** None of the 7,140 tables in ECMA-376 is marked `w:tblHeader`, while 4 of the 5 long tables in the set are. An unmarked table of words with three or more columns keeps its tabs, also when its values are like "10 units". ECMA-376 is one family of documents and may not stand for others.
-- A form with four columns (label, value, label, value) and mostly numbers can get wrong names from ADR-094's rule.
+- A form of label and value pairs in four or more columns could get wrong names from ADR-094's rule. (Amended by ADR-135: such a table gets no column names, or is read as pairs when its labels are bold.)
 - An unmarked two-column list such as `Year | Sales` reads `2020: 5`, without "Sales".
 - A table in a text box is still read as part of the paragraph around the box, without names.
 
@@ -6033,3 +6033,48 @@ So the bomb now costs about 120 MB instead of 540 MB. In the trap set, T05b stil
 ### Known limit
 
 - An old `.doc` renamed to `.docx` is an OLE file too, and is called password-protected.
+
+## ADR-135. A Word table that may be a form gets no column names
+
+- Date: 2026-12-30
+- Status: Accepted
+- Amends: ADR-132 (decisions 2 and 3)
+- Concerns: ADR-094 (the header above the first row of numbers)
+
+### Context
+
+A form can hold pairs side by side: label, value, label, value. When half the cells of one of its first rows are numbers, ADR-094's rule takes the rows above as the header. The row `Fee | 300 | Days | 20` under `Name | Kim | Team | Sales` was indexed as `Name: Fee; Kim: 300; Team: Days; Sales: 20` (#368). An ordinary table, `Pen | 3 | Seoul | 5` under `Item | Price | Region | Qty`, has its numbers in the same places. The values alone cannot tell the two apart.
+
+A wrong column name is worse than none, because every row repeats it.
+
+### Decisions
+
+1. **A table may be a form when no number is in a label position of its first row of numbers.** The label positions are the first, third, and every other cell after them. A blank cell there does not count as a number. The rule applies only to DOCX tables without a marked header whose width is an even number of columns, four or more.
+2. **Such a table is written as pairs, `Fee: 300; Days: 20`, when bold sets its labels apart.** Every label with text must be bold, and no value column may be bold in all its cells with text. A cell that starts in a label column and covers more than one column is a title. It stands alone and does not have to be bold.
+3. **Otherwise it gets no names,** and its cells stay between tabs. It has no header row in the viewer either, like any other table without a known header.
+4. **Scans and PDFs keep their rule.** The check is in the DOCX parser, and `table::header_rows` does not change.
+5. **No new migration.** Migration 0025 reads every DOCX file again and has not been released yet.
+
+### Rejected
+
+- **Reading every such table as a form.** An ordinary table would get wrong pairs.
+- **Keeping the names.** Every row of a form would repeat wrong ones.
+
+### Results
+
+Unit tests cover the example of the issue with and without bold labels, the ordinary table with and without a marked header, a form of six columns under a merged title, and a merged label.
+
+No question changed in any mode, the final order included, against `main`: the 48 questions of `evals/docx`, and 16 new questions about the prose beside Word tables that are not in the repository yet. **These sets cannot show the effect of the change.** None of their tables has this shape, so the result only says that other tables are read as before.
+
+### Known limits
+
+- **An ordinary table of this shape loses its names,** such as `Item | Price | Region | Qty`. This cost is accepted. Marking the header row in Word brings the names back.
+- An ordinary table whose first and third columns are bold throughout is read as a form.
+- Bold is read from the text runs only. A form whose labels are bold through a paragraph, character, or table style keeps its tabs.
+- A form without a row of numbers near its top keeps its tabs, also with bold labels.
+- A form with an odd number of columns can still get wrong names.
+
+### Not measured
+
+- How many real tables have this shape, and how many of those are forms.
+- The effect on search or answers.
