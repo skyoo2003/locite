@@ -1805,6 +1805,131 @@ pub(crate) mod tests {
         assert_eq!(tbl_text(&marked), "Year\tSales\nYear: 2020; Sales: 5");
     }
 
+    /// A table whose cells at `bold` positions of each row (0-based) are bold.
+    fn styled(rows: &[&[(&str, &str)]], bold: &[usize]) -> String {
+        let cell = |(i, (props, text)): (usize, &(&str, &str))| {
+            let b = if bold.contains(&i) { "<w:b/>" } else { "" };
+            format!("<w:tc><w:tcPr>{props}</w:tcPr><w:p><w:r><w:rPr>{b}</w:rPr><w:t>{text}</w:t></w:r></w:p></w:tc>")
+        };
+        let row = |cells: &&[(&str, &str)]| {
+            let cells: String = cells.iter().enumerate().map(cell).collect();
+            format!("<w:tr>{cells}</w:tr>")
+        };
+        let rows: String = rows.iter().map(row).collect();
+        format!("<w:tbl>{rows}</w:tbl>")
+    }
+
+    #[test]
+    fn docx_label_value_pairs_never_become_column_names() {
+        let form: &[&[(&str, &str)]] = &[
+            &[("", "Name"), ("", "Kim"), ("", "Team"), ("", "Sales")],
+            &[("", "Fee"), ("", "300"), ("", "Days"), ("", "20")],
+        ];
+        let tabs = "Name\tKim\tTeam\tSales\nFee\t300\tDays\t20";
+        let pairs = "Name: Kim; Team: Sales\nFee: 300; Days: 20";
+        assert_eq!(docx_text(&styled(form, &[])), tabs);
+        assert_eq!(docx_text(&styled(form, &[0, 2])), pairs);
+        // Bold that does not set every label apart from the values shows nothing.
+        for bold in [&[0][..], &[0, 1, 2, 3], &[1, 3]] {
+            assert_eq!(docx_text(&styled(form, bold)), tabs);
+        }
+        // Numbers from the first row on.
+        assert_eq!(
+            docx_text(&styled(&form[1..], &[0, 2])),
+            "Fee: 300; Days: 20"
+        );
+        // An ordinary table of the same shape loses its names too: nothing tells it from a form.
+        assert_eq!(
+            docx_text(&table(&[
+                &["Item", "Price", "Region", "Qty"],
+                &["Pen", "3", "Seoul", "5"],
+            ])),
+            "Item\tPrice\tRegion\tQty\nPen\t3\tSeoul\t5"
+        );
+        // Unless its header is marked, or a number is where a form has a label.
+        let marked = [
+            tr(
+                HEADER,
+                &[("", "Item"), ("", "Price"), ("", "Region"), ("", "Qty")],
+            ),
+            tr("", &[("", "Pen"), ("", "3"), ("", "Seoul"), ("", "5")]),
+        ];
+        assert_eq!(
+            tbl_text(&marked),
+            "Item\tPrice\tRegion\tQty\nItem: Pen; Price: 3; Region: Seoul; Qty: 5"
+        );
+        assert_eq!(
+            docx_text(&table(&[
+                &["Item", "Price", "Qty", "Region"],
+                &["Pen", "3", "5", "Seoul"],
+            ])),
+            "Item\tPrice\tQty\tRegion\nItem: Pen; Price: 3; Qty: 5; Region: Seoul"
+        );
+    }
+
+    #[test]
+    fn docx_wide_and_merged_forms() {
+        const SPAN3: &str = r#"<w:gridSpan w:val="3"/>"#;
+        const SPAN6: &str = r#"<w:gridSpan w:val="6"/>"#;
+        let form: &[&[(&str, &str)]] = &[
+            &[(SPAN6, "Contract")],
+            &[
+                ("", "Name"),
+                ("", "Kim"),
+                ("", "Team"),
+                ("", "Sales"),
+                ("", "Grade"),
+                ("", "B"),
+            ],
+            &[
+                ("", "Fee"),
+                ("", "300"),
+                ("", "Days"),
+                ("", "20"),
+                ("", ""),
+                ("", ""),
+            ],
+            // A value across the columns of other pairs, and a label without a value.
+            &[
+                ("", "Address"),
+                (SPAN3, "1 Pier Road"),
+                ("", "Fax"),
+                ("", ""),
+            ],
+        ];
+        // The title is no label, so it does not have to be bold.
+        let mut xml = styled(&form[1..], &[0, 2, 4]);
+        // In the last row, the labels are the first and the third cell.
+        xml = xml.replace("<w:tbl>", &format!("<w:tbl>{}", tr("", form[0])));
+        assert_eq!(
+            docx_text(&xml),
+            "Contract\nName: Kim; Team: Sales; Grade: B\nFee: 300; Days: 20\n\
+             Address: 1 Pier Road; Fax"
+        );
+        assert_eq!(
+            docx_text(&styled(form, &[])),
+            "Contract\nName\tKim\tTeam\tSales\tGrade\tB\nFee\t300\tDays\t20\t\t\n\
+             Address\t1 Pier Road\tFax"
+        );
+        // The viewer shows each label once, in its own cell.
+        let file = zip_bytes(&[("word/document.xml", &document(&xml))]);
+        let (added, shown) = added_and_shown(&file);
+        assert!(added.is_empty(), "{added:?}");
+        assert_eq!(
+            shown,
+            "ContractNameKimTeamSalesGradeBFee300Days20Address1PierRoadFax"
+        );
+        // A merged label names the value of each row it spans.
+        let merged = styled(
+            &[
+                &[(RESTART, "Tel"), ("", "555"), ("", "Days"), ("", "20")],
+                &[(CONTINUE, ""), ("", "556"), ("", "Fee"), ("", "300")],
+            ],
+            &[0, 2],
+        );
+        assert_eq!(docx_text(&merged), "Tel: 555; Days: 20\nTel: 556; Fee: 300");
+    }
+
     #[test]
     fn docx_long_names_and_merged_values_are_not_repeated() {
         let (fits, long) = ("n".repeat(100), "n".repeat(101));
