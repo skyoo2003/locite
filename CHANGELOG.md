@@ -4,13 +4,15 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-30
+
 ### Changed
 
 - A value in a Word table is now found by the name of its column, also under merged cells and in forms of two columns, Word equations are searchable, and deleted equations and table rows are left out, after your DOCX files are read again once in the background ([#363](https://github.com/skyoo2003/locite/pull/363)).
 - A Word form with several label and value pairs in a row is now read as those pairs when its labels are bold, and a table that may be such a form no longer gets column names that could be wrong ([#372](https://github.com/skyoo2003/locite/pull/372), [#368](https://github.com/skyoo2003/locite/issues/368)).
 - A table in a Word text box is now searchable by its column names, and the text of a box now comes below the paragraph that holds it instead of in the middle of its sentence ([#373](https://github.com/skyoo2003/locite/pull/373), [#367](https://github.com/skyoo2003/locite/issues/367)).
 - A password-protected Word file is now listed as password-protected instead of damaged ([#363](https://github.com/skyoo2003/locite/pull/363)).
-- An old Word file (`.doc`) that was only renamed to `.docx` is now listed as the old Word format, with how to convert it, instead of as password-protected ([#374](https://github.com/skyoo2003/locite/pull/374), [#369](https://github.com/skyoo2003/locite/issues/369)).
+- An old Word file (`.doc`) that was only renamed to `.docx` is now listed as the old Word format, with how to convert it, instead of as damaged ([#374](https://github.com/skyoo2003/locite/pull/374), [#369](https://github.com/skyoo2003/locite/issues/369)).
 
 ## [0.1.14] - 2026-12-29
 
@@ -291,7 +293,8 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 - PDFs and images are now indexed, because the app registers their parsers and the folder watcher no longer ignores them ([#56](https://github.com/skyoo2003/locite/pull/56)).
 
-[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.14...HEAD
+[Unreleased]: https://github.com/skyoo2003/locite/compare/v0.1.15...HEAD
+[0.1.15]: https://github.com/skyoo2003/locite/compare/v0.1.14...v0.1.15
 [0.1.14]: https://github.com/skyoo2003/locite/compare/v0.1.13...v0.1.14
 [0.1.13]: https://github.com/skyoo2003/locite/compare/v0.1.12...v0.1.13
 [0.1.12]: https://github.com/skyoo2003/locite/compare/v0.1.11...v0.1.12
