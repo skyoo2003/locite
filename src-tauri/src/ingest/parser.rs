@@ -20,6 +20,7 @@ use super::blocks::{
     own_runs, Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style, StyledText,
 };
 use super::error::ParseError;
+use super::numbering::{Counters, Numbering};
 use super::omml::read_math;
 use super::table::{header_rows, is_number, write_pairs, Piece};
 use crate::security::paths::ScopedPath;
@@ -542,19 +543,30 @@ impl Sections {
 
     fn docx(&mut self, block: DocxBlock) {
         match block {
-            DocxBlock::Heading { level, text } => {
+            DocxBlock::Heading {
+                level,
+                marker,
+                text,
+            } => {
                 if self.heading(level, text.text()) {
                     let text = text.trimmed();
                     let runs = own_runs(text.text(), text.runs_at(0));
-                    let heading = Block::plain(BlockBody::Heading { level, runs });
+                    let mut heading = Block::plain(BlockBody::Heading { level, runs });
+                    heading.marker = marker;
                     self.layout.blocks.push(heading);
                 }
             }
-            DocxBlock::Paragraph { indent, text } => {
-                if !text.text().trim().is_empty() {
+            DocxBlock::Paragraph {
+                indent,
+                marker,
+                text,
+            } => {
+                // Word also numbers an empty paragraph.
+                if !text.text().trim().is_empty() || marker.is_some() {
                     let runs = text.runs_at(self.body.len());
                     let mut block = Block::plain(BlockBody::Paragraph { runs });
                     block.indent = indent;
+                    block.marker = marker;
                     self.open.push(block);
                 }
                 self.body.push_str(text.text());
@@ -700,14 +712,23 @@ impl Parser for DocxParser {
             &mut budget,
         )?
         .ok_or(ParseError::Corrupt("missing word/document.xml"))?;
-        let styles = match read_entry(&mut zip, "word/styles.xml", u64::MAX, &mut budget)? {
-            Some(xml) => heading_styles(&xml)?,
-            None => Vec::new(),
-        };
+        let styles =
+            read_entry(&mut zip, "word/styles.xml", u64::MAX, &mut budget)?.unwrap_or_default();
+        let headings = heading_styles(&styles)?;
         if let Some(core) = read_entry(&mut zip, "docProps/core.xml", u64::MAX, &mut budget)? {
             meta.title = core_title(&core)?;
         }
-        let (units, layout, has_tables) = docx_units(&doc, &styles)?;
+        // Numbers are only shown, so a file whose lists cannot be read is still indexed.
+        let lists = read_entry(
+            &mut zip,
+            "word/numbering.xml",
+            MAX_NUMBERING_BYTES,
+            &mut budget,
+        );
+        let numbering = lists
+            .and_then(|xml| Numbering::parse(&xml.unwrap_or_default(), &styles))
+            .unwrap_or_default();
+        let (units, layout, has_tables) = docx_units(&doc, &headings, &numbering)?;
         let doc = ParsedDocument {
             kind: DocKind::Docx { has_tables },
             units,
@@ -717,6 +738,9 @@ impl Parser for DocxParser {
         Ok((doc, layout))
     }
 }
+
+/// Its lists take more memory than their XML.
+const MAX_NUMBERING_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads one part of at most `max` bytes against the remaining decompressed budget. `None` if the
 /// part is absent.
@@ -862,8 +886,20 @@ struct DocxProps {
     path: Vec<Tagged>,
     /// The style of each open run.
     styles: Vec<Style>,
-    numbered: bool,
-    list_level: u8,
+    /// The `w:numPr` of the paragraph. A `num_id` of 0 is for no list.
+    num_id: Option<u32>,
+    list_level: Option<u8>,
+    /// The paragraph's mark was deleted by a tracked change, so it runs on into the next one.
+    mark_deleted: bool,
+    /// `w:caps` of the paragraph's mark.
+    mark_caps: Option<bool>,
+    /// The paragraph is counted, but shows no number: its mark is hidden, or it is a page break.
+    unnumbered: bool,
+    page_break: bool,
+    /// The paragraph is nothing but the end of a section.
+    only_section: bool,
+    /// The paragraph ends a section.
+    section_end: bool,
     header_row: bool,
     /// Columns the row leaves empty before its first cell.
     grid_before: usize,
@@ -893,12 +929,18 @@ impl DocxProps {
                 }
             }
             ([.., P, PPr, NumPr], "numId") if para_depth == 1 => {
-                self.numbered = number().is_some_and(|n| n > 0);
+                self.num_id = number();
             }
             // Word has nine list levels.
             ([.., P, PPr, NumPr], "ilvl") if para_depth == 1 => {
-                self.list_level = number().map_or(0, |n| n.min(8) as u8);
+                self.list_level = number().map(|n| n.min(8) as u8);
             }
+            ([.., P, PPr, RPr], "del" | "moveFrom") if para_depth == 1 => self.mark_deleted = true,
+            ([.., P, PPr, RPr], "vanish") if para_depth == 1 => self.unnumbered = on(),
+            ([.., P, PPr, RPr], "caps") if para_depth == 1 => self.mark_caps = Some(on()),
+            ([.., P, PPr], "sectPr") if para_depth == 1 => self.section_end = true,
+            // Not hidden: a style separator, which puts the next paragraph on the same line.
+            ([.., P, PPr, RPr], "specVanish") if para_depth == 1 => self.unnumbered = false,
             ([.., Tr, TrPr], "tblHeader") if tbl_depth == 1 => self.header_row = on(),
             // Word allows 63 columns.
             ([.., Tr, TrPr], "gridBefore") if tbl_depth == 1 => {
@@ -1146,8 +1188,16 @@ impl DocxTable {
 
 /// A paragraph or table of the body or of a text box, read whole.
 enum DocxBlock {
-    Heading { level: u8, text: StyledText },
-    Paragraph { indent: u8, text: StyledText },
+    Heading {
+        level: u8,
+        marker: Option<String>,
+        text: StyledText,
+    },
+    Paragraph {
+        indent: u8,
+        marker: Option<String>,
+        text: StyledText,
+    },
     Table(DocxTable),
 }
 
@@ -1159,11 +1209,14 @@ const MAX_BOX_DEPTH: usize = 4;
 fn docx_units(
     xml: &str,
     styles: &[(String, u8)],
+    numbering: &Numbering,
 ) -> Result<(Vec<TextUnit>, Layout, bool), ParseError> {
     let mut s = Sections::default();
     let mut reader = DocxReader {
         r: Reader::from_str(xml),
         styles,
+        numbering,
+        counters: [numbering.counters(), numbering.counters()],
         has_tables: false,
         cells: 0,
         texts: 0,
@@ -1178,6 +1231,9 @@ struct DocxReader<'a> {
     r: Reader<&'a [u8]>,
     /// The heading level of each style that has one.
     styles: &'a [(String, u8)],
+    numbering: &'a Numbering,
+    /// The counts of the body, and of all text boxes. Word counts the two on their own.
+    counters: [Counters<'a>; 2],
     has_tables: bool,
     /// Table cells read so far.
     cells: usize,
@@ -1191,12 +1247,37 @@ impl DocxReader<'_> {
         style.map(|(_, l)| *l).or_else(|| heading_level(id))
     }
 
+    /// Counts the paragraph of `props` in its list. Returns its indent and its number, if known.
+    fn count(
+        &mut self,
+        props: &DocxProps,
+        style: Option<&str>,
+        boxed: bool,
+    ) -> (u8, Option<String>) {
+        let place = self.numbering.place(style, props.num_id, props.list_level);
+        let Some((list, level)) = place else {
+            return (0, None);
+        };
+        let gone = props.mark_deleted || props.row_deleted || props.only_section;
+        let counters = &mut self.counters[usize::from(boxed)];
+        let number = (!gone).then(|| counters.next(list, level)).flatten();
+        // The number has the capitals of its paragraph. The text is shown without them, so a
+        // number that they would change is left out.
+        let caps = props
+            .mark_caps
+            .unwrap_or_else(|| self.numbering.caps(style));
+        let shown = |n: &String| !props.unnumbered && !(caps && n.to_uppercase() != *n);
+        (level + 1, number.filter(shown))
+    }
+
     /// Hands over the blocks of the body, or of a text box inside `depth - 1` others, up to its
     /// end. The blocks of a text box come right after the paragraph that holds it (ADR-136).
     fn read(&mut self, depth: usize, out: &mut dyn FnMut(DocxBlock)) -> Result<(), ParseError> {
         let mut props = DocxProps::default();
         let mut para = StyledText::default();
-        let mut para_level: Option<u8> = None;
+        let mut para_style: Option<String> = None;
+        // The paragraph before runs on into this one, so Word shows this one's number before both.
+        let mut runs_on = false;
         // Paragraphs nest in text boxes that are not read on their own: those in a table cell, and
         // those below `MAX_BOX_DEPTH`. The nested ones merge into the outer paragraph.
         let mut para_depth = 0u32;
@@ -1247,13 +1328,16 @@ impl DocxReader<'_> {
                         "p" => {
                             if para_depth == 0 {
                                 para = StyledText::default();
-                                para_level = None;
-                                (props.numbered, props.list_level) = (false, 0);
+                                para_style = None;
+                                (props.num_id, props.list_level) = (None, None);
+                                (props.mark_deleted, props.mark_caps) = (false, None);
+                                (props.section_end, props.only_section) = (false, false);
+                                (props.unnumbered, props.page_break) = (false, false);
                             }
                             para_depth += 1;
                         }
                         "pStyle" if para_depth == 1 => {
-                            para_level = attr(&e, "val")?.and_then(|id| self.level_of(&id));
+                            para_style = attr(&e, "val")?;
                         }
                         "r" => {
                             in_run = true;
@@ -1272,11 +1356,15 @@ impl DocxReader<'_> {
                     props.read(&e, para_depth, tbl_depth);
                     match e.local_name().as_ref() {
                         "pStyle" if para_depth == 1 => {
-                            para_level = attr(&e, "val")?.and_then(|id| self.level_of(&id));
+                            para_style = attr(&e, "val")?;
                         }
                         // w:tab also defines tab stops in w:pPr; only a run's tab is text.
                         "tab" if in_run => para.push("\t", props.style()),
-                        "br" | "cr" if in_run => para.push("\n", props.style()),
+                        "br" | "cr" if in_run => {
+                            let kind = attr(&e, "type")?;
+                            props.page_break |= matches!(kind.as_deref(), Some("page" | "column"));
+                            para.push("\n", props.style());
+                        }
                         _ => {}
                     }
                 }
@@ -1309,7 +1397,18 @@ impl DocxReader<'_> {
                             para_depth = para_depth.saturating_sub(1);
                             if para_depth > 0 {
                                 para.push(" ", Style::default());
-                            } else if tbl_depth > 0 {
+                                continue;
+                            }
+                            let empty = para.text().trim().is_empty();
+                            // Word does not count a paragraph that is only a section break. One that
+                            // is only a page break is counted, but shows no number.
+                            props.only_section = props.section_end && empty && !props.page_break;
+                            props.unnumbered |= empty && props.page_break;
+                            let style = para_style.as_deref();
+                            let (indent, number) = self.count(&props, style, depth > 0);
+                            let marker = number.filter(|_| !runs_on);
+                            runs_on = props.mark_deleted && (runs_on || !empty);
+                            if tbl_depth > 0 {
                                 let text = para.trimmed();
                                 if !text.text().is_empty() {
                                     if !cell.text().is_empty() {
@@ -1318,17 +1417,21 @@ impl DocxReader<'_> {
                                     cell.append(&text);
                                 }
                             } else {
-                                let indent = if props.numbered {
-                                    props.list_level + 1
-                                } else {
-                                    0
-                                };
                                 let text = take(&mut para);
                                 // In a text box, a heading starts no section: the text after the
                                 // box is not under it.
-                                out(match para_level.filter(|_| depth == 0) {
-                                    Some(level) => DocxBlock::Heading { level, text },
-                                    None => DocxBlock::Paragraph { indent, text },
+                                let level = para_style.as_deref().and_then(|id| self.level_of(id));
+                                out(match level.filter(|_| depth == 0) {
+                                    Some(level) => DocxBlock::Heading {
+                                        level,
+                                        marker,
+                                        text,
+                                    },
+                                    None => DocxBlock::Paragraph {
+                                        indent,
+                                        marker,
+                                        text,
+                                    },
                                 });
                                 boxed.drain(..).for_each(&mut *out);
                             }
@@ -2232,6 +2335,111 @@ pub(crate) mod tests {
             run("12"),
         );
         assert_eq!(docx_text(&field), "page 12");
+    }
+
+    /// Each block's indent, marker, and text; a table as "table".
+    fn numbered(parts: &[(&str, &str)]) -> Vec<(u8, String, String)> {
+        let (_d, path) = fixture(&zip_bytes(parts), "n.docx");
+        let (doc, layout) = ParserRegistry::new().parse_blocks(&path).unwrap();
+        let blocks = layout.blocks.into_iter().map(|mut block| {
+            let marker = block.marker.take().unwrap_or_default();
+            let mut text = String::new();
+            match &block.body {
+                BlockBody::Heading { runs, .. } => runs.iter().for_each(|r| text += &r.text),
+                BlockBody::Table { .. } => return (0, marker, "table".into()),
+                _ => {}
+            }
+            let indent = block.indent;
+            block.map_runs(|r| {
+                let chars = doc.units[r.unit].text.chars();
+                text.extend(chars.skip(r.start).take(r.end - r.start));
+                None::<RunAt>
+            });
+            (indent, marker, text)
+        });
+        blocks.collect()
+    }
+
+    #[test]
+    fn docx_numbers_are_shown_and_not_indexed() {
+        let item = |ppr: &str, inner: &str| {
+            format!(
+                r#"<w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr>{ppr}</w:pPr>{inner}</w:p>"#
+            )
+        };
+        let t = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+        let mark = |tag: &str| format!("<w:rPr><w:{tag}/></w:rPr>");
+        let row =
+            |pr: &str, cell: &str| format!("<w:tr><w:trPr>{pr}</w:trPr><w:tc>{cell}</w:tc></w:tr>");
+        let body = [
+            p(Some("Heading1"), "Terms"),
+            p(Some("Heading1"), "Fees"),
+            item("", &t("a")),
+            item("", ""),
+            // Counted, but Word shows no number.
+            item(&mark("vanish"), &t("hidden")),
+            item("", r#"<w:r><w:br w:type="page"/></w:r>"#),
+            item(&mark("caps"), &t("caps")),
+            // Not counted.
+            item(
+                &mark("del"),
+                "<w:del><w:r><w:delText>x</w:delText></w:r></w:del>",
+            ),
+            item("<w:sectPr/>", ""),
+            item("<w:sectPr/>", &t("b")),
+            // This one runs on into the next.
+            item(&mark("del"), &t("c")),
+            item("", &t("d")),
+            format!(
+                "<w:tbl>{}{}{}</w:tbl>",
+                row("", &item("", &t("e"))),
+                row("<w:del/>", &item("", &t("gone"))),
+                row("", &(item("", &t("f")) + &item("", ""))),
+            ),
+            item(
+                "",
+                &(t("g") + &format!("<w:r>{}</w:r>", boxed(&item("", &t("h"))))),
+            ),
+            item("", &t("i")),
+        ]
+        .concat();
+        let document = document(&body);
+        let numbering = r#"<w:numbering><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:pStyle w:val="Heading1"/><w:lvlText w:val="제%1조"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+        let styles = r#"<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style></w:styles>"#;
+        let parts = [
+            ("word/document.xml", document.as_str()),
+            ("word/styles.xml", styles),
+            ("word/numbering.xml", numbering),
+        ];
+        let shown = numbered(&parts);
+        let shown: Vec<_> = shown.iter().map(|(i, m, t)| (*i, &**m, &**t)).collect();
+        assert_eq!(
+            shown,
+            [
+                (0, "제1조", "Terms"),
+                (0, "제2조", "Fees"),
+                (1, "1.", "a"),
+                (1, "2.", ""),
+                (1, "", "hidden"),
+                (1, "5.", "caps"),
+                (1, "6.", "b"),
+                (1, "", "c"),
+                (1, "", "d"),
+                (0, "", "table"),
+                (1, "11.", "g"),
+                // Text boxes have counts of their own.
+                (1, "1.", "h"),
+                (1, "12.", "i"),
+            ]
+        );
+        // The numbers are not in the index text, and a broken list part changes nothing else.
+        let text = |numbering: Option<&str>| {
+            let mut parts = parts[..2].to_vec();
+            parts.extend(numbering.map(|n| ("word/numbering.xml", n)));
+            index_text(&parse(&zip_bytes(&parts), "n.docx").unwrap())
+        };
+        assert_eq!(text(Some(numbering)), text(None));
+        assert_eq!(text(Some("<w:numbering><broken")), text(None));
     }
 
     #[test]

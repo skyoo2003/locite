@@ -7,6 +7,7 @@ pub mod hash;
 pub mod image;
 pub mod isolate;
 pub mod layout;
+mod numbering;
 pub mod ocr;
 mod omml;
 pub mod parser;
