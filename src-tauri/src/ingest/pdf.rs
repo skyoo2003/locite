@@ -365,7 +365,7 @@ pub(crate) mod tests {
     use crate::ingest::parser::tests::fixture;
     use crate::ingest::parser::ParserRegistry;
 
-    const DYLIB: &str = concat!(
+    pub(crate) const DYLIB: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/vendor/pdfium/lib/libpdfium.dylib"
     );
