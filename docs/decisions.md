@@ -3560,7 +3560,7 @@ E2B kept the grid's columns on one line per row. E4B wrote the borderless grid a
 - When Gemma 4 E2B both answers and reads pages, llama.cpp loads its GGUF twice, once per role, so indexing while answering can hold about 7.6 GB on the GPU (two 3.3 GB models and the 1 GB projector). Each copy idles out on its own.
 - Gemma 4 is slower per page than Qwen3-VL of a similar size.
 
-## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106, ADR-107, ADR-120)
+## ADR-084. PDFium, image decoding, and OCR run in parse helper processes (Amended by ADR-105, ADR-106, ADR-107, ADR-120, ADR-144)
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -6504,3 +6504,48 @@ The PDFs that come with macOS, and the test files of pdf.js (commit ba31bdb), as
 ### Revisit when
 
 - `arrange` no longer takes two-column text for a table, or a set of real PDFs with ruled tables in forms is at hand.
+
+## ADR-144. Parse helpers share one memory limit
+
+- Date: 2026-12-31
+- Status: Accepted
+- Amends: ADR-084 (the watchdog)
+- Concerns: ADR-143 (which found the PDF that grows)
+
+### Context
+
+PDFium limits how deep form XObjects nest, to 40, but not how many it reads. When each of 40 forms draws the next one twice, that is 2^40 forms in a file of a few kilobytes. A form that draws itself twice does the same. PDFium reads them all when it loads the page, before the app can look at one, so its memory grows until something stops it. The current source of PDFium still has only the depth limit.
+
+The watchdog of ADR-084 stops one such file. But it gave each helper a quarter of RAM of its own, and five helpers run by default. Five such files at once could take more than the whole RAM.
+
+### Decision
+
+1. **All helpers together get half of RAM, at least 4 GB** (`Limits::total_bytes`). When they use more, the watchdog kills the largest one, then the next, until the rest fit. The limit of a quarter of RAM for each helper stays.
+2. **A file whose helper is killed this way is marked `crashed`,** as with the other memory limit. It is read again only when it changes or the user retries it.
+
+### Measurements
+
+Apple M4, 16 GB, macOS 27.2.1, debug build of the app's helper with the default limits, one run each. The file is a chain of 40 forms. Peaks are physical footprints summed over the helpers, sampled every 10 ms.
+
+| Files read at once | Peak before | Peak now | All files failed after |
+| --- | --- | --- | --- |
+| 1 | 4.1 GB | 4.1 GB | 14 s |
+| 2 | 8.5 GB | 8.7 GB | 12 s |
+| 5 | not run, about 20 GB by the limits | 9.0 GB | 9 s |
+
+The peak passes the 8 GB limit because the watchdog looks once a second. On ordinary scans a helper used up to 544 MB (ADR-142), so five of them stay under the 4 GB that an 8 GB Mac gets.
+
+### Rejected
+
+- **Looking for forms that contain themselves.** The chain has no cycle, and PDFium offers no way to look at forms before it reads them. It would take a second PDF parser.
+- **A patched PDFium.** The app would have to build and update its own copy instead of using the pinned one.
+- **A lower limit for each helper.** It could fail large honest files, and it would still count each helper alone.
+
+### Known limits
+
+- One such file still takes a quarter of RAM for some seconds.
+- When the helpers together pass the limit, the largest is killed even if another file caused it. The user can retry that file.
+
+### Revisit when
+
+- PDFium limits the number of forms it reads.

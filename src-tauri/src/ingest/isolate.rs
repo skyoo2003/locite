@@ -6,7 +6,8 @@
 //! through `ScopedPath` and sends its bytes; the helper is given no path, opens no file and no
 //! DB, holds no key, and has no network: a sandbox profile on macOS, a seccomp filter on
 //! Linux. A watchdog in the parent kills a helper that outgrows `Limits::memory_bytes` or
-//! overruns its request's deadline.
+//! overruns its request's deadline, and the largest ones when all together outgrow
+//! `Limits::total_bytes`.
 
 pub mod sys;
 pub mod wire;
@@ -83,6 +84,8 @@ pub struct Limits {
     pub ocr: Duration,
     /// A helper that uses more memory than this is killed.
     pub memory_bytes: u64,
+    /// When all helpers together use more than this, the largest are killed.
+    pub total_bytes: u64,
     /// How often the watchdog looks.
     pub tick: Duration,
 }
@@ -90,10 +93,12 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         const MIN_MEMORY: u64 = 2 << 30;
+        let memory_bytes = sys::physical_memory().map_or(MIN_MEMORY, |m| (m / 4).max(MIN_MEMORY));
         Self {
             parse: Duration::from_secs(2 * 60),
             ocr: Duration::from_secs(15 * 60),
-            memory_bytes: sys::physical_memory().map_or(MIN_MEMORY, |m| (m / 4).max(MIN_MEMORY)),
+            memory_bytes,
+            total_bytes: memory_bytes * 2,
             tick: Duration::from_secs(1),
         }
     }
@@ -110,6 +115,14 @@ struct Watch {
     child: Child,
     deadline: Option<Instant>,
     killed: Option<Kill>,
+}
+
+impl Watch {
+    fn kill(&mut self, why: Kill) {
+        // The pid is still this helper's: only the thread holding it reaps it.
+        let _ = self.child.kill();
+        self.killed = Some(why);
+    }
 }
 
 struct Watched {
@@ -291,6 +304,7 @@ impl HelperPool {
 
     fn enforce(&self) {
         let now = Instant::now();
+        let mut sizes = Vec::new();
         lock(&self.live).retain(|w| {
             let Some(h) = w.upgrade() else {
                 return false;
@@ -299,20 +313,26 @@ impl HelperPool {
             if watch.killed.is_some() {
                 return true;
             }
-            let kill = if watch.deadline.is_some_and(|d| now >= d) {
-                Some(Kill::TimedOut)
-            } else if sys::memory(h.pid).is_some_and(|r| r > self.limits.memory_bytes) {
-                Some(Kill::OutOfMemory)
+            let size = sys::memory(h.pid).unwrap_or(0);
+            if watch.deadline.is_some_and(|d| now >= d) {
+                watch.kill(Kill::TimedOut);
+            } else if size > self.limits.memory_bytes {
+                watch.kill(Kill::OutOfMemory);
             } else {
-                None
-            };
-            if let Some(k) = kill {
-                // The pid is still this helper's: only the thread holding it reaps it.
-                let _ = watch.child.kill();
-                watch.killed = Some(k);
+                drop(watch);
+                sizes.push((size, h));
             }
             true
         });
+        sizes.sort_unstable_by_key(|(size, _)| std::cmp::Reverse(*size));
+        let mut total: u64 = sizes.iter().map(|(size, _)| size).sum();
+        for (size, h) in sizes {
+            if total <= self.limits.total_bytes {
+                break;
+            }
+            lock(&h.watch).kill(Kill::OutOfMemory);
+            total -= size;
+        }
     }
 }
 
@@ -491,6 +511,8 @@ pub(crate) mod tests {
 
     pub const CRASH: &[u8] = b"LOCITE-TEST-CRASH";
     const GROW: &[u8] = b"LOCITE-TEST-GROW";
+    /// Holds 300 MB, under a helper's own limit, and never answers.
+    const HOLD: &[u8] = b"LOCITE-TEST-HOLD";
     /// Maps the file whose path follows it and reads every page of it.
     #[cfg(target_os = "macos")]
     const MAP: &[u8] = b"LOCITE-TEST-MAP";
@@ -543,6 +565,11 @@ pub(crate) mod tests {
             loop {
                 hoard.push(vec![1u8; 16 << 20]);
             }
+        }
+        if has(bytes, HOLD) {
+            let held = std::hint::black_box(vec![1u8; 300 << 20]);
+            std::thread::sleep(Duration::from_secs(3600));
+            drop(held);
         }
         #[cfg(target_os = "macos")]
         if let Some(path) = bytes.strip_prefix(MAP) {
@@ -646,7 +673,11 @@ pub(crate) mod tests {
     /// Runs only as a helper started by `test_command`: this test binary stands in for the app.
     #[test]
     fn test_helper_entry() {
-        if std::env::var_os(MODE_ENV).is_some() {
+        let mode = std::env::var_os(MODE_ENV);
+        if let Some(pdfium) = mode.as_ref().filter(|m| *m != "1") {
+            serve_parsers(Path::new(pdfium));
+        }
+        if mode.is_some() {
             // Started before the sandbox, as a library's own thread would be.
             let (ask, asked) = std::sync::mpsc::channel::<()>();
             let (tell, told) = std::sync::mpsc::channel();
@@ -675,6 +706,7 @@ pub(crate) mod tests {
             parse: Duration::from_secs(2),
             ocr: Duration::from_secs(2),
             memory_bytes: 512 << 20,
+            total_bytes: 1 << 30,
             tick: Duration::from_millis(50),
         }
     }
@@ -707,6 +739,56 @@ pub(crate) mod tests {
         assert!(matches!(parse(&pool, GROW), Err(ParseError::Crashed)));
         assert!(t.elapsed() < Duration::from_secs(30));
         assert_eq!(parse(&pool, b"after").unwrap(), "after");
+    }
+
+    #[test]
+    fn helpers_over_their_shared_memory_limit_lose_the_largest_only() {
+        let limits = Limits {
+            total_bytes: 200 << 20,
+            ..fast_limits()
+        };
+        let pool = HelperPool::new(test_command(), limits);
+        let small = pool.spawn().unwrap();
+        assert!(matches!(parse(&pool, HOLD), Err(ParseError::Crashed)));
+        assert!(small.watched.usable());
+    }
+
+    /// PDFium bounds how deep forms nest, not how many it reads: 40 forms that each draw the
+    /// next one twice are 2^40 forms (ADR-144).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_pdf_whose_forms_multiply_fails_alone() {
+        use crate::ingest::pdf::tests::{build, text, DYLIB};
+        let mut pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+            2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+            3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R \
+            /Resources << /XObject << /N 5 0 R >> >> >>\nendobj\n\
+            4 0 obj\n<< /Length 5 >>\nstream\n/N Do\nendstream\nendobj\n"
+            .to_vec();
+        for n in 5..45 {
+            pdf.extend(
+                format!(
+                    "{n} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Length 11 \
+                     /Resources << /XObject << /N {} 0 R >> >> >>\nstream\n/N Do /N Do\n\
+                     endstream\nendobj\n",
+                    n + 1
+                )
+                .as_bytes(),
+            );
+        }
+        // PDFium rebuilds the missing cross-reference table.
+        pdf.extend(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+        let mut cmd = test_command();
+        cmd.envs = vec![(MODE_ENV.into(), DYLIB.into())];
+        let limits = Limits {
+            parse: Duration::from_secs(60),
+            ..fast_limits()
+        };
+        let pool = HelperPool::new(cmd, limits);
+        assert!(matches!(parse(&pool, &pdf), Err(ParseError::Crashed)));
+        let good = build(&[&|d, p| text(d, p, 72.0, 760.0, "A page after it", 12.0)]);
+        assert!(parse(&pool, &good).unwrap().contains("A page after it"));
     }
 
     #[cfg(target_os = "macos")]
