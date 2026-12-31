@@ -95,6 +95,17 @@ Memory of WebKit's content and GPU processes (1 MB is 1,048,576 bytes) while T08
 
 Command: `node scripts/viewer-bench/run.mjs <file.pdf> 1000 --scroll`, with `--pause 300` for reading speed. Full speed goes on as soon as a page is drawn, about 19 pages a second. With a selection dragged along over 100 pages (`--select --last 100 --pause 200`) the peak was 552 MB, and the copy was complete. The fix of ADR-131's decision 8 took the peaks from 1,557 MB and 752 MB to those above.
 
+## Where the time of an OCR page goes (2026-12-31, ADR-142)
+
+A made scan of 200 pages (114 MB) read by Apple Vision in the parse helpers, on an M4 with 16 GB. Times are the range of the run means per page. Another program used the GPU during most runs, so recognition may be faster on a quiet Mac.
+
+| | File read | Transfer to the helper | PDF load | Render | Recognition |
+| --- | --- | --- | --- | --- | --- |
+| One helper, 6 runs | 22–32 ms | 27–44 ms | 0.1–0.2 ms | 34–51 ms | 923–1,475 ms |
+| Five helpers at once, 10 runs | 35–50 ms | 123–188 ms | 0.3–1.5 ms | 87–120 ms | 1,956–2,072 ms |
+
+The measuring program is not in the repository. [ADR-142](decisions.md) has the method, the 10-page scan, and the limits.
+
 ## Filtered vector search (2026-12-27, ADR-119)
 
 - Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power. A training job of another project ran throughout, so the times are for comparing the two sides only.
