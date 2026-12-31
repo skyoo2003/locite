@@ -6407,3 +6407,100 @@ The criteria were fixed before the first search. 8 questions whose answer is onl
 - Answers of the language model, indexing time, and search latency.
 - Word on the desktop. Its numbers may differ from those of the web viewer.
 - Number formats other than decimal and lower Roman. They were compared for lists only (ADR-139).
+
+## ADR-142. Each OCR page still sends its whole PDF to the parse helper
+
+- Date: 2026-12-31
+- Status: Rejected
+- Concerns: ADR-053 (page-by-page OCR), ADR-084 (parse helpers), ADR-106 (a second helper after an OCR failure)
+
+### Context
+
+For each OCR page, the app reads the whole PDF and sends it to a helper, which loads it, draws the page, and reads it. A helper that kept the last PDF would save the read, the transfer, and the load on every page after the first. It would need two more messages, a record of which helper holds which file, and a copy of the document in each helper between pages.
+
+### The rule
+
+Set before the first run: if the file read, the transfer, and the PDF load take under 5% of the time per page on a 200-page scan of at least 50 MB, helpers keep nothing.
+
+### Measurements
+
+Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power, release build of cd228de. The scans were made for this: A4 pages of English text drawn at 300 dpi with noise and stored as JPEG, 200 pages in 114 MB and 10 pages in 6 MB. The helper timed its own steps with the app's parser and Apple Vision, and the transfer is the rest of the exchange. Each cell is the range of the run means, without the first page of a run.
+
+| | Runs | File read | Transfer | PDF load | Render | Recognition | Read, transfer, and load |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 200-page file, one helper | 6 | 22–32 ms | 27–44 ms | 0.1–0.2 ms | 34–51 ms | 923–1,475 ms | 4.0–5.2% |
+| 200-page file, five helpers at once | 10, in 2 rounds | 35–50 ms | 123–188 ms | 0.3–1.5 ms | 87–120 ms | 1,956–2,072 ms | 6.9–10.0% |
+| 10-page file, one helper | 3 | 0.9–1.5 ms | 1.1–2.0 ms | under 0.1 ms | 26–42 ms | 1,021–1,588 ms | 0.1–0.2% |
+
+The three runs over all 200 pages gave 5.2%, 4.5%, and 4.3%. The median is 4.5%, so the rule says to stop. The app's own path took 1,479 to 1,553 ms per page with one parse worker, and 450 ms with five.
+
+### Decision
+
+**The app does not change.** Loading the PDF costs almost nothing, because PDFium reads only what a page needs. The cost is copying the file. By the table, keeping it would save about 10 s of the 5 minutes that 200 pages take with one worker, and about 8 s of the 90 s with five. Both are estimates. Half the file size should save about half as much. In return, five helpers would hold up to 1 GB of a 200 MB file.
+
+### Limits
+
+- **The result is close to the line.** Five workers are the app's default, and there the share is over 5%.
+- Another program trained a model on the GPU during most runs, so recognition time varied by more than the share in question. On a quiet Mac recognition is faster, and the share may be a little higher.
+- The five-helper runs were five separate parents over the first 30 pages. The helper also copied the file once more for the measurement, which adds memory traffic.
+
+### Not measured
+
+- A picked vision model. It reads a page more slowly than Apple Vision (ADR-093), so the share should be lower.
+- Files over 114 MB, and a helper's memory on the largest allowed file.
+
+### Revisit when
+
+- Recognition becomes several times faster, or the 200 MB limit goes up.
+
+## ADR-143. Ruled lines inside a PDF's form XObjects do not mark a table
+
+- Date: 2026-12-31
+- Status: Rejected
+- Concerns: ADR-053 (layout-aware text for ruled pages), ADR-114 (why PDFs are not all read again)
+
+### Context
+
+A PDF page with at least 3 horizontal and 3 vertical rules goes through `layout::arrange`, which writes table rows with their column names. `has_grid` counts only the rules drawn directly on the page. Some programs wrap page content in a form XObject, and a ruled table in one gets no column names. A trial build counted the rules in forms too, with each form's matrix applied, down to 8 levels.
+
+### Measurements
+
+The PDFs that come with macOS, and the test files of pdf.js (commit ba31bdb), as in ADR-114.
+
+| | Files read | Pages | Pages with a form | Grid now | Grid with forms | Files with a new grid |
+| --- | --- | --- | --- | --- | --- | --- |
+| macOS | 1,587 | 3,402 | 212 | 811 | 858 | 47 |
+| pdf.js | 1,118 | 1,998 | 385 | 468 | 560 | 35 |
+
+- **macOS.** 46 of the 47 new pages have no text. The ones looked at are icons.
+- **pdf.js.** 11 of the 35 files are variants of one paper. Without the variants, and without pages with under 30 characters or pages that go to OCR, 11 new pages in 5 documents are left. All 11 were looked at.
+
+| What the rules in the form draw | Pages | Documents |
+| --- | --- | --- |
+| A figure or a chart | 8 | 3 |
+| The page also has a table with shaded cells | 2 | 1 |
+| A ruled table | 1 | 1 |
+
+`arrange` found a table on all 11 pages. On the 8 pages with figures it took body text for a table and used parts of sentences as column names. The page with the ruled table got wrong names too, from a paragraph above the table. One of the two shaded tables got some right names.
+
+### Decision
+
+**The app does not change.** A form XObject in these files usually holds a figure, and a figure's rules say nothing about the text around it. A wrong name is worse than none, because every row repeats it (ADR-138).
+
+`LAYOUT_VERSION` stays at 2, because no output changes.
+
+### If this is tried again
+
+- Raising `LAYOUT_VERSION` would read scanned images with tables again and miss PDFs whose `has_tables` is wrongly 0. A migration that clears the hash of every PDF reaches them, at the cost of OCR on every scanned page in the library. ADR-114 rejected that cost.
+- A form's own `/Matrix` is already in the positions of its objects, so only the matrix of the form object is left to apply. This was checked with moved, scaled, rotated, and nested forms.
+- A form that draws itself once ends within PDFium. A form that draws itself twice makes PDFium's page load use memory without end, before any code of the app sees the page. This happens on `main` too. In a trial outside the app it passed 2 GB within seconds. The watchdog of ADR-084 should end such a helper, but this was not run in the app.
+
+### Limits
+
+- No criterion for this part was fixed before the run.
+- The pdf.js files come from bug reports, and only 5 documents decide the result. Office files printed to PDF may wrap real tables in forms more often.
+- The same mistake may happen today on pages whose figures are drawn directly on the page. That was not measured.
+
+### Revisit when
+
+- `arrange` no longer takes two-column text for a table, or a set of real PDFs with ruled tables in forms is at hand.

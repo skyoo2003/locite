@@ -145,7 +145,7 @@ impl PdfParser {
     }
 
     /// One page, 1-based, drawn for OCR.
-    // shortcut: reads and loads the whole PDF for each page; keep the last document per helper if long scans show it.
+    // shortcut: takes the whole PDF for each page, 4 to 10% of a page's time on a 114 MB scan; keep the bytes in the helper if OCR gets several times faster (ADR-142).
     pub fn render_bytes(&self, bytes: Vec<u8>, number: u32) -> Result<PageImage, ParseError> {
         let doc = self.pdfium.load_pdf_from_byte_vec(bytes, None)?;
         let index = number
@@ -307,7 +307,7 @@ fn text_layer(page: &PdfPage) -> Result<(String, Vec<Span>), ParseError> {
 }
 
 /// At least `MIN_GRID_LINES` long horizontal and vertical rules among the page's path objects.
-// shortcut: form XObjects are not walked, so tables drawn inside one are missed; recurse into them if that shows up.
+// shortcut: skips form XObjects, which mostly hold figures, so a ruled table inside one is missed; walk them once `arrange` leaves two-column text alone (ADR-143).
 fn has_grid(page: &PdfPage, w: f32, h: f32) -> bool {
     let (mut horizontal, mut vertical) = (0, 0);
     for object in page.objects().iter() {
