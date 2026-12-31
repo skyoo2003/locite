@@ -15,7 +15,7 @@ All notable changes to Locite are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Scanned pages and images in Japanese or Chinese are now read in their own language on macOS 13 and later, and most text files in Shift_JIS, EUC-JP, GB18030, or Big5 are no longer indexed as garbled text, once Locite has read your PDFs, images, and garbled text files again in the background (PRLINK).
+- Scanned pages and images in Japanese or Chinese are now read in their own language on macOS 13 and later, and most text files in Shift_JIS, EUC-JP, GB18030, or Big5 are no longer indexed as garbled text, once Locite has read your PDFs, images, and garbled text files again in the background ([#384](https://github.com/skyoo2003/locite/pull/384)).
 - Several damaged or hostile PDFs read at the same time can no longer use up the Mac's memory: Locite stops reading them and lists them as files whose reading stopped ([#383](https://github.com/skyoo2003/locite/pull/383)).
 
 ## [0.1.15] - 2026-12-30
