@@ -14,7 +14,7 @@ use super::models::{CatalogFile, CatalogModel, ModelKind};
 use super::synthesizer::{backend, gemma4_prompt, llm_err, verify_pin};
 use crate::ingest::error::OcrError;
 use crate::ingest::layout::Arranged;
-use crate::ingest::ocr::{OcrEngine, OcrLang, OcrLine};
+use crate::ingest::ocr::{OcrEngine, OcrLine};
 use crate::ingest::parser::Span;
 use crate::security::paths::ScopedPath;
 
@@ -198,9 +198,9 @@ fn arranged(text: String) -> Arranged {
 }
 
 impl OcrEngine for VisionReader {
-    fn recognize(&self, image: &image::RgbaImage, _: &[OcrLang]) -> Result<Vec<OcrLine>, OcrError> {
+    fn recognize(&self, image: &image::RgbaImage) -> Result<Vec<OcrLine>, OcrError> {
         Ok(self
-            .read_page(image, &[])?
+            .read_page(image)?
             .text
             .lines()
             .map(|l| OcrLine {
@@ -212,7 +212,7 @@ impl OcrEngine for VisionReader {
 
     /// The model reads in its own order and writes tables itself, so `layout::arrange`, which
     /// works from line positions, is skipped.
-    fn read_page(&self, image: &image::RgbaImage, _: &[OcrLang]) -> Result<Arranged, OcrError> {
+    fn read_page(&self, image: &image::RgbaImage) -> Result<Arranged, OcrError> {
         self.read(image)
             .map(arranged)
             .map_err(|_| OcrError::Engine("vision model failed"))

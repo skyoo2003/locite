@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use super::error::ParseError;
 use super::image::ImageParser;
-use super::ocr::{OcrEngine, OcrLang};
+use super::ocr::OcrEngine;
 use super::parser::{read_capped, Locator, PageOcr, ParsedDocument, Parser};
 use super::pdf::PdfParser;
 use crate::security::paths::ScopedPath;
@@ -420,7 +420,7 @@ impl Parser for IsolatedParser {
             Kind::Pdf => Locator::Page(page),
             Kind::Png | Kind::Jpeg => Locator::Image,
         };
-        drawn.read(&**reader, &[OcrLang::KoKr, OcrLang::EnUs], locator)
+        drawn.read(&**reader, locator)
     }
 }
 
@@ -854,7 +854,6 @@ pub(crate) mod tests {
             fn recognize(
                 &self,
                 _: &image::RgbaImage,
-                _: &[OcrLang],
             ) -> Result<Vec<super::super::ocr::OcrLine>, super::super::error::OcrError>
             {
                 Ok(vec![super::super::ocr::OcrLine {

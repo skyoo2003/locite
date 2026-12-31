@@ -3,7 +3,7 @@
 
 use objc2::rc::autoreleasepool;
 use objc2::runtime::AnyObject;
-use objc2::AllocAnyThread;
+use objc2::{sel, AllocAnyThread, ClassType};
 use objc2_core_foundation::CFData;
 use objc2_core_graphics::{
     CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
@@ -14,16 +14,23 @@ use objc2_vision::{
     VNRequestTextRecognitionLevel,
 };
 
-use super::{OcrEngine, OcrError, OcrLang, OcrLine};
+use super::{OcrEngine, OcrError, OcrLine};
+
+/// Vision reads a page in the first of these only, so they serve the versions that cannot detect
+/// the language (ADR-145).
+const LANGUAGES: [&str; 2] = ["ko-KR", "en-US"];
+
+/// Whether this macOS (13 or later) can tell the language of a page by itself.
+pub(super) fn detects_language() -> bool {
+    VNRecognizeTextRequest::class()
+        .instance_method(sel!(setAutomaticallyDetectsLanguage:))
+        .is_some()
+}
 
 pub struct VisionOcr;
 
 impl OcrEngine for VisionOcr {
-    fn recognize(
-        &self,
-        image: &image::RgbaImage,
-        langs: &[OcrLang],
-    ) -> Result<Vec<OcrLine>, OcrError> {
+    fn recognize(&self, image: &image::RgbaImage) -> Result<Vec<OcrLine>, OcrError> {
         let (w, h) = (image.width() as usize, image.height() as usize);
         if w == 0 || h == 0 {
             return Err(OcrError::BadImage);
@@ -55,11 +62,12 @@ impl OcrEngine for VisionOcr {
             let request = VNRecognizeTextRequest::new();
             request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
             request.setUsesLanguageCorrection(true);
-            let langs: Vec<_> = langs
-                .iter()
-                .map(|l| NSString::from_str(l.bcp47()))
-                .collect();
-            request.setRecognitionLanguages(&NSArray::from_retained_slice(&langs));
+            if detects_language() {
+                request.setAutomaticallyDetectsLanguage(true);
+            } else {
+                let langs = LANGUAGES.map(NSString::from_str);
+                request.setRecognitionLanguages(&NSArray::from_retained_slice(&langs));
+            }
 
             let options = NSDictionary::<VNImageOption, AnyObject>::new();
             // SAFETY: `options` is an empty dictionary of the declared key and value types.
