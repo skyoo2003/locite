@@ -106,6 +106,19 @@ A made scan of 200 pages (114 MB) read by Apple Vision in the parse helpers, on 
 
 The measuring program is not in the repository. [ADR-142](decisions.md) has the method, the 10-page scan, and the limits.
 
+## Scans in four languages (2026-12-31, ADR-145)
+
+The ja, zh, ko, and en eval documents drawn as 466 A4 pages at 200 dpi with scan-like wear, read by Apple Vision on an M4 with 16 GB, macOS 27.2.1. Before: Korean, then English. After: Vision detects the language. CER is the character error rate without spaces.
+
+| | CER before | CER after | Hybrid nDCG@10 before | After | Median s/page before | After |
+| --- | --- | --- | --- | --- | --- | --- |
+| ja | 99.65% | 11.45% | 0.010 | 0.642 | not measured | not measured |
+| zh | 99.59% | 1.98% | 0.329 | 0.796 | not measured | not measured |
+| ko | 11.74% | 11.75% | 0.655 | 0.648 | 0.970 | 0.954 |
+| en | 0.74% | 0.52% | 0.940 | 0.925 | 1.387 | 0.477 |
+
+The measuring program is not in the repository. [ADR-145](decisions.md) has the intervals, the held-out questions, and the limits. [ADR-146](decisions.md) has the numbers for older text encodings.
+
 ## Filtered vector search (2026-12-27, ADR-119)
 
 - Machine: Apple M4, 10 cores, 16 GB, macOS 27.2.1, on AC power. A training job of another project ran throughout, so the times are for comparing the two sides only.
@@ -294,7 +307,7 @@ Each trap is a folder under `traps/` whose name starts with its ID. A prompt tha
 | T08 | pdf, 2,000 pages | indexed | Lower peak RSS and time; progress by page |
 | T09 | pdf, 5,000 pages | indexed | Same as T08 |
 | T10 | pdf | **indexed with garbled text**: conjoining jamo, a third of syllables misordered | Garbled layer detected; NFC, or OCR of the page instead |
-| T11 | pdf | **indexed with garbled text**: `?` and U+FFFD in place of letters | Garbled layer detected and flagged or OCR'd (Arabic OCR is not in the OCR languages today) |
+| T11 | pdf | **indexed with garbled text**: `?` and U+FFFD in place of letters | Garbled layer detected and flagged or OCR'd (OCR reads the Arabic image on macOS 13 and later, ADR-145) |
 | T12 | txt, 5 GiB sparse | failed `too_large`, **after hashing all 5 GiB on every scan**: the second scan took 4.3 s instead of 0.1 s | Size checked before the hash; no rehash of a known too-large file |
 | T13 | txt ×600 | indexed | Grouped or batched as one source of noise |
 | T14 | jpg ×24 | indexed through OCR | OCR scheduling and throughput |

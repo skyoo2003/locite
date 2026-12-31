@@ -256,7 +256,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 - npm packages are not checked automatically. A manual `pnpm licenses list` on 2026-11-22 found only Apache-2.0, BSD-3-Clause, ISC, MIT, and MPL-2.0.
 - Source files carry no SPDX headers.
 
-## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121, ADR-132, ADR-133, ADR-134, ADR-141)
+## ADR-006. Document parsers: TXT, Markdown, DOCX (Amended by ADR-121, ADR-132, ADR-133, ADR-134, ADR-141, ADR-146)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -283,7 +283,7 @@ The project is licensed GPL-3.0-only. Contributions are accepted under the DCO w
 
 Only `examples/shared/traps.rs` calls `flate2`. The app no longer lists it to pin zip's deflate backend, because `png` (through `tauri`) and `tauri-plugin-updater` already enable `rust_backend`. Without a backend, `flate2` stops the build with a `compile_error!`.
 
-## ADR-007. PDF text layer with pdfium, OCR fallback (Amended by ADR-114)
+## ADR-007. PDF text layer with pdfium, OCR fallback (Amended by ADR-114, ADR-145)
 
 - Date: 2026-11-22
 - Status: Accepted
@@ -3473,7 +3473,7 @@ KeywordOnly differs because each model's tokenizer cuts the chunks (1005 and 105
 - Settings › Models lists EmbeddingGemma 2 in the search group. Picking it rebuilds the vector table at 768 and re-embeds every document (ADR-077).
 - Image search with its vision tower is a later change, with the parsing models.
 
-## ADR-082. A vision model can read pages in place of Apple Vision
+## ADR-082. A vision model can read pages in place of Apple Vision (Amended by ADR-145)
 
 - Date: 2026-12-17
 - Status: Accepted
@@ -6549,3 +6549,110 @@ The peak passes the 8 GB limit because the watchdog looks once a second. On ordi
 ### Revisit when
 
 - PDFium limits the number of forms it reads.
+
+## ADR-145. Apple Vision detects the language of each page
+
+- Date: 2026-12-31
+- Status: Accepted, with one of its own pass rules missed (English nDCG@10, below)
+- Amends: ADR-007 (the OCR languages), ADR-082 (what `ocr.reader` records)
+- Concerns: ADR-084 (the helpers' model cache), ADR-114 (broken PDF pages that go to OCR)
+
+### Context
+
+Locite asked Vision for Korean, then English. Japanese and Chinese scans came out as noise, though search and answers cover both languages.
+
+The plan was a list of languages that the user orders in Settings. Measuring showed that a list cannot do the job. Vision reads a page in the first language of the list, plus Latin letters. With Korean first, adding Japanese and Chinese changed nothing. With Japanese or Chinese first, the character error rate of Korean pages rose to 93–95% (8-page samples).
+
+### Decision
+
+1. **Vision picks the language of each page** (`automaticallyDetectsLanguage`) wherever this macOS has it, which is 13 and later. The app asks the class at run time and does not compare version numbers.
+2. **There is no language setting,** because Vision ignores the list while it detects. `OcrLang` and the list in every OCR call are gone. The helpers' requests did not change.
+3. **macOS 11 and 12 keep Korean and English.** Vision there has neither language detection nor Japanese.
+4. **PDFs and images are read again once.** `ocr.reader` records `system-auto` in place of `system`, so `sync_page_reader` resets them after the update, or after the macOS upgrade that brings detection. Libraries read by a vision model are not touched.
+
+### Measurements
+
+Apple M4, 16 GB, macOS 27.2.1, AC power. The pages are the ja, zh, ko, and en eval documents drawn as A4 at 200 dpi with scan-like wear, 466 in all. The character error rate (CER) ignores spaces. A hit counts when it is a passage of the page that holds the answer. Intervals are 95%, from a paired bootstrap.
+
+| | Pages | CER before | CER after | Hybrid nDCG@10 before | After | Change |
+| --- | --- | --- | --- | --- | --- | --- |
+| ja | 204 | 99.65% | 11.45% | 0.010 | 0.642 | +0.632 [+0.465, +0.789] |
+| zh | 41 | 99.59% | 1.98% | 0.329 | 0.796 | +0.468 [+0.242, +0.677] |
+| ko | 160 | 11.74% | 11.75% | 0.655 | 0.648 | -0.007 [-0.021, +0.000] |
+| en | 61 | 0.74% | 0.52% | 0.940 | 0.925 | -0.015 [-0.054, +0.024] |
+
+- **Held-out questions, run once:** ja 0.014 → 0.471 [+0.288, +0.625], zh 0.332 → 0.748 [+0.266, +0.567].
+- **The missed rule.** Written before measuring: Korean and English may lose at most 0.010 nDCG@10. English lost 0.015. The lead maintainer accepted this. Four of 41 questions moved, three down and one up, while the pages themselves were read more exactly. The text that was drawn on the pages, with no OCR at all, scores 0.943 and loses one of the same questions. So the loss is probably ranking noise. That is inferred, not shown.
+- **Time.** Median seconds per page, 4 runs per side, A-B-B-A twice, 6 pages per language: ko 0.970 → 0.954, en 1.387 → 0.477.
+- **First use.** macOS prepares its models once per app: the first page took 25 to 28 s with an empty cache, one run per language, and later pages under 0.3 s for the same small image. Japanese after Korean needed no second wait. With other heavy work running, one first page took 165 s. A page may take 15 minutes (ADR-084).
+- **Typed search.** Ranking is identical in all 8 runs, and this change touches no search code. `search_typed` p95 in ms, A-B-B-A, 2 runs per side: en 516 and 524 before, 503 and 519 after; ko 498 and 496 before, 509 and 500 after. The training job of another project ran throughout, so every number is far above the usual ones, and the 2 to 13 ms on ko are not explained.
+
+### Rejected
+
+- **A list that the user orders.** Only its first language counts, so any choice breaks the others.
+- **The language of a document's other pages or text layer.** Reading each page with its own true language first beat detection by 0.005 percentage points of CER in Japanese and 0.36 in Chinese. The rule asked for at least 1.
+- **Chinese on macOS 11 and 12.** Vision's older revision reads Chinese when Chinese comes first, but the same list then no longer reads Korean.
+
+### Known limits
+
+- A page in two languages is read in one. A Korean page with a Japanese paragraph had a CER of 20% before and after.
+- The Japanese errors sit on some pages: the median page has 0.98%. Lines put in the wrong order look like the cause. That was not examined.
+- One Arabic image is now read correctly too. Right-to-left scripts were not measured beyond it.
+- Vertical Japanese was not measured. Nor were real scanner output, macOS 13 to 26, and Intel Macs.
+
+### Revisit when
+
+- Vision reads a page in more than one language, or macOS 13 becomes the oldest version supported.
+
+## ADR-146. Older Japanese and Chinese text files are told apart by their common characters
+
+- Date: 2026-12-31
+- Status: Accepted
+- Amends: ADR-006 (the TXT decoding order)
+- Concerns: ADR-121 (broken UTF-8 still comes first)
+
+### Context
+
+A text file that is not Unicode was read as CP949, and as Windows-1252 when that failed. Shift_JIS, EUC-JP, GB18030, and Big5 files were indexed as noise, with no error. CP949 also accepts some of them, so decoding without an error proves little.
+
+### Decision
+
+1. **Count common characters** (`ingest/encoding.rs`). The bytes are decoded in each of the four encodings. In each one that fits, the letters outside ASCII are compared with a short list of the language's most common characters. The encoding with the highest share is the candidate.
+2. **The candidate must win clearly.** It needs at least 6 different common characters, a share of at least 10%, and at least 6 more than twice the common Korean characters that the same bytes give as CP949. Otherwise the file is read as before.
+3. **EUC-JP counts kanji and the later hiragana only.** Its other kana have the same bytes as the jamo, Greek letters, and Roman numerals of CP949. The first version of the rule counted all kana and read a Korean list of jamo as Japanese.
+4. **Migration 0027 reads the misread files again.** It clears the hash of TXT and Markdown files that hold four characters of the upper half of Windows-1252 in a row.
+
+No new crate. `encoding_rs` was already a dependency.
+
+### Measurements
+
+Before, 20 of 20 eval files in the four encodings were wrong, and 26 of 26 Korean CP949 files were right. Now all 46 are right.
+
+The rule was set on the eval documents, then checked once in Rust on text it had not seen: the interface strings of macOS, one by one and as files of 200 strings in their original order.
+
+| Encoding | Files right | As before | Read as another | Lines right | As before | Read as another |
+| --- | --- | --- | --- | --- | --- | --- |
+| Shift_JIS | 647 | 0 | 0 | 89,099 | 39,852 | 0 |
+| EUC-JP | 623 | 21 | 3 | 16,251 | 112,298 | 224 |
+| GB18030 | 645 | 1 | 0 | 17,589 | 110,971 | 0 |
+| Big5 | 634 | 5 | 0 | 20,164 | 107,414 | 0 |
+| CP949 | 639 | 0 | 0 | 127,170 | 0 | 0 |
+| Windows-1252 | 1,253 | 0 | 0 | 249,736 | 0 | 0 |
+
+Before this change, every Japanese and Chinese row here was read as CP949 or Windows-1252.
+
+### Rejected
+
+- **The first encoding that decodes.** CP949 accepts Shift_JIS and GB18030 text.
+- **A detector crate such as `chardetng`.** It is a new dependency for a choice among six encodings. It was not measured.
+
+### Known limits
+
+- Short text stays as it was: most single lines above, and file contents such as 「契約書」 alone.
+- EUC-JP files that are mostly katakana, such as lists of interface terms, often stay as they were. In an earlier Python version of the rule, 23 of the 25 files that failed were 57–83% katakana.
+- Of 20,000 made-up CP949 strings of 60 random symbols and kana, 3 were read as another encoding (Python version). No real Korean text was.
+- The migration does not find files that were misread as CP949, because they look like rare Hangul and hanja. They are read again when they change.
+
+### Revisit when
+
+- Users report files that are still garbled.

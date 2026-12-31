@@ -10,7 +10,7 @@ use pdfium_render::prelude::*;
 
 use super::error::ParseError;
 use super::layout;
-use super::ocr::{OcrEngine, OcrLang};
+use super::ocr::OcrEngine;
 use super::parser::{
     non_ws, read_capped, DocKind, DocMeta, Locator, PageImage, PageInfo, PageOcr, ParsedDocument,
     Parser, Span, TextUnit,
@@ -42,7 +42,6 @@ static BIND: Mutex<()> = Mutex::new(());
 pub struct PdfParser {
     pdfium: &'static Pdfium,
     ocr: Arc<dyn OcrEngine>,
-    pub langs: Vec<OcrLang>,
 }
 
 /// The process-wide PDFium, bound from `library` on first use; later calls ignore `library`.
@@ -64,11 +63,7 @@ impl PdfParser {
     /// Binds PDFium from `library` on first use; later calls reuse that binding and ignore `library`.
     pub fn new(library: &Path, ocr: Arc<dyn OcrEngine>) -> Result<Self, ParseError> {
         let pdfium = pdfium(library)?;
-        Ok(Self {
-            pdfium,
-            ocr,
-            langs: vec![OcrLang::KoKr, OcrLang::EnUs],
-        })
+        Ok(Self { pdfium, ocr })
     }
 }
 
@@ -141,7 +136,7 @@ impl PdfParser {
     /// OCR of one page, 1-based.
     pub fn ocr_bytes(&self, bytes: Vec<u8>, number: u32) -> Result<PageOcr, ParseError> {
         self.render_bytes(bytes, number)?
-            .read(&*self.ocr, &self.langs, Locator::Page(number))
+            .read(&*self.ocr, Locator::Page(number))
     }
 
     /// One page, 1-based, drawn for OCR.
@@ -725,7 +720,6 @@ pub(crate) mod tests {
         fn recognize(
             &self,
             _: &image::RgbaImage,
-            _: &[OcrLang],
         ) -> Result<Vec<crate::ingest::ocr::OcrLine>, crate::ingest::error::OcrError> {
             Err(crate::ingest::error::OcrError::Engine("test"))
         }
@@ -849,9 +843,7 @@ pub(crate) mod tests {
     #[test]
     fn vision_recognizes_rendered_text() {
         use crate::ingest::ocr::VisionOcr;
-        let lines = VisionOcr
-            .recognize(&hello_image(), &[OcrLang::EnUs])
-            .unwrap();
+        let lines = VisionOcr.recognize(&hello_image()).unwrap();
         assert!(crate::ingest::layout::arrange(lines.clone())
             .text
             .contains(&hello_text()));
@@ -963,7 +955,7 @@ pub(crate) mod tests {
         let k = full.height() as f32 / h;
         let (y0, y1) = (((h - top) * k) as u32, ((h - bottom) * k) as u32);
         let band = image::imageops::crop_imm(&full, 0, y0, full.width(), y1 - y0).to_image();
-        let lines = VisionOcr.recognize(&band, &[OcrLang::EnUs]).unwrap();
+        let lines = VisionOcr.recognize(&band).unwrap();
         layout::arrange(lines).text
     }
 

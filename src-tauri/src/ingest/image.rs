@@ -8,7 +8,7 @@ use std::sync::Arc;
 use image::{ImageFormat, ImageReader, Limits};
 
 use super::error::ParseError;
-use super::ocr::{OcrEngine, OcrLang};
+use super::ocr::OcrEngine;
 use super::parser::{
     read_capped, DocKind, DocMeta, Locator, PageImage, PageInfo, PageOcr, ParsedDocument, Parser,
 };
@@ -25,7 +25,6 @@ const MAX_DECODE_BYTES: u64 = 300 * 1024 * 1024;
 pub struct ImageParser {
     format: ImageFormat,
     ocr: Arc<dyn OcrEngine>,
-    pub langs: Vec<OcrLang>,
 }
 
 impl ImageParser {
@@ -38,11 +37,7 @@ impl ImageParser {
     }
 
     fn with_format(format: ImageFormat, ocr: Arc<dyn OcrEngine>) -> Self {
-        Self {
-            format,
-            ocr,
-            langs: vec![OcrLang::KoKr, OcrLang::EnUs],
-        }
+        Self { format, ocr }
     }
 }
 
@@ -87,8 +82,7 @@ impl ImageParser {
     }
 
     pub fn ocr_bytes(&self, bytes: Vec<u8>) -> Result<PageOcr, ParseError> {
-        self.render_bytes(bytes)?
-            .read(&*self.ocr, &self.langs, Locator::Image)
+        self.render_bytes(bytes)?.read(&*self.ocr, Locator::Image)
     }
 
     /// The image as OCR sees it. It has no text layer.

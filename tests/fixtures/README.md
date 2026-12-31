@@ -20,6 +20,9 @@ Prefer generating the input in the test. When a file must be checked in:
 | --- | --- | --- |
 | `udhr1-ko.jpg` | Article 1 of the Universal Declaration of Human Rights (UN, 1948), Korean text, in four lines | The UN lets the Declaration and its translations be reproduced freely |
 | `udhr1-ar.jpg` | The same article in Arabic, in three lines, with the tanween marks dropped | Same |
+| `ocr-ko.jpg` | Ten characters of 개인정보 보호법, from `evals/ko/corpus` | A statute, not protected by copyright ([evals/README.md](../../evals/README.md)) |
+| `ocr-ja.jpg` | Ten characters of 個人情報の保護に関する法律, from `evals/ja/corpus` | Same |
+| `ocr-zh.jpg` | Ten characters of a Chinese statute, from `evals/zh/corpus` | Same |
 
 ### The UDHR images
 
@@ -32,3 +35,7 @@ cargo run --release --example make_corpus -- fixtures \
 ```
 
 PDFium draws the text with those system fonts and renders it to pixels. The images hold no font data. PDFium lays code points out left to right with no bidi, so each Arabic line is reversed before drawing, and its letter joins may differ from properly shaped text. Rerun the command only to change the text, and commit the new images with it.
+
+### The OCR images
+
+`src-tauri/src/ingest/ocr.rs` reads these with Apple Vision to check that each page is read in its own language (ADR-145). They are 700x160 grayscale JPEGs, one line at 30 px in the macOS system font of the language.

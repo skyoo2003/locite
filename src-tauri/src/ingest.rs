@@ -2,6 +2,7 @@
 pub mod blocks;
 pub mod chunker;
 pub mod dataset;
+mod encoding;
 pub mod error;
 pub mod hash;
 pub mod image;

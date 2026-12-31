@@ -8,7 +8,7 @@ use std::io::{Cursor, Read, Seek};
 use std::mem::take;
 use std::time::SystemTime;
 
-use encoding_rs::{Encoding, EUC_KR, UTF_16BE, UTF_16LE, WINDOWS_1252};
+use encoding_rs::{Encoding, UTF_16BE, UTF_16LE};
 use pulldown_cmark::{Event as MdEvent, HeadingLevel, Options, Tag, TagEnd};
 use quick_xml::events::{BytesStart, Event as XmlEvent};
 use quick_xml::{Reader, XmlVersion};
@@ -20,6 +20,7 @@ use zip::ZipArchive;
 use super::blocks::{
     own_runs, Block, BlockBody, Layout, MdBlocks, OpenRun, RunAt, Style, StyledText,
 };
+use super::encoding::legacy_encoding;
 use super::error::ParseError;
 use super::numbering::{Counters, Marker, NoteNumbers, Numbering};
 use super::omml::read_math;
@@ -113,10 +114,9 @@ impl PageImage {
     pub fn read(
         &self,
         ocr: &dyn super::ocr::OcrEngine,
-        langs: &[super::ocr::OcrLang],
         locator: Locator,
     ) -> Result<PageOcr, ParseError> {
-        let a = ocr.read_page(&self.image, langs)?;
+        let a = ocr.read_page(&self.image)?;
         let better = non_ws(&a.text) > self.layer_chars as usize;
         Ok(PageOcr {
             has_tables: self.grid || (better && a.has_table),
@@ -372,8 +372,8 @@ pub(super) fn read_capped(path: &ScopedPath) -> Result<(Vec<u8>, DocMeta), Parse
     Ok((bytes, meta))
 }
 
-/// BOM, then UTF-16 by NUL bytes, then UTF-8, then UTF-8 with a few broken bytes, then CP949, then
-/// Windows-1252. `\r\n` becomes `\n`.
+/// BOM, then UTF-16 by NUL bytes, then UTF-8, then UTF-8 with a few broken bytes, then the older
+/// encoding that fits best. `\r\n` becomes `\n`.
 fn decode_text(bytes: &[u8]) -> String {
     let text = if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
         enc.decode_without_bom_handling(&bytes[bom_len..]).0
@@ -384,10 +384,8 @@ fn decode_text(bytes: &[u8]) -> String {
         s.into()
     } else if is_broken_utf8(bytes) {
         String::from_utf8_lossy(bytes)
-    } else if let Some(s) = EUC_KR.decode_without_bom_handling_and_without_replacement(bytes) {
-        s
     } else {
-        WINDOWS_1252.decode_without_bom_handling(bytes).0
+        legacy_encoding(bytes).decode_without_bom_handling(bytes).0
     };
     text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
 }
@@ -1641,6 +1639,7 @@ impl DocxReader<'_> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use encoding_rs::{EUC_KR, WINDOWS_1252};
     use std::io::Write;
     use std::path::Path;
 
@@ -1788,6 +1787,22 @@ pub(crate) mod tests {
         assert!(!unmappable && std::str::from_utf8(&bytes).is_err());
         let doc = parse(&bytes, "k.txt").unwrap();
         assert!(units(&doc) == vec![line(1, original)]);
+    }
+
+    #[test]
+    fn older_japanese_and_chinese_files_are_decoded() {
+        let ja = "この法律において「個人情報」とは、生存する個人に関する情報をいう。";
+        let zh = "为了规范数据处理活动，保障数据安全，保护个人、组织的合法权益，制定本法。";
+        for (enc, text) in [
+            (encoding_rs::SHIFT_JIS, ja),
+            (encoding_rs::EUC_JP, ja),
+            (encoding_rs::GB18030, zh),
+        ] {
+            let bytes = enc.encode(text).0;
+            for name in ["old.txt", "old.md"] {
+                assert_eq!(index_text(&parse(&bytes, name).unwrap()).0, text, "{name}");
+            }
+        }
     }
 
     #[test]

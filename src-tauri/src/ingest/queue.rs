@@ -1460,7 +1460,6 @@ mod tests {
         fn recognize(
             &self,
             _: &image::RgbaImage,
-            _: &[crate::ingest::ocr::OcrLang],
         ) -> Result<Vec<crate::ingest::ocr::OcrLine>, crate::ingest::error::OcrError> {
             let n = self.calls.fetch_add(1, Ordering::SeqCst);
             if n == 1 {
